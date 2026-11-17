@@ -702,6 +702,8 @@ if(WIN32 AND IMGUI_DIR AND EXISTS "${IMGUI_DIR}/imgui.cpp")
     # rc601 tour: das Element-Register (bis rc600 in selbsttest.cpp) - auch
     # fuer die Tutorials im Programm, gefiltert.
     gui/elemente.cpp
+    # REST613: der Text eines fertigen Bilds aus den Zeichenlisten (Laufpfade in Handbuchbildern).
+    gui/bildtext.cpp
     # p_render: ImGui-Text mit Umbruch zwischen CJK-Zeichen.
     gui/textumbruch.cpp
     # UIFORM: Formular-Baustein und Mindestgroessen aller Fenster.

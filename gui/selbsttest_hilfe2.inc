@@ -847,11 +847,17 @@ std::vector<Schritt> handbuchFotos() {
     };
     // Abschluss rc607: zuerst die Bilder jedes Schritts (schrittFoto) - die Touren wie im Selbsttest, vor den
     // Bildern unten (die oeffnen ui/jamp/main.menu schon; tut-menue Schritt 2 oeffnet es selbst)
-    for (std::vector<Schritt> (*teil)() : {menue, karteTuer, update, spielordner}) {
+    for (Schritt& x : menue()) { add(std::move(x)); }
+    // REST613: die Meldung des Menue-Exports ("Exported <Laufordner>\menue_h2\zz_menu_h2.pk3") blieb in der Statuszeile aller
+    // folgenden Bilder stehen (h_tut_karte_tuer_*, h_tut_update_*, h_tut_spielordner_*, h_tour_*) - sie gehoert nicht zu ihnen und
+    // nannte den Laufordner (hb::bildOhneLaufpfad)
+    add(tu("H2 Fotos: Statuszeile ohne die Meldung des Menue-Exports", [] { g_app->statusLines.clear(); }));
+    for (std::vector<Schritt> (*teil)() : {karteTuer, update, spielordner}) {
         for (Schritt& x : teil()) { add(std::move(x)); }
     }
     // k-spielordner, Schritt 2: "Spielordner hinzufuegen" im Fenster Pfade.
     add(tu("H2 Fotos: Modus Events, Pfade offen, Tour k-spielordner ab Schritt 2", [] {
+        g_app->statusLines.clear();   // REST613: wie bei der Aufnahme von h_tour_* am 17.11. (leere Statuszeile)
         g_app->leftMode = 0;
         g_app->pathsOpen = true;
         (void)tourStarten("k-spielordner", 1);

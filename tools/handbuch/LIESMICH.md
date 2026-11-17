@@ -71,6 +71,14 @@ schreibt er den Ausschnitt (`<name>.rect`). Umgebung:
 - `BHED_MISSIONEN`, `BHED_HB_ZIEL` – die Übungsmission und ihr Archiv. Beim
   Aufnehmen auf ein Laufwerk aus `subst` legen (z. B. `X:\missionen`), damit
   kein Benutzerpfad im Bild steht; danach `subst X: /d`.
+- Laufordner (REST613): Jeder Bildlauf startet das Programm von einem Laufwerk aus `subst`, das auf seinen
+  Laufordner zeigt (`subst X: <Laufordner>`, Programm `X:\jkstudio.exe`, Arbeitsordner `X:\`, `BHED_EINSTELLUNGEN=X:\einst`,
+  `BHED_FOTOS=X:\fotos`, `BHED_Q3MAP2=X:\bhed_q3map2.exe`). Dann zeigen die Bilder Karten, Bauten, Beispieldateien und
+  gespeicherte Stände als `X:\…` statt als Pfad des Arbeitsbereichs. `BHED_MISSIONEN=X:\missionen` gilt für **jeden**
+  Bildlauf (auch dock1, tabfenster und Menü-Editor): ohne die Variable zeigt die Startseite unter „Recent missions“ die
+  Missionen aus dem echten Dokumente-Ordner. Jedes Handbuchbild liest nach dem Foto seinen Text (`hb::bildOhneLaufpfad`,
+  `gui/bildtext.h`: im Modus `handbuch` und `menueeditor` jedes Foto, sonst die `h_*`-Bilder) und meldet einen Pfad des
+  Laufs (`Y:\`, `laeufe`, `Users\`) als FEHLER.
 
 Die Bilder des Karten-Editors (`h_karteneditor*`, `h_kartebauen*`) nimmt
 `BHED_HB_NUR=karteneditor` auf, nur die der Seite „Karte bauen“

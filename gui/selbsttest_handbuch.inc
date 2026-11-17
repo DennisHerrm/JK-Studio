@@ -994,13 +994,41 @@ ImRect um(ImVec2 c, float halbB, float halbH) { return ImRect{c.x - halbB, c.y -
 // TEST1411e: kein Pfad aus dem Arbeitsbereich, den Laufordnern oder dem Benutzerordner ins Handbuch (Hauptchat 15.11.: h_mission_neu zeigte
 // "Y:\p_ap6\build\laeufe\t1411e_voll_de\missionen\..." statt "X:\missionen\..."). Der Bildlauf legt Missionen und Zielarchiv auf ein
 // Laufwerk X: (skripte/ab/bilder.sh: BHED_MISSIONEN, BHED_HB_ZIEL); fehlt das, faellt der Lauf auf den Laufordner zurueck.
-bool laufPfad(const std::string& s) {
+// Wo in `s` ein solcher Pfad beginnt (std::string::npos: keiner).
+std::size_t laufPfadStelle(const std::string& s) {
     std::string k = s;
     for (char& c : k) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
-    for (const char* teil : {"y:\\", "y:/", "p_ap6", "laeufe", "users\\", "users/"}) {
-        if (k.find(teil) != std::string::npos) { return true; }
+    std::size_t erste = std::string::npos;
+    for (const char* teil : {"y:\\", "y:/", "p_ap6", "laeufe", "users\\", "users/"}) { erste = std::min(erste, k.find(teil)); }
+    return erste;
+}
+bool laufPfad(const std::string& s) { return laufPfadStelle(s) != std::string::npos; }
+
+// REST613: jedes Handbuchbild (fotoTeil) liest nach dem Foto, was darin steht (gui/bildtext.h: die Glyphen des fotografierten Bilds),
+// und meldet einen Pfad des Laufs. Bis REST613 prueften nur die Bilder, fuer die jemand keinLaufpfad mit dem vermuteten Pfad aufrief -
+// h_mb7_posieren/_mehrere/_bauen (Stufe 7, 07.11.) zeigten im Feld "Output folder" den Laufordner, und keine Pruefung sah hin.
+// Gelesen wird nur, was im Ausschnitt des Bilds steht (`r`: das Rechteck, das fotoTeil in <bild>.rect schreibt; leer: das ganze
+// Fenster). Die volle Testrunde (BHED_HB_TESTRUNDE=1, tools/testrunde.py fuer alle Laeufe) nennt den Fund nur - ihre Bilder gehen
+// nicht ins Handbuch, und vor einem Bild stehen dort oft Zustaende frueherer Gruppen desselben Programms.
+void bildOhneLaufpfad(const std::string& bild, ImRect r) {
+    if (r.GetWidth() <= 8.0F || r.GetHeight() <= 8.0F) {
+        const ImVec2 d = ImGui::GetIO().DisplaySize;
+        r = ImRect{0.0F, 0.0F, d.x, d.y};
     }
-    return false;
+    const std::string text = bildtext::text(render::fotoText(), r.Min.x, r.Min.y, r.Max.x, r.Max.y);
+    const std::size_t p = laufPfadStelle(text);
+    if (p == std::string::npos) { return; }
+    std::string stelle = text.substr(p >= 40U ? p - 40U : 0U, 140U);
+    for (char& c : stelle) {
+        if (c == '\n') { c = '|'; }
+    }
+    const std::string was = "Handbuch: " + bild + " zeigt keinen Pfad des Laufs (Arbeitsbereich, Laufordner, Benutzerordner) - im Bild: \"" + stelle + "\"";
+    if (const char* t = std::getenv("BHED_HB_TESTRUNDE"); t != nullptr && std::strcmp(t, "1") == 0) {
+        meldeUebersprungen(was, "Testrunde (BHED_HB_TESTRUNDE=1): ihre Bilder gehen nicht ins Handbuch");
+        return;
+    }
+    ++g_fehler;   // auch im Bildlauf (g_bildlauf): ein Pfad im Bild ist dort genau der Fehler
+    diag::detail("Knopftest FEHLER: " + was);
 }
 Schritt keinLaufpfad(const std::string& bild, std::function<std::string()> pfad) {
     const std::string text = "Handbuch: " + bild + " zeigt keinen Pfad des Laufs (Arbeitsbereich, Laufordner, Benutzerordner)";
@@ -1046,6 +1074,7 @@ std::map<std::string, Marken>& markenListe() {
 void markiere(const std::string& name, Marken m) { markenListe()[name] = std::move(m); }
 
 Schritt fotoTeil(const std::string& name, std::function<ImRect()> ausschnitt, Marken marken = nullptr) {
+    auto rechteck = std::make_shared<ImRect>();   // REST613: der Ausschnitt fuer bildOhneLaufpfad
     return {"Foto " + name, [=](int b) {
                 const char* ordner = std::getenv("BHED_FOTOS");
                 if (ordner == nullptr) { return true; }
@@ -1099,6 +1128,7 @@ Schritt fotoTeil(const std::string& name, std::function<ImRect()> ausschnitt, Ma
                     r.Min.y = std::max(0.0F, r.Min.y);
                     r.Max.x = std::min(d.x, r.Max.x);
                     r.Max.y = std::min(d.y, r.Max.y);
+                    *rechteck = r;
                     std::ofstream f(::bhed::utf8Pfad(std::string(ordner) + "\\" + name + ".rect"));
                     if (r.GetWidth() > 8.0F && r.GetHeight() > 8.0F) {
                         f << static_cast<int>(r.Min.x) << " " << static_cast<int>(r.Min.y) << " " << static_cast<int>(r.Max.x)
@@ -1108,6 +1138,7 @@ Schritt fotoTeil(const std::string& name, std::function<ImRect()> ausschnitt, Ma
                     }
                 }
                 if (b == 2) { render::fotoAnfordern(std::string(ordner) + "\\" + name + ".bmp"); }
+                if (b == 3) { bildOhneLaufpfad(name, *rechteck); }   // REST613: das Foto entstand am Ende des letzten Bilds
                 return b >= 5;
             }};
 }

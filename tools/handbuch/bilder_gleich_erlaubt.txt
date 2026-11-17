@@ -2,8 +2,9 @@
 # Je Zeile: Datei und die Sprachen, deren Dateien gleich sind (mit = verbunden). Jede andere Gleichheit ist ein FEHLER - ein Bild mit
 # Oberflaechentext, das in zwei Sprachen gleich ist, wurde in der falschen Sprache aufgenommen oder kopiert (zh-Bilder von CW-MODELL waren
 # die deutschen: der Bildlauf setzte language=zh, das Programm kennt nur zh-Hans und nahm die Sprache des Systems).
-# Stand: alle Gleichheiten auf karte1 13ea0a9bd, ohne Pruefung, ob jedes davon wirklich ohne Text ist (Liste fuer den Hauptchat in
-# docs/intern/NOTIZEN_cwmodell_1511.md).
+# Stand: alle Gleichheiten auf karte1 13ea0a9bd. REST613 hat jede angesehen (docs/intern/NOTIZEN_rest613_1711.md, Abschnitt 6): es
+# bleiben Ausschnitte des Skriptbaums (ICARUS wird nicht uebersetzt) und Bilder der Vorschau ohne Oberflaechentext; die sieben
+# Bilder mit Oberflaeche (h_karte_portale, h_tour_*, h_weg_*) sind in allen Sprachen neu aufgenommen und stehen nicht mehr hier.
 b_cam_disable_c.webp cs=de=en=es=zh
 b_do_c.webp cs=de=zh
 b_dowait_c.webp de=zh
@@ -18,13 +19,6 @@ e_use_level.webp cs=de=es=ja=zh
 f_gruppe.webp de=zh
 g_gang_baum.webp de=zh
 h_karte8b_terrain.webp cs=en
-h_karte_portale.webp en=zh
-h_tour_spielordner.webp en=zh
-h_tour_update.webp en=zh
-h_weg_abdeckung.webp de=zh
-h_weg_bereich.webp en=zh
-h_weg_pfad.webp en=zh
-h_weg_route.webp de=zh
 h_zl_untertitel.webp cs=en
 k_folgen_blick.webp cs=en
 k_kampf_an.webp de=zh

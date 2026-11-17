@@ -3574,6 +3574,20 @@ std::string ohneLaufordner(std::string s) {
     return s;
 }
 
+namespace hb {
+void bildOhneLaufpfad(const std::string& bild, ImRect r);   // selbsttest_handbuch.inc (REST613)
+
+// REST613: welche Fotos Handbuchbilder sind. tools/handbuch/bilder.py nimmt jedes Foto eines Bildlaufs: alle des Modus handbuch
+// (auch b_, s_, e_, k_, c_, vt_, vg_ ... des grossen Laufs und die Bildfolgen a_*_NN) und des Menue-Editors (menue_*, M7,
+// BHED_MENUE_BILDER), dazu h_* aus jedem Modus (CW-MODELL, Modell setzen, dock1/tabfenster, Modell-Block-Gruppen *hb). Bis REST613
+// las foto() nur die h_*-Bilder - die anderen Bilder des grossen Laufs sah die Pruefung nicht.
+bool handbuchBild(const std::string& name) {
+    if (name.rfind("h_", 0) == 0) { return true; }
+    const char* m = std::getenv("BHED_EDITORTEST");
+    return m != nullptr && (std::strcmp(m, "handbuch") == 0 || std::strcmp(m, "menueeditor") == 0);
+}
+}   // namespace hb
+
 // Ein Foto des fertigen Bildes, wenn BHED_FOTOS gesetzt ist (Ordner).
 Schritt foto(const std::string& name) {
     return {"Foto " + name, [=](int b) {
@@ -3592,6 +3606,9 @@ Schritt foto(const std::string& name) {
                     }
                     g_bildlaufLetzter.clear();
                 }
+                // REST613: Handbuchbilder aus diesem Weg (grosser Bildlauf, Menue-Editor-Bildlauf, CW-MODELL, Modell setzen) lesen ihren
+                // Text wie hb::fotoTeil - ganzes Fenster
+                if (b == 3 && hb::handbuchBild(name)) { hb::bildOhneLaufpfad(name, ImRect{}); }
                 return b >= 5;
             }};
 }

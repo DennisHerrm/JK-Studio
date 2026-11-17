@@ -81,6 +81,9 @@ JKA = next((p for p in (os.path.join(STEAM, "Jedi Academy", "GameData", "base"),
 UMGEBUNG = {
     "BHED_JKA_BASIS": JKA, "BHED_MB_JKA": JKA, "BHED_KEMD_JA": JKA.replace("\\", "/"), "BHED_JA_PFAD": os.path.dirname(JKA),
     "BHED_WE_PK3": os.path.join(TESTDATEN, "zz_JediTempleGarden_MD.pk3"),
+    # REST613: die Bilder der Runde gehen nicht ins Handbuch - ein Laufpfad im Bild (hb::bildOhneLaufpfad, hb::keinLaufpfad) steht
+    # als "uebersprungen" mit dem Fund im Protokoll; der Bildlauf setzt die Variable nicht und prueft
+    "BHED_HB_TESTRUNDE": "1",
 }
 
 # --- Die Laeufe ---------------------------------------------------------------------------------------------
@@ -242,8 +245,10 @@ BEREICH = {
 # Selbsttest von der Einzelinstanz aus, der zweite Start laeuft dann als eigenes Programm weiter und alle sechs Pruefungen sind
 # rot (so in der Runde rc611 und am 11.11.). Der Name ist je Lauf eigen, damit zwei Runden nebeneinander sich nicht treffen.
 # REL613: handbuch prueft seit TEST1411e, dass die Dialogbilder keinen Laufpfad zeigen - das gilt dem Bildlauf (skripte/ab/bilder.sh
-# legt Missionen und Zielarchiv auf ein Laufwerk X:); die Runde hat kein X:, ihre Bilder gehen nicht ins Handbuch (BHED_HB_TESTRUNDE)
-EIGENE_VAR = {"einzel": ["BHED_EINZEL=<EIGEN>"], "handbuch": ["BHED_HB_TESTRUNDE=1"]}
+# legt Missionen und Zielarchiv auf ein Laufwerk X:); die Runde hat kein X:, ihre Bilder gehen nicht ins Handbuch (BHED_HB_TESTRUNDE,
+# seit REST613 fuer alle Laeufe in UMGEBUNG: jedes Handbuchbild liest jetzt seinen Text, und in der Runde stehen vor einem Bild oft
+# Zustaende frueherer Gruppen desselben Programms, z. B. eine gespeicherte Karte unter "zuletzt geoeffnet" in h_tut_karte_neu)
+EIGENE_VAR = {"einzel": ["BHED_EINZEL=<EIGEN>"]}
 # Runde 2: nach den Messfenstern in karte ("Ruhe: ...") und der Bedingung am Tutorial-Fenster (reiter) nachgewiesen
 NACH_BILDERN = {"karte", "reiter"}
 for bereich_, namen_ in BEREICH.items():

@@ -15,6 +15,7 @@ struct HWND__;
 using HWNDHandle = HWND__*;
 
 #include "imgui.h"   // rc601 saber review: ImDrawList, ImVec2 (zeichneAdditiv)
+#include "bildtext.h"   // REST613: fotoText
 
 namespace bhed::render {
 
@@ -191,6 +192,9 @@ void fotoAnfordern(const std::string& pfad);
 // rc609 T1, Selbsttest: wie fotoAnfordern, dazu die eigenen Fenster (Tabs,
 // Panels) an ihrer Stelle ueber dem Hauptfenster - aus ihren eigenen Puffern.
 void fotoMitFensternAnfordern(const std::string& pfad);
+// REST613, Selbsttest: die Glyphen, die ImGui in das zuletzt fotografierte Bild gezeichnet hat (gui/bildtext.h) - die
+// Handbuchbilder pruefen damit, dass sie keinen Pfad des Laufs zeigen.
+[[nodiscard]] const std::vector<bildtext::Zeichen>& fotoText();
 
 // dock1: die Haken fuer eigene Fenster (Multi-Viewport) setzen - unter OpenGL
 // die Kontextumschaltung je Fenster; nach ImGui_ImplWin32_Init aufrufen.

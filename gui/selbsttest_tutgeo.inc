@@ -18,6 +18,8 @@ namespace tutgeo {
 namespace ke = karteneditor;
 using stufe3::konsoleText;
 
+// Der Dialog "Geometrie als Brushes" zeigt diesen Pfad (h_tut_geo_3/_4): der Bildlauf startet darum vom Laufwerk X: (REST613,
+// NOTIZEN_rest613_1711.md Abschnitt 4), der Einstellungsordner ist dann X:\einst.
 std::string beispielPfad() { return platform::settingsDirectory() + "\\beispiel_geo.obj"; }
 
 using Punkt = std::array<double, 3>;

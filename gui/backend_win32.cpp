@@ -1352,9 +1352,12 @@ void newFrame() {
 }
 
 std::string g_fotoPfad;   // leer = kein Foto angefordert
+std::vector<bildtext::Zeichen> g_fotoText;   // REST613: die Glyphen des zuletzt fotografierten Bilds (bildtext::lesen)
 bool g_fotoMitFenstern = false;   // rc609 T1: die eigenen Fenster ueber dem Hauptfenster mit ins Bild
 
 void fotoAnfordern(const std::string& pfad) { g_fotoPfad = pfad; }
+
+const std::vector<bildtext::Zeichen>& fotoText() { return g_fotoText; }
 
 void fotoMitFensternAnfordern(const std::string& pfad) {
     g_fotoPfad = pfad;
@@ -1426,6 +1429,7 @@ void bmpSchreiben(const std::string& pfad, const Bild& b) {
 // an ihrer Stelle eingesetzt hat - so, wie sie auf dem Bildschirm ueber dem
 // Hauptfenster liegen, aber nur aus den eigenen Grafikpuffern.
 void fotoSchreiben() {
+    g_fotoText = bildtext::lesen();   // REST613: zwischen Render und dem naechsten NewFrame gelten die Zeichenlisten des Fotos
     if (g_backend == Backend::Direct3D12) {
         Bild b;
         const bool ok = d3d12::hauptfensterLesen(b);
