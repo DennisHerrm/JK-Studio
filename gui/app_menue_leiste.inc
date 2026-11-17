@@ -2027,6 +2027,8 @@ void zeichneEreignisse(Dokument& d) {
         bool weg = false;
         if (kopf == 1) {
             l.auf = offen ? -1 : static_cast<int>(k);
+            l.aufZeigen = offen ? -1 : static_cast<int>(k);   // OFFEN613 Punkt 4: ab dem naechsten Bild ganz ins Bild rollen
+            l.aufZeigenBilder = 0;
             l.farbeOffen.clear();
         } else if (kopf == 2 && k > 0) {
             std::swap(b[k], b[k - 1]);
@@ -2048,6 +2050,22 @@ void zeichneEreignisse(Dokument& d) {
             ImGui::Dummy(ImVec2{1.0F, fs * 0.15F});
         }
         const float unten = ImGui::GetCursorScreenPos().y;
+        // OFFEN613 Punkt 4: ein eben geoeffneter Schritt rollt ganz ins Bild, wie die Liste "Add step" (ScrollToRect unten). In
+        // schmalen Spalten (Bildlauf des Menue-Editors; auf Deutsch, Spanisch, Tschechisch brechen die Ausloeser in mehr Zeilen um)
+        // lagen seine letzten Felder und "Try this step" unter dem Rand der Spalte. Passt er nicht ganz, steht sein Kopf oben.
+        // Einmal gerollt reichte nicht (Bildlauf de: 8 von gut 70 Punkten) - die Karte ist im ersten Bild noch nicht so hoch wie
+        // danach. Darum Bild fuer Bild, bis sie ganz zu sehen ist (hoechstens 20 Bilder; dreht der Nutzer das Rad, hoert es auf).
+        if (offen && kopf == 0 && l.aufZeigen == static_cast<int>(k)) {
+            ImGuiWindow* fenster = ImGui::GetCurrentWindow();
+            const ImRect karte{kartenAnfang, ImVec2{kartenAnfang.x + breit, unten}};
+            const bool ganz = karte.Min.y >= fenster->InnerRect.Min.y - 0.5F && karte.Max.y <= fenster->InnerRect.Max.y + 0.5F;
+            if (ganz || ++l.aufZeigenBilder > 20 || ImGui::GetIO().MouseWheel != 0.0F) {
+                l.aufZeigen = -1;
+                l.aufZeigenBilder = 0;
+            } else {
+                ImGui::ScrollToRect(fenster, karte, ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_NoScrollParent);
+            }
+        }
         sp.SetCurrentChannel(dl, 0);
         dl->AddRectFilled(kartenAnfang, ImVec2{kartenAnfang.x + breit, unten}, kLsKarte, 5.0F);
         if (offen) { dl->AddRect(kartenAnfang, ImVec2{kartenAnfang.x + breit, unten}, kLsBlau, 5.0F); }

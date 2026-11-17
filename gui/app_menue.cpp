@@ -517,6 +517,8 @@ struct Zustand {
         float ziehDelta = 0;
         std::string trig;               // Events: der gewaehlte Ausloeser
         int auf = 0;                    // Events: der offene Schritt
+        int aufZeigen = -1;             // OFFEN613: der eben geoeffnete Schritt - ganz ins Bild rollen
+        int aufZeigenBilder = 0;        // OFFEN613: so viele Bilder schon gerollt (hoechstens 20)
         bool add = false, addNeu = false;
         std::string addq;
         std::vector<int> auswahl;       // zuletzt gesehene Auswahl
@@ -3632,6 +3634,27 @@ float hakenBreite(const char* text) {
     return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(text, nullptr, true).x;
 }
 
+// OFFEN613 Punkt 4: ein Knopf in der schmalen Spalte. Ist seine Beschriftung auch allein in der Zeile zu breit (auf Spanisch
+// "Reemplazar todo en todos los documentos abiertos": 19 Punkte ueber den Rand des Bildlaufs), wird er so breit wie die Zeile und
+// kuerzt den Text mit "..." wie die Zusammenfassung zugeklappter Gruppen (gruppenKopf); der Tooltip nennt ihn ganz. Der Selbsttest
+// findet ihn weiter unter dem ganzen Text.
+bool knopfInZeile(const char* text) {
+    const float platz = ImGui::GetContentRegionAvail().x;
+    if (knopfBreite(text) <= platz) { return ImGui::Button(text); }
+    ImGui::PushID(text);
+    const bool klick = ImGui::Button("##gekuerzt", ImVec2{std::max(platz, ImGui::GetFrameHeight()), 0.0F});
+    ImGuiContext& g = *GImGui;   // IMGUI_TEST_ENGINE_ITEM_INFO braucht g
+    IMGUI_TEST_ENGINE_ITEM_INFO(ImGui::GetItemID(), text, g.LastItemData.StatusFlags);
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImVec2 b = ImGui::GetItemRectMax();
+    const ImVec2 rand = ImGui::GetStyle().FramePadding;
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2{a.x + rand.x, a.y + rand.y}, ImVec2{b.x - rand.x, b.y}, b.x - rand.x, text, nullptr,
+                              nullptr);
+    ImGui::SetItemTooltip("%s", text);
+    ImGui::PopID();
+    return klick;
+}
+
 void zeichneSuchleiste(Dokument& d) {
     Zustand& z = Z();
     const float fs = ImGui::GetFontSize();
@@ -3710,7 +3733,7 @@ void zeichneSuchleiste(Dokument& d) {
         melde(m);
     }
     daneben(knopfBreite(tr(Str::FindReplaceAllDocs)));
-    if (ImGui::Button(tr(Str::FindReplaceAllDocs))) {
+    if (knopfInZeile(tr(Str::FindReplaceAllDocs))) {
         char m[160];
         int n = 0;
         int dateien = 0;
@@ -4193,13 +4216,15 @@ void panelProbleme(Dokument& d) {
     int n[3] = {0, 0, 0};
     for (const Diagnose& x : d.diagnosen) { ++n[static_cast<int>(x.schwere)]; }
     char l[96];
+    // OFFEN613 Punkt 4: die drei Filter brechen um wie die Suchzeile (daneben), wenn die Spalte schmal ist - im Bildlauf des
+    // Menue-Editors lief "Hinweise 0" 5 Punkte, "Sugerencias 0" 48 Punkte ueber den Rand
     std::snprintf(l, sizeof(l), "%s %d", tr(Str::MeDiagFehler), n[0]);
     ImGui::Checkbox(l, &z.problemeFehler);
-    ImGui::SameLine();
     std::snprintf(l, sizeof(l), "%s %d", tr(Str::MeDiagWarnungen), n[1]);
+    daneben(hakenBreite(l));
     ImGui::Checkbox(l, &z.problemeWarnungen);
-    ImGui::SameLine();
     std::snprintf(l, sizeof(l), "%s %d", tr(Str::MeDiagHinweise), n[2]);
+    daneben(hakenBreite(l));
     ImGui::Checkbox(l, &z.problemeHinweise);
     ImGui::BeginChild("##liste", ImVec2{0, 0}, ImGuiChildFlags_None);
     if (n[0] + n[1] + n[2] == 0) { ImGui::TextDisabled("%s", tr(Str::MeProblemeLeer)); }

@@ -23,7 +23,13 @@ bool spaltenGanz() {
         }
         ++n;
         if (w->ScrollMax.x > 0.5F) {
-            diag::info("Menue-Editor: " + name + " ist " + std::to_string(static_cast<int>(w->ScrollMax.x)) + " Punkte zu schmal");
+            // OFFEN613 Punkt 4: dazu, was ueber den Rand ragt (die Elemente dieses Fensters rechts ueber seiner Innenflaeche)
+            std::string ueber;
+            for (const Element& e : g_elemente) {
+                if (e.innen == name && e.rect.Max.x > w->InnerRect.Max.x + 0.5F) { ueber += " [" + (e.label.empty() ? std::string("?") : e.label) + "]"; }
+            }
+            diag::info("Menue-Editor: " + name + " ist " + std::to_string(static_cast<int>(w->ScrollMax.x)) + " Punkte zu schmal" +
+                       (ueber.empty() ? std::string() : ", ueber den Rand:" + ueber));
             ok = false;
         }
     }

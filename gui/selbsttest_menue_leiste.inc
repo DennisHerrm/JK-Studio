@@ -468,7 +468,21 @@ std::vector<Schritt> schritteLeiste() {
     }));
     add(klick("##st2"));
     add(pause(0.2));
-    add(pruefe("rc608 Leiste: immer nur ein Schritt offen", [] { return me::leisteStand().offenerSchritt == 2 && finde(tr(Str::MlProbeSchritt), "##inhalt", 0, false) != nullptr; }));
+    add(pruefe("rc608 Leiste: immer nur ein Schritt offen", [] {
+        // OFFEN613 Punkt 4: dazu, wo die Liste steht (Rollen, Hoehe) und wo der Knopf des offenen Schritts liegt
+        for (const ImGuiWindow* w : GImGui->Windows) {
+            if (w->WasActive && std::strstr(w->Name, "/##inhalt_") != nullptr && std::strstr(w->Name, "###dock.menue.reiter") != nullptr) {
+                const Element* e = finde(tr(Str::MlProbeSchritt), "##inhalt", 0, false);
+                char z[260];
+                std::snprintf(z, sizeof(z), "Knopftest: Leiste - Liste %.0f..%.0f, gerollt %.0f von %.0f, Knopf %s %.0f..%.0f",
+                              static_cast<double>(w->InnerRect.Min.y), static_cast<double>(w->InnerRect.Max.y), static_cast<double>(w->Scroll.y),
+                              static_cast<double>(w->ScrollMax.y), e != nullptr ? "bei" : "fehlt", e != nullptr ? static_cast<double>(e->rect.Min.y) : 0.0,
+                              e != nullptr ? static_cast<double>(e->rect.Max.y) : 0.0);
+                diag::detail(z);
+            }
+        }
+        return me::leisteStand().offenerSchritt == 2 && finde(tr(Str::MlProbeSchritt), "##inhalt", 0, false) != nullptr;
+    }));
     add(foto("menue_leiste_transition"));
     add(merken());
     add(klick(tr(Str::MlJetzigeLage), "##inhalt", 0));
