@@ -2673,6 +2673,96 @@ std::vector<Schritt> kartenWerkzeugSchritte() {
 }
 
 // --- Model-Tab (BHED_EDITORTEST=modell, rc591) ---------------------------------
+
+// REST613 (Handbuchbild m_npc: 1262 Figuren am 03.11., 1367 am 13.11. - die Spieldaten von Movie Duels wuchsen): die Zahl des
+// NPC-Browsers wird gegen die Daten gezaehlt, nicht gegen eine feste Zahl - und ohne parseNpcFile (zeilenweise), nach den Regeln
+// des Spiels: FS_GetFileList("ext_data/npcs", ".npc") in der Suchreihenfolge (der zuletzt eingerichtete Spielordner zuerst, darin
+// das spaetere Archiv zuerst, jeder Name einmal, hoechstens zwei Ebenen unter ext_data/npcs; files.cpp FS_ListFilteredFiles),
+// NPC_LoadParms haengt die Dateien aneinander, NPC_ParseParms nimmt den ersten Block eines Namens (COM_ParseExt mit // und /* */,
+// SkipBracedSection; MD9 code/game/NPC_stats.cpp:4733, :2407). Gezaehlt werden Namen, deren erster Block ein playerModel setzt.
+// Gegenprobe ausserhalb des Programms: Y:\werkzeuge\rest613\npc_zaehlen.py (Python, eigene Suchreihenfolge nach FS_PathCmp).
+namespace npczahl {
+
+// COM_ParseExt: das naechste Token ab `i` (leer: Ende)
+std::string token(const std::string& t, std::size_t& i) {
+    for (;;) {
+        while (i < t.size() && static_cast<unsigned char>(t[i]) <= ' ') { ++i; }
+        if (i >= t.size()) { return {}; }
+        if (t.compare(i, 2, "//") == 0) {
+            const std::size_t e = t.find('\n', i);
+            i = e == std::string::npos ? t.size() : e + 1;
+            continue;
+        }
+        if (t.compare(i, 2, "/*") == 0) {
+            const std::size_t e = t.find("*/", i + 2);
+            i = e == std::string::npos ? t.size() : e + 2;
+            continue;
+        }
+        break;
+    }
+    if (t[i] == '"') {
+        const std::size_t e = t.find('"', i + 1);
+        std::string w = t.substr(i + 1, e == std::string::npos ? std::string::npos : e - i - 1);
+        i = e == std::string::npos ? t.size() : e + 1;
+        return w.empty() ? std::string("\"\"") : w;   // ein leeres "" ist ein Token, kein Ende
+    }
+    const std::size_t a = i;
+    while (i < t.size() && static_cast<unsigned char>(t[i]) > ' ') { ++i; }
+    return t.substr(a, i - a);
+}
+
+std::string klein(std::string s) {
+    for (char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    return s;
+}
+
+std::size_t figurenWieImSpiel(std::size_t& dateien) {
+    std::vector<std::pair<const Pk3*, const Pk3Entry*>> liste;
+    std::set<std::string> gesehen;
+    for (auto gp = g_app->gamePaths.rbegin(); gp != g_app->gamePaths.rend(); ++gp) {
+        for (auto a = gp->archives.rbegin(); a != gp->archives.rend(); ++a) {
+            for (const Pk3Entry& e : a->entries) {
+                std::string n = klein(e.name);
+                std::replace(n.begin(), n.end(), '\\', '/');
+                if (n.size() <= 18U || n.rfind("ext_data/npcs/", 0) != 0 || n.compare(n.size() - 4U, 4U, ".npc") != 0 ||
+                    std::count(n.begin() + 14, n.end(), '/') > 1 || !gesehen.insert(n).second) {
+                    continue;
+                }
+                liste.emplace_back(&*a, &e);   // das erste Archiv der Suchreihenfolge mit diesem Namen
+            }
+        }
+    }
+    dateien = liste.size();
+    std::map<std::string, bool> erster;   // Name (klein) -> der erste Block setzt ein playerModel
+    for (const auto& [archiv, eintrag] : liste) {
+        std::string text;
+        if (!readPk3File(*archiv, *eintrag, text, nullptr)) { continue; }
+        std::size_t i = 0;
+        for (std::string name = token(text, i); !name.empty(); name = token(text, i)) {
+            int tiefe = 0;
+            bool modell = false;
+            std::string vorher;
+            bool erst = true;
+            for (std::string t = token(text, i); !t.empty(); t = token(text, i)) {
+                if (t == "{") {
+                    ++tiefe;
+                } else if (t == "}") {
+                    --tiefe;
+                } else if (tiefe == 1) {
+                    if (klein(vorher) == "playermodel" && t != "\"\"") { modell = true; }
+                    vorher = t;
+                }
+                if ((erst && t != "{") || tiefe == 0) { break; }
+                erst = false;
+            }
+            erster.try_emplace(klein(name), modell);
+        }
+    }
+    return static_cast<std::size_t>(std::count_if(erster.begin(), erster.end(), [](const auto& p) { return p.second; }));
+}
+
+}  // namespace npczahl
+
 std::vector<Schritt> modellSchritte() {
     std::vector<Schritt> s;
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
@@ -2684,9 +2774,12 @@ std::vector<Schritt> modellSchritte() {
     add(pause(0.5));
     add(klick(tr(Str::NpcBrowser), "###main"));
     add(pause(0.5));
-    add(pruefe("NPC-Browser: offen, mit Figuren", [] {
-        diag::detail("Knopftest: Modell - " + std::to_string(npcTypenListe().size()) + " NPC-Typen");
-        return g_app->npcBrowserOffen && npcTypenListe().size() > 20U;
+    add(pruefe("NPC-Browser: offen, so viele Figuren, wie die Spieldaten nach den Regeln des Spiels haben (unabhaengig gezaehlt)", [] {
+        std::size_t dateien = 0;
+        const std::size_t soll = npczahl::figurenWieImSpiel(dateien);
+        diag::detail("Knopftest: Modell - " + std::to_string(npcTypenListe().size()) + " NPC-Typen im Browser, unabhaengig gezaehlt " +
+                     std::to_string(soll) + " aus " + std::to_string(dateien) + " .npc-Dateien");
+        return g_app->npcBrowserOffen && soll > 20U && npcTypenListe().size() == soll;
     }));
     auto typ = std::make_shared<std::string>();
     add(tu("Einen NPC mit Modell und Animationen suchen", [=] {
