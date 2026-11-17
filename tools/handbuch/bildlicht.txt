@@ -1,0 +1,23 @@
+# Licht der 3D-Ansicht in Handbuchbildern (GESCHUETZHELL, 17.11.2026)
+#
+# Warum: Das Handbuchbild geschuetz_feuer entstand in rc608 Teil 4 (11026bbcf), eine Stunde bevor Teil 5 (1f125e87a) das Licht der
+# Vorschau auf das des Spiels stellte (Helligkeit 2,0 -> 1,0, Grundlicht 0,10 -> 0, r_ambientScale 0,5; OpenJK tr_init.cpp,
+# tr_bsp.cpp R_ColorShiftLightingBytes, tr_light.cpp R_SetupEntityLighting). Es wurde danach nie neu aufgenommen und zeigte bis
+# rc613 die Karte 2- bis 4-mal so hell wie das Programm (docs/intern/NOTIZEN_geschuetzhell_1711.md).
+#
+# Zwei Pruefungen halten Programm und Handbuchbild an diesen Werten zusammen:
+#   - der Selbsttest (Modus geschuetze mit BHED_GESCHUETZ_BILD=1, Lauf geschuetzbild der Testrunde) misst sein eigenes Foto. Aendert
+#     sich das Licht der Vorschau, wird er rot: dann die Werte hier neu messen (tools/handbuch/bildlicht.py --messen) und das Bild in
+#     allen Sprachen neu aufnehmen (tools/handbuch/bildlauf.py, modus:geschuetze mit --var BHED_GESCHUETZ_BILD=1);
+#   - der ctest handbuch_bildlicht (tools/handbuch/bildlicht.py) misst die Handbuchbilder aller Sprachen.
+#
+# Zeilen: "toleranz N" (hoechste Abweichung je Kanal) und "Bild Feld x0 y0 x1 y1 R G B": Median je Kanal im Rechteck [x0,x1) x [y0,y1).
+# Die Punkte des Fotos sind die des Handbuchbilds (Ausschnitt ab 0,0, nicht verkleinert). Gemessen mit rc611, rc612, rc613 und
+# karte1 e383bc622 unter Direct3D 11 und 12 - alle gleich; das WebP des Handbuchs weicht davon hoechstens um 1 ab. Die 3D-Ansicht
+# ist je Sprache verschieden breit (unter ja steht das Bild rund 30 Punkte weiter rechts): die Felder liegen darum in gleichmaessigen
+# Flaechen, in denen alle sechs Sprachen hoechstens um 2 auseinanderliegen (das Geschuetz: die Mitte des Kopfs, nicht seine Kante).
+toleranz 3
+geschuetz_feuer felswand 1830 330 1930 480 17 2 0
+geschuetz_feuer geschuetz 1460 590 1540 660 8 4 3
+geschuetz_feuer boden 760 960 900 1040 18 9 6
+geschuetz_feuer schiff 1660 800 1760 840 8 5 3

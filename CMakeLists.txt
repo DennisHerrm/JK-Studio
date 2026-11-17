@@ -1340,6 +1340,11 @@ if(BEHAVED_TESTS)
     # (Edge/Chrome; ohne Browser uebersprungen).
     add_test(NAME handbuch_suche
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/handbuch/suche_pruefen.py)
+    # GESCHUETZHELL: das Licht der 3D-Ansicht in Handbuchbildern (tools/handbuch/bildlicht.txt) wie im Programm, in allen
+    # Sprachen - geschuetz_feuer zeigte von rc608 bis rc613 das Licht vor der Umstellung auf das des Spiels (ohne Pillow
+    # uebersprungen). Den Programmteil prueft der Selbsttest geschuetze mit BHED_GESCHUETZ_BILD=1.
+    add_test(NAME handbuch_bildlicht
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/handbuch/bildlicht.py)
     # Changelog: neue Fassungen duerfen die weiteren Sprachen haben, alte ohne
     # sie bleiben gueltig (gen_changelog.py ohne Abbruch).
     add_test(NAME changelog_sprachen

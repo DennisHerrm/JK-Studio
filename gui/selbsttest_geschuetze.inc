@@ -44,6 +44,107 @@ int neue(const char* klasse, const float o[3], const std::vector<std::pair<std::
     return e;
 }
 
+// GESCHUETZHELL: Licht der 3D-Ansicht im Foto des Handbuchbilds gegen tools/handbuch/bildlicht.txt. Dieselben Felder und Werte misst
+// der ctest handbuch_bildlicht an den Handbuchbildern aller Sprachen. geschuetz_feuer entstand in rc608 Teil 4, eine Stunde bevor
+// Teil 5 das Licht der Vorschau auf das des Spiels stellte (Helligkeit 1,0, kein Grundlicht, r_ambientScale 0,5), und zeigte bis
+// rc613 die Karte 2- bis 4-mal so hell wie das Programm. Aendert sich das Licht wieder, wird dieser Selbsttest rot.
+struct LichtFeld {
+    std::string name;
+    int r[4] = {};      // x0 y0 x1 y1, Punkte des Fotos = Punkte des Handbuchbilds
+    int soll[3] = {};   // Median R G B
+};
+
+// Die Felder von `bild` aus bildlicht.txt (BHED_HANDBUCH\..\tools\handbuch). false: Datei nicht lesbar.
+bool lichtFelder(const std::string& bild, std::vector<LichtFeld>& felder, int& toleranz, std::string& pfad) {
+    const char* hb = std::getenv("BHED_HANDBUCH");
+    if (hb == nullptr || *hb == '\0') {
+        pfad = "(BHED_HANDBUCH fehlt)";
+        return false;
+    }
+    pfad = std::string(hb) + "\\..\\tools\\handbuch\\bildlicht.txt";
+    std::ifstream f(::bhed::utf8Pfad(pfad));
+    if (!f) { return false; }
+    std::string z;
+    while (std::getline(f, z)) {
+        z = z.substr(0, z.find('#'));
+        char a[128] = {};
+        char b[64] = {};
+        LichtFeld l;
+        if (std::sscanf(z.c_str(), "toleranz %d", &toleranz) == 1) { continue; }
+        if (std::sscanf(z.c_str(), "%127s %63s %d %d %d %d %d %d %d", a, b, &l.r[0], &l.r[1], &l.r[2], &l.r[3], &l.soll[0], &l.soll[1],
+                        &l.soll[2]) == 9 &&
+            bild == a) {
+            l.name = b;
+            felder.push_back(l);
+        }
+    }
+    return true;
+}
+
+// Median je Kanal im Rechteck [x0,x1) x [y0,y1) eines Fotos (32 Bit BGRA, von oben, wie render::fotoAnfordern es schreibt) - wie
+// median() in tools/handbuch/bildlicht.py (sortiert, Element n/2). false: Rechteck nicht im Bild.
+bool lichtMedian(const std::vector<unsigned char>& bgra, int breite, int hoehe, const int r[4], int aus[3]) {
+    if (r[0] < 0 || r[1] < 0 || r[2] > breite || r[3] > hoehe || r[0] >= r[2] || r[1] >= r[3]) { return false; }
+    std::vector<unsigned char> k[3];
+    for (int y = r[1]; y < r[3]; ++y) {
+        for (int x = r[0]; x < r[2]; ++x) {
+            const unsigned char* p = &bgra[(static_cast<std::size_t>(y) * static_cast<std::size_t>(breite) + static_cast<std::size_t>(x)) * 4U];
+            k[0].push_back(p[2]);
+            k[1].push_back(p[1]);
+            k[2].push_back(p[0]);
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        const auto mitte = k[i].begin() + static_cast<std::ptrdiff_t>(k[i].size() / 2U);
+        std::nth_element(k[i].begin(), mitte, k[i].end());
+        aus[i] = *mitte;
+    }
+    return true;
+}
+
+// Die Felder des Fotos <BHED_FOTOS>\<bild>.bmp gegen bildlicht.txt; je Feld eine Zeile im Protokoll.
+bool lichtWieHandbuch(const std::string& bild) {
+    const char* ordner = std::getenv("BHED_FOTOS");
+    if (ordner == nullptr) { return true; }   // ohne Fotos kein Bild
+    std::vector<LichtFeld> felder;
+    int toleranz = 3;
+    std::string pfad;
+    if (!lichtFelder(bild, felder, toleranz, pfad) || felder.empty()) {
+        diag::detail("Knopftest: Licht " + bild + " - keine Felder in " + pfad);
+        return false;
+    }
+    std::ifstream f(::bhed::utf8Pfad(std::string(ordner) + "\\" + bild + ".bmp"), std::ios::binary);
+    unsigned char kopf[54] = {};
+    if (!f.read(reinterpret_cast<char*>(kopf), sizeof(kopf))) {
+        diag::detail("Knopftest: Licht " + bild + " - kein Foto");
+        return false;
+    }
+    const auto i32 = [&](int at) {
+        return static_cast<std::int32_t>(static_cast<std::uint32_t>(kopf[at]) | (static_cast<std::uint32_t>(kopf[at + 1]) << 8U) |
+                                         (static_cast<std::uint32_t>(kopf[at + 2]) << 16U) | (static_cast<std::uint32_t>(kopf[at + 3]) << 24U));
+    };
+    const int breite = i32(18);
+    const int hoehe = -i32(22);
+    std::vector<unsigned char> bgra;
+    if (breite > 0 && hoehe > 0 && kopf[28] == 32) {
+        bgra.resize(static_cast<std::size_t>(breite) * static_cast<std::size_t>(hoehe) * 4U);
+        if (!f.read(reinterpret_cast<char*>(bgra.data()), static_cast<std::streamsize>(bgra.size()))) { bgra.clear(); }
+    }
+    bool ok = !bgra.empty();
+    for (const LichtFeld& l : felder) {
+        int ist[3] = {-1, -1, -1};
+        const bool da = !bgra.empty() && lichtMedian(bgra, breite, hoehe, l.r, ist);
+        int ab = 0;
+        for (int i = 0; i < 3; ++i) { ab = std::max(ab, std::abs(ist[i] - l.soll[i])); }
+        ok = ok && da && ab <= toleranz;
+        char z[200];
+        std::snprintf(z, sizeof(z), "Knopftest: Licht %s - %s %d %d %d (Soll %d %d %d, Toleranz %d)%s", bild.c_str(), l.name.c_str(), ist[0], ist[1],
+                      ist[2], l.soll[0], l.soll[1], l.soll[2], toleranz, da ? "" : " - nicht im Bild");
+        diag::detail(z);
+    }
+    return ok;
+}
+
 }  // namespace geschuetze_probe
 
 std::vector<Schritt> geschuetzSimSchritte() {
@@ -1341,5 +1442,7 @@ std::vector<Schritt> geschuetzBildSchritte() {
     }));
     add(pause(0.5));
     add(hb::fotoTeil("geschuetz_feuer", [] { return ImRect(0.0F, 0.0F, ImGui::GetIO().DisplaySize.x, std::min(ImGui::GetIO().DisplaySize.y, 1150.0F)); }));
+    // GESCHUETZHELL: das Licht der 3D-Ansicht wie die Sollwerte des Handbuchbilds (tools/handbuch/bildlicht.txt)
+    add(pruefe("Geschuetze Bild: 3D-Ansicht so hell wie in tools/handbuch/bildlicht.txt", [] { return gp::lichtWieHandbuch("geschuetz_feuer"); }));
     return s;
 }

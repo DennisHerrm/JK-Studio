@@ -256,6 +256,9 @@ for bereich_, namen_ in BEREICH.items():
         lauf(m, m, var=EIGENE_VAR.get(m, ()), bereich=bereich_, **({"pausen": "bild"} if m in NACH_BILDERN else {}))
 lauf("menueloeschen", "menueloeschen", bereich="menue", pausen="bild")
 lauf("missionsbau", "missionsbau", bereich="vorschau", pausen="bild")
+# GESCHUETZHELL: das Handbuchbild geschuetz_feuer mit der Pruefung seines Lichts (tools/handbuch/bildlicht.txt) - aendert sich das
+# Licht der Vorschau, wird schon die Runde rot und nicht erst der naechste Bildlauf (rc608 Teil 5 aenderte es, das Bild blieb alt)
+lauf("geschuetzbild", "geschuetze", 900, ["BHED_GESCHUETZ_BILD=1", "BHED_FOTOS=<FOTOS>"], bereich="vorschau")
 lauf("dock1neustart", "dock1neustart", 1500, behalten="dock1", bereich="dock")
 lauf("tabfensterneustart", "tabfensterneustart", 1500, behalten="tabfenster", bereich="dock")
 lauf("updateleiste2", "updateleiste2", 600, behalten="updateleiste", bereich="update")
