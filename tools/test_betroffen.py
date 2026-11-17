@@ -48,6 +48,7 @@ SELBSTTEST = (
     ("ap13k", "modell"),
     ("ap14", "modell"),
     ("klein", "modell"),
+    ("e2", "modell"),         # E2: Werkzeugleiste wie Blender (selbsttest_e2.inc)
     ("numpad", "karteneditor"),
     ("uiform", "programm"),
     ("gdpfad", "programm"),   # GDPFAD: das Programm ohne den eingerichteten Spielordner (Lauf spielordnerfehlt)

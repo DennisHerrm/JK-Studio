@@ -63,6 +63,7 @@
 #include "app_modelltab_knochen.h"   // AP13K: selbsttest_ap13k.inc
 #include "app_modelltab_ent3b.h"    // ENTSCHEID3B: selbsttest_ent3b.inc
 #include "bhed/modell/drehmodus.h"   // ENTSCHEID3A: selbsttest_ent3a.inc
+#include "bhed/modell/werkzeugleiste.h"   // E2: selbsttest_e2.inc
 #include "bhed/changelog.h"
 #include "bhed/entdefs.h"
 #include "bhed/navlauf.h"
@@ -6081,6 +6082,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_klein2.inc"   // KLEIN2: Esc schliesst jedes Menue des Model-Tabs, Untermenues bleiben im Fenster (modellblock, BHED_MODELL_NUR=klein2)
 #include "selbsttest_test1411.inc"  // TEST1411: Testrueckmeldungen von shank zu rc612 (modellblock, BHED_MODELL_NUR=test1411, BHED_T1411=<punkte>)
 #include "selbsttest_cwmodell.inc"   // CW-MODELL: Detailstufen, Bolts, eigenes Skelett (modellblock, BHED_MODELL_NUR=cwmodell / cwmodellhb)
+#include "selbsttest_e2.inc"         // E2: Werkzeugleiste wie Blender breiter ziehen, drei Formen, Einrasten (modellblock, BHED_MODELL_NUR=e2 / e2sprache / e2neustart / e2hb)
 // --- Teil 1: Ruhe beim Oeffnen --------------------------------------------
 
 struct RuheFall {
@@ -7108,6 +7110,7 @@ void selbsttest() {
                     for (Schritt& x : klein2::schritte(nur)) { a.schritte.push_back(std::move(x)); }    // KLEIN2 (Esc, Untermenues)
                     for (Schritt& x : t1411::schritte(nur)) { a.schritte.push_back(std::move(x)); }     // TEST1411 (Testrueckmeldungen 14.11.)
                     for (Schritt& x : cwmodell::schritte(nur)) { a.schritte.push_back(std::move(x)); }  // CW-MODELL (Clone-Wars-Kette Teil 3)
+                    for (Schritt& x : e2::schritte(nur)) { a.schritte.push_back(std::move(x)); }        // E2 (Werkzeugleiste wie Blender: Formen, Einrasten)
                 }
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;

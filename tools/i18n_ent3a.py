@@ -33,14 +33,7 @@ ZEILEN = [
     ("EaMeldNichtsGefroren", "Nothing selected is frozen.", "Nichts Gewähltes ist eingefroren.", "所选内容均未冻结。", "選択したものはフリーズしていません。",
      "Nada de lo seleccionado está congelado.", "Nic z vybraného není zmrazeno."),
 
-    # --- B8: Werkzeugleiste breiter ziehen (wie Blender) ---
-    ("EaLeisteKanteHint",
-     "Drag to make the toolbar wider or narrower. Wider than 120 points it shows the tool names, like Blender. Double-click: back to the narrow toolbar.",
-     "Ziehen macht die Werkzeugleiste breiter oder schmaler. Breiter als 120 Punkte zeigt sie die Werkzeugnamen, wie Blender. Doppelklick: zurück zur schmalen Leiste.",
-     "拖动可加宽或缩窄工具栏。宽度超过 120 点时显示工具名称, 与 Blender 相同。双击: 恢复窄工具栏。",
-     "ドラッグでツールバーの幅を変えます。120 ポイントより広いとツール名を表示します (Blender と同じ)。ダブルクリック: 細いツールバーに戻します。",
-     "Arrastra para ensanchar o estrechar la barra de herramientas. Con más de 120 puntos muestra los nombres de las herramientas, como Blender. Doble clic: vuelve a la barra estrecha.",
-     "Tažením se panel nástrojů rozšíří nebo zúží. Při šířce nad 120 bodů ukazuje názvy nástrojů jako Blender. Dvojklik: zpět na úzký panel."),
+    # --- B8: Werkzeugleiste breiter ziehen (wie Blender) - seit E2 in tools/i18n_e2.py (E2KanteHint) ---
 
     # --- B9: Seitenleiste bei Knochen (wie Blender) ---
     ("EaDrehModus", "Rotation Mode", "Rotationsmodus", "旋转模式", "回転モード", "Modo de rotación", "Režim rotace"),

@@ -1707,8 +1707,50 @@ struct ModellBlender {
     std::vector<std::pair<std::string, ImRect>> gruppenEintraege;   // die Eintraege der offenen Gruppe
     bool namenGezeigt = false;          // im letzten Bild standen die Namen neben den Werkzeugen
     int fotos = 0;                  // Werkzeug Foto: geschriebene Bilder
+    // E2: die Form der Leiste im letzten Bild (Spalten, Breite in Blender-Punkten), je Knopf mit Namen der ganze und der gezeigte
+    // (gekuerzte) Name mit dem Rechteck des Texts, die Kante zum Ziehen und ob gerade gezogen wird
+    int leisteSpalten = 1;
+    float leistePunkte = 0.0F;
+    struct LeistenText {
+        std::string name;
+        std::string gezeigt;
+        ImRect text;
+        ImRect knopf;
+    };
+    std::vector<LeistenText> leistenTexte;
+    ImRect leisteKante;
+    bool leisteKanteUeber = false;  // in diesem Bild steht die Maus ueber der Kante (die Knoepfe darunter bekommen sie nicht)
+    bool leisteZieht = false;
+    int leisteZuege = 0;            // so oft hat ein Ziehen die Breite gesetzt (Selbsttest)
+    std::string leisteTooltip;      // der erste Text des zuletzt gezeigten Tooltips der Leiste (Knopf: der ganze Name) und sein Bild
+    int leisteTooltipBild = -1;
 };
 [[nodiscard]] ModellBlender& modellBl();
+// --- E2 (17.11.): die Werkzeugleiste wie Blender 5.0 (gui/app_modelltab_leiste.cpp, Rechnung bhed/modell/werkzeugleiste.h) -----
+// Drei Formen nach der Breite (space_toolsystem_common.py: ueber 120 Punkte eine Spalte mit Namen, ueber 80 zwei Spalten, sonst eine
+// Spalte), Einrasten beim Ziehen der rechten Kante (area_utils.cc ED_region_generic_tools_region_snap_size, screen_ops.cc
+// region_scale_modal), Verstecken durch Ziehen und Herausziehen aus dem Streifen; "Werkzeugnamen zeigen" (ENTSCHEID1) schaltet
+// zwischen der breiten Form und der schmalen.
+inline constexpr float kModellLeisteSpalte = 2.6F;   // eine Spalte = ein Knopf in Zeichenhoehen (Entwurf: 34 px bei 13 px Schrift)
+struct ModellLeistenForm {
+    int spalten = 1;
+    bool namen = false;
+    float zeichen = kModellLeisteSpalte;   // Breite des Inhalts der Spalte in Zeichenhoehen
+    float punkte = 56.0F;                  // dieselbe Breite in Blender-Punkten (bhed/modell/werkzeugleiste.h punkteAusSpalten)
+};
+[[nodiscard]] ModellLeistenForm modellBlLeistenForm();
+// Breite (Bildpunkte des Inhalts) <-> Blender-Punkte und das Setzen der Einstellung (die schmale Vorgabe ist 0)
+[[nodiscard]] float modellBlLeistePunkte(float bildpunkte);
+[[nodiscard]] float modellBlLeisteBildpunkte(float punkte);
+void modellBlLeisteBreiteSetzen(float punkte);
+void modellBlLeisteNamenSchalten();   // breite Form <-> schmale (Rechtsklick, Aktionssuche)
+// Im Fenster der Leiste vor den Knoepfen: die Kante zum Ziehen; der Streifen der versteckten Leiste beginnt ein Ziehen mit
+// modellBlLeisteZugBeginnen(true); modellBlLeisteZugBild() fuehrt ein laufendes Ziehen jedes Bild weiter (auch versteckt).
+void modellBlLeisteKante();
+void modellBlLeisteZugBeginnen(bool versteckt);
+void modellBlLeisteZugBild();
+// Tooltip der Kante und des Streifens (umbrochen wie die der Knoepfe; die Probe merkt sich den Text)
+void modellBlLeisteTooltip(const char* text);
 // Die linke Spalte des Model-Tabs (Breite in Zeichenhoehen, Titel des Panels): wie 3ds Max der Szenen-Explorer, wie Blender die
 // Werkzeugleiste (aus: ein schmaler Streifen mit dem Pfeil zum Zeigen).
 [[nodiscard]] const char* modellLinksTitel();
@@ -2041,9 +2083,6 @@ struct ModellEnt3a {
     int begleitGeschrieben = 0;          // so oft geschrieben
     int begleitEntfernt = 0;             // so oft eine alte eigene Begleitdatei entfernt (Stapel leer)
     std::string meldungNachLaden;
-    // B8: die Kante der Werkzeugleiste (Selbsttest) und ob gerade gezogen wird
-    ImRect leisteKante;
-    bool leisteZieht = false;
     // B9: der Drehmodus je Knochen (Name -> modell::DrehModus; fehlt: Quaternion wie Blenders Vorgabe)
     std::map<std::string, int> drehModus;
     // C4: Bild, in dem Esc das Rechtsklick-Menue der Ansicht schloss (KLEIN2: ueber modellMenueEscBildAnfang), und wie oft
@@ -2067,11 +2106,7 @@ void modellEnt3aSkinSchalten();
 [[nodiscard]] bool modellEnt3aFrostInListeWaehlbar();
 void modellEnt3aAuswahlAuftauen();
 void modellEnt3aAuftauenPunkt();   // die Menuezeile (wie 3ds Max, nur wenn Gewaehltes eingefroren ist)
-// B8: die Breite der Werkzeugleiste wie Blender (in Zeichenhoehen; 0: die schmale Vorgabe) und ob sie so breit ist, dass sie die
-// Namen zeigt (ueber 120 Punkte); die Kante zum Ziehen (Aufruf am Ende der Leiste)
-[[nodiscard]] float modellEnt3aLeisteBreite();
-[[nodiscard]] bool modellEnt3aLeisteNamen();
-void modellEnt3aLeisteKante(float schmal);
+// B8 (Leiste breiter ziehen) steht seit E2 in gui/app_modelltab_leiste.cpp (modellBlLeiste...).
 // C4, seit KLEIN2 fuer jedes Menue: hat der Model-Tab den Fokus und ist ein Menue oder Rechtsklick-Menue offen (Explorer, Zeitleiste,
 // Dopesheet, Befehlsfeld, Werkzeugleiste, Ansicht, Menueleiste), schliesst Esc alle Ebenen und tut sonst nichts (ui::menueEsc).
 // Aufruf am Anfang des Bildes vor allem, was Esc liest (gui/app.cpp draw).

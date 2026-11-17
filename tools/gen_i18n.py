@@ -2398,6 +2398,8 @@ from i18n_cwimport import zeilen_vier as _cwimport  # noqa: E402  (CW-IMPORT: Pr
 S += _cwimport()
 from i18n_cwmodell import zeilen_vier as _cwmodell  # noqa: E402  (CW-MODELL: Detailstufen, Bolts, eigene Skelette)
 S += _cwmodell()
+from i18n_e2 import zeilen_vier as _e2  # noqa: E402  (E2: Werkzeugleiste wie Blender breiter ziehen, Einrasten, Werkzeugnamen)
+S += _e2()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

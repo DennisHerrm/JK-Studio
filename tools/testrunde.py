@@ -312,6 +312,16 @@ for g in "ent3a ent3b fix612 fix612b fix612babsturz fix612c".split():
 for t_, ab_ in (("mb_test1411", "d,i,f,h,g,j,l,m,k,c,n,o,p,e"), ("mb_test1411b", "a,z"), ("mb_test1411c", "x,s,w,b,fotos")):
     lauf(t_, "modellblock", 3600, MB + ["BHED_MODELL_NUR=test1411", "BHED_T1411=" + ab_, "BHED_FOTOS=<FOTOS>"], bereich="modell")
 lauf("mb_cwmodell", "modellblock", 1800, MB + ["BHED_MODELL_NUR=cwmodell", "BHED_FOTOS=<FOTOS>"], bereich="modell")
+# E2: die Werkzeugleiste wie Blender breiter ziehen - drei Formen nach Blenders Schwellen (80/120 Punkte), Einrasten (56/96/124),
+# Verstecken und Herausziehen, Halten in jeder Form, "Werkzeugnamen zeigen", Oberflaeche 100/200 %; mb_e2neustart prueft die Breite
+# nach dem Neustart (Einstellungen von mb_e2), mb_e2sprache die Namen ohne Ueberlauf (englisch in der Runde, de/ja/es als
+# Sprachlaeufe). Nicht im Pool: der Bildlauf e2hb
+lauf("mb_e2", "modellblock", 1800, MB + ["BHED_MODELL_NUR=e2", "BHED_FOTOS=<FOTOS>"], bereich="modell")
+lauf("mb_e2neustart", "modellblock", 900, MB + ["BHED_MODELL_NUR=e2neustart", "BHED_FOTOS=<FOTOS>"], behalten="mb_e2", bereich="modell")
+lauf("mb_e2sprache", "modellblock", 1200, MB + ["BHED_MODELL_NUR=e2sprache", "BHED_FOTOS=<FOTOS>"], bereich="modell")
+for sp_ in ("de", "ja", "es"):
+    lauf("mb_e2sprache_" + sp_, "modellblock", 1200, MB + ["BHED_MODELL_NUR=e2sprache", "BHED_FOTOS=<FOTOS>"], sprache=sp_, bereich="modell",
+         sprachlauf=True)
 # FIX612 R3: Bauen fortsetzen startet nichts aus dem Zwischenstand, Verwerfen/Fortsetzen nach dem Verschieben des Kartenordners
 lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="karteneditor")
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11

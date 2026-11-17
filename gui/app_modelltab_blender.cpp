@@ -23,6 +23,7 @@
 #include "textumbruch.h"
 
 #include "bhed/modell/malen.h"
+#include "bhed/modell/werkzeugleiste.h"   // E2: Form, Aufteilung in Zeilen, Kuerzen der Namen wie Blender
 
 #include <algorithm>
 #include <cctype>
@@ -44,8 +45,8 @@ ModellTab& mt() { return g_app->mtab; }
 
 constexpr float kPi = 3.14159265358979323846F;
 // Breite der Werkzeugleiste in Zeichenhoehen (Entwurf: 44 px bei 13 px Schrift, darin Knoepfe von 34 px) und des Streifens, wenn
-// sie aus ist (Blender zeigt dann am Rand einen kleinen Pfeil).
-constexpr float kLeisteBreite = 2.6F;
+// sie aus ist (Blender zeigt dann am Rand einen kleinen Pfeil). E2: die schmale Breite ist eine Spalte (kModellLeisteSpalte).
+constexpr float kLeisteBreite = kModellLeisteSpalte;
 constexpr float kStreifenBreite = 1.0F;
 // Seitenleiste: Vorgabe wie Blender (Sidebar etwa 18 Zeichen breit), hoechstens ein Drittel der Ansichten.
 constexpr float kSeiteBreite = 15.0F;
@@ -424,14 +425,15 @@ constexpr float kHalteZeit = 0.2F;
 constexpr float kZiehSchwelle = 3.0F;
 
 // Ein Knopf der Werkzeugleiste: quadratisch, Symbol in der Mitte, das gewaehlte Werkzeug in der Betonungsfarbe (wie Blender blau);
-// mit Namen (ENTSCHEID1, "Werkzeugnamen zeigen") so breit wie die Leiste, das Symbol links und der Name daneben. Eine Gruppe hat
-// unten rechts ein kleines Dreieck und oeffnet ihre Glieder beim Halten oder Ziehen. Die Kennung ist der Text - Tooltip und
-// Selbsttest finden ihn darueber.
-bool leistenKnopf(const Werkzeug& x, float g, float breite) {
-    const bool namen = g_app->settings.modellBlWerkzeugnamen || modellEnt3aLeisteNamen();   // ENTSCHEID3A (B8): auch breit gezogen
+// mit Namen (ENTSCHEID1, "Werkzeugnamen zeigen"; E2: die breite Form) so breit wie die Leiste, das Symbol links und der Name
+// daneben. Eine Gruppe hat unten rechts ein kleines Dreieck und oeffnet ihre Glieder beim Halten oder Ziehen. Die Kennung ist der
+// Text - Tooltip und Selbsttest finden ihn darueber.
+bool leistenKnopf(const Werkzeug& x, float g, float breite, bool namen) {
     ImGui::BeginDisabled(!x.aktiv);
     const bool geklickt = ImGui::InvisibleButton(x.text.c_str(), ImVec2{namen ? breite : g, g});
-    const bool ueber = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+    // E2: ueber der Kante (sie liegt vor den Knoepfen und bekommt die Maus) ist kein Knopf hervorgehoben und zeigt keinen Tooltip -
+    // IsItemHovered sieht das Ueberdecken nicht (gruener Lauf: der Tooltip "Knife" stand zusammen mit dem der Kante)
+    const bool ueber = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !g_bl.leisteKanteUeber;
     const bool gehalten = ImGui::IsItemActive();
     ImGui::EndDisabled();
     const ImVec2 a = ImGui::GetItemRectMin();
@@ -456,11 +458,23 @@ bool leistenKnopf(const Werkzeug& x, float g, float breite) {
     const float ig = std::floor(g * 0.6F);
     uiIcon(dl, x.icon, ImVec2{std::floor(a.x + (g - ig) * 0.5F), std::floor(a.y + (g - ig) * 0.5F)}, ig, farbe);
     if (namen) {
-        const ImVec2 tg = ImGui::CalcTextSize(x.text.c_str());
+        // E2: passt der Name nicht, kuerzt ihn Blenders Regel (interface_widgets.cc ui_text_clip_middle: "..." in der Mitte, am Ende,
+        // wenn wenig Platz bleibt); der ganze Name steht im Tooltip. Blenders Masse in Punkten (eine Spalte = 40 Punkte):
+        // UI_TEXT_CLIP_MARGIN = 0,25 widget_unit am rechten Rand, minwidth = 2 UI_ICON_SIZE (16 Punkte, DNA_theme_types.h 23).
+        const float punkt = fs * kLeisteBreite / modell::leiste::kSpalte;
+        const float sf = std::max(g_app->dpiScale * g_app->uiScale, 0.01F);
+        const float wu = static_cast<float>(modell::leiste::widgetEinheit(sf)) / sf;
+        const float rand = std::floor(0.25F * wu * punkt + 0.5F);
+        const ImVec2 t0{a.x + g + std::floor(fs * 0.1F), a.y};
+        const std::string gezeigt = modell::leiste::kuerzen(x.text, b.x - t0.x - rand, 2.0F * 16.0F * punkt,
+                                                            [](std::string_view s) { return ImGui::CalcTextSize(s.data(), s.data() + s.size()).x; });
+        const ImVec2 tg = ImGui::CalcTextSize(gezeigt.c_str());
+        const ImVec2 tp{t0.x, std::floor(a.y + (g - tg.y) * 0.5F)};
         dl->PushClipRect(a, b, true);
-        dl->AddText(ImVec2{a.x + g + std::floor(fs * 0.1F), std::floor(a.y + (g - tg.y) * 0.5F)}, schrift, x.text.c_str());
+        dl->AddText(tp, schrift, gezeigt.c_str());
         dl->PopClipRect();
         g_bl.namenGezeigt = true;
+        g_bl.leistenTexte.push_back(ModellBlender::LeistenText{x.text, gezeigt, ImRect{tp, ImVec2{tp.x + tg.x, tp.y + tg.y}}, ImRect{a, b}});
     }
     if (!x.glieder.empty()) {
         // das kleine Dreieck unten rechts (Blender zeichnet es an Knoepfen mit Haltefunktion)
@@ -496,6 +510,8 @@ bool leistenKnopf(const Werkzeug& x, float g, float breite) {
     g_bl.knoepfe.emplace_back(x.text, ImRect{a, b});
     if (ueber && !gehalten) {
         tooltip(x.text, x.taste, x.glieder.empty() ? x.hinweis : x.hinweis + (x.hinweis.empty() ? "" : "\n") + tr(Str::BeGruppeHint));
+        g_bl.leisteTooltip = x.text;   // E2: der ganze Name, auch wenn er im Knopf gekuerzt steht
+        g_bl.leisteTooltipBild = ImGui::GetFrameCount();
     }
     return geklickt && x.aktiv;
 }
@@ -547,16 +563,15 @@ void gruppenMenue() {
 }
 
 // Das Menue der Werkzeugleiste und der Ansicht (Rechtsklick): Werkzeugleiste T, Seitenleiste N (wie Blenders Menue View) und
-// "Werkzeugnamen zeigen" (ENTSCHEID1).
+// "Werkzeugnamen zeigen" (ENTSCHEID1; E2: der Haken steht, wenn die Leiste die breite Form mit Namen hat - auch breit gezogen;
+// ausschalten bringt die schmale Leiste zurueck).
 void leistenMenue() {
     if (ImGui::MenuItem(tr(Str::BzWerkzeugleiste), "T", g_bl.werkzeugleiste)) { g_bl.werkzeugleiste = !g_bl.werkzeugleiste; }
     ImGui::SetItemTooltip("%s", tr(Str::BzWerkzeugleisteHint));
     if (ImGui::MenuItem(tr(Str::BzSeitenleiste), "N", g_bl.seitenleiste)) { g_bl.seitenleiste = !g_bl.seitenleiste; }
     ImGui::SetItemTooltip("%s", tr(Str::BzSeitenleisteHint));
-    if (ImGui::MenuItem(tr(Str::BeWerkzeugnamen), nullptr, g_app->settings.modellBlWerkzeugnamen)) {
-        g_app->settings.modellBlWerkzeugnamen = !g_app->settings.modellBlWerkzeugnamen;
-    }
-    ImGui::SetItemTooltip("%s", tr(Str::BeWerkzeugnamenHint));
+    if (ImGui::MenuItem(tr(Str::BeWerkzeugnamen), nullptr, modellBlLeistenForm().namen)) { modellBlLeisteNamenSchalten(); }
+    ImGui::SetItemTooltip("%s", tr(Str::E2NamenHint));
 }
 
 // Text um 90 Grad gedreht (von oben nach unten zu lesen, wie die Reiter der Seitenleiste von Blender).
@@ -1177,18 +1192,35 @@ void seiteAnsicht() {
 
 ModellBlender& modellBl() { return g_bl; }
 
+ModellLeistenForm modellBlLeistenForm() {
+    ModellLeistenForm f;
+    const float fs = std::max(ImGui::GetFontSize(), 1.0F);
+    const Settings& s = g_app->settings;
+    // ENTSCHEID3A (B8): die an der Kante gezogene Breite (Einstellung in Punkten unserer Oberflaeche; 0 = die schmale Vorgabe)
+    const float gezogen = s.modellBlLeisteBreite > 0.0F ? s.modellBlLeisteBreite * std::max(g_app->dpiScale * g_app->uiScale, 0.01F) / fs : kLeisteBreite;
+    if (s.modellBlWerkzeugnamen) {
+        // ENTSCHEID1 "Werkzeugnamen zeigen": so breit, dass neben dem Symbol der laengste Name des Bereichs ganz steht - E2: mindestens
+        // der Rastpunkt der Form mit Namen (2,7 Spalten, ueber Blenders 120 Punkten)
+        float laengster = 0.0F;
+        for (const Werkzeug& w : werkzeuge()) { laengster = std::max(laengster, ImGui::CalcTextSize(w.text.c_str()).x); }
+        f.zeichen = std::max(std::max(std::max(kLeisteBreite, gezogen), kLeisteBreite + laengster / fs + 0.8F), kLeisteBreite * 2.7F);
+        f.spalten = 1;
+        f.namen = true;
+    } else {
+        // E2: die Form nach Blenders Schwellen (space_toolsystem_common.py _layout_generator_detect_from_region)
+        f.zeichen = gezogen;
+        const modell::leiste::Form x = modell::leiste::formAus(modell::leiste::punkteAusSpalten(gezogen / kLeisteBreite));
+        f.spalten = x.spalten;
+        f.namen = x.namen;
+    }
+    f.punkte = modell::leiste::punkteAusSpalten(f.zeichen / kLeisteBreite);
+    return f;
+}
+
 float modellLinksSpalte() {
     if (!modellBlender()) { return kModellSpalte; }
     if (!g_bl.werkzeugleiste) { return kStreifenBreite; }
-    // ENTSCHEID3A (B8): an ihrer Kante breiter gezogen wie in Blender (ueber 120 Punkte zeigt sie die Namen, leistenKnopf)
-    const float gezogen = std::max(kLeisteBreite, modellEnt3aLeisteBreite());
-    if (!g_app->settings.modellBlWerkzeugnamen) { return gezogen; }
-    // ENTSCHEID1 "Werkzeugnamen zeigen": so breit, dass neben dem Symbol der laengste Name des Bereichs ganz steht (Blender zeigt die
-    // Namen, wenn die Leiste breiter als 120 Punkte ist - space_toolsystem_common.py _layout_generator_detect_from_region)
-    const float fs = std::max(ImGui::GetFontSize(), 1.0F);
-    float laengster = 0.0F;
-    for (const Werkzeug& w : werkzeuge()) { laengster = std::max(laengster, ImGui::CalcTextSize(w.text.c_str()).x); }
-    return std::max(gezogen, kLeisteBreite + laengster / fs + 0.8F);
+    return modellBlLeistenForm().zeichen;   // E2: die Breite der Form (schmal: eine Spalte wie im Entwurf)
 }
 
 const char* modellLinksTitel() { return modellBlender() ? tr(Str::BzWerkzeugleiste) : modellExplorerTitel(); }
@@ -1228,22 +1260,26 @@ void drawModellWerkzeugleiste(float hoehe) {
         g_bl.knoepfe.clear();
         g_bl.gruppen.clear();
         g_bl.dreiecke.clear();
+        g_bl.leistenTexte.clear();
         g_bl.namenGezeigt = false;
         g_bl.bild = ImGui::GetFrameCount();
     }
     g_bl.trennstrich = -1;
+    modellBlLeisteZugBild();   // E2: ein laufendes Ziehen der Kante (auch, wenn es die Leiste gerade versteckt)
     if (!g_bl.werkzeugleiste) {
-        // aus: ein Streifen mit dem Pfeil, der sie wieder zeigt (wie Blender am Rand der Ansicht)
+        // aus: ein Streifen mit dem Pfeil, der sie wieder zeigt (wie Blender am Rand der Ansicht). E2: wie Blenders Aktionszone - ein
+        // Klick zeigt sie beim Loslassen, Ziehen nach rechts zieht sie heraus (region_scale_invoke mit der versteckten Leiste)
         const ImVec2 o = ImGui::GetCursorScreenPos();
         const float b = std::max(ImGui::GetContentRegionAvail().x, 4.0F);
-        if (ImGui::InvisibleButton("##blleisteauf", ImVec2{b, std::floor(fs * 1.6F)})) { g_bl.werkzeugleiste = true; }
+        ImGui::InvisibleButton("##blleisteauf", ImVec2{b, std::floor(fs * 1.6F)});
+        if (ImGui::IsItemActivated()) { modellBlLeisteZugBeginnen(true); }
         const bool ueber = ImGui::IsItemHovered();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         if (ueber) { dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0F); }
         const ImVec2 m{o.x + b * 0.5F, o.y + fs * 0.8F};
         const float s = fs * 0.28F;
         dl->AddTriangleFilled(ImVec2{m.x - s * 0.6F, m.y - s}, ImVec2{m.x + s * 0.7F, m.y}, ImVec2{m.x - s * 0.6F, m.y + s}, ImGui::GetColorU32(ImGuiCol_Text));
-        if (ueber) { ImGui::SetTooltip("%s", tr(Str::BzLeisteAufHint)); }
+        if (ueber && !g_bl.leisteZieht) { modellBlLeisteTooltip(tr(Str::E2StreifenHint)); }
         g_bl.leiste = ImRect{o, ImVec2{o.x + b, o.y + hoehe}};
         return;
     }
@@ -1251,33 +1287,61 @@ void drawModellWerkzeugleiste(float hoehe) {
     ImGui::BeginChild("mtwerkzeugleiste", ImVec2{-1.0F, hoehe}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
     g_bl.leiste = ImRect{ImGui::GetWindowPos(), ImVec2{ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y}};
-    modellEnt3aLeisteKante(kLeisteBreite);   // ENTSCHEID3A (B8): die Kante zum Breiterziehen, vor den Knoepfen (sie bekommt die Maus)
+    modellBlLeisteKante();   // E2 (vorher ENTSCHEID3A B8): die Kante zum Ziehen, vor den Knoepfen (sie bekommt die Maus)
+    const ModellLeistenForm form = modellBlLeistenForm();
+    g_bl.leisteSpalten = form.spalten;
+    g_bl.leistePunkte = form.punkte;
     const float breite = std::floor(std::max(ImGui::GetContentRegionAvail().x, fs));
     const float luecke = std::floor(fs * 0.15F);
     const std::vector<Werkzeug> w = werkzeuge();
-    // so gross wie die Spalte breit ist; reicht die Hoehe nicht fuer alle Knoepfe (kleines Fenster), kleiner und mittig. Mit Namen
-    // bleibt das Symbol so gross wie in der schmalen Leiste, der Knopf reicht ueber die ganze Breite.
-    const bool namen = g_app->settings.modellBlWerkzeugnamen || modellEnt3aLeisteNamen();   // ENTSCHEID3A (B8): auch breit gezogen
-    const float quadrat = std::min(breite, std::floor(fs * kLeisteBreite));
-    const float n = static_cast<float>(w.size());
-    const float passt = (ImGui::GetContentRegionAvail().y - luecke * 2.0F - luecke * n) / std::max(n, 1.0F);
+    // E2: die Aufteilung wie Blender (space_toolsystem_common.py): die vier Werkzeuge jedes Bereichs, ein Trenner, die des Bereichs
+    std::vector<bool> trenner;
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        if (i == 4) { trenner.push_back(true); }
+        trenner.push_back(false);
+    }
+    const std::vector<modell::leiste::Gruppe> gruppen = modell::leiste::aufteilen(trenner, form.spalten);
+    float zeilen = 0.0F;
+    for (const modell::leiste::Gruppe& gr : gruppen) {
+        for (const modell::leiste::Zeile& z : gr) { zeilen += z.empty() ? 0.0F : 1.0F; }
+    }
+    // so gross wie die Spalte breit ist; reicht die Hoehe nicht fuer alle Zeilen (kleines Fenster), kleiner und mittig. Mit Namen
+    // bleibt das Symbol so gross wie in der schmalen Leiste, der Knopf reicht ueber die ganze Breite. Zwei Spalten: zwei Knoepfe
+    // nebeneinander mit derselben Luecke wie untereinander (Blender: row.scale_x = scale_y * 1.1, die Knoepfe fuellen die Zeile).
+    const bool namen = form.namen;
+    const float zelle = form.spalten > 1 ? std::floor((breite - luecke) * 0.5F) : breite;
+    const float quadrat = std::min(zelle, std::floor(fs * kLeisteBreite));
+    const float passt = (ImGui::GetContentRegionAvail().y - luecke * 2.0F - luecke * zeilen) / std::max(zeilen, 1.0F);
     const float g = std::floor(std::clamp(passt, std::min(fs * 1.3F, quadrat), quadrat));
-    const float rand = namen ? 0.0F : std::floor((breite - g) * 0.5F);
-    const float strich = namen ? breite : g;
+    const float reihe = form.spalten > 1 ? g * 2.0F + luecke : g;
+    const float rand = namen ? 0.0F : std::floor((breite - reihe) * 0.5F);
+    const float strich = namen ? breite : reihe;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{0.0F, luecke});
     if (rand > 0.0F) { ImGui::Indent(rand); }
-    for (std::size_t i = 0; i < w.size(); ++i) {
-        if (i == 4) {
+    int vorher = 0;
+    for (std::size_t k = 0; k < gruppen.size(); ++k) {
+        if (k > 0) {
             // Trennstrich zwischen den vier Werkzeugen jedes Bereichs und denen des Bereichs (Entwurf: <hr>)
             const ImVec2 o = ImGui::GetCursorScreenPos();
             ImGui::Dummy(ImVec2{strich, luecke * 2.0F});
             ImGui::GetWindowDrawList()->AddLine(ImVec2{o.x + strich * 0.15F, o.y + luecke}, ImVec2{o.x + strich * 0.85F, o.y + luecke}, ImGui::GetColorU32(ImGuiCol_Separator));
-            g_bl.trennstrich = 4;
+            g_bl.trennstrich = vorher;
         }
-        if (leistenKnopf(w[i], g, breite)) { ausloesen(w[i]); }
-        if (ui::popupKontext()) {
-            leistenMenue();
-            ImGui::EndPopup();
+        for (const modell::leiste::Zeile& z : gruppen[k]) {
+            for (std::size_t c = 0; c < z.size(); ++c) {
+                if (c > 0) { ImGui::SameLine(0.0F, luecke); }
+                if (z[c] < 0) {
+                    ImGui::Dummy(ImVec2{g, g});   // der leere Platz, mit dem Blender eine angefangene Zeile auffuellt
+                    continue;
+                }
+                const Werkzeug& x = w[static_cast<std::size_t>(z[c])];
+                ++vorher;
+                if (leistenKnopf(x, g, breite, namen)) { ausloesen(x); }
+                if (ui::popupKontext()) {
+                    leistenMenue();
+                    ImGui::EndPopup();
+                }
+            }
         }
     }
     if (rand > 0.0F) { ImGui::Unindent(rand); }
@@ -1583,7 +1647,7 @@ bool modellBlAktionenSuche(const std::string& such) {
     const Z liste[5] = {
         {Str::BzWerkzeugleiste, Str::BzWerkzeugleisteHint, "T", true, [] { g_bl.werkzeugleiste = !g_bl.werkzeugleiste; }},
         {Str::BzSeitenleiste, Str::BzSeitenleisteHint, "N", true, [] { g_bl.seitenleiste = !g_bl.seitenleiste; }},
-        {Str::BeWerkzeugnamen, Str::BeWerkzeugnamenHint, "", true, [] { g_app->settings.modellBlWerkzeugnamen = !g_app->settings.modellBlWerkzeugnamen; }},
+        {Str::BeWerkzeugnamen, Str::E2NamenHint, "", true, [] { modellBlLeisteNamenSchalten(); }},   // E2: breite Form <-> schmale
         {Str::BzMessenMax, Str::BzMessenHint, "", false, [] {
              mt().bereich = ModellBereich::Ansehen;
              g_bl.werkzeug = 1;

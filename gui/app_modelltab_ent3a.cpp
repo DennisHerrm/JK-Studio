@@ -4,9 +4,8 @@
 //   B7   wie 3ds Max (Scene Explorer) laesst sich eine eingefrorene Zeile in der Liste waehlen - etwa um die Auswahl aufzutauen
 //        (Autodesk-Hilfe "Scene Explorer Right-Click Menus": "Unfreeze Scene Explorer Selection ... as it's not possible to select
 //        frozen objects in the viewports"). In der Ansicht geht der Klick weiter hindurch (ENTSCHEID1).
-//   B8   wie Blender zeigt die Werkzeugleiste die Werkzeugnamen, wenn sie breiter als 120 Punkte ist (Blender 5.0
-//        space_toolsystem_common.py _layout_generator_detect_from_region: region.width * view2d_scale / ui_scale > 120) - die
-//        Kante der Leiste laesst sich ziehen; die Breite bleibt in den Einstellungen (modelBlenderToolbarWidth)
+//   B8   die Werkzeugleiste breiter ziehen wie Blender - seit E2 (17.11.) in gui/app_modelltab_leiste.cpp mit allen drei Formen
+//        und dem Einrasten von Blender 5.0
 //   B11  Auge fuer Edit Poly (je Flaeche: die Flaeche, wie sie geladen wurde) und Skin (die Figur in der Bindepose, die Knochen
 //        behalten ihre Pose wie in 3ds Max) - nur die Anzeige: kein Rueckgaengig-Schritt, Modell und Speichern bleiben
 //   B12  der Modifier-Stapel in einer Begleitdatei neben der .glm (bhed/modell/stapelbegleit.h)
@@ -65,18 +64,6 @@ std::string grundText(modell::BegleitFehler f) {
     }
     return tr(Str::EaBegleitGrundKaputt);
 }
-
-// Punkte wie Blender (region.width / ui_scale): Bildpunkte geteilt durch Bildschirm- und Oberflaechengroesse
-float skala() { return std::max(g_app->dpiScale * g_app->uiScale, 0.01F); }
-
-// Blender: ueber 120 Punkte zeigt die Werkzeugleiste die Namen
-constexpr float kNamenAb = 120.0F;
-
-// B8: das Ziehen der Kante - Breite und Maus beim Anfassen (so springt die Leiste beim Anfassen nicht), nach einem Doppelklick
-// zaehlt das Halten der zweiten Taste nicht als Ziehen
-float g_kanteStartBreite = 0.0F;
-float g_kanteStartMaus = 0.0F;
-bool g_kanteDoppel = false;
 
 }  // namespace
 
@@ -251,54 +238,6 @@ void modellEnt3aAuftauenPunkt() {
     ImGui::SetItemTooltip("%s", tr(Str::EaAuswahlAuftauenHint));
 }
 
-// --- B8: Werkzeugleiste breiter ziehen ------------------------------------------------------------------------------------------
-
-float modellEnt3aLeisteBreite() {
-    const float pt = g_app->settings.modellBlLeisteBreite;
-    if (pt <= 0.0F) { return 0.0F; }
-    return pt * skala() / std::max(ImGui::GetFontSize(), 1.0F);
-}
-
-bool modellEnt3aLeisteNamen() { return g_app->settings.modellBlLeisteBreite > kNamenAb; }
-
-void modellEnt3aLeisteKante(float schmal) {
-    // im Fenster der Leiste VOR den Knoepfen: wo sie sich ueberdecken, gehoert die Maus der Kante (ImGui gibt das Schweben dem
-    // ersten Element, das es beansprucht)
-    const float fs = ImGui::GetFontSize();
-    const ImVec2 pos = ImGui::GetWindowPos();
-    const ImVec2 gr = ImGui::GetWindowSize();
-    const float b = std::max(std::floor(fs * 0.35F), 3.0F);
-    const ImVec2 vorher = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos(ImVec2{pos.x + gr.x - b, pos.y});
-    ImGui::InvisibleButton("##ent3aleistekante", ImVec2{b, std::max(gr.y, 1.0F)});
-    const bool ueber = ImGui::IsItemHovered();
-    const bool zieht = ImGui::IsItemActive();
-    g_e.leisteKante = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
-    g_e.leisteZieht = zieht;
-    if (ueber || zieht) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-        const float x = std::floor(pos.x + gr.x - 1.0F);
-        ImGui::GetWindowDrawList()->AddLine(ImVec2{x, pos.y}, ImVec2{x, pos.y + gr.y}, ImGui::GetColorU32(zieht ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered), 2.0F);
-    }
-    if (ueber && !zieht) { ImGui::SetItemTooltip("%s", tr(Str::EaLeisteKanteHint)); }
-    const float maus = ImGui::GetIO().MousePos.x;
-    if (ImGui::IsItemActivated()) {
-        // die eingestellte Breite der Spalte (nicht die des Kindfensters, das um den Zellrand schmaler ist)
-        g_kanteStartBreite = std::max(modellEnt3aLeisteBreite(), schmal) * fs;
-        g_kanteStartMaus = maus;
-    }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { g_kanteDoppel = false; }
-    if (ueber && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        g_app->settings.modellBlLeisteBreite = 0.0F;   // zurueck zur schmalen Leiste
-        g_kanteDoppel = true;
-    } else if (zieht && !g_kanteDoppel && std::fabs(maus - g_kanteStartMaus) >= 1.0F) {
-        // die neue Breite: die beim Anfassen plus der Weg der Maus, nicht schmaler als die Vorgabe, hoechstens ein Drittel des Fensters
-        const float neu = std::clamp(g_kanteStartBreite + maus - g_kanteStartMaus, schmal * fs, std::max(ImGui::GetIO().DisplaySize.x / 3.0F, schmal * fs));
-        g_app->settings.modellBlLeisteBreite = neu <= schmal * fs + 0.5F ? 0.0F : neu / skala();
-    }
-    ImGui::SetCursorScreenPos(vorher);
-}
-
 // --- C4 (KLEIN2: jedes Menue): Esc schliesst die Menues des Model-Tabs ------------------------------------------------------------
 
 void modellMenueEscBildAnfang() {
@@ -339,7 +278,6 @@ void modellEnt3aTauschen(ModellFachZeiger& f) {
     std::swap(g_e.meldungNachLaden, x.meldungNachLaden);
     std::swap(g_e.drehModus, x.drehModus);
     ++g_e.ansichtStand;   // die Ansicht posiert und zeichnet neu
-    g_e.leisteZieht = false;
 }
 
 }  // namespace bhed::gui

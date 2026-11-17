@@ -5,9 +5,9 @@
 //               B7   wie 3ds Max (Scene Explorer): ein Klick auf die eingefrorene Zeile waehlt sie, sie bleibt eingefroren; der Tooltip
 //                    sagt es; der Rechtsklick der Zeile hat "Auswahl auftauen" (3ds Max: Unfreeze Scene Explorer Selection) und
 //                    taut auf. Wie Blender (Outliner, Pfeil "waehlbar" aus) bleibt die Zeile nicht waehlbar
-//               B8   wie Blender: die Kante der Werkzeugleiste zieht sie breiter; bis 120 Punkte nur Symbole, darueber mit
-//                    Werkzeugnamen; die Breite steht in den Einstellungen; Doppelklick auf die Kante: wieder schmal. Wie 3ds Max
-//                    bleibt die linke Spalte, wie sie ist
+//               B8   wie Blender: die Kante der Werkzeugleiste zieht sie breiter; schmaler als die Form mit Namen nur Symbole
+//                    (seit E2 eingerastet auf zwei Spalten; ausfuehrlich BHED_MODELL_NUR=e2), breit mit Werkzeugnamen; die Breite
+//                    steht in den Einstellungen; Doppelklick auf die Kante: wieder schmal. Wie 3ds Max bleibt die linke Spalte
 //               B9   wie Blender zeigt die Seitenleiste fuer einen Knochen lokale Werte: in der Grundpose Ort 0, Quaternion
 //                    (1, 0, 0, 0), Massstab 1; in einer Pose die Quaternion der Basis (traeger^-1 * welt); Drehmodus waehlbar
 //                    (XYZ Euler: drei Felder, Werte wie bhed/modell/drehmodus.h, gegen Blender belegt im ctest modell_ent3a);
@@ -158,7 +158,7 @@ Schritt kanteZiehen(const std::string& was, float punkte) {
     return {"ENT3A B8: Kante der Werkzeugleiste ziehen - " + was, [=](int b) {
                 ImGuiIO& io = ImGui::GetIO();
                 if (b == 0) {
-                    const ImRect k = e3().leisteKante;
+                    const ImRect k = modellBl().leisteKante;
                     const ImRect l = ap4::fenster("mtwerkzeugleiste");
                     if (k.GetWidth() <= 0.0F || l.GetWidth() <= 0.0F) { meldeFehler("ENT3A B8: keine Kante an der Werkzeugleiste"); }
                     *von = k.GetWidth() > 0.0F ? k.GetCenter() : ImVec2{l.Max.x - 1.0F, l.GetCenter().y};
@@ -191,16 +191,19 @@ void b8Schritte(std::vector<Schritt>& s) {
     auto schmal = std::make_shared<float>(0.0F);
     add(pruefe("ENT3A B8 wie Blender: schmale Leiste ohne Namen, an ihrer rechten Kante eine Zieh-Kante", [schmal] {
         *schmal = leistePunkte();
-        melde("B8: schmal " + std::to_string(static_cast<int>(*schmal)) + " Punkte, Kante " + std::to_string(static_cast<int>(e3().leisteKante.GetWidth())));
-        return !modellBl().namenGezeigt && *schmal > 10.0F && *schmal < 80.0F && e3().leisteKante.GetWidth() > 0.0F &&
-               std::fabs(e3().leisteKante.Max.x - ap4::fenster("mtwerkzeugleiste").Max.x) < 2.0F;
+        melde("B8: schmal " + std::to_string(static_cast<int>(*schmal)) + " Punkte, Kante " + std::to_string(static_cast<int>(modellBl().leisteKante.GetWidth())));
+        return !modellBl().namenGezeigt && *schmal > 10.0F && *schmal < 80.0F && modellBl().leisteKante.GetWidth() > 0.0F &&
+               std::fabs(modellBl().leisteKante.Max.x - ap4::fenster("mtwerkzeugleiste").Max.x) < 2.0F;
     }));
-    add(kanteZiehen("auf 100 Punkte", 100.0F));
+    // E2 (17.11.): die Leiste rastet wie Blender ein (area_utils.cc ED_region_generic_tools_region_snap_size) - auf 70 Punkte gezogen
+    // landet sie bei zwei Spalten (2 x 2,6 Zeichenhoehen; vorher blieb sie bei 100 Punkten frei stehen, ohne Namen)
+    add(kanteZiehen("auf 70 Punkte", 70.0F));
     add(pause(0.5));
-    add(pruefe("ENT3A B8 wie Blender: auf 100 Punkte gezogen - breiter, noch ohne Namen (Blender zeigt sie erst ueber 120)", [schmal] {
+    add(pruefe("ENT3A B8 wie Blender: auf 70 Punkte gezogen - breiter, noch ohne Namen; rastet auf zwei Spalten ein (E2)", [schmal] {
         const float p = leistePunkte();
-        melde("B8: 100 -> " + std::to_string(p) + " Punkte, Einstellung " + std::to_string(g_app->settings.modellBlLeisteBreite));
-        return p > *schmal + 40.0F && std::fabs(p - 100.0F) < 6.0F && !modellBl().namenGezeigt;
+        const float zwei = 2.0F * 2.6F * ImGui::GetFontSize() / std::max(g_app->dpiScale * g_app->uiScale, 0.01F);
+        melde("B8: 70 -> " + std::to_string(p) + " Punkte (zwei Spalten " + std::to_string(zwei) + "), Einstellung " + std::to_string(g_app->settings.modellBlLeisteBreite));
+        return p > *schmal + 20.0F && std::fabs(p - zwei) < 1.5F && !modellBl().namenGezeigt;
     }));
     add(kanteZiehen("auf 160 Punkte", 160.0F));
     add(pause(0.5));
@@ -215,7 +218,7 @@ void b8Schritte(std::vector<Schritt>& s) {
     add(Schritt{"ENT3A B8: Doppelklick auf die Kante", [](int b) {
                     ImGuiIO& io = ImGui::GetIO();
                     if (b == 0) {
-                        setzeMaus(e3().leisteKante.GetCenter());
+                        setzeMaus(modellBl().leisteKante.GetCenter());
                         return false;
                     }
                     if (b == 2 || b == 4) { io.AddMouseButtonEvent(0, true); return false; }
@@ -895,17 +898,19 @@ void fotoSchritte(std::vector<Schritt>& s, bool handbuch) {
     add(foto(p + "explorer"));
     add(mbefoto::popupsZu());
     add(tu("ENT3A Foto: auftauen", [] { modellAllesAuftauen(); }));
-    // B8: wie Blender, breite Leiste mit Namen
-    add(tu("ENT3A Foto: wie Blender, Werkzeugleiste 160 Punkte breit", [] {
-        modellWaehlen(1, ModellBereich::Modellieren);
-        modellBl().werkzeugleiste = true;
-        g_app->settings.modellBlWerkzeugnamen = false;
-        g_app->settings.modellBlLeisteBreite = 160.0F;
-        setzeMaus(e3().leisteKante.GetCenter());
-    }));
-    add(pause(1.0));
-    add(foto(p + "leiste"));
-    add(tu("ENT3A Foto: Leiste schmal", [] { g_app->settings.modellBlLeisteBreite = 0.0F; }));
+    // B8: wie Blender, breite Leiste mit Namen (das Handbuch zeigt seit E2 die drei Formen: h_e2_*, BHED_MODELL_NUR=e2hb)
+    if (!handbuch) {
+        add(tu("ENT3A Foto: wie Blender, Werkzeugleiste 160 Punkte breit", [] {
+            modellWaehlen(1, ModellBereich::Modellieren);
+            modellBl().werkzeugleiste = true;
+            g_app->settings.modellBlWerkzeugnamen = false;
+            g_app->settings.modellBlLeisteBreite = 160.0F;
+            setzeMaus(modellBl().leisteKante.GetCenter());
+        }));
+        add(pause(1.0));
+        add(foto(p + "leiste"));
+        add(tu("ENT3A Foto: Leiste schmal", [] { g_app->settings.modellBlLeisteBreite = 0.0F; }));
+    }
     // B9: wie Blender, Seitenleiste mit dem Becken
     add(tu("ENT3A Foto: wie Blender, Animation, Griff Becken, Seitenleiste", [] {
         modellWaehlen(1, ModellBereich::Animation);

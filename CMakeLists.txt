@@ -2451,6 +2451,19 @@ if(BEHAVED_TESTS)
   add_test(NAME modell_cwskelett COMMAND modellcwskelettest ${CMAKE_CURRENT_SOURCE_DIR}/data/fixtures/model.glm)
 endif()
 
+# E2 (17.11.): die Werkzeugleiste im Bedienmodus wie Blender 5.0 - Form nach der Breite (eine Spalte, zwei Spalten, mit Namen),
+# Einrasten beim Ziehen, Aufteilung in Zeilen mit Trennern, Kuerzen der Namen (bhed/modell/werkzeugleiste.h); ctest
+# modell_werkzeugleiste ohne Fenster; Oberflaeche gui/app_modelltab_leiste.cpp (Kante, Ziehen) und gui/app_modelltab_blender.cpp
+target_sources(bhed_core PRIVATE src/modell/werkzeugleiste.cpp)
+if(TARGET behaved)
+  target_sources(behaved PRIVATE gui/app_modelltab_leiste.cpp)
+endif()
+if(BEHAVED_TESTS)
+  add_executable(modellwerkzeugleistetest tests/modell_werkzeugleiste.cpp)
+  target_link_libraries(modellwerkzeugleistetest PRIVATE bhed_core)
+  add_test(NAME modell_werkzeugleiste COMMAND modellwerkzeugleistetest)
+endif()
+
 # REL-TEMPO (15.11.): ctest -j im Runner startet die langen Tests zuerst. COST = Sekunden des Runners beim Release
 # rc612 (Lauf 43587844560, seriell, ohne GPU) - ohne sie kaemen die vier langen q3map2-Tests in der Reihenfolge der
 # Liste als letzte, und der Lauf dauerte am Ende so lange wie sie allein. Nur die Reihenfolge, kein Test faellt weg.

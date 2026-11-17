@@ -6486,7 +6486,6 @@ enum class Str {
     BeExtrudeNormalenHint,
     BeExtrudeEinzelnHint,
     BeWerkzeugnamen,
-    BeWerkzeugnamenHint,
     BeFeldHint,
     BeFeldNurPose,
     BeFeldGesperrt,
@@ -6681,7 +6680,6 @@ enum class Str {
     EaAuswahlAuftauenHint,
     EaMeldAufgetaut,
     EaMeldNichtsGefroren,
-    EaLeisteKanteHint,
     EaDrehModus,
     EaDrehModusHint,
     EaModusQuat,
@@ -7128,6 +7126,9 @@ enum class Str {
     CwSequenzBelegt,
     CwSequenzAngelegt,
     CwSkelettTipp,
+    E2KanteHint,
+    E2StreifenHint,
+    E2NamenHint,
     Count,
 };
 

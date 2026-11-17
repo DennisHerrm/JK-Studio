@@ -46,11 +46,7 @@ ZEILEN = [
      "各面を個別に押し出します (3ds Max の By Polygon と同じ)。", "Extruye cada cara por separado (como la extrusión By Polygon de 3ds Max).",
      "Vysune každou plochu zvlášť (jako vysunutí By Polygon ve 3ds Max)."),
     ("BeWerkzeugnamen", "Show Tool Names", "Werkzeugnamen zeigen", "显示工具名称", "ツール名を表示", "Mostrar nombres de herramientas", "Zobrazit názvy nástrojů"),
-    ("BeWerkzeugnamenHint", "A wider toolbar with the name next to each tool. The program remembers the choice.",
-     "Eine breitere Werkzeugleiste mit dem Namen neben jedem Werkzeug. Das Programm merkt sich die Wahl.",
-     "更宽的工具栏, 每个工具旁显示名称。程序会记住此选择。", "各ツールの横に名前を表示する幅の広いツールバー。選択は記憶されます。",
-     "Una barra de herramientas más ancha con el nombre junto a cada herramienta. El programa recuerda la elección.",
-     "Širší panel nástrojů s názvem vedle každého nástroje. Program si volbu zapamatuje."),
+    # (BeWerkzeugnamenHint: seit E2 E2NamenHint in tools/i18n_e2.py)
     # --- Seitenleiste (N) eingebbar ---
     ("BeFeldHint", "Drag left or right to change, click to type a value (Enter takes it, Esc cancels). Ctrl+Z undoes the input.",
      "Nach links oder rechts ziehen ändert den Wert, ein Klick tippt ihn ein (Enter übernimmt, Esc bricht ab). Strg+Z nimmt die Eingabe zurück.",
