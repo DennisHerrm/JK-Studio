@@ -1,6 +1,9 @@
 // modell/werkzeugleiste.h - die Werkzeugleiste im Bedienmodus wie Blender: Form nach der Breite, Einrasten beim Ziehen, Aufteilung
 // in Zeilen und das Kuerzen der Namen (E2, nach rc613). Nur Rechnung, ohne Oberflaeche (gui/app_modelltab_leiste.cpp zeichnet).
 //
+// Herkunft: portiert aus Blender 5.0 (Tag v5.0.0 = a37564c4d; Dateien und Zeilen im Kopf von werkzeugleiste.h),
+//   GPL-2.0-or-later. Copyright (C) Blender Authors.
+//
 // Vorbild Blender 5.0 (Tag v5.0.0 = a37564c4df7a9b604809e5192918400e46a0205f; v5.0.1 = a3db93c5b259 hat dieselben Stellen):
 //   scripts/startup/bl_ui/space_toolsystem_common.py   _layout_generator_single_column, _multi_columns, _detect_from_region
 //   source/blender/editors/screen/area_utils.cc 40-69 ED_region_generic_tools_region_snap_size (space_view3d.cc 1670 setzt sie

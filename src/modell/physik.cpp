@@ -1,4 +1,7 @@
 // modell/physik.cpp - Modell-Block Stufe 6: Auto-Physik (Rechnung und Quellen in bhed/modell/physik.h)
+//
+// Herkunft: eigener Code (Prinzip wie AutoPhysics von Cascadeur, nur die Idee); Formeln aus D. A. Winter, "Biomechanics and
+//   Motor Control of Human Movement", 4. Aufl. 2009, Tabelle 4.1 (Daten von Dempster 1955), weitere Quellen in physik.h.
 #include "bhed/modell/physik.h"
 
 #include <algorithm>

@@ -1,5 +1,8 @@
 // modell/retarget.h - Modell-Block Stufe 5: Animationsuebertragung (Retargeting) zwischen Skeletten und Rig-Vorlagen
 //
+// Herkunft: eigener Code; die Vorbilder (Unreal IK Retargeter, MotionBuilder/HumanIK) nur nach ihrer Doku, die Rig-Vorlagen
+//   erzeugt tools/modell/rig_vorlagen_gen.py.
+//
 // Vorbilder nur nach ihrer Doku (kein Code): Unreal IK Retargeter (Retarget-Pose, Ketten, Op-Stapel Becken -> FK -> IK ->
 // Wurzel), MotionBuilder/HumanIK (Charakterisieren in der T-Pose, Reach, Plotten). Die Rechnung ist eigene:
 //

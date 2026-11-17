@@ -108,6 +108,12 @@ The complete list with versions, licences and which program contains what is in
 
 - `imgui/` – [Dear ImGui](https://github.com/ocornut/imgui) (MIT), as a submodule.
 - `third_party/minimp3.h` – minimp3 (CC0).
+- `third_party/meshoptimizer/` – meshoptimizer 1.3 (MIT) by Arseny Kapoulkine,
+  the simplifier behind *Generate detail levels* in the model tab.
+- `third_party/xatlas/` – xatlas (MIT) by Jonathan Young, charts by shape for
+  the UV tools.
+- `third_party/g2c/` – an excerpt of G2C (GPL v2, `DennisHerrm/G2C-toolkit`):
+  the dotXSI reader and the bone packing of a GLA.
 - `third_party/quickhull/` – QuickHull by Antti Kuukka (public domain), unchanged
   from NetRadiant-Custom (`libs/quickhull`); the map editor uses it for
   Snap to Grid of brushes like NetRadiant-Custom.

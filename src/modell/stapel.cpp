@@ -1,5 +1,8 @@
 // modell/stapel.cpp - der Modifier-Stapel einer Flaeche rechnen (siehe bhed/modell/stapel.h)
 //
+// Herkunft: eigener Code; Formeln aus E. Catmull, J. Clark, "Recursively generated B-spline surfaces on arbitrary topological
+//   meshes", Computer-Aided Design 10(6), 1978; das Spiegeln ruft die Netzwerkzeuge in src/modell/wof (BSD-3-Clause).
+//
 //   Glaetten: Catmull-Clark-Unterteilung (E. Catmull, J. Clark, Computer-Aided Design 10(6), 1978), hier neu geschrieben auf
 //   dem Arbeitsnetz des Modellierens (bhed/modell/wof/poly.h). Spiegeln ruft wof::symmetrisieren. This file is part of
 //   BehavEd-Remake and licensed under the GNU General Public License version 2 or later (LICENSE); the mesh helpers it calls

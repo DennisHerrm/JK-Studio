@@ -1,5 +1,8 @@
 // modell/ik.cpp - IK/FK, Fussrolle, Einrasten, Space Switching (siehe bhed/modell/ik.h)
 //
+// Herkunft: eigener Code; Verhalten nach Blender (blender/blender 67e5a5f8: IK_QJacobianSolver.cpp ConstrainPoleVector,
+//   iksolver_plugin.cc) und Rigify (blender/blender-addons b42d6862), kein Code uebernommen.
+//
 //   This file is part of BehavEd-Remake and licensed under the GNU General Public License version 2 or later (LICENSE).
 //   Verhalten nach Blender (blender/blender 67e5a5f8, IK_QJacobianSolver.cpp ConstrainPoleVector) und Rigify
 //   (blender/blender-addons b42d6862, rigify/rigs/limbs/leg.py, rigify/rig_ui_template.py), beide GPL-2.0-or-later;

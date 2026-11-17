@@ -1,5 +1,10 @@
 // szene.cpp - AP5 (Abgleich P7): ModView-Skript (.mvs) lesen und schreiben, siehe bhed/modell/szene.h
 //
+// Herkunft: portiert aus ModView (JACoders/OpenJK-tools 486e5bac, ModView/script.cpp und script.h: Script_Write,
+//   R_ModelContainer_CallBack_WriteBolts, R_ModelContainer_WriteOptional, Script_Read, Script_Parse_*; GNU GPL v2). Copyright:
+//   Raven Software - die Quelle traegt keine eigene Zeile, das README sagt "released by Raven Software, under the GNU GPLv2
+//   license". Die Schluessel jks_* sind eigener Code.
+//
 // Quelle: JACoders/OpenJK-tools ModView/script.cpp und script.h (GPL v2): Script_Write, R_ModelContainer_CallBack_WriteBolts,
 // R_ModelContainer_WriteOptional, Script_Read, Script_Parse_LoadModel, Script_Parse_BoltModel, Script_Parse_ReadOptionalArgs.
 // Das Textformat ist GenericParser2 (bhed/efx/gp2.h - derselbe Parser, mit dem ModView liest).

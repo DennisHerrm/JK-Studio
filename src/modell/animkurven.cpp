@@ -1,5 +1,9 @@
 // modell/animkurven.cpp - Kurven, Animationswerkzeuge, Aufraeumen und Reduzieren (siehe bhed/modell/animkurven.h)
 //
+// Herkunft: portiert aus Blender (blender/blender 792201f4, GPL-2.0-or-later; Dateien und Funktionen im Kopf), dazu G2C
+//   (third_party/g2c 0b00bf40c, GPL-2.0) fuer compressBone; die Oberflaeche der Werkzeuge und die Marker sind eigener Code.
+//   Copyright (C) Blender Authors.
+//
 //   Ports from Blender (https://projects.blender.org/blender/blender, commit 792201f45edfa057f84fc92d4341683e62d5223b,
 //   GNU General Public License version 2 or later): blenkernel/intern/curve.cc (calchandleNurb_intern,
 //   BKE_nurb_handle_smooth_fcurve and helpers), blenkernel/intern/fcurve.cc (BKE_fcurve_handles_recalc_ex,

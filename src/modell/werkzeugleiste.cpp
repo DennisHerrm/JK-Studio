@@ -1,4 +1,7 @@
 // modell/werkzeugleiste.cpp - die Werkzeugleiste wie Blender 5.0 (E2): Rechnung ohne Oberflaeche. Belege in werkzeugleiste.h.
+//
+// Herkunft: portiert aus Blender 5.0 (Tag v5.0.0 = a37564c4d; Dateien und Zeilen im Kopf von werkzeugleiste.h),
+//   GPL-2.0-or-later. Copyright (C) Blender Authors.
 #include "bhed/modell/werkzeugleiste.h"
 
 #include <algorithm>

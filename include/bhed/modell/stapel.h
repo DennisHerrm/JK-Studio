@@ -1,5 +1,8 @@
 // modell/stapel.h - der Modifier-Stapel einer Flaeche rechnen (AP13S, MBENTWURF Teil B, rc612)
 //
+// Herkunft: eigener Code; Formeln aus E. Catmull, J. Clark, "Recursively generated B-spline surfaces on arbitrary topological
+//   meshes", Computer-Aided Design 10(6), 1978; das Spiegeln ruft die Netzwerkzeuge in src/modell/wof (BSD-3-Clause).
+//
 // Die Eintraege stehen im Dokument (Teil::stapel, bhed/modell/stapeldaten.h) in der Reihenfolge, in der sie rechnen. Jeder
 // Eintrag ist eine Abbildung Netz -> Netz in der Bindepose (die Ecken tragen Knochen und Gewichte weiter, die Figur wird
 // danach verformt wie immer):

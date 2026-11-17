@@ -1,5 +1,9 @@
 // modell/g2.cpp - eine Ghoul2-Instanz wie im Spiel (siehe bhed/modell/g2.h)
 //
+// Herkunft: portiert aus OpenJK 260c59c2 (code/rd-vanilla und codemp/rd-vanilla: G2_surfaces.cpp, tr_ghoul2.cpp;
+//   code/game/NPC_spawn.cpp, g_client.cpp) und Movie Duels Update 9 cb841d7 (g_client.cpp), GNU GPL v2; der Rest der Instanz
+//   ist eigener Code.
+//
 //   Spawn rules ported from OpenJK (code/game/NPC_spawn.cpp, g_client.cpp, codemp/ghoul2/G2_surfaces.cpp; Copyright (C)
 //   1999-2005 Id Software, Inc., 2000-2013 Raven Software, Inc., 2013-2015 OpenJK contributors) and Movie Duels
 //   (g_client.cpp), licensed under the GNU General Public License version 2. This file is part of BehavEd-Remake and

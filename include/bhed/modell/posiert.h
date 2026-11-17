@@ -1,5 +1,8 @@
 // modell/posiert.h - Bearbeiten in der Pose (mbvers)
 //
+// Herkunft: eigener Code; Vorbild ist Blender im Bearbeitungsmodus unter einem Armature-Modifier (transform_convert_mesh.cc),
+//   kein Code uebernommen.
+//
 // shank, 10.11.2026: "ein bug wenn ich was bewege, dann geht ein mesh nach links obwohl ich alles nach rechts bewege".
 // Der Model-Tab zeigt das Netz in der Pose der Animation, das Dokument fuehrt die Ecken in der Bindepose. Was in der
 // gezeigten Ansicht gezogen, gedreht oder skaliert wird, rechnet dieses Modul je Ecke exakt in die Bindepose zurueck:

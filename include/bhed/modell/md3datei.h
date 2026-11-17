@@ -1,5 +1,7 @@
 // modell/md3datei.h - .md3 aus dem Modelldokument schreiben (Modell-Block 1b)
 //
+// Herkunft: eigener Code; das Dateiformat nach OpenJK 260c59c2 code/qcommon/qfiles.h (Quake III Arena, GNU GPL v2).
+//
 // Das Format nach qfiles.h (Quake III Arena / OpenJK code/qcommon/qfiles.h: md3Header_t 108 Bytes, md3Surface_t 108
 // Bytes, md3Triangle_t, md3Shader_t, md3St_t, md3XyzNormal_t 8 Bytes je Ecke und Bild). Eine .md3 hat Bilder (Ort und
 // Normale je Ecke und Bild) und Tags; das Dokument traegt nur Bild 0. Geschrieben wird deshalb auf der gelesenen Datei

@@ -1,5 +1,8 @@
 // modell/animimport.h - Animationen aus anderen Programmen (glTF, FBX, BVH, COLLADA) als Quelle fuer das Retargeting
 //
+// Herkunft: eigener Code. Gelesen wird ueber assimp (third_party/assimp 6.0.2, BSD-3-Clause); Einheiten und Achsen nach der
+//   Doku der Formate (FBX SDK, glTF 2.0, COLLADA).
+//
 // Gelesen wird ueber assimp (mit allen Lesern gebaut, wie der Geometrie-Import). Aus der Szene wird ein Skelett mit
 // Grundstellung (Ruhepose der Datei) und je Bild die lokalen Stellungen wie in einer .gla - nur unkomprimiert
 // (GlaAnimation::roh), damit lange Wege der Wurzel und Meter-Dateien nicht an die 14 Bytes des Spiels (Ort 1/64 bis +-512)

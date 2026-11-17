@@ -1,5 +1,7 @@
 // modell/rig.h - Knochen-Erkennung, Control Rig (FK), Schluessel-Schicht und Backen (Modell-Block Stufe 3)
 //
+// Herkunft: eigener Code; G2C (third_party/g2c 0b00bf40c, GPL-2.0) packt die Knochen (compressBone).
+//
 // Erkennung (erkenneKnochen): je Knochen eine Rolle (Becken, Wirbel, Oberarm ...) und eine Seite, aus drei Quellen:
 //   Name       Muster der drei Spiele (pelvis, lhumerus, r_d1_j1, L_upper_arm, leg_left_bone01, femur_3 ...)
 //   Hierarchie der erste Knochen der Mitte ueber einem Seitenknochen (Ansatz) trennt Beine (am Becken, reichen am

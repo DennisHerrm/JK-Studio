@@ -1,5 +1,8 @@
 // modell/posiert.cpp - Bearbeiten in der Pose (siehe bhed/modell/posiert.h)
 //
+// Herkunft: eigener Code; Vorbild ist Blender im Bearbeitungsmodus unter einem Armature-Modifier (transform_convert_mesh.cc),
+//   kein Code uebernommen.
+//
 //   This file is part of BehavEd-Remake and licensed under the GNU General Public License version 2 or later (LICENSE).
 #include "bhed/modell/posiert.h"
 

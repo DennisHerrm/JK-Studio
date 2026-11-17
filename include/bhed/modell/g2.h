@@ -1,5 +1,9 @@
 // modell/g2.h - eine Ghoul2-Instanz wie im Spiel (Modell-Block 1a-1)
 //
+// Herkunft: portiert aus OpenJK 260c59c2 (code/rd-vanilla und codemp/rd-vanilla: G2_surfaces.cpp, tr_ghoul2.cpp;
+//   code/game/NPC_spawn.cpp, g_client.cpp) und Movie Duels Update 9 cb841d7 (g_client.cpp), GNU GPL v2; der Rest der Instanz
+//   ist eigener Code. Copyright (C) 1999-2005 Id Software, Inc.; 2000-2013 Raven Software, Inc.; 2013-2015 OpenJK contributors.
+//
 // Der Bereich "Ansehen/Pruefen" des Model-Tabs zeigt ein Modell wie ModView
 // (Raven, JACoders/OpenJK-tools ModView/, GPL v2), aber nach den Regeln der
 // Engine. Hier stehen diese Regeln, 1:1 aus OpenJK (code/rd-vanilla,

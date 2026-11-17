@@ -1,5 +1,7 @@
 // modell/md3datei.cpp - .md3 aus dem Modelldokument schreiben (Modell-Block 1b, siehe bhed/modell/md3datei.h)
 //
+// Herkunft: eigener Code; das Dateiformat nach OpenJK 260c59c2 code/qcommon/qfiles.h (Quake III Arena, GNU GPL v2).
+//
 // Aufbau nach Quake III Arena / OpenJK code/qcommon/qfiles.h (md3Header_t, md3Surface_t, md3Triangle_t, md3Shader_t,
 // md3St_t, md3XyzNormal_t). Copyright (C) 1999-2005 Id Software, Inc.; 2013-2026 OpenJK contributors; GPL v2.
 #include "bhed/modell/md3datei.h"

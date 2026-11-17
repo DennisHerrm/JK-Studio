@@ -1,4 +1,7 @@
 // modell/ablage.cpp - Flaechen von einem Modell in ein anderes kopieren (siehe bhed/modell/ablage.h)
+//
+// Herkunft: eigener Code (AP11). Wie Ghoul2 einen Knochen nach Namen sucht (G2_Find_Bone, gross/klein egal), steht nur als
+//   Verhalten da.
 #include "bhed/modell/ablage.h"
 
 #include <algorithm>

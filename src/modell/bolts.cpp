@@ -1,4 +1,7 @@
 // modell/bolts.cpp - Bolts anlegen, ausrichten, pruefen (CW-MODELL, 15.11.2026) - siehe bhed/modell/bolts.h
+//
+// Herkunft: eigener Code. Wie das Spiel die Lage aus dem Dreieck liest (G2_ProcessSurfaceBolt2) und welche Namen es sucht,
+//   steht mit Datei:Zeile aus OpenJK 260c59c2 und Movie Duels Update 9 cb841d7 in bolts.h - Angaben, kein uebernommener Code.
 #include "bhed/modell/bolts.h"
 
 #include <algorithm>

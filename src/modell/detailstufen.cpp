@@ -1,5 +1,8 @@
 // modell/detailstufen.cpp - Detailstufen erzeugen, zaehlen und pruefen (CW-MODELL, 15.11.2026) - siehe bhed/modell/detailstufen.h
 //
+// Herkunft: eigener Code; der Vereinfacher ist meshoptimizer (third_party/meshoptimizer 1.3, MIT), das Verfahren nach
+//   Garland/Heckbert 1997 und Hoppe 1999.
+//
 // Der Vereinfacher ist meshoptimizer (third_party/meshoptimizer, MIT, Copyright (c) 2016-2026 Arseny Kapoulkine, v1.3):
 // meshopt_simplifyWithAttributes - Kantenkollaps nach Quadriken mit Attributen auf vorhandene Ecken. Hier steht nur, was JKA dazu
 // braucht: welche Flaechen bleiben, welche Attribute zaehlen, das Ziel in Ecken (der Vereinfacher zaehlt Dreiecke), das

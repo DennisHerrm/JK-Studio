@@ -1,5 +1,9 @@
 // modell/glmdatei.h - .glm aus dem Modelldokument schreiben (Modell-Block Stufe 2)
 //
+// Herkunft: portiert aus dem Schreiber von G2C (DennisHerrm/G2C-toolkit 0b00bf40c, src/mdxm.cpp writeMdxm und quantWeight;
+//   GPL-2.0, ohne eigene Copyright-Zeile) mit dem Dateiaufbau nach OpenJK 260c59c2 code/rd-common/mdx_format.h (GNU GPL v2).
+//   Copyright (C) 1999-2005 Id Software, Inc.; 2000-2013 Raven Software, Inc.; 2013-2015 OpenJK contributors.
+//
 // Das Format nach mdx_format.h (OpenJK code/rd-common, Movie Duels Update 9 gleich) und dem Aufbau, den Carcass und
 // G2C (DennisHerrm/G2C-toolkit, src/mdxm.cpp writeMdxm) schreiben und den alle .glm aus JKA, Jedi Outcast und Movie Duels
 // haben (gemessen, NOTIZEN_mb2.md):

@@ -1,4 +1,6 @@
 // modell/dokument.cpp - das Modelldokument (siehe bhed/modell/dokument.h)
+//
+// Herkunft: eigener Code (Modell-Block 1a-1, "von scratch fuer JKA"); die Felder der .glm nach OpenJK mdx_format.h.
 #include "bhed/modell/dokument.h"
 #include "bhed/modell/glmdatei.h"
 #include "bhed/modell/gewichte.h"

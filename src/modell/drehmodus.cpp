@@ -1,6 +1,10 @@
 // modell/drehmodus.cpp - Drehmodi eines Knochens wie Blender (ENTSCHEID3A B9). Formeln nach Blenders BLI_math_rotation
 // (Graphics Gems IV "Euler Angle Conversion" fuer die Euler-Reihenfolgen); Blender rechnet dort mit spaltenweisen Matrizen
 // (mat[Spalte][Zeile]) - hier steht m[Zeile][Spalte], jeder Zugriff ist entsprechend gespiegelt.
+//
+// Herkunft: portiert aus Blender 5.0 (blenlib BLI_math_rotation: eulO_to_mat3, mat3_normalized_to_eulO,
+//   mat3_normalized_to_quat_fast, quat_to_axis_angle, axis_angle_to_mat3; GPL-2.0-or-later), das Ergebnis gegen Blender 5.0
+//   mathutils geprueft (tests/modell_drehmodus.cpp). Copyright (C) Blender Authors.
 #include "bhed/modell/drehmodus.h"
 
 #include <cmath>

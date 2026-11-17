@@ -1,5 +1,8 @@
 // Modell-Block 1c: das bemalte Bild im Format des Originals schreiben (TGA, JPEG, PNG). Siehe bhed/modell/malen.h.
 //
+// Herkunft: eigener Code; Formeln aus ITU-T T.81 (JPEG Baseline, Huffman-Tabellen aus Anhang K.3) und JFIF (YCbCr nach CCIR
+//   601).
+//
 // JPEG: Baseline nach ITU-T T.81 (sequenziell, Huffman), Farbraum JFIF (YCbCr nach CCIR 601 wie libjpeg jccolor.c),
 // 4:4:4 ohne Unterabtastung (keine Farbaufloesung verschenkt), Huffman-Tabellen aus Anhang K.3, Quantisierung mit den
 // Tabellen des Originals (gleiche Qualitaetsstufe wie die Datei, die das Spiel bisher lud). Gelesen wird das Ergebnis

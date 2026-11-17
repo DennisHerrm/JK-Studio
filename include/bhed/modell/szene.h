@@ -1,5 +1,10 @@
 // szene.h - AP5 (MBENTWURF Teil B, Abgleich P7): die Szene des Bereichs Ansehen/Pruefen als ModView-Skript (.mvs)
 //
+// Herkunft: portiert aus ModView (JACoders/OpenJK-tools 486e5bac, ModView/script.cpp und script.h: Script_Write,
+//   R_ModelContainer_CallBack_WriteBolts, R_ModelContainer_WriteOptional, Script_Read, Script_Parse_*; GNU GPL v2). Copyright:
+//   Raven Software - die Quelle traegt keine eigene Zeile, das README sagt "released by Raven Software, under the GNU GPLv2
+//   license". Die Schluessel jks_* sind eigener Code.
+//
 // ModView (Raven, JACoders/OpenJK-tools ModView/script.cpp, GPL v2) speichert "Szenen" als Textdatei im GenericParser2-Format:
 //
 //   loadmodel

@@ -1,5 +1,8 @@
 // modell/ik.h - Modell-Block Stufe 4: IK/FK auf dem Control Rig (Arme und Beine), Fussrolle, Einrasten, Space Switching
 //
+// Herkunft: eigener Code; Verhalten nach Blender (blender/blender 67e5a5f8: IK_QJacobianSolver.cpp ConstrainPoleVector,
+//   iksolver_plugin.cc) und Rigify (blender/blender-addons b42d6862), kein Code uebernommen.
+//
 // Zwei-Glied-IK  analytisch (Kosinussatz). Die Ebene der Kette spannen Wurzel -> Ziel und Wurzel -> Pol auf, das mittlere
 //                Gelenk liegt auf der Seite des Pols - so wie Blender den Pol setzt (intern/iksolver/intern/
 //                IK_QJacobianSolver.cpp, ConstrainPoleVector: "lookat"-Matrix aus dir = Ziel - Wurzel und up = Pol - Wurzel,

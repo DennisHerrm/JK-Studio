@@ -1,6 +1,8 @@
 // Modell-Block 1c: Texture Painting - Malen auf die Bilder hinter den JKA-Shadern (neu geschrieben, nicht aus
 // WhiteoutFlakes: dort gibt es kein Texture Painting; die Begriffe Abstand/Druck/Abfall entsprechen jedem Malprogramm).
 //
+// Herkunft: eigener Code (neu geschrieben; WhiteoutFlakes hat kein Texture Painting).
+//
 // Ziel ist das Bild, das die Engine fuer die Flaeche laedt: die Haut (.skin) bzw. der Shader der Flaeche, sonst die erste
 // "map"-Stufe des gleichnamigen Shaderskripts (R_FindShader -> ParseStage, tr_shader.cpp), in GROESSE UND FORMAT DES
 // ORIGINALS (keine Verkleinerung, Regel "Tempo ohne Qualitaetsverlust"). Eine Leinwand je Bild:

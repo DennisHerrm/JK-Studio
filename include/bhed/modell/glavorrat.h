@@ -2,6 +2,8 @@
 // (MC_UnCompressQuat, mdxaCompQuatBone_t) im bonePool, gleiche Eintraege einmal, je Bild und Knochen der Index
 // (mdxaIndex_t: 3 Bytes, also hoechstens 0xFFFFFF + 1 Eintraege). Bis rc610 stand dieselbe Schleife sechsmal in
 // animcfg (zusammenfuehren, anhaengen), figuranim (basisGla, dort ohne die Grenze), retarget, rig und xsiaufnahme.
+//
+// Herkunft: eigener Code; das Format der Eintraege nach OpenJK mdx_format.h (mdxaCompQuatBone_t, mdxaIndex_t).
 #ifndef BHED_MODELL_GLAVORRAT_H
 #define BHED_MODELL_GLAVORRAT_H
 

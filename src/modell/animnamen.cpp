@@ -1,4 +1,7 @@
 // modell/animnamen.cpp - die Namen der animTable je Zielspiel (CW-MODELL) - siehe bhed/modell/animnamen.h
+//
+// Herkunft: eigener Code. Die Namenstabellen (src/modell/animnamen.inc) erzeugt tools/modell/gen_animnamen.py aus
+//   cgame/animtable.h von OpenJK 260c59c2 und Movie Duels Update 9 cb841d7 (GPL v2).
 #include "bhed/modell/animnamen.h"
 
 #include <cstddef>

@@ -13,8 +13,11 @@
 //   - (Stufe 3) q3map2 und seine Bibliotheken unter third_party ohne Herkunft,
 //     Lizenztext oder .gitattributes-Schutz sind, oder etclib.c (Apache-2.0)
 //     doch dabei ist.
+//   - (REST613) eine Datei des Modell-Blocks (src/modell, include/bhed/modell) nicht sagt, woher
+//     sie kommt, oder meshoptimizer bzw. ein Ordner unter third_party in den Listen fehlt.
 //
 // Aufruf: kartelizenz <Quellordner>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -104,6 +107,59 @@ int main(int argc, char** argv) {
         pruefe(enthaelt(kopf, "GNU General Public License"), name + ": Kopf nennt die GPL");
     }
 
+    // 3b. REST613: der Modell-Block (src/modell, include/bhed/modell) war von keiner Probe erfasst, 20 von 29 .cpp
+    //     sagten nicht, woher sie kommen. Jede Datei nennt im Kopf "// Herkunft:" und dahinter, was sie ist: eigener
+    //     Code, portiert aus einer Quelle (Datei und Fassung; dann mit der Copyright-Zeile und der Lizenz der Quelle)
+    //     oder Formeln aus einer Veroeffentlichung. Die Netz- und UV-Dateien aus WhiteoutFlakes (wof/) tragen wie
+    //     dort SPDX-Kennung und Copyright.
+    std::size_t modellDateien = 0;
+    const auto dateienIn = [&wurzel](const char* ordner) {
+        std::vector<std::filesystem::path> liste;
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(wurzel / ordner, ec)) {
+            const auto ext = e.path().extension().string();
+            if (ext == ".cpp" || ext == ".h") { liste.push_back(e.path()); }
+        }
+        return liste;
+    };
+    for (const char* ordner : {"src/modell", "include/bhed/modell"}) {
+        const auto liste = dateienIn(ordner);
+        pruefe(!liste.empty(), std::string(ordner) + ": Dateien gefunden");
+        for (const auto& d : liste) {
+            ++modellDateien;
+            const std::string kopf = lies(d).substr(0, 4000);
+            const std::string name = std::string(ordner) + "/" + d.filename().string();
+            // Als Kommentar (Herkunft::Glm im Code ist die Art der Modelldatei).
+            const std::size_t pos = kopf.find("// Herkunft: ");
+            pruefe(pos != std::string::npos, name + ": Kopf nennt die Herkunft ('// Herkunft: ...')");
+            if (pos == std::string::npos) { continue; }
+            std::string satz = kopf.substr(pos, 700);
+            for (char& c : satz) {
+                if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
+            }
+            const bool portiert = enthaelt(satz, "portiert aus");
+            pruefe(portiert || enthaelt(satz, "eigener code") || enthaelt(satz, "formeln aus"),
+                   name + ": Herkunft ist 'eigener Code', 'portiert aus ...' oder 'Formeln aus ...'");
+            if (portiert) {
+                pruefe(enthaelt(kopf, "Copyright"), name + ": portiert - Kopf traegt die Copyright-Zeile der Quelle");
+                pruefe(enthaelt(kopf, "General Public License") || enthaelt(kopf, "GPL") || enthaelt(kopf, "BSD-3-Clause")
+                           || enthaelt(kopf, "MIT"),
+                       name + ": portiert - Kopf nennt die Lizenz der Quelle");
+            }
+        }
+    }
+    for (const char* ordner : {"src/modell/wof", "include/bhed/modell/wof"}) {
+        const auto liste = dateienIn(ordner);
+        pruefe(!liste.empty(), std::string(ordner) + ": Dateien gefunden");
+        for (const auto& d : liste) {
+            ++modellDateien;
+            const std::string kopf = lies(d).substr(0, 4000);
+            const std::string name = std::string(ordner) + "/" + d.filename().string();
+            pruefe(enthaelt(kopf.substr(0, 200), "SPDX-License-Identifier:"), name + ": SPDX-Kennung in der ersten Zeile");
+            pruefe(enthaelt(kopf, "Copyright"), name + ": Kopf traegt die Copyright-Zeile");
+        }
+    }
+
     // 4. Stufe 3 Punkt 1: q3map2 und seine Bibliotheken unveraendert unter
     //    third_party, mit Herkunft und Lizenztext; etclib (Apache-2.0, nicht
     //    GPL-v2-vertraeglich) nicht dabei, sondern eine eigene Fassung.
@@ -118,6 +174,30 @@ int main(int argc, char** argv) {
     for (const char* bib : {"zlib 1.3.1", "libpng 1.6.53", "libjpeg-turbo 3.1.3", "libxml2 2.15.1", "assimp 6.0.2"}) {
         pruefe(enthaelt(readme, bib), std::string("README nennt ") + bib);
     }
+    // 4b. REST613: meshoptimizer (CW-MODELL, der Vereinfacher der Detailstufen in jkstudio.exe) stand in keiner
+    //     Liste dieser Probe: Lizenz MIT, Fassung 1.3 wie in meshoptimizer.h, README und THIRD-PARTY.md nennen es,
+    //     der Lizenztext geht als licenses/meshoptimizer-MIT.txt ins Zip (tools/release_paket.py, LIZENZEN).
+    const std::string meshLizenz = lies(wurzel / "third_party/meshoptimizer/LICENSE.md");
+    pruefe(enthaelt(meshLizenz, "MIT License") && enthaelt(meshLizenz, "Copyright (c) 2016-2026 Arseny Kapoulkine"),
+           "third_party/meshoptimizer/LICENSE.md ist die MIT-Lizenz von Arseny Kapoulkine");
+    pruefe(enthaelt(lies(wurzel / "third_party/meshoptimizer/meshoptimizer.h"), "#define MESHOPTIMIZER_VERSION 1030 /* 1.3 */"),
+           "third_party/meshoptimizer ist Fassung 1.3");
+    pruefe(enthaelt(readme, "meshoptimizer 1.3 (MIT)"), "README nennt meshoptimizer 1.3 (MIT)");
+    const std::string drittliste = lies(wurzel / "THIRD-PARTY.md");
+    pruefe(enthaelt(drittliste, "[meshoptimizer](https://github.com/zeux/meshoptimizer) | v1.3") && enthaelt(drittliste, "| MIT |"),
+           "THIRD-PARTY.md nennt meshoptimizer v1.3 (MIT)");
+    pruefe(enthaelt(lies(wurzel / "tools/release_paket.py"),
+                    "(\"meshoptimizer-MIT.txt\", \"third_party/meshoptimizer/LICENSE.md\", None)"),
+           "release_paket.py legt den Lizenztext von meshoptimizer unter licenses/ ins Zip");
+    // Jeder Ordner unter third_party steht in THIRD-PARTY.md (der vollstaendigen Liste, auf die README verweist).
+    {
+        std::error_code ecd;
+        for (const auto& e : std::filesystem::directory_iterator(wurzel / "third_party", ecd)) {
+            if (!e.is_directory()) { continue; }
+            const std::string ordner = "third_party/" + e.path().filename().string() + "/";
+            pruefe(enthaelt(drittliste, ordner.c_str()), "THIRD-PARTY.md nennt " + ordner);
+        }
+    }
     std::error_code ec;
     pruefe(!std::filesystem::exists(wurzel / "third_party/q3map2/libs/etclib.c", ec),
            "etclib.c (Apache-2.0) liegt nicht in third_party/q3map2");
@@ -125,10 +205,11 @@ int main(int argc, char** argv) {
     const std::string attribute = lies(wurzel / ".gitattributes");
     for (const char* regel : {"third_party/q3map2/** -text", "third_party/zlib/** -text", "third_party/libpng/** -text",
                               "third_party/libjpeg-turbo/** -text", "third_party/libxml2/** -text",
-                              "third_party/assimp/** -text"}) {
+                              "third_party/assimp/** -text", "third_party/meshoptimizer/** -text"}) {
         pruefe(enthaelt(attribute, regel), std::string(".gitattributes: ") + regel);
     }
 
-    std::printf("kartelizenz: %zu portierte Dateien geprueft, %d Fehlschlaege\n", dateien.size(), g_fehler);
+    std::printf("kartelizenz: %zu portierte Dateien und %zu des Modell-Blocks geprueft, %d Fehlschlaege\n", dateien.size(),
+                modellDateien, g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

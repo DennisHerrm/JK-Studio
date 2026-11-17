@@ -1,5 +1,9 @@
 // modell/gewichte.cpp - Gewichte malen und fuers Spiel festlegen (siehe bhed/modell/gewichte.h)
 //
+// Herkunft: portiert aus OpenJK 260c59c2 (codemp/rd-vanilla/G2_misc.cpp, tr_ghoul2.cpp, code/rd-common/mdx_format.h; GNU GPL
+//   v2) und Blender (paint_vertex_weight_utils, Pinsel-Abfall, GPL-2.0-or-later; beim ersten Port am 06.11.2026 ohne
+//   festgehaltene Fassung, spaetere Teile wie Smear nach Blender 5.0); das Festlegen fuers Spiel ist eigener Code.
+//
 //   Ported from OpenJK (codemp/rd-vanilla/G2_misc.cpp, tr_ghoul2.cpp, mdx_format.h; Copyright (C) 1999-2005 Id Software,
 //   Inc., 2000-2013 Raven Software, Inc., 2013-2015 OpenJK contributors) and Blender (paint_vertex_weight_utils,
 //   brush falloff; Copyright (C) Blender Authors). Both are licensed under the GNU General Public License version 2 (Blender:

@@ -1,5 +1,7 @@
 // modell/figuranim.cpp - Modell-Block Stufe 7: Figuren im Mission-Tab animieren und fuer das Spiel bauen
 // (siehe bhed/modell/figuranim.h)
+//
+// Herkunft: eigener Code; der ICARUS-Block in der Form der Raven-Zwischensequenzen.
 #include "bhed/modell/figuranim.h"
 
 #include "bhed/modell/animkurven.h"

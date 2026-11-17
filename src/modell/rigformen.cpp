@@ -1,5 +1,8 @@
 // modell/rigformen.cpp - AP13K: die Formen der Rig-Stile in der Grundstellung (siehe bhed/modell/rigformen.h)
 //
+// Herkunft: eigener Code; von den Vorbildern (3ds-Max-CAT-Rig, Blender-Rig) nur Masse aus den ausgelesenen Rigs (cat_rig.json,
+//   blender_rig.json).
+//
 // Die Zahlen der Tabellen stammen aus den ausgelesenen Rigs (wp\werkzeuge\rigs\cat_rig.json, blender_rig.json; der Unit-Test
 // tests/modell_rigformen.cpp traegt sie noch einmal von Hand). Die Masse des Control Rigs (kControl) sind Annahmen nach shanks
 // Bild: Anteile einer 64 Einheiten hohen Figur, die Ringe weiten sich auf die Haut der Figur (hautWeite), wenn ein Modell da ist.

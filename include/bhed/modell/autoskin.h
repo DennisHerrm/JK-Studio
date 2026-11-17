@@ -1,5 +1,7 @@
 // modell/autoskin.h - Auto-Skin: Gewichte eines Netzes aus dem Skelett seiner GLA (AP12, Abgleich W7)
 //
+// Herkunft: eigener Code; die Idee der geodaetischen Voxel-Bindung nach Dionne und de Lasa (SCA 2013), nichts uebernommen.
+//
 // shank, 04.11.2026: "einen guten algorythmus zum auto skinning". Plan: plaene/modellblock_stufe0/
 // skinning_und_retargeting.md, Abschnitt 3. Eigener Code; die Idee der geodaetischen Voxel-Bindung stammt von Dionne
 // und de Lasa ("Geodesic Voxel Binding for Production Character Meshes", SCA 2013) - der Abstand eines Netzpunkts zu

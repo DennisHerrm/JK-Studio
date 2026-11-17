@@ -1,5 +1,7 @@
 // modell/xsiaufnahme.cpp - eine dotXSI-Animation in eine GLA aufnehmen (siehe bhed/modell/xsiaufnahme.h)
 //
+// Herkunft: eigener Code; G2C (third_party/g2c 0b00bf40c, GPL-2.0) liest das dotXSI, wertet es aus und packt die Knochen.
+//
 //   Uses G2C (third_party/g2c, DennisHerrm/G2C-toolkit, GNU General Public License version 2). This file is part of
 //   BehavEd-Remake and licensed under the GNU General Public License version 2 or later (LICENSE).
 #include "bhed/modell/xsiaufnahme.h"

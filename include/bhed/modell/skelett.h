@@ -1,5 +1,7 @@
 // modell/skelett.h - ein eigenes Skelett anlegen und ein Modell daran binden (CW-MODELL, 15.11.2026)
 //
+// Herkunft: eigener Code; G2C (third_party/g2c 0b00bf40c, GPL-2.0) packt die Knochen (compressBone).
+//
 // Clone-Wars-Kette Teil 3 (Liste des Bruders, Abschnitt 7): "Fuer eigene Skelette (Fahrzeuge, Laeufer wie AT-TE oder AT-RT, Droiden)
 // eine eigene Liste" - der Weg Knochen anlegen -> GLA speichern -> GLM daran binden -> Animationen keyen -> speichern, im Model-Tab
 // ohne Handarbeit ausserhalb. Vorbild der Bedienung: 3ds Max Bone Tools / CAT (Bones anlegen, Link), Blender Armature (Edit Mode:

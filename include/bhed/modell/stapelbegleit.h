@@ -1,5 +1,7 @@
 // modell/stapelbegleit.h - der Modifier-Stapel in einer Begleitdatei neben der .glm (ENTSCHEID3A B12, rc612)
 //
+// Herkunft: eigener Code (eigenes Dateiformat, ENTSCHEID3A B12).
+//
 // Entscheidung B12 (plaene/entscheidungen_1211.md): der Stapel bleibt nach Schliessen und Oeffnen erhalten, in einer Begleitdatei
 // neben der .glm ("model.glm" -> "model.glm.stack"). Die .glm bleibt bytegleich (sie wird wie bisher geschrieben), das Spiel liest
 // die Begleitdatei nicht (es oeffnet nur die Namen, die Modell, Haut und Animation nennen). Laesst sich die Begleitdatei nicht lesen,

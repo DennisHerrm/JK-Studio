@@ -1,5 +1,8 @@
 // modell/physik.h - Modell-Block Stufe 6: Auto-Physik (Schwerpunkt, Kontakte, Sprung, Drehimpuls, Federketten)
 //
+// Herkunft: eigener Code (Prinzip wie AutoPhysics von Cascadeur, nur die Idee); Formeln aus D. A. Winter, "Biomechanics and
+//   Motor Control of Human Movement", 4. Aufl. 2009, Tabelle 4.1 (Daten von Dempster 1955), weitere Quellen in physik.h.
+//
 // Prinzip wie "AutoPhysics" von Cascadeur (geschlossen - nur die Idee, eigener Code): die Physik ist ein Filter ueber der
 // Schluessel-Schicht. Sie liest die Pose jedes Bilds (FK und IK der Schicht, rigNachMalAuf) und schreibt je Knochen eine
 // Korrektur P in eine eigene Spur (RigSchicht::physik); die Anzeige und das Backen rechnen X'' = X' P (BONE_ANGLES_POSTMULT

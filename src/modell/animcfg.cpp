@@ -1,5 +1,10 @@
 // modell/animcfg.cpp - animation.cfg, Karten-GLA und Plaetze (siehe bhed/modell/animcfg.h)
 //
+// Herkunft: portiert aus OpenJK 260c59c2 (code/game/NPC_stats.cpp G_ParseAnimationFile/G_ParseAnimFileSet,
+//   codemp/game/bg_panimate.c BG_ParseAnimationFile, codeJK2/game/NPC_stats.cpp) und Movie Duels Update 9
+//   (Jacesolaris/MovieDuels-SJE-SP-MP-master cb841d7, dieselben Dateien), GNU GPL v2; Karten-GLA, Plaetze und das Schreiben
+//   sind eigener Code.
+//
 //   Rules ported from OpenJK (code/game/NPC_stats.cpp G_ParseAnimationFile/G_ParseAnimFileSet, codemp/game/bg_panimate.c
 //   BG_ParseAnimationFile, codeJK2/game/NPC_stats.cpp; Copyright (C) 1999-2005 Id Software, Inc., 2000-2013 Raven
 //   Software, Inc., 2013-2015 OpenJK contributors) and Movie Duels Update 9 (same files), licensed under the GNU General

@@ -1,5 +1,7 @@
 // modell/stapelbegleit.cpp - der Modifier-Stapel in einer Begleitdatei neben der .glm (ENTSCHEID3A B12). Format und Regeln in
 // bhed/modell/stapelbegleit.h.
+//
+// Herkunft: eigener Code (eigenes Dateiformat, ENTSCHEID3A B12).
 #include "bhed/modell/stapelbegleit.h"
 
 #include "bhed/md3.h"

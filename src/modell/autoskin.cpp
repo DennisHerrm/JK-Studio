@@ -1,4 +1,6 @@
 // modell/autoskin.cpp - Auto-Skin (siehe bhed/modell/autoskin.h)
+//
+// Herkunft: eigener Code; die Idee der geodaetischen Voxel-Bindung nach Dionne und de Lasa (SCA 2013), nichts uebernommen.
 #include "bhed/modell/autoskin.h"
 
 #include <algorithm>

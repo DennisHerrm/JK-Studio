@@ -1,4 +1,7 @@
 // modell/animimport.cpp - Animationen aus glTF/FBX/BVH/COLLADA lesen (assimp) und BVH schreiben. Siehe animimport.h.
+//
+// Herkunft: eigener Code. Gelesen wird ueber assimp (third_party/assimp 6.0.2, BSD-3-Clause); Einheiten und Achsen nach der
+//   Doku der Formate (FBX SDK, glTF 2.0, COLLADA).
 #include "bhed/modell/animimport.h"
 
 #include <assimp/Importer.hpp>

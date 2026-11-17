@@ -1,5 +1,8 @@
 // modell/bolts.h - Bolts (Tag-Flaechen "*name") anlegen, ausrichten, an Knochen haengen und pruefen (CW-MODELL, 15.11.2026)
 //
+// Herkunft: eigener Code. Wie das Spiel die Lage aus dem Dreieck liest (G2_ProcessSurfaceBolt2) und welche Namen es sucht,
+//   steht mit Datei:Zeile aus OpenJK 260c59c2 und Movie Duels Update 9 cb841d7 in bolts.h - Angaben, kein uebernommener Code.
+//
 // Clone-Wars-Kette Teil 3 (Liste des Bruders, Abschnitt 7): "Bei Fahrzeugen braucht es Sitzplaetze fuer Fahrer und Schuetzen und
 // Muendungen fuer Schuesse. Alle benannt und mit ausgegeben."
 //

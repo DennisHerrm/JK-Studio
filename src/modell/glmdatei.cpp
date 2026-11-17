@@ -1,5 +1,8 @@
 // modell/glmdatei.cpp - .glm aus dem Modelldokument schreiben (siehe bhed/modell/glmdatei.h)
 //
+// Herkunft: portiert aus dem Schreiber von G2C (DennisHerrm/G2C-toolkit 0b00bf40c, src/mdxm.cpp writeMdxm und quantWeight;
+//   GPL-2.0, ohne eigene Copyright-Zeile) mit dem Dateiaufbau nach OpenJK 260c59c2 code/rd-common/mdx_format.h (GNU GPL v2).
+//
 //   File layout after mdx_format.h of OpenJK (code/rd-common/mdx_format.h; Copyright (C) 2000-2013 Raven Software,
 //   Inc., 2013-2015 OpenJK contributors) and the writer of G2C (DennisHerrm/G2C-toolkit, src/mdxm.cpp writeMdxm),
 //   both licensed under the GNU General Public License version 2. This file is part of BehavEd-Remake and licensed

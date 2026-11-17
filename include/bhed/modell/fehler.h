@@ -2,6 +2,8 @@
 // Sprache der Oberflaeche setzt die GUI (Str::MbFe..., gui/app_modelltab_mb3.cpp modellFehlerText); fehlerText gibt den
 // englischen Satz fuer Protokoll und Tests. Bis rc610 standen in den Meldungen deutsche (md3datei, glmdatei) oder
 // englische (retarget) Saetze der Bibliothek, je nach Modul, in jeder Sprache der Oberflaeche.
+//
+// Herkunft: eigener Code.
 #ifndef BHED_MODELL_FEHLER_H
 #define BHED_MODELL_FEHLER_H
 

@@ -1,5 +1,7 @@
 // modell/dokument.h - das Modelldokument des Model-Tabs (Modell-Block 1a-1)
 //
+// Herkunft: eigener Code (Modell-Block 1a-1, "von scratch fuer JKA"); die Felder der .glm nach OpenJK mdx_format.h.
+//
 // shank, 03.11.2026: "Ansonsten ist alles von scratch fuer JKA." Das Dokument
 // ist das eigene Netz des Model-Tabs, aus dem gezeichnet und spaeter
 // modelliert, abgewickelt, gewichtet und gemalt wird:

@@ -1,6 +1,9 @@
 // modell/ablage.h - Flaechen von einem Modell in ein anderes kopieren (AP11, Abgleich R5/X19; shank 04.11.: "Kopieren/Einfuegen,
 // Modelle in Tabs")
 //
+// Herkunft: eigener Code (AP11). Wie Ghoul2 einen Knochen nach Namen sucht (G2_Find_Bone, gross/klein egal), steht nur als
+//   Verhalten da.
+//
 // Die Ablage haelt Kopien der Teile mit allen Detailstufen, ihren Shader (bzw. das Bild, das die Haut der Quelle zeigt), den
 // Modifier-Stapel und das Skelett der Quelle als NAMEN - die Ecken einer .glm nennen Knochen nur als Index in die GLA ihres Modells
 // (mdxmVertex_t, mdx_format.h), ein anderes Modell hat eine andere GLA oder dieselben Knochen in anderer Reihenfolge. Einfuegen loest

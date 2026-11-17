@@ -1,5 +1,7 @@
 // modell/figuranim.h - Modell-Block Stufe 7: Figuren im Mission-Tab animieren und fuer das Spiel bauen
 //
+// Herkunft: eigener Code; der ICARUS-Block in der Form der Raven-Zwischensequenzen.
+//
 // Eine Figur der Szene bekommt eine Schicht (FK-Schluessel, IK-Spuren, Raeume - dieselbe RigSchicht wie im Model-Tab)
 // ueber einer Grundanimation ihres Skeletts. "Fuer das Spiel bauen" backt jede Schicht (rigBacken) auf einen Platz
 // BOTH_CIN_n der Karten-GLA models/players/_humanoid_<karte>/ (Stufe 2: zusammenfuehren, eine vorhandene Karten-GLA der

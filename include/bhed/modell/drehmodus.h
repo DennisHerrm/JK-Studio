@@ -1,5 +1,9 @@
 // modell/drehmodus.h - die Drehmodi eines Knochens wie Blender (ENTSCHEID3A B9, rc612)
 //
+// Herkunft: portiert aus Blender 5.0 (blenlib BLI_math_rotation: eulO_to_mat3, mat3_normalized_to_eulO,
+//   mat3_normalized_to_quat_fast, quat_to_axis_angle, axis_angle_to_mat3; GPL-2.0-or-later), das Ergebnis gegen Blender 5.0
+//   mathutils geprueft (tests/modell_drehmodus.cpp). Copyright (C) Blender Authors.
+//
 // Blenders Seitenleiste (N, Reiter Item) zeigt fuer einen Knochen im Posenmodus die lokalen Werte des Pose-Kanals
 // (matrix_basis: bezogen auf die Ruhelage, in den Achsen des Knochens) und die Drehung im Drehmodus des Knochens
 // (PoseBone.rotation_mode: Quaternion (WXYZ), sechs Euler-Reihenfolgen, Achse/Winkel). Diese Datei rechnet zwischen einer

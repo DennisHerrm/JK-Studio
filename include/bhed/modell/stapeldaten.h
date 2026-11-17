@@ -1,5 +1,7 @@
 // modell/stapeldaten.h - ein Eintrag des Modifier-Stapels einer Flaeche (AP13S, MBENTWURF Teil B, rc612)
 //
+// Herkunft: eigener Code.
+//
 // Der kleine, JKA-eigene Stapel des Model-Tabs (plaene/modellblock_stufe0/vorbilder_max_blender.md, Zeile "Modifier-Stapel";
 // Abgleichtabelle M1, M2, W1): je Flaeche (Teil) eine Liste von Eintraegen in der Reihenfolge, in der sie rechnen. Wie 3ds Max
 // zeigt die Liste sie von unten nach oben, wie Blender von oben nach unten - gerechnet wird in beiden gleich.

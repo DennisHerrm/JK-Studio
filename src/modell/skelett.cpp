@@ -1,4 +1,6 @@
 // modell/skelett.cpp - eigenes Skelett anlegen, Modell binden (CW-MODELL, 15.11.2026) - siehe bhed/modell/skelett.h
+//
+// Herkunft: eigener Code; G2C (third_party/g2c 0b00bf40c, GPL-2.0) packt die Knochen (compressBone).
 #include "bhed/modell/skelett.h"
 
 #include <algorithm>

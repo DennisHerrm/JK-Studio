@@ -1,5 +1,7 @@
 // Modell-Block 1c: Texture Painting - Leinwand, Ebenen, Pinsel, Rueckgaengig in Kacheln, Ausbluten, Umbacken.
 // Siehe bhed/modell/malen.h. Neu geschrieben (WhiteoutFlakes hat kein Texture Painting).
+//
+// Herkunft: eigener Code (neu geschrieben; WhiteoutFlakes hat kein Texture Painting).
 #include "bhed/modell/malen.h"
 
 #include "bhed/image.h"

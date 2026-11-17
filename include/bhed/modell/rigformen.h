@@ -1,5 +1,8 @@
 // modell/rigformen.h - AP13K (rc612): die Formen der Rig-Stile in der Grundstellung
 //
+// Herkunft: eigener Code; von den Vorbildern (3ds-Max-CAT-Rig, Blender-Rig) nur Masse aus den ausgelesenen Rigs (cat_rig.json,
+//   blender_rig.json).
+//
 // shank 12.11.: "gibt es die moeglichkeit das man so ein Rig anbietet vom aussehen her dann noch das CAt Rig" - drei Vorbilder:
 // ein Control Rig in 3ds Max (Ringe um die Koerperteile, nach Seite gefaerbt), sein CAT-Rig (Kaesten je Knochen) und sein
 // Blender-IK-Rig (Oktaeder, Kreise und Quadrate als Formen). Der Stil aendert NUR das Aussehen: gerechnet wird weiter mit den

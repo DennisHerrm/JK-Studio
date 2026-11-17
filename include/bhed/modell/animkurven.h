@@ -1,5 +1,9 @@
 // modell/animkurven.h - Modell-Block Stufe 3b: Kurven der Schluessel-Schicht, Animationswerkzeuge, Aufraeumen, Reduzieren
 //
+// Herkunft: portiert aus Blender (blender/blender 792201f4, GPL-2.0-or-later; Dateien und Funktionen im Kopf), dazu G2C
+//   (third_party/g2c 0b00bf40c, GPL-2.0) fuer compressBone; die Oberflaeche der Werkzeuge und die Marker sind eigener Code.
+//   Copyright (C) Blender Authors.
+//
 // Kurven     je Knochen sieben Kanaele (Quaternion w x y z, Verschiebung x y z) ueber den Schluesseln der Schicht
 //            (bhed/modell/rigdaten.h). Bezier rechnet wie eine F-Kurve von Blender (Quelle: blender/blender 792201f4,
 //            GPL-2.0-or-later): Henkel nach BKE_fcurve_handles_recalc_ex (fcurve.cc) mit calchandleNurb_intern und

@@ -1,6 +1,8 @@
 // MBMAL: wohin die Zeit beim Malen geht - Zaehler und Zeitsummen fuer den Selbsttest ptlang (shank 10.11.: "wenn ich lange
 // painte, dann wird es laggy und die fps geht runter"). Gezaehlt wird nur, solange `an` gesetzt ist; die Stoppuhr kostet sonst
 // einen Vergleich. Summen seit dem letzten Leeren (messung() = Messung{} mit an = true).
+//
+// Herkunft: eigener Code.
 #ifndef BHED_MODELL_MALEN_MESS_H
 #define BHED_MODELL_MALEN_MESS_H
 

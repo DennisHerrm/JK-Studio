@@ -1,5 +1,8 @@
 // modell/detailstufen.h - Detailstufen (LOD) eines Modells erzeugen, zaehlen und pruefen (CW-MODELL, 15.11.2026)
 //
+// Herkunft: eigener Code; der Vereinfacher ist meshoptimizer (third_party/meshoptimizer 1.3, MIT), das Verfahren nach
+//   Garland/Heckbert 1997 und Hoppe 1999.
+//
 // Clone-Wars-Kette Teil 3 (Liste des Bruders, Abschnitte 2, 7, 8): drei Detailstufen fuer Figuren, Waffen und Ausruestung,
 // .md3 als name_1.md3 / name_2.md3 neben name.md3, .glm mit den Stufen in der Datei. Vorbild der Bedienung: 3ds Max ProOptimizer
 // und MultiRes, Blender Decimate (Collapse).

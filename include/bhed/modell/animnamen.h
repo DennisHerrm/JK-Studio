@@ -1,5 +1,8 @@
 // modell/animnamen.h - die Namen, die das Spiel in einer animation.cfg kennt (CW-MODELL, 15.11.2026)
 //
+// Herkunft: eigener Code. Die Namenstabellen (src/modell/animnamen.inc) erzeugt tools/modell/gen_animnamen.py aus
+//   cgame/animtable.h von OpenJK 260c59c2 und Movie Duels Update 9 cb841d7 (GPL v2).
+//
 // G_ParseAnimationFile (OpenJK code/game/NPC_stats.cpp:927-940, Movie Duels Update 9 :1096) und BG_ParseAnimationFile (codemp/game/
 // bg_panimate.c:2429, MD9 :6008) suchen jeden Namen der animation.cfg mit GetIDForString(animTable, ...) - auch fuer Fahrzeuge und
 // eigene Skelette. Ein unbekannter Name wird uebergangen (die Warnung schreiben nur Entwicklerfassungen). Die Tabelle je Zielspiel ist

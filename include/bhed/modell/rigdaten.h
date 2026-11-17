@@ -1,5 +1,7 @@
 // modell/rigdaten.h - was das Control Rig im Modelldokument traegt (Modell-Block Stufe 3)
 //
+// Herkunft: eigener Code.
+//
 // Die Schluessel der Griffe (je Sequenz eine Schicht) und die Zuordnungen von Hand aus der Uebersicht gehoeren ins
 // Modelldokument, damit Strg+Z sie zuruecknimmt wie jede andere Aenderung. Die Rechnung steht in bhed/modell/rig.h.
 #ifndef BHED_MODELL_RIGDATEN_H

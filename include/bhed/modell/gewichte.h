@@ -1,5 +1,9 @@
 // modell/gewichte.h - Gewichte malen und fuers Spiel festlegen (Modell-Block 1a-2)
 //
+// Herkunft: portiert aus OpenJK 260c59c2 (codemp/rd-vanilla/G2_misc.cpp, tr_ghoul2.cpp, code/rd-common/mdx_format.h; GNU GPL
+//   v2) und Blender (paint_vertex_weight_utils, Pinsel-Abfall, GPL-2.0-or-later; beim ersten Port am 06.11.2026 ohne
+//   festgehaltene Fassung, spaetere Teile wie Smear nach Blender 5.0); das Festlegen fuers Spiel ist eigener Code.
+//
 // Waehrend des Malens traegt jede Ecke eine eigene Liste (Netz::mal) mit
 // beliebig vielen Knochen - wie die Vertexgruppen in Blender oder die
 // Huellen des Skin-Modifiers in 3ds Max. Das Spiel kann das nicht: eine Ecke
