@@ -77,8 +77,21 @@ schreibt er den Ausschnitt (`<name>.rect`). Umgebung:
   gespeicherte Stände als `X:\…` statt als Pfad des Arbeitsbereichs. `BHED_MISSIONEN=X:\missionen` gilt für **jeden**
   Bildlauf (auch dock1, tabfenster und Menü-Editor): ohne die Variable zeigt die Startseite unter „Recent missions“ die
   Missionen aus dem echten Dokumente-Ordner. Jedes Handbuchbild liest nach dem Foto seinen Text (`hb::bildOhneLaufpfad`,
-  `gui/bildtext.h`: im Modus `handbuch` und `menueeditor` jedes Foto, sonst die `h_*`-Bilder) und meldet einen Pfad des
-  Laufs (`Y:\`, `laeufe`, `Users\`) als FEHLER.
+  `gui/bildtext.h`: im Modus `handbuch` und `menueeditor` jedes Foto, sonst die `h_*`-Bilder und - seit OFFEN613 - jedes
+  Foto, das es unter `handbuch/bilder/en` als Bild gibt, etwa `menue_start_oeffnen` aus dem Modus `menueloeschen`) und
+  meldet einen Pfad des Laufs (`Y:\`, `laeufe`, `Users\`) als FEHLER.
+- Eigene Fenster (OFFEN613): Steht im Ausschnitt eines Bilds ein Fenster, das ImGui als eigenes Windows-Fenster zeigt (es
+  ragt über den Rand des Hauptfensters, etwa der Shader-Editor bei 2538 x 1472), nimmt `hb::fotoTeil` es aus seinem
+  eigenen Grafikpuffer an seiner Stelle mit ins Bild (`render::fotoMitFensternAnfordern`); das Protokoll nennt es.
+- **Werkzeug (OFFEN613):** `python -I tools/handbuch/bildlauf.py --exe <build\bin\Release> --laeufe <Ordner> --cfg
+  <behaved.cfg> --sprachen en de zh-Hans ja es cs --ziel <Ordner> <gruppe> …` macht genau das: je Lauf ein eigener
+  Laufordner als eigenes Laufwerk (`--laufwerke X: W:`, je Laufwerk ein Lauf zur Zeit, höchstens zwei), `BHED_MISSIONEN`
+  und `BHED_HB_ZIEL` auf diesem Laufwerk in **jedem** Lauf, Leerlauf-Priorität, danach `bilder.py` je Sprache in
+  `<ziel>/bilder/<sprache>` (zum Ansehen; übernommen wird von Hand). Gruppen: `handbuch` (der große Lauf),
+  `hb:<name>` (`BHED_HB_NUR`), `mb:<name>` (Modell-Block, `BHED_MODELL_NUR`), `menue` (`BHED_MENUE_BILDER=1`), `m7`
+  (`--cfg-m7` mit den Original-Spieldaten), `dock1`, `tabfenster`, `modus:<modus>` (ein anderer Selbsttest mit Fotos,
+  etwa `modus:menueloeschen`). Spiel- und Testdaten (`BHED_JKA_BASIS`, `BHED_RT_GLA`, `BHED_MB7_BSP` …) kommen aus der
+  Umgebung oder aus `--var NAME=wert` (`<LW>` im Wert = Laufwerk des Laufs) - private Pfade stehen nicht im Werkzeug.
 
 Die Bilder des Karten-Editors (`h_karteneditor*`, `h_kartebauen*`) nimmt
 `BHED_HB_NUR=karteneditor` auf, nur die der Seite „Karte bauen“
