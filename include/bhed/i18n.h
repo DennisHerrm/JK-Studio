@@ -6363,7 +6363,6 @@ enum class Str {
     AzBauenTipp,
     BzWerkzeugleiste,
     BzWerkzeugleisteHint,
-    BzLeisteAufHint,
     BzSeitenleiste,
     BzSeitenleisteHint,
     BzHinweisAnsicht,

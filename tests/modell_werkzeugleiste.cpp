@@ -16,6 +16,7 @@
 // Aufruf: modellwerkzeugleistetest
 #include "bhed/modell/werkzeugleiste.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -198,7 +199,7 @@ void kuerzTests() {
     expect("Kuerzen: dieselben 40 Zeichen, Ueberstand 2 (278) < 32 -> am Ende", kuerzen(lang, 278.0F, 32.0F, breite) == lang.substr(0, 37) + p);
     expect("Kuerzen: Platz kleiner als die Punkte -> ohne Punkte, so viel wie passt", kuerzen("Extrude", 12.0F, 32.0F, breite) == "E");
     expect("Kuerzen: Platz 0 -> unveraendert (Blender: okwidth > 0)", kuerzen("Extrude", 0.0F, 32.0F, breite) == "Extrude");
-    // 押し出し領域 = 6 * 14 = 84 auf 60: Teil 23 -> links 3 Bytes (14 < 23, 28 nicht) -> Ende: 46 -> 3 Zeichen (42 < 46)
+    // "Oshidashi-ryoiki" (ja, sechs Zeichen zu je 3 Bytes, Text unten) = 6 * 14 = 84 auf 60: Teil 23 -> links 3 Bytes (14 < 23, 28 nicht) -> Ende: 46 -> 3 Zeichen (42 < 46)
     const std::string ja = "\xe6\x8a\xbc\xe3\x81\x97\xe5\x87\xba\xe3\x81\x97\xe9\xa0\x98\xe5\x9f\x9f";
     expect("Kuerzen: UTF-8 (ja) -> ganze Zeichen", kuerzen(ja, 60.0F, 32.0F, breite) == ja.substr(0, 9) + p);
     expect("vonVornBis: Summe muss kleiner als der Platz sein (Blender bricht bei >= ab)", vonVornBis("abc", 14.0F, breite) == 1 && vonVornBis("abc", 15.0F, breite) == 2);

@@ -15,8 +15,6 @@ ZEILEN = [
      "ビューの左にこのエリアのツールを表示します (Blender のツールバーと同じ)。T で表示/非表示を切り替えます。",
      "Las herramientas del área a la izquierda de la vista, como la barra de herramientas de Blender. T la muestra u oculta.",
      "Nástroje oblasti vlevo od pohledu, jako panel nástrojů v Blenderu. Klávesa T ho zobrazí nebo skryje."),
-    ("BzLeisteAufHint", "Show the toolbar (T)", "Werkzeugleiste zeigen (T)", "显示工具栏 (T)", "ツールバーを表示 (T)", "Mostrar la barra de herramientas (T)",
-     "Zobrazit panel nástrojů (T)"),
     ("BzSeitenleiste", "Sidebar", "Seitenleiste", "侧栏", "サイドバー", "Barra lateral", "Postranní panel"),
     ("BzSeitenleisteHint", "Values of the selection and of the view on the right of the view, like the sidebar of Blender. N shows or hides it.",
      "Werte der Auswahl und der Ansicht rechts in der Ansicht, wie die Seitenleiste von Blender. N blendet sie ein oder aus.",
