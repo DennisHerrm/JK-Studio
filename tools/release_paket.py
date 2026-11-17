@@ -54,6 +54,9 @@ Aufrufe
       obersten Fassung in tools/changelog.txt - oder release-notes/rcNNN.md,
       wenn es die Datei gibt. Schreibt selbst UTF-8 (eine Umleitung durch
       PowerShell machte aus Gedankenstrich und Pfeil Fragezeichen).
+      Die Signatur nennen sie nur, wenn es sie gibt: SHA256SUMS.txt.sig nur
+      mit SIGNING_KEY_SET=true in der Umgebung (release.yml, wie beim
+      Signieren), "and signature" nur mit kSignaturSchluessel in update.h.
   release_paket.py pruefsummen <ziel.txt> <datei>...
       SHA256SUMS im Format von sha256sum, LF, nach Namen sortiert.
   release_paket.py selbsttest
@@ -690,7 +693,7 @@ KOPF = (
     "(BehavEd scripts, cutscene preview, map editor). Not affiliated with Lucasfilm, Disney or Raven Software.\n"
     "\n"
     "- Put `JK-Studio-Starter.exe` into a folder of your own (for example Documents) and start it: it downloads "
-    "JK Studio into a `JK-Studio` folder next to it, checks the download (SHA-256 and signature), starts the program and "
+    "JK Studio into a `JK-Studio` folder next to it, checks the download ({pruefung}), starts the program and "
     "keeps it up to date. No administrator rights, nothing is installed elsewhere. Start JK Studio with the starter "
     "or with `JK-Studio\\jkstudio.exe`.\n"
     "- Updates load only what has changed since your version (the `.delta` files); if that does not fit, the complete "
@@ -704,7 +707,7 @@ KOPF = (
     "contain no program.\n"
     "- Windows SmartScreen may warn because the program is not code-signed: "
     "More info \u2192 Run anyway.\n"
-    "- `SHA256SUMS.txt` lists every file of the release (signed: `SHA256SUMS.txt.sig`); the `-manifest.txt` and "
+    "- `SHA256SUMS.txt` lists every file of the release{signiert}; the `-manifest.txt` and "
     "`.delta` files are for the updater.\n"
 )
 
@@ -739,17 +742,34 @@ def changelog_en(wurzel, rc):
     return "\n".join(block)
 
 
+def signiert_im_lauf():
+    """REST613: wird dieses Release signiert? Dasselbe Merkmal wie im Schritt "Sign checksums" von release.yml:
+    SIGNING_KEY_SET (ob das Geheimnis RELEASE_SIGNING_KEY gesetzt ist) steht fuer den ganzen Lauf in der Umgebung.
+    Ausserhalb des Release-Laufs fehlt es - dann wird nicht signiert."""
+    return os.environ.get("SIGNING_KEY_SET", "").strip().lower() == "true"
+
+
 def notizen_text(rc, wurzel):
     kfassung = fassung_lesen(wurzel)
     if kfassung != rc:
         raise Fehler("kFassung ist %s, nicht %s" % (kfassung, rc))
+    # REST613: rc612/rc613 versprachen "SHA-256 and signature" und ein SHA256SUMS.txt.sig, das es nie gab. Die
+    # .sig nur nennen, wenn signiert wird; "and signature" nur, wenn der Starter sie auch prueft - das tut er nur
+    # mit eingebautem kSignaturSchluessel (src/update_einspielen.cpp, pruefeSumme).
+    signiert = signiert_im_lauf()
+    geprueft = eingebauter_schluessel(wurzel) != ""
+    if geprueft and not signiert:
+        raise Fehler("kSignaturSchluessel ist in include/bhed/update.h gesetzt, aber das Release wird nicht signiert "
+                     "(SIGNING_KEY_SET) - jeder Updater lehnte es ab")
     eigen = os.path.join(wurzel, "release-notes", rc + ".md")
     if os.path.isfile(eigen):
         with open(eigen, encoding="utf-8") as f:
             rumpf = f.read().strip("\n")
     else:
         rumpf = "## What's new in %s\n\n%s" % (rc, changelog_en(wurzel, rc))
-    return KOPF.format(rc=rc) + "\n" + rumpf + "\n"
+    kopf = KOPF.format(rc=rc, pruefung="SHA-256 and signature" if geprueft else "SHA-256",
+                       signiert=" (signed: `SHA256SUMS.txt.sig`)" if signiert else "")
+    return kopf + "\n" + rumpf + "\n"
 
 
 def notizen(rc, ziel, wurzel):
@@ -788,6 +808,18 @@ def schluessel_hex(der):
     if len(der) != len(SPKI_P256) + 65 or not der.startswith(SPKI_P256) or der[len(SPKI_P256)] != 4:
         raise Fehler("kein oeffentlicher ECDSA-P-256-Schluessel (SubjectPublicKeyInfo, DER, unkomprimiert)")
     return der[len(SPKI_P256):].hex()
+
+
+# REST613: woran man im Handbuch (handbuch/<sprache>/installation.html) eine Signatur-Aussage erkennt - die
+# Saetze aus tools/handbuch/inhalt_installation.py; "codesigniert" (SmartScreen) ist etwas anderes.
+HANDBUCH_SIGNATUR = {
+    "en": ("its signature", "signed list"),
+    "de": ("deren Signatur", "unterschriebene Liste"),
+    "zh": ("及其签名", "已签名列表"),
+    "ja": ("とその署名", "署名付き一覧"),
+    "es": ("su firma", "lista firmada"),
+    "cs": ("jeho podpisu", "podepsanému seznamu"),
+}
 
 
 def eingebauter_schluessel(wurzel):
@@ -882,6 +914,8 @@ def selbsttest():
         rc = "rc900"
         schreibe(os.path.join(wurzel, "include", "bhed", "fassung.h"),
                  'inline constexpr const char* kFassung = "%s";\n' % rc)
+        schreibe(os.path.join(wurzel, "include", "bhed", "update.h"),
+                 'inline constexpr const char* kSignaturSchluessel = "";\n')
         schreibe(os.path.join(wurzel, "tools", "changelog.txt"),
                  "# Kommentar\n\n## rc900 2026-10-17\n[en]\n- New: a thing.\n### Map editor\n- Fixed: another one.\n"
                  "[de]\n- Neu: etwas.\n[zh]\n- \u65b0\n[ja]\n- \u65b0\u3057\u3044\n\n"
@@ -1067,6 +1101,49 @@ def selbsttest():
             roh = f.read()
         erwarte("notizen: UTF-8 mit LF (Gedankenstrich und Pfeil heil)",
                 b"\r\n" not in roh and "\u2013".encode("utf-8") in roh and "\u2192".encode("utf-8") in roh)
+        # REST613: die Signatur nur, wo es sie gibt. release.yml signiert genau dann, wenn das Geheimnis
+        # RELEASE_SIGNING_KEY gesetzt ist (SIGNING_KEY_SET, gilt im ganzen Lauf, auch im Schritt der Notizen);
+        # Starter und Updater pruefen sie nur mit eingebautem kSignaturSchluessel (src/update_einspielen.cpp,
+        # pruefeSumme). rc612/rc613 hatten weder Geheimnis noch Schluessel - der Text versprach trotzdem beides.
+        def notiz_mit(schluessel, signiert):
+            schreibe(os.path.join(wurzel, "include", "bhed", "update.h"),
+                     'inline constexpr const char* kSignaturSchluessel = "%s";\n' % schluessel)
+            alt = os.environ.pop("SIGNING_KEY_SET", None)
+            if signiert is not None:
+                os.environ["SIGNING_KEY_SET"] = signiert
+            try:
+                ziel_s = os.path.join(tmp, "notizen_sig.md")
+                if os.path.exists(ziel_s):
+                    os.remove(ziel_s)
+                if main(["notizen", rc, ziel_s, "--wurzel", wurzel], still) != 0:
+                    return None
+                with open(ziel_s, encoding="utf-8") as f:
+                    return f.read()
+            finally:
+                os.environ.pop("SIGNING_KEY_SET", None)
+                if alt is not None:
+                    os.environ["SIGNING_KEY_SET"] = alt
+                schreibe(os.path.join(wurzel, "include", "bhed", "update.h"),
+                         'inline constexpr const char* kSignaturSchluessel = "";\n')
+
+        punkt = "04" + "22" * 64
+        nur_summe = "checks the download (SHA-256), starts"
+        beides = "checks the download (SHA-256 and signature), starts"
+        sig_datei = "(signed: `SHA256SUMS.txt.sig`)"
+        for was, signiert in (("ohne SIGNING_KEY_SET", None), ("SIGNING_KEY_SET=false", "false")):
+            t = notiz_mit("", signiert)
+            erwarte("notizen ohne Signatur (%s, kein Schluessel wie rc612/rc613): nur SHA-256, kein .sig, "
+                    "kein 'signature'" % was,
+                    t is not None and nur_summe in t and ".sig" not in t and "signature" not in t
+                    and "(signed" not in t)
+        t = notiz_mit("", "true")
+        erwarte("notizen signiert, aber kein Schluessel im Programm: nennt SHA256SUMS.txt.sig, der Starter prueft "
+                "aber nur SHA-256", t is not None and sig_datei in t and nur_summe in t and beides not in t)
+        t = notiz_mit(punkt, "true")
+        erwarte("notizen signiert und Schluessel eingebaut: 'SHA-256 and signature' und SHA256SUMS.txt.sig",
+                t is not None and beides in t and sig_datei in t)
+        erwarte("notizen: Schluessel eingebaut, aber nicht signiert wird abgewiesen (jeder Updater lehnte das "
+                "Release ab; release.yml bricht ebenso ab)", notiz_mit(punkt, "false") is None)
         try:
             notizen_text("rc901", wurzel)
             erwarte("notizen: rc901 zu kFassung rc900 wird abgewiesen", False)
@@ -1150,6 +1227,19 @@ def selbsttest():
                 schluessel_hex(SPKI_P256 + bytes.fromhex(punkt)) == punkt
                 and _wirft(lambda: schluessel_hex(bytes(2)))
                 and len(eingebauter_schluessel(WURZEL)) in (0, 130))
+        # REST613: das Handbuch (Installieren und aktualisieren, tools/handbuch/inhalt_installation.py) sagt
+        # in allen Sprachen dasselbe wie der Starter: eine Signatur nur, wenn kSignaturSchluessel eingebaut ist.
+        eingebaut = eingebauter_schluessel(WURZEL) != ""
+        sagt_signatur = {}
+        for sprache, saetze in HANDBUCH_SIGNATUR.items():
+            with open(os.path.join(WURZEL, "handbuch", sprache, "installation.html"), encoding="utf-8") as f:
+                seite = f.read()
+            sagt_signatur[sprache] = [s for s in saetze if s in seite]
+        erwarte("handbuch installation: die Signatur in %s Sprachen genau dann, wenn kSignaturSchluessel eingebaut "
+                "ist (%s)" % (len(HANDBUCH_SIGNATUR), "eingebaut" if eingebaut else "leer"),
+                sorted(HANDBUCH_SIGNATUR) == sorted(SPRACHEN)
+                and all(bool(s) == eingebaut for s in sagt_signatur.values()),
+                ["%s: %s" % (sp, ascii(s) if s else "keine") for sp, s in sagt_signatur.items() if bool(s) != eingebaut])
 
     falsch = ergebnisse.count(False)
     print("Selbsttest release_paket: " + ("%d von %d richtig" % (len(ergebnisse), len(ergebnisse))

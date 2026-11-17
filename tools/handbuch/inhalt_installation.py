@@ -8,6 +8,9 @@ Jeder Text einmal in allen sechs Sprachen (en, de, zh, ja, es, cs) wie in inhalt
 stehen wortgleich wie in tools/gen_starter_texte.py.
 """
 
+import os
+import re
+
 X = {
     "titel": ("Install and update", "Installieren und aktualisieren", "安装与更新", "インストールと更新", "Instalar y actualizar",
               "Instalace a aktualizace"),
@@ -106,7 +109,21 @@ X = {
         "**再試行** を提示します。",
         "**Sin conexión:** el iniciador inicia la versión instalada. Si todavía no hay nada instalado, lo dice y ofrece **Reintentar**.",
         "**Bez připojení:** spouštěč spustí nainstalovanou verzi. Není-li ještě nic nainstalováno, řekne to a nabídne **Zkusit znovu**."),
+    # REST613: ohne eingebauten kSignaturSchluessel prueft der Starter keine Signatur (src/update_einspielen.cpp, pruefeSumme) -
+    # dann sagt das Handbuch auch keine (seite() waehlt; tools/release_paket.py selbsttest prueft es in allen Sprachen).
     "geprueft": (
+        "**Checked:** every download is checked against `SHA256SUMS.txt` of the release before anything changes; an update goes in as a "
+        "whole or not at all.",
+        "**Geprüft:** jeder Download wird gegen `SHA256SUMS.txt` des Releases geprüft, bevor sich etwas ändert; ein Update kommt ganz oder "
+        "gar nicht.",
+        "**已校验:**每次下载在做任何更改之前都会根据该发布的 `SHA256SUMS.txt` 进行校验;更新要么全部安装,要么完全不安装。",
+        "**確認済み:** どのダウンロードも、何かを変える前にリリースの `SHA256SUMS.txt` で確認されます。更新は全部入るか、"
+        "まったく入らないかのどちらかです。",
+        "**Comprobado:** cada descarga se comprueba con `SHA256SUMS.txt` de la versión antes de cambiar nada; una actualización se aplica "
+        "entera o no se aplica.",
+        "**Zkontrolováno:** každé stažení se před jakoukoli změnou ověří proti `SHA256SUMS.txt` vydání; aktualizace se provede celá, nebo "
+        "vůbec."),
+    "geprueft_signatur": (
         "**Checked:** every download is checked against `SHA256SUMS.txt` of the release (and its signature) before anything changes; an "
         "update goes in as a whole or not at all.",
         "**Geprüft:** jeder Download wird gegen `SHA256SUMS.txt` des Releases (und deren Signatur) geprüft, bevor sich etwas ändert; ein "
@@ -124,29 +141,31 @@ X = {
         "An update no longer downloads the whole program. For each of the last versions a release carries a delta with only the content "
         "that version does not have yet - large parts of the guide and the data stay the same from one version to the next. The starter "
         "and the update bar of JK Studio (see [[einstellungen#updates]]) take the delta that fits the installed version; if there is none, "
-        "or if a file in the folder was changed by hand, they load the complete package instead. Every file is checked against the signed "
-        "list of the new version (`…-manifest.txt`).",
+        "or if a file in the folder was changed by hand, they load the complete package instead. Every file is checked against the "
+        "list of the new version (`…-manifest.txt`), which is itself checked against `SHA256SUMS.txt`.",
         "Ein Update lädt nicht mehr das ganze Programm. Für jede der letzten Versionen trägt ein Release ein Delta mit nur den Inhalten, "
         "die diese Version noch nicht hat - große Teile des Handbuchs und der Daten bleiben von einer Version zur nächsten gleich. Der "
         "Starter und die Update-Leiste von JK Studio (siehe [[einstellungen#updates]]) nehmen das Delta, das zur installierten Version "
         "passt; gibt es keins oder wurde eine Datei im Ordner von Hand geändert, laden sie stattdessen das ganze Paket. Jede Datei wird "
-        "gegen die unterschriebene Liste der neuen Version (`…-manifest.txt`) geprüft.",
+        "gegen die Liste der neuen Version (`…-manifest.txt`) geprüft, die selbst gegen `SHA256SUMS.txt` geprüft wird.",
         "更新不再下载整个程序。对最近的每个版本,发布中都附带一个增量包(delta),只包含该版本还没有的内容——手册和数据的大部分在版本之间"
         "保持不变。启动器和 JK Studio 的更新栏(参见 [[einstellungen#updates]])会选用与已安装版本匹配的增量包;如果没有,或文件夹中的"
-        "某个文件被手动修改过,就改为下载完整包。每个文件都会根据新版本的已签名列表(`…-manifest.txt`)进行校验。",
+        "某个文件被手动修改过,就改为下载完整包。每个文件都会根据新版本的列表(`…-manifest.txt`)进行校验,而该列表本身也会根据 `SHA256SUMS.txt` 进行校验。",
         "更新でプログラム全体をダウンロードすることはなくなりました。リリースには直近の各バージョン向けに、そのバージョンにまだない内容だけを"
         "含む差分(デルタ)が付きます。ガイドやデータの大部分はバージョン間で変わりません。スターターと JK Studio のアップデートバー"
         "([[einstellungen#updates]] を参照)は、インストール済みのバージョンに合う差分を使います。合うものがないか、フォルダー内のファイルが"
-        "手で変更されていれば、代わりに完全なパッケージを読み込みます。どのファイルも新しいバージョンの署名付き一覧(`…-manifest.txt`)で確認されます。",
+        "手で変更されていれば、代わりに完全なパッケージを読み込みます。どのファイルも新しいバージョンの一覧(`…-manifest.txt`)で確認され、"
+        "その一覧自体も `SHA256SUMS.txt` で確認されます。",
         "Una actualización ya no descarga el programa completo. Para cada una de las últimas versiones, una publicación lleva un delta con "
         "solo el contenido que esa versión aún no tiene: gran parte de la guía y de los datos no cambia de una versión a la siguiente. El "
         "iniciador y la barra de actualización de JK Studio (ver [[einstellungen#updates]]) usan el delta que corresponde a la versión "
         "instalada; si no hay ninguno, o si un archivo de la carpeta se cambió a mano, descargan en su lugar el paquete completo. Cada "
-        "archivo se comprueba con la lista firmada de la nueva versión (`…-manifest.txt`).",
+        "archivo se comprueba con la lista de la nueva versión (`…-manifest.txt`), que a su vez se comprueba con `SHA256SUMS.txt`.",
         "Aktualizace už nestahuje celý program. Pro každou z posledních verzí nese vydání delta jen s obsahem, který tato verze ještě nemá - "
         "velká část příručky a dat zůstává mezi verzemi stejná. Spouštěč i pruh aktualizace JK Studia (viz [[einstellungen#updates]]) "
         "použijí delta, které odpovídá nainstalované verzi; pokud žádné není nebo byl soubor ve složce ručně změněn, stáhnou místo toho celý "
-        "balík. Každý soubor se ověří proti podepsanému seznamu nové verze (`…-manifest.txt`)."),
+        "balík. Každý soubor se ověří proti seznamu nové verze (`…-manifest.txt`), "
+        "který se sám ověří proti `SHA256SUMS.txt`."),
     "bild_delta": (
         "An update with the starter: only what has changed since the installed version.",
         "Ein Update mit dem Starter: nur, was sich seit der installierten Version geändert hat.",
@@ -239,8 +258,22 @@ X = {
         "poprvé varovat, protože spouštěč není podepsaný: **Další informace → Přesto spustit**."),
 }
 
-ES = {t[0]: t[4] for t in X.values()}
-CS = {t[0]: t[5] for t in X.values()}
+
+def signatur_geprueft():
+    """Prueft der Starter eine Signatur? Nur mit eingebautem kSignaturSchluessel (include/bhed/update.h)."""
+    pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "include", "bhed", "update.h")
+    with open(pfad, encoding="utf-8") as f:
+        m = re.search(r'kSignaturSchluessel\s*=\s*"([0-9a-fA-F]*)"', f.read())
+    if m is None:
+        raise RuntimeError("kSignaturSchluessel nicht in include/bhed/update.h gefunden")
+    return m.group(1) != ""
+
+
+# Nur der Satz, den seite() zeigt, kommt in die Uebersetzungstabelle (sonst meldet gen_handbuch ihn als ungebraucht).
+GEPRUEFT = "geprueft_signatur" if signatur_geprueft() else "geprueft"
+_NICHT = {"geprueft", "geprueft_signatur"} - {GEPRUEFT}
+ES = {t[0]: t[4] for k, t in X.items() if k not in _NICHT}
+CS = {t[0]: t[5] for k, t in X.items() if k not in _NICHT}
 
 
 def text(schluessel):
@@ -264,7 +297,7 @@ def seite():
             ("h2", "starter", _t("h_starter")),
             ("p", _t("starter")),
             ("img", "h_starter_laden", _t("bild_laden"), "breit"),
-            ("list", [_t("ordner"), _t("rechte"), _t("abbrechen"), _t("offline"), _t("geprueft")]),
+            ("list", [_t("ordner"), _t("rechte"), _t("abbrechen"), _t("offline"), _t(GEPRUEFT)]),
             ("h2", "update", _t("h_update")),
             ("p", _t("update")),
             ("img", "h_starter_delta", _t("bild_delta"), "breit"),

@@ -69,8 +69,10 @@ The printed hash must equal the line for that file in `SHA256SUMS.txt`
 (upper/lower case does not matter). The built-in updater does the same check
 before it changes a single file, and refuses a download whose checksum does not
 match (the starter too, and for an update delta also every single file against the
-signed manifest); when a release also carries `SHA256SUMS.txt.sig`, the updater checks that
-signature with the key built into the program. The releases are built from the
+manifest, which is itself checked against `SHA256SUMS.txt`). Signatures are checked
+only once a signing key is built into the program (`kSignaturSchluessel` in
+`include/bhed/update.h`, empty so far); then the updater and the starter also require
+`SHA256SUMS.txt.sig` and check it with that key. The releases are built from the
 tagged source by GitHub Actions (`.github/workflows/release.yml`).
 
 Add your Jedi Academy / Movie Duels / Jedi Outcast game folders under

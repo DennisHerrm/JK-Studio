@@ -278,6 +278,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $rc = '${{ steps.ver.outputs.rc }}'
           $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          # REST613: notizen nennt SHA256SUMS.txt.sig nur mit SIGNING_KEY_SET=true (dasselbe Merkmal wie
+          # "Sign checksums") und "and signature" nur, wenn der Starter sie prueft (kSignaturSchluessel).
+          if (($env:SIGNING_KEY_SET -eq 'true') -ne (Test-Path dist/SHA256SUMS.txt.sig)) { throw 'SIGNING_KEY_SET and SHA256SUMS.txt.sig disagree - the notes would describe the wrong release' }
           python tools/release_paket.py notizen $rc $notes
           # REL-TEMPO: der Starter zuerst (der Haupt-Download), dann das Zip, Manifest, Deltas, SHA256SUMS(.sig)
           $files = @("dist/JK-Studio-Starter.exe", "dist/JK-Studio-$rc-windows-x64.zip", "dist/JK-Studio-$rc-manifest.txt")
