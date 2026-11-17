@@ -54,6 +54,7 @@
 #include <thread>
 #include <string>
 #include <vector>
+#include "bhed/programmordner.h"   // OFFEN613: imOrdner
 #include "bhed/utf8pfad.h"
 
 namespace bhed::gui {
@@ -4106,9 +4107,10 @@ void handbuchOeffnen(const char* seite) {
         return;
     }
     const char* code = i18n::kurzCode(i18n::currentLanguage());
+    // OFFEN613: imOrdner - in der Wurzel eines Laufwerks ist der Programmordner "X:\", ohne doppelten Trenner im Pfad an den Browser
     const std::string exe = platform::executableDirectory();
-    for (const std::string& basis : {exe, exe + "\\.."}) {
-        const std::string datei = basis + "\\handbuch\\" + code + "\\" + seite;
+    for (const char* hoch : {"", "..\\"}) {
+        const std::string datei = ::bhed::imOrdner(exe, std::string(hoch) + "handbuch\\" + code + "\\" + seite);
         std::error_code ec;
         if (std::filesystem::exists(::bhed::utf8Pfad(datei), ec)) {
             platform::openWithDefaultApp(datei);
@@ -4116,7 +4118,7 @@ void handbuchOeffnen(const char* seite) {
         }
     }
     char t[700];
-    std::snprintf(t, sizeof(t), tr(Str::GuideMissing), (exe + "\\handbuch").c_str());
+    std::snprintf(t, sizeof(t), tr(Str::GuideMissing), ::bhed::imOrdner(exe, "handbuch").c_str());
     addStatus(t);
 }
 
@@ -4341,7 +4343,7 @@ std::string sicherungsOrdner(const std::string& quelle) {
     const std::size_t punkt = name.find_last_of('.');
     if (punkt != std::string::npos && punkt > 0) { name.resize(punkt); }
     if (name.empty()) { name = "unnamed"; }
-    const std::string basis = platform::executableDirectory() + "/backup/" + name;
+    const std::string basis = ::bhed::imOrdner(platform::executableDirectory(), "backup/" + name);   // OFFEN613: auch in "X:\"
     const std::string schluessel = pfadSchluessel(quelle);
     for (int n = 1; n <= 99; ++n) {
         const std::string ordner = n == 1 ? basis : basis + "~" + std::to_string(n);
@@ -4387,7 +4389,7 @@ void sicherungAnlegen(const std::string& quelle, const std::string& inhalt) {
 }
 
 void sicherungsOrdnerOeffnen() {
-    const std::string o = g_app->path.empty() ? platform::executableDirectory() + "/backup"
+    const std::string o = g_app->path.empty() ? ::bhed::imOrdner(platform::executableDirectory(), "backup")
                                               : sicherungsOrdner(g_app->path);
     std::error_code ec;
     std::filesystem::create_directories(::bhed::utf8Pfad(o), ec);

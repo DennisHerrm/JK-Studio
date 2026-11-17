@@ -2,6 +2,7 @@
 #include "wache.h"
 
 #include "bhed/diag.h"
+#include "bhed/programmordner.h"
 #include "bhed/umzug.h"
 
 #include <mutex>
@@ -515,11 +516,7 @@ std::string executableDirectory() {
         }
         buf.resize(buf.size() * 2);
     }
-    const std::size_t slash = buf.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) {
-        return {};
-    }
-    return toUtf8(buf.substr(0, slash));
+    return toUtf8(bhed::ordnerVon(buf));   // OFFEN613: die Regel steht in bhed/programmordner.h (ctest programmordner)
 }
 
 std::string executablePath() {

@@ -34,6 +34,7 @@
 #include "elemente.h"
 #include "karteneditor.h"
 #include "menueeditor.h"
+#include "bhed/programmordner.h"   // OFFEN613: imOrdner
 #include "bhed/tour.h"
 
 #include <algorithm>
@@ -154,7 +155,8 @@ std::string handbuchOrdner() {
     std::vector<std::string> kandidaten;
     if (const char* e = std::getenv("BHED_HANDBUCH"); e != nullptr && *e != '\0') { kandidaten.emplace_back(e); }
     const std::string exe = platform::executableDirectory();
-    for (const char* hoch : {"", "\\..", "\\..\\..", "\\..\\..\\.."}) { kandidaten.push_back(exe + hoch + "\\handbuch"); }
+    // OFFEN613: imOrdner - in der Wurzel eines Laufwerks ist der Programmordner "X:\"
+    for (const char* hoch : {"", "..\\", "..\\..\\", "..\\..\\..\\"}) { kandidaten.push_back(::bhed::imOrdner(exe, std::string(hoch) + "handbuch")); }
     for (const std::string& k : kandidaten) {
         if (gibtEsDatei(k + "\\en\\touren.json")) { return k; }
     }

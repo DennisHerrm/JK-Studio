@@ -2766,9 +2766,27 @@ bool aufnahmeHinweisGanz() {
 std::vector<Schritt> handbuchSchritteInhalt();
 std::vector<Schritt> texturlisteHandbuchSchritte();   // rc609 K (selbsttest_texturliste.inc)
 
+// OFFEN613 Punkt 2: Pfade neben dem Programm sind absolut - auch in der Wurzel eines Laufwerks (die Bildlaeufe starten X:\jkstudio.exe;
+// Nutzer entpacken JK Studio auf einen USB-Stick). Bis OFFEN613 war der Programmordner dort "X:", und "X:" / datei wurde "X:datei",
+// relativ zum aktuellen Ordner auf X: (ke::ordnerAbsolut machte aus dem Spielordner ../../Academy "X:../../Academy").
+Schritt programmordnerAbsolut() {
+    return pruefe("Programmordner: Pfade daneben sind absolut, auch in der Wurzel eines Laufwerks", [] {
+        namespace fs = std::filesystem;
+        const std::string ordner = platform::executableDirectory();
+        const fs::path exe = ::bhed::utf8Pfad(platform::executablePath());
+        const fs::path neben = ::bhed::utf8Pfad(ordner) / "neustart_angekommen.txt";
+        const std::string spiel = karteneditor::ordnerAbsolut("../../Academy");
+        const std::u8string u = neben.u8string();
+        diag::detail("Knopftest: Programmordner \"" + ordner + "\" (" + (exe.parent_path() == exe.root_path() ? "Wurzel eines Laufwerks" : "Ordner") +
+                     "), daneben \"" + std::string(u.begin(), u.end()) + "\", Spielordner ../../Academy -> \"" + spiel + "\"");
+        return neben.is_absolute() && neben.parent_path() == exe.parent_path() && ::bhed::utf8Pfad(spiel).is_absolute();
+    });
+}
+
 // rc608 Teil 3b: BHED_HB_FENSTER=3840x2160@2: die Bilder in voller Groesse (Fenster x Hoehe @ Oberflaeche), wie mit "Interface Scale"
 std::vector<Schritt> handbuchSchritte() {
     std::vector<Schritt> s = handbuchSchritteInhalt();
+    s.insert(s.begin(), programmordnerAbsolut());   // OFFEN613 Punkt 2: jeder Bildlauf startet aus der Wurzel seines Laufwerks
     if (const char* f = std::getenv("BHED_HB_FENSTER")) {
         int b = 0, h = 0;
         float z = 1.0F;

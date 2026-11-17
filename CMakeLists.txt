@@ -996,6 +996,11 @@ if(BEHAVED_TESTS)
   add_executable(umbruchtest tests/umbruchtest.cpp)
   target_link_libraries(umbruchtest PRIVATE bhed_core)
   add_test(NAME umbruch COMMAND umbruchtest)
+  # OFFEN613: der Ordner des Programms aus dem Pfad der .exe (bhed/programmordner.h) - Wurzel eines Laufwerks, normaler Ordner,
+  # langer Pfad, UNC; dazu die Verbindungen der Aufrufer ("ordner / datei" und "ordner + \\datei")
+  add_executable(programmordnertest tests/programmordnertest.cpp)
+  target_link_libraries(programmordnertest PRIVATE bhed_core)
+  add_test(NAME programmordner COMMAND programmordnertest)
   # MR4 Punkt 7: Texturkompression wie das Spiel (DXT5, bhed/dxt.h) - Grau 32 des Standardbilds wie im Spielfoto 33 32 33.
   add_executable(dxttest tests/dxttest.cpp)
   target_link_libraries(dxttest PRIVATE bhed_core)

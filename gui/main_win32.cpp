@@ -21,6 +21,7 @@
 #include "bhed/gpustate.h"
 #include "bhed/diag.h"
 #include "bhed/fassung.h"
+#include "bhed/programmordner.h"   // OFFEN613: imOrdner
 #include "bhed/befehlszeile.h"
 #include "bhed/edit.h"
 #include "bhed/i18n.h"
@@ -1416,16 +1417,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Eine ZWEITE Instanz aus dem Testmodus "einzel" (BHED_EINZEL ohne
     // BHED_EDITORTEST) schreibt ihr Protokoll daneben - sonst rotierte sie das
     // des laufenden Tests weg.
+    // OFFEN613: imOrdner - in der Wurzel eines Laufwerks ist der Programmordner "X:\" (das Protokoll nennt seinen Pfad)
     if (std::getenv("BHED_EINZEL") != nullptr && std::getenv("BHED_EDITORTEST") == nullptr) {
-        logDir += "\\zweite";
+        logDir = ::bhed::imOrdner(logDir, "zweite");
         CreateDirectoryW(::bhed::utf8Pfad(logDir).wstring().c_str(), nullptr);
     }
     bool logging = !logDir.empty() &&
-                   bhed::diag::open(logDir + "\\jkstudio.log");
+                   bhed::diag::open(::bhed::imOrdner(logDir, "jkstudio.log"));
     if (!logging) {
         logDir = bhed::platform::settingsDirectory();
         logging = !logDir.empty() &&
-                  bhed::diag::open(logDir + "\\jkstudio.log");
+                  bhed::diag::open(::bhed::imOrdner(logDir, "jkstudio.log"));
     }
     // Das Detailprotokoll daneben, im selben Ordner.
     //
@@ -1436,7 +1438,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // fuenfzig Zeilen des Ablaufprotokolls gemischt waere beides
     // unbrauchbar.
     if (logging) {
-        (void)bhed::diag::openDetail(logDir + "\\jkstudio-detail.log");
+        (void)bhed::diag::openDetail(::bhed::imOrdner(logDir, "jkstudio-detail.log"));
     }
     SetUnhandledExceptionFilter(logCrash);
     if (logging) {
@@ -1450,10 +1452,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             {"gebaut", std::string(__DATE__) + " " + __TIME__},
             {"Windows", windowsVersion()},
             {"DPI", std::to_string(windowDpi(nullptr))},
-            {"Protokoll", logging ? logDir + "\\jkstudio.log" : std::string("nicht schreibbar")},
+            {"Protokoll", logging ? ::bhed::imOrdner(logDir, "jkstudio.log") : std::string("nicht schreibbar")},
             // Damit man weiss, dass es die zweite Datei gibt.
             {"Detail", bhed::diag::detailOn()
-                            ? logDir + "\\jkstudio-detail.log"
+                            ? ::bhed::imOrdner(logDir, "jkstudio-detail.log")
                             : std::string("aus")},
             {"Gebiet", systemLocale()},
         });

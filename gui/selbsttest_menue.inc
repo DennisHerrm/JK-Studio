@@ -904,11 +904,12 @@ std::vector<Schritt> schritteM5bProjekt() {
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto st = [] { return me::stand(); };
     namespace fs = std::filesystem;
-    // REST613: der Ordner der .exe aus ihrem vollen Pfad - liegt die .exe in der Wurzel eines Laufwerks (Bildlauf mit dem Laufordner als
-    // Laufwerk X:), ist executableDirectory() "X:" und "X:" / "projekt_probe" ein Pfad relativ zum Laufwerk ("X:projekt_probe"): das
-    // neue Projekt behielt ihn, das wieder geoeffnete hiess "X:\projekt_probe" (fs::absolute), und Wiederherstellen oeffnete das Menue
-    // ein zweites Mal ("2 Dokument(e)", scan2_menue_bilder)
-    const auto ordner = std::make_shared<fs::path>(bhed::utf8Pfad(platform::executablePath()).parent_path() / "projekt_probe");
+    // REST613: lag die .exe in der Wurzel eines Laufwerks (Bildlauf mit dem Laufordner als Laufwerk X:), war executableDirectory() "X:"
+    // und "X:" / "projekt_probe" ein Pfad relativ zum Laufwerk ("X:projekt_probe"): das neue Projekt behielt ihn, das wieder geoeffnete
+    // hiess "X:\projekt_probe" (fs::absolute), und Wiederherstellen oeffnete das Menue ein zweites Mal ("2 Dokument(e)",
+    // scan2_menue_bilder). OFFEN613 Punkt 2: an der Quelle behoben (executableDirectory() ist dort "X:\", bhed/programmordner.h) - der
+    // Selbsttest nimmt wieder den Programmordner wie alle anderen.
+    const auto ordner = std::make_shared<fs::path>(bhed::utf8Pfad(platform::executableDirectory()) / "projekt_probe");
     const auto datei = std::make_shared<std::string>();
     const auto geaendert = std::make_shared<std::string>();
     const auto zuordnungVorher = std::make_shared<std::string>(platform::liesBenutzerRegistry("Software\\Classes\\.jksmenu"));
