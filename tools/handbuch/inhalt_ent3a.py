@@ -3,12 +3,12 @@
 Bausteine hinter Absaetzen anderer Quellen (Register von AP14, tools/handbuch/inhalt_modell.py, je eine Zeile in QUELLEN):
     Hinter("inhalt_ent3a", "bloecke_explorer", "modell-ansehen", "inhalt_ap2", "ebenen"),     # B7 eingefrorene Zeile waehlbar
     Hinter("inhalt_ent3a", "bloecke_bedienung", "modell-bedienung", "inhalt_mb1a2", "b_text"), # C4 Esc schliesst das Rechtsklick-Menue
-    Hinter("inhalt_ent3a", "bloecke_leiste", "modell-blender", "inhalt_ap4", "gruppen"),       # B8 Leiste breiter ziehen
+    (B8, Leiste breiter ziehen: seit E2 inhalt_e2.bloecke_leiste mit den drei Formen)
     Hinter("inhalt_ent3a", "bloecke_seite", "modell-blender", "inhalt_ap4", "seite"),          # B9 Seitenleiste bei Knochen
     Hinter("inhalt_ent3a", "bloecke_stapel", "modell-modellieren", "inhalt_ap13s", "bedienen"),# B11, B12, B13 im Modifier-Stapel
 B10 (Strg+Umschalt+Z) steht im Absatz "m5" von inhalt_mbnav.py (dort berichtigt). Die Oberflaechentexte ({{Ea...}}) kommen aus
 tools/i18n_ent3a.py (in tools/gen_i18n.py eingetragen). Jeder Text in sechs Sprachen (en, de, zh, ja, es, cs).
-Bilder: handbuch/bilder/<sprache>/h_ent3a_explorer.webp, h_ent3a_leiste.webp, h_ent3a_seite.webp, h_ent3a_stapel.webp
+Bilder: handbuch/bilder/<sprache>/h_ent3a_explorer.webp, h_ent3a_seite.webp, h_ent3a_stapel.webp
 (Selbsttest BHED_EDITORTEST=modellblock, BHED_MODELL_NUR=ent3ahb, je Sprache; Y:\\werkzeuge\\ent3a\\hb.sh).
 """
 
@@ -62,33 +62,6 @@ X = {
         "<kbd>Esc</kbd> zavře každou nabídku pravého tlačítka na kartě Model (pohled, Průzkumník scény, časová osa a dopesheet, panel "
         "příkazů, panel nástrojů) i nabídky panelu nabídek, i z otevřené podnabídky, jako ve 3ds Max a Blenderu; nic jiného se tímto "
         "stiskem nestane. Bez otevřené nabídky dělá <kbd>Esc</kbd> totéž co dřív, například ukončí režim navigace."),
-    # --- B8 ---
-    "leiste": (
-        "Like in Blender the toolbar can be dragged wider at its right edge: up to 120 points it shows only the symbols, wider it "
-        "shows the tool names next to them. The width stays for the next start; a double-click on the edge brings back the narrow "
-        "toolbar. **{{BeWerkzeugnamen}}** in the right-click menu still shows the names at any width.",
-        "Wie in Blender lässt sich die Werkzeugleiste an ihrer rechten Kante breiter ziehen: bis 120 Punkte zeigt sie nur die Symbole, "
-        "breiter die Werkzeugnamen daneben. Die Breite bleibt für den nächsten Start; ein Doppelklick auf die Kante bringt die schmale "
-        "Leiste zurück. **{{BeWerkzeugnamen}}** im Rechtsklick-Menü zeigt die Namen weiter in jeder Breite.",
-        "与 Blender 一样, 可以在工具栏右边缘拖动将其加宽: 宽度不超过 120 点时只显示图标, 更宽时在图标旁显示工具名称。宽度会保留到下次启动; 双击边缘恢复窄"
-        "工具栏。右键菜单中的 **{{BeWerkzeugnamen}}** 仍可在任何宽度下显示名称。",
-        "Blender と同じく、ツールバーは右端をドラッグして広げられます。120 ポイントまではアイコンだけ、それより広いとツール名を隣に表示します。"
-        "幅は次回の起動まで保たれ、端をダブルクリックすると細いツールバーに戻ります。右クリック メニューの **{{BeWerkzeugnamen}}** は"
-        "どの幅でも名前を表示します。",
-        "Como en Blender, la barra de herramientas se puede ensanchar arrastrando su borde derecho: hasta 120 puntos solo muestra los "
-        "símbolos; más ancha, muestra los nombres de las herramientas al lado. El ancho se conserva para el próximo inicio; un doble "
-        "clic en el borde vuelve a la barra estrecha. **{{BeWerkzeugnamen}}** en el menú contextual sigue mostrando los nombres con "
-        "cualquier ancho.",
-        "Jako v Blenderu lze panel nástrojů rozšířit tažením za pravý okraj: do 120 bodů ukazuje jen symboly, širší i názvy nástrojů "
-        "vedle nich. Šířka zůstane do dalšího spuštění; dvojklik na okraj vrátí úzký panel. **{{BeWerkzeugnamen}}** v nabídce pravého "
-        "tlačítka dál ukazuje názvy v jakékoli šířce."),
-    "bild_leiste": (
-        "Blender mode: the toolbar dragged to 160 points shows the tool names",
-        "Blender-Modus: die auf 160 Punkte gezogene Werkzeugleiste zeigt die Werkzeugnamen",
-        "Blender 模式: 拖到 160 点宽的工具栏显示工具名称",
-        "Blender 風: 160 ポイントに広げたツールバーはツール名を表示します",
-        "Modo Blender: la barra ensanchada a 160 puntos muestra los nombres de las herramientas",
-        "Režim Blender: panel nástrojů roztažený na 160 bodů ukazuje názvy nástrojů"),
     # --- B9 ---
     "seite": (
         "**Bones in the sidebar:** for a bone or a rig control the sidebar shows local values like Blender - location, rotation and "
@@ -210,11 +183,6 @@ def bloecke_explorer():
 def bloecke_bedienung():
     """C4: hinter den Absatz "b_text" von inhalt_mb1a2 (Seite modell-bedienung)."""
     return [("p", _t("esc"))]
-
-
-def bloecke_leiste():
-    """B8: hinter den Absatz "gruppen" von inhalt_ap4 (Seite modell-blender)."""
-    return [("p", _t("leiste")), ("img", "h_ent3a_leiste", _t("bild_leiste"), "breit")]
 
 
 def bloecke_seite():
