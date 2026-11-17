@@ -1073,6 +1073,22 @@ std::map<std::string, Marken>& markenListe() {
 // Die Markierungen eines Bildes (oder einer Bildfolge: Name ohne _NN).
 void markiere(const std::string& name, Marken m) { markenListe()[name] = std::move(m); }
 
+// OFFEN613 Punkt 1: die eigenen Fenster (Multi-Viewport seit dock1), die im Ausschnitt `r` stehen - " [Name]" je Fenster, leer: keins.
+// Das Foto des Hauptfensters (render::fotoAnfordern) zeigt sie nicht. Der Shader-Editor (live) oeffnet bei 60,60 in 640 x 720 mal
+// Oberflaeche; im Bildlauf (Hauptfenster 2538 x 1472, Oberflaeche 2) ragte er ueber den unteren Rand, ImGui gab ihm ein eigenes
+// Windows-Fenster, und h_karte9d_shader zeigte darunter den Karten-Editor.
+std::string eigeneFensterIm(const ImRect& r) {
+    std::string namen;
+    const ImGuiViewport* haupt = ImGui::GetMainViewport();
+    for (ImGuiViewport* v : ImGui::GetPlatformIO().Viewports) {
+        if (v == haupt || !v->PlatformWindowCreated || (v->Flags & ImGuiViewportFlags_IsMinimized) != 0) { continue; }
+        if (!ImRect(v->Pos, ImVec2{v->Pos.x + v->Size.x, v->Pos.y + v->Size.y}).Overlaps(r)) { continue; }
+        const ImGuiWindow* w = static_cast<ImGuiViewportP*>(v)->Window;
+        namen += std::string(" [") + (w != nullptr ? w->Name : "?") + "]";
+    }
+    return namen;
+}
+
 Schritt fotoTeil(const std::string& name, std::function<ImRect()> ausschnitt, Marken marken = nullptr) {
     auto rechteck = std::make_shared<ImRect>();   // REST613: der Ausschnitt fuer bildOhneLaufpfad
     return {"Foto " + name, [=](int b) {
@@ -1137,9 +1153,86 @@ Schritt fotoTeil(const std::string& name, std::function<ImRect()> ausschnitt, Ma
                         f << "\n";
                     }
                 }
-                if (b == 2) { render::fotoAnfordern(std::string(ordner) + "\\" + name + ".bmp"); }
+                if (b == 2) {
+                    // OFFEN613 Punkt 1: steht ein eigenes Fenster im Ausschnitt, kommt es an seiner Stelle ins Bild (aus seinem eigenen
+                    // Grafikpuffer, wie die Bilder der Tabs als Fenster) - so, wie der Nutzer es ueber dem Hauptfenster sieht
+                    if (const std::string eigene = eigeneFensterIm(*rechteck); !eigene.empty()) {
+                        diag::detail("Knopftest: Foto " + name + " mit den eigenen Fenstern im Ausschnitt:" + eigene);
+                        render::fotoMitFensternAnfordern(std::string(ordner) + "\\" + name + ".bmp");
+                    } else {
+                        render::fotoAnfordern(std::string(ordner) + "\\" + name + ".bmp");
+                    }
+                }
                 if (b == 3) { bildOhneLaufpfad(name, *rechteck); }   // REST613: das Foto entstand am Ende des letzten Bilds
                 return b >= 5;
+            }};
+}
+
+// OFFEN613 Punkt 1: Steht im zuletzt fotografierten Bild (render::fotoText: die Glyphen der Fenster, die im Foto stehen) im Rechteck
+// `r` jeder Text aus `teile`? So prueft ein Bild, dass es zeigt, was es zeigen soll (h_karte9d_shader: den Shader-Editor).
+Schritt bildZeigt(const std::string& bild, const std::string& was, std::function<ImRect()> r, std::vector<std::string> teile) {
+    return pruefe("Handbuch: " + bild + " zeigt " + was, [=] {
+        if (std::getenv("BHED_FOTOS") == nullptr) { return true; }   // ohne Fotos kein Bild
+        const ImRect a = r();
+        const std::string text = bildtext::text(render::fotoText(), a.Min.x, a.Min.y, a.Max.x, a.Max.y);
+        std::string fehlt;
+        for (const std::string& t : teile) {
+            if (text.find(t) == std::string::npos) { fehlt += " \"" + t + "\""; }
+        }
+        std::string anfang = text.substr(0, 240);
+        for (char& c : anfang) {
+            if (c == '\n') { c = '|'; }
+        }
+        diag::detail("Knopftest: " + bild + " - im Bild: \"" + anfang + "\"" + (fehlt.empty() ? std::string() : ", fehlt:" + fehlt));
+        return fehlt.empty();
+    });
+}
+
+// OFFEN613 Punkt 1: Sieht der Nutzer das Fenster (Name enthaelt `teil`)? Im Hauptfenster steht es in dessen Bild. Als eigenes
+// Windows-Fenster (Multi-Viewport) wird dessen fertiges Bild aus der Swapchain gelesen (render::viewportBild): so gross wie das
+// Fenster und mit Inhalt - mindestens `mindestFarben` Farben (ein leeres Fenster hat eine Handvoll).
+Schritt fensterZeichnet(const std::string& was, const char* teil, int mindestFarben) {
+    const std::string t = teil;
+    return {"Fenster zeichnet: " + was, [=](int b) {
+                const ImGuiWindow* w = nullptr;
+                for (const ImGuiWindow* x : GImGui->Windows) {
+                    if (x->WasActive && !x->Hidden && std::strstr(x->Name, t.c_str()) != nullptr) {
+                        w = x;
+                        break;
+                    }
+                }
+                if (w == nullptr || w->Viewport == nullptr) {
+                    pruefeWahr(false, was + ": Fenster offen");
+                    return true;
+                }
+                const ImGuiViewport* v = w->Viewport;
+                const bool eigenes = v != ImGui::GetMainViewport();
+                if (b == 0) {
+                    const ImVec2 d = ImGui::GetIO().DisplaySize;
+                    char z[400];
+                    std::snprintf(z, sizeof(z), "Knopftest: %s - Fenster %.0f,%.0f %.0fx%.0f, %s (Ansicht %.0f,%.0f %.0fx%.0f, Windows-Fenster %s), Hauptfenster %.0fx%.0f",
+                                  was.c_str(), static_cast<double>(w->Pos.x), static_cast<double>(w->Pos.y), static_cast<double>(w->Size.x),
+                                  static_cast<double>(w->Size.y), eigenes ? "eigenes Fenster" : "im Hauptfenster", static_cast<double>(v->Pos.x),
+                                  static_cast<double>(v->Pos.y), static_cast<double>(v->Size.x), static_cast<double>(v->Size.y),
+                                  v->PlatformWindowCreated ? (platform::fensterSichtbar(v->PlatformHandle) ? "sichtbar" : "unsichtbar") : "fehlt",
+                                  static_cast<double>(d.x), static_cast<double>(d.y));
+                    diag::detail(z);
+                    if (!eigenes) {
+                        pruefeWahr(true, was + " - im Hauptfenster");
+                        return true;
+                    }
+                    render::viewportBildAnfordern(v->ID);
+                    return false;
+                }
+                if (b < 4) { return false; }
+                const render::ViewportBild bild = render::viewportBild();
+                char z[300];
+                std::snprintf(z, sizeof(z), "%s - eigenes Windows-Fenster %dx%d (ImGui %.0fx%.0f), %d Farben - zeichnet", was.c_str(), bild.breite, bild.hoehe,
+                              static_cast<double>(v->Size.x), static_cast<double>(v->Size.y), bild.farben);
+                pruefeWahr(bild.da && bild.farben >= mindestFarben && std::abs(static_cast<float>(bild.breite) - v->Size.x) < 1.5F &&
+                               std::abs(static_cast<float>(bild.hoehe) - v->Size.y) < 1.5F,
+                           z);
+                return true;
             }};
 }
 
@@ -2243,7 +2336,12 @@ std::vector<Schritt> karte9dHandbuchSchritte() {
     add(hb::fotoTeil("h_karte9d_nebel", kamera));
     add(tu("Handbuch Stufe 9d: Shader-Editor mit dem Nebelshader", [] { ke::shaderEditorOeffnen("textures/bhed9d/nebel"); }));
     add(pause(1.0));
+    // OFFEN613 Punkt 1: der Editor steht im Bildlauf als eigenes Windows-Fenster ueber dem Hauptfenster - zeichnet er dort, und zeigt
+    // das Bild ihn (nicht den Karten-Editor darunter)?
+    add(hb::fensterZeichnet("Handbuch Stufe 9d: Shader-Editor (live)", "###shaderlive", 40));
     add(hb::fotoTeil("h_karte9d_shader", [] { return hb::fensterRect("###shaderlive"); }));
+    add(hb::bildZeigt("h_karte9d_shader", "den Shader-Editor (live)", [] { return hb::fensterRect("###shaderlive"); },
+                      {ke::trK(Str::KeSeZiel), "textures/bhed9d/nebel", "fogparms"}));
     add(tu("Handbuch Stufe 9d: Ende", [] {
         ke::editor().echtLicht.an = false;
         ke::neueKarte();

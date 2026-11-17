@@ -48,7 +48,7 @@ void utf8(std::string& s, unsigned int c) {
 
 }  // namespace
 
-std::vector<Zeichen> lesen() {
+std::vector<Zeichen> lesen(bool nurHaupt) {
     std::vector<Zeichen> aus;
     const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     if (atlas == nullptr || atlas->Builder == nullptr) { return aus; }
@@ -63,6 +63,7 @@ std::vector<Zeichen> lesen() {
     }
     if (glyphen.empty()) { return aus; }
     for (const ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) {
+        if (nurHaupt && vp != ImGui::GetMainViewport()) { continue; }
         const ImDrawData* d = vp->DrawData;
         if (d == nullptr || !d->Valid) { continue; }
         for (const ImDrawList* l : d->CmdLists) {

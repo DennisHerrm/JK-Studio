@@ -32,7 +32,9 @@ struct Zeichen {
 
 // Alle Glyphen der Zeichenlisten aller Ansichtsfenster (ImGui::GetPlatformIO().Viewports, DrawData) in Zeichenreihenfolge.
 // Gueltig zwischen ImGui::Render() und dem naechsten NewFrame() (die Zeichenlisten des fertigen Bilds).
-[[nodiscard]] std::vector<Zeichen> lesen();
+// OFFEN613: nurHaupt - nur die des Hauptfensters. Ein Foto ohne die eigenen Fenster (render::fotoAnfordern) zeigt nur das
+// Hauptfenster; die Glyphen eines eigenen Fensters (Multi-Viewport) gehoeren nicht zu seinem Text.
+[[nodiscard]] std::vector<Zeichen> lesen(bool nurHaupt = false);
 
 // Der Text der Glyphen, deren Mitte im Rechteck x0,y0 - x1,y1 liegt, als UTF-8 (das Rechteck eines Bildausschnitts). Eine neue Zeile
 // beginnt, wo die naechste Glyphe nicht rechts daneben in derselben Zeile steht; eine Luecke wird ein Leerzeichen.

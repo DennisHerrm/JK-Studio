@@ -3581,10 +3581,17 @@ void bildOhneLaufpfad(const std::string& bild, ImRect r);   // selbsttest_handbu
 // (auch b_, s_, e_, k_, c_, vt_, vg_ ... des grossen Laufs und die Bildfolgen a_*_NN) und des Menue-Editors (menue_*, M7,
 // BHED_MENUE_BILDER), dazu h_* aus jedem Modus (CW-MODELL, Modell setzen, dock1/tabfenster, Modell-Block-Gruppen *hb). Bis REST613
 // las foto() nur die h_*-Bilder - die anderen Bilder des grossen Laufs sah die Pruefung nicht.
+// OFFEN613 Punkt 1: dazu jedes Foto, das es im Handbuch als Bild gibt (BHED_HANDBUCH\bilder\en\<name>.webp oder .png) -
+// menue_start_oeffnen entsteht im Modus menueloeschen und war bis OFFEN613 weder in einem Bildlauf noch in der Pruefung.
 bool handbuchBild(const std::string& name) {
     if (name.rfind("h_", 0) == 0) { return true; }
     const char* m = std::getenv("BHED_EDITORTEST");
-    return m != nullptr && (std::strcmp(m, "handbuch") == 0 || std::strcmp(m, "menueeditor") == 0);
+    if (m != nullptr && (std::strcmp(m, "handbuch") == 0 || std::strcmp(m, "menueeditor") == 0)) { return true; }
+    const char* ordner = std::getenv("BHED_HANDBUCH");
+    if (ordner == nullptr || *ordner == '\0') { return false; }
+    std::error_code ec;
+    const std::filesystem::path bilder = ::bhed::utf8Pfad(ordner) / "bilder" / "en";
+    return std::filesystem::exists(bilder / (name + ".webp"), ec) || std::filesystem::exists(bilder / (name + ".png"), ec);
 }
 }   // namespace hb
 

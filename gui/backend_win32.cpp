@@ -1429,7 +1429,9 @@ void bmpSchreiben(const std::string& pfad, const Bild& b) {
 // an ihrer Stelle eingesetzt hat - so, wie sie auf dem Bildschirm ueber dem
 // Hauptfenster liegen, aber nur aus den eigenen Grafikpuffern.
 void fotoSchreiben() {
-    g_fotoText = bildtext::lesen();   // REST613: zwischen Render und dem naechsten NewFrame gelten die Zeichenlisten des Fotos
+    // REST613: zwischen Render und dem naechsten NewFrame gelten die Zeichenlisten des Fotos. OFFEN613: nur die Fenster, die im
+    // Foto stehen - ohne g_fotoMitFenstern ist das nur das Hauptfenster.
+    g_fotoText = bildtext::lesen(!g_fotoMitFenstern);
     if (g_backend == Backend::Direct3D12) {
         Bild b;
         const bool ok = d3d12::hauptfensterLesen(b);

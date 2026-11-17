@@ -194,6 +194,8 @@ std::vector<Schritt> nebel() {
     add(warteBis("Stufe 9d/4: neu geladen", [] { return ke::kameraBilderFertig(); }, 3000));
     add(pause(1.0));
     add(tu("Stufe 9d/4: Bodenfarbe nach dem Speichern", [f] { (*f)[3] = mittelFarbe(); }));
+    // OFFEN613 Punkt 1: der Editor zeichnet - im Hauptfenster oder (ragt er ueber dessen Rand) als eigenes Windows-Fenster
+    add(hb::fensterZeichnet("Stufe 9d/4: Shader-Editor (live)", "###shaderlive", 40));
     add(foto("karteneditor_s9d_shaderlive"));
     add(pruefe("Stufe 9d/4: Shader geaendert und gespeichert (Import-Ordner) - das Bild aendert sich ohne Neustart", [f] {
         const std::array<double, 3>& vor = (*f)[1];
