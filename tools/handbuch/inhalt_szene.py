@@ -207,10 +207,10 @@ ZEITLEISTE = {
             "写入的是游戏让 NPC 行走所用的方式：每个点一个 `ref_tag` 和一个 `set ( SET_NAVGOAL, ... )`（在游戏中会等到角色到达），步态改变处在其前面加 `SET_RUNNING`/`SET_WALKING`。只在需要的地方保留点：路径偏离直线超过容差（单位，录制时可调）处、直线会撞墙处以及步态改变处。命令在播放头的时间写入角色自己的命令中（若没有则新建 `affect` 块）——<kbd>Ctrl</kbd>+<kbd>Z</kbd> 一步即可撤销。之后预览按游戏的方式行走：点与点之间 NPC 以自己的速度自行寻路——游戏不知道每段的时间，因此录制只确定点和步态。",
             "書き込まれるのは、ゲームが NPC を歩かせる方法です：点ごとに `ref_tag` と `set ( SET_NAVGOAL, ... )`（ゲームではキャラクターが到着するまで待つ）、歩き方が変わる所ではその前に `SET_RUNNING`/`SET_WALKING`。点は必要な所だけに残ります：道が直線から許容差（単位、記録中に調整可）以上外れる所、直線が壁にぶつかる所、歩き方が変わる所。コマンドは再生位置の時刻にキャラクター自身のコマンドへ入ります（なければ新しい `affect` ブロック）。<kbd>Ctrl</kbd>+<kbd>Z</kbd> の 1 ステップです。その後プレビューはゲームと同じように歩きます：点の間は NPC が自分の速度で自分の道を探します。区間ごとの時間はゲームにないため、記録が決めるのは点と歩き方だけです。")),
         ("img", "h_zl_untertitel", T(
-            "Subtitles in the preview picture, in cinematics: two lines in the middle of the lower bar.",
-            "Untertitel im Vorschau-Bild, in Zwischensequenzen: zwei Zeilen mittig im unteren Balken.",
-            "预览画面中的字幕（过场动画中）：下方黑条中央的两行。",
-            "プレビュー画像の字幕（ムービー中）：下の帯の中央に 2 行。")),
+            "Subtitles in the preview picture, in cinematics: up to two lines in the middle of the lower bar.",
+            "Untertitel im Vorschau-Bild, in Zwischensequenzen: bis zu zwei Zeilen mittig im unteren Balken.",
+            "预览画面中的字幕（过场动画中）：下方黑条中央最多两行。",
+            "プレビュー画像の字幕（ムービー中）：下の帯の中央に最大 2 行。")),
         ("note", T(
             "Times come from a re-creation of the game's ICARUS engine, including its quirks: a `wait` ends one game frame (50 ms) later than written, and a `dowait` waits for the task it names. A command the preview does not simulate yet (for example `camera ( TRACK )` or `print`) is shown as a red mark instead of being guessed. The rules of OpenJK or Movie Duels apply as set in [[einstellungen#prefs]].",
             "Die Zeiten kommen aus einem Nachbau der ICARUS-Maschine des Spiels, samt ihrer Eigenheiten: ein `wait` endet ein Spielbild (50 ms) später als geschrieben, und ein `dowait` wartet auf die genannte Aufgabe. Ein Befehl, den die Vorschau noch nicht nachbildet (etwa `camera ( TRACK )` oder `print`), steht als rote Marke da, statt geraten zu werden. Es gelten die Regeln von OpenJK oder Movie Duels, wie unter [[einstellungen#prefs]] eingestellt.",
