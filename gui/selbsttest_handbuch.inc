@@ -3559,8 +3559,7 @@ std::vector<Schritt> handbuchSchritteInhalt() {
             g_app->uiScale = 1.3F;   // wie im grossen Bildlauf
             missionenAusArchiv(*md);
         }));
-        t.push_back(warteBis("Handbuch Zeitleiste: md_am_sith in der Auswahl", [] { return missionsliste::hat("md_am_sith", true); }, 3500));
-        t.push_back(waehleInListe("md_am_sith", false, 0, "##missionpick"));
+        missionsliste::waehle(t, "Handbuch Zeitleiste", "md_am_sith");   // OFFEN613 Punkt 3
         t.push_back(warteBis("Handbuch Zeitleiste: geladen", [] {
             return g_app->map.path == "maps/md_am_sith.bsp" && g_app->camTrackValid && g_app->tabs.size() > 1;
         }, 3000));

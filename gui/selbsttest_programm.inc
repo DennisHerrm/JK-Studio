@@ -2622,6 +2622,20 @@ bool fertigGeordnet() { return !g_app->missionsSuche && !g_app->missionsOrdnen; 
 Schritt mausWeg() {
     return tu("Missionsliste: die Maus weg von der Liste", [] { setzeMaus(ImVec2{2.0F, ImGui::GetMainViewport()->Size.y - 2.0F}); });
 }
+// OFFEN613 Punkt 3: eine Mission aus der Liste des ganzen Spiels waehlen, wie ein Mensch sie findet - die Maus weg von der Liste,
+// warten, bis die Suche fertig und die Liste geordnet ist, den Namen ins Filterfeld, dann klicken. Bis OFFEN613 rollte die Gruppe
+// zeitleiste1 des Bildlaufs (Load mission mit assets1.pk3: base und MD, 285 Karten) zehnmal je drei Rasten durch die Liste, waehrend
+// die Suche noch las: neue Karten stehen bis zum Ende der Suche in der Reihenfolge des Lesens unten, und mit der Maus ueber der
+// Liste ordnet sie sich auch danach nicht (TEST1411e) - md_am_sith war "auch nach dem Rollen nicht da" (mission1 brauchte neun der
+// zehn Versuche).
+void waehle(std::vector<Schritt>& s, const std::string& was, const std::string& name) {
+    s.push_back(mausWeg());
+    s.push_back(warteBis(was + ": " + name + " in der Auswahl, Suche fertig und geordnet", [name] { return hat(name, true) && fertigGeordnet(); },
+                         3500));
+    s.push_back(tu(was + ": Filter " + name, [name] { std::snprintf(g_app->missionsFilter, sizeof(g_app->missionsFilter), "%s", name.c_str()); }));
+    s.push_back(pause(0.2));
+    s.push_back(waehleInListe(name, false, 0, "##missionpick"));
+}
 std::string liste() {
     int spielbar = 0;
     for (const Mission& m : g_app->missions) {

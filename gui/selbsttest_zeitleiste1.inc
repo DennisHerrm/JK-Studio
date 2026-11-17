@@ -1863,8 +1863,7 @@ std::vector<Schritt> zeitleiste1Schritte() {
         mission1::ungespeicherteEntitiesVergessen();
         missionenAusArchiv(st->md);
     }));
-    add(warteBis("zeitleiste1: md_am_sith in der Auswahl", [] { return missionsliste::hat("md_am_sith", true); }, 3500));
-    add(waehleInListe("md_am_sith", false, 0, "##missionpick"));
+    missionsliste::waehle(s, "zeitleiste1", "md_am_sith");   // OFFEN613 Punkt 3
     add(warteBis("zeitleiste1: md_am_sith geladen", [] {
         return g_app->map.path == "maps/md_am_sith.bsp" && g_app->camTrackValid && g_app->tabs.size() > 1;
     }, 3000));
