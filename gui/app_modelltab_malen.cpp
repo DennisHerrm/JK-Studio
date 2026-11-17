@@ -1036,7 +1036,11 @@ const mm::Leinwand* modellMalenLeinwand() {
 }
 
 // P1: ein bemaltes Bild, das noch nicht fuer das Spiel gebaut ist (Stand seit dem Laden oder dem letzten Bauen geaendert)
+// REST613: nur die Leinwaende des geladenen Modells. Die eines vorigen Ladens verwirft bilderPruefen erst, wenn Painting sie wieder
+// braucht (P23); bis dahin zaehlten sie mit - nach "Verwerfen" und neuem Laden ausserhalb von Painting trug das neue Modell den
+// Punkt "ungespeichert", und Schliessen und Beenden fragten noch einmal (Selbsttest T1411 O, Ein-Programm-Lauf).
 bool modellMalenUngespeichert() {
+    if (g_bilderLadung != mt().dok.ladeStand()) { return false; }
     return std::any_of(g_bilder.begin(), g_bilder.end(), [](const std::unique_ptr<MalBild>& b) { return b->l.stand != b->l.gespeichert; });
 }
 

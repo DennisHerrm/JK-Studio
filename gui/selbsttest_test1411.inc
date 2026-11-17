@@ -1894,6 +1894,8 @@ struct OStand {
     int gebaut = -1;
     int dateien = -1;
     int strichBilder = 0;
+    bool vorNeuladen = false;    // REST613: ungespeichert nach dem letzten Strg+Z
+    bool nachNeuladen = true;    // ... und nach dem Neuladen
 };
 
 std::vector<std::string> oBemalt() {
@@ -2049,6 +2051,24 @@ void oSchritte(std::vector<Schritt>& s) {
         mtab().bereich = ModellBereich::Ansehen;
     }));
     add(pause(0.3));
+    // REST613: aufraeumen. Nach dem letzten Strg+Z weicht die Leinwand vom gebauten Stand ab - das Modell ist ungespeichert, wie es sein
+    // soll. Ein Nutzer verwirft und laedt neu; dasselbe hier (das Laden verwirft die Leinwaende, PTFIX3 P23). Ohne das fragte in EINEM
+    // Programm das Schliessen des letzten Reiters in B ("unsaved changes"), und das Beenden blieb stehen (REL613: drei Teile).
+    add(tu("T1411 O: aufraeumen - ungespeichert vor dem Neuladen, das Modell neu laden (wie Verwerfen)", [st] {
+        st->vorNeuladen = modellUngespeichert();
+        const std::string pfad = g_app->modelPath;
+        std::string fehler;
+        if (!oeffneModellAusArchiv(pfad, &fehler)) { meldeFehler("T1411 O: " + pfad + " neu laden: " + fehler); }
+        mtab().vierAnsichten = false;
+        mtab().aktiv = 3;
+        g_app->animPlaying = false;
+    }));
+    add(pause(0.8));
+    add(tu("T1411 O: nach dem Neuladen in View/Check", [st] {
+        st->nachNeuladen = modellUngespeichert();
+        melde("O ungespeichert vor dem Neuladen " + std::to_string(st->vorNeuladen ? 1 : 0) + ", danach " + std::to_string(st->nachNeuladen ? 1 : 0) +
+              " (Bereich " + bereichName(mtab().bereich) + ")");
+    }));
     const auto mitName = [](const std::vector<std::string>& v, const char* teilName) {
         for (const std::string& x : v) {
             if (klein(x).find(teilName) != std::string::npos) { return true; }
@@ -2070,6 +2090,10 @@ void oSchritte(std::vector<Schritt>& s) {
     add(pruefe("T1411 O: Fuer das Spiel bauen schreibt genau die bemalten Bilder (die anderen bleiben das Original)", [st] {
         return st->gebaut == static_cast<int>(st->bemaltStrich.size()) && st->dateien == st->gebaut;
     }));
+    // REST613 (Rot im Ein-Programm-Lauf): die Leinwaende des vorigen Ladens verwirft erst der Bereich Painting (bilderPruefen) - ausserhalb
+    // zaehlten sie weiter als ungespeichert: das neu geladene Modell trug den Punkt im Reiter, Schliessen und Beenden fragten
+    add(pruefe("T1411 O: nach Strg+Z ungespeichert; neu geladen (ausserhalb von Painting) meldet das Modell keine ungespeicherten Aenderungen mehr",
+               [st] { return st->vorNeuladen && !st->nachNeuladen; }));
 }
 
 // --- P: Weights wie der Skin-Modifier von 3ds Max ---------------------------------------------------------------------------------
@@ -2309,6 +2333,9 @@ void pSchritte(std::vector<Schritt>& s) {
     add(tu("T1411 P: zurueck", [] {
         modellBedienungSetzen(0);
         mtab().eckenWahl.clear();
+        // REST613: auch den Knochen, den der Klick in die Liste gewaehlt hat (sonst stand er in EINEM Programm bis x: "Bone ... Selected",
+        // ohne Mauspunkt in der Statuszeile - richtig fuer eine Auswahl, aber nicht der Zustand, den x pruefen will)
+        mtab().knochenWahl = -1;
         modellGewichteMalenSetzen(true);
         modellAuswahlArtSetzen(AuswahlArt::Objekt);
         mtab().ansichten[3].art = AnsichtArt::Perspektive;
@@ -3077,6 +3104,15 @@ void eSchritte(std::vector<Schritt>& s) {
     add(pruefe("T1411 E: Klick auf den Kopf Bilder sortiert", [st] { return st->sortiert; }));
     add(pruefe("T1411 E: Klick spielt die Sequenz, Rechtsklick zeigt das Menue wie bisher", [st] { return st->geklickt >= 0 && g_app->animIndex == st->geklickt && st->menue; }));
     add(pruefe("T1411 E: Zeigen (Laden, NPC-Browser) springt in der Liste zur Sequenz", [st] { return st->zeigen; }));
+    // REST613: aufraeumen (nach den Pruefungen, die die gewaehlte Sequenz lesen) - der Klick spielt die Sequenz ab; sie lief in EINEM
+    // Programm bis x weiter (die Ansicht oben passte sich jedes Mal an eine andere Pose an, der Rasterpunkt von x lag ausserhalb).
+    // Zurueck zur Pose nach dem Laden.
+    add(tu("T1411 E: aufraeumen - anhalten, Pose nach dem Laden", [] {
+        g_app->animPlaying = false;
+        g_app->animIndex = -1;
+        g_app->animFrame = 0;
+        g_app->animTime = 0.0F;
+    }));
 }
 
 // --- TEST1411e: der Mauspunkt auf dem Raster in der Statuszeile (wie 3ds Max) ------------------------------------------------
@@ -3148,7 +3184,7 @@ void xyzFall(std::vector<Schritt>& s, const std::shared_ptr<XyzStand>& st, const
         float w[3];
         const std::string text = zp().koordText;
         if (!*da || !xyzLesen(text, w)) {
-            melde("x " + name + ": Anzeige \"" + text + "\" nicht lesbar");
+            melde("x " + name + ": Anzeige \"" + text + "\" nicht lesbar, links \"" + zp().auswahlText + "\"");
             return;
         }
         float d = 0.0F;
@@ -3171,6 +3207,12 @@ void xSchritte(std::vector<Schritt>& s) {
             t.bereich = ModellBereich::Ansehen;
             t.auswahlArt = AuswahlArt::Objekt;
             t.auswahl.clear();
+            t.knochenWahl = -1;   // REST613: "nichts gewaehlt" heisst auch kein Knochen (nichtsGewaehlt, app_modelltab_zeit.cpp)
+            // REST613: die Pose nach dem Laden, angehalten - die Rasterpunkte von x sind in den eingepassten Ansichten dieser Pose gewaehlt
+            g_app->animPlaying = false;
+            g_app->animIndex = -1;
+            g_app->animFrame = 0;
+            g_app->animTime = 0.0F;
             t.vierAnsichten = vier;
             if (vier) {
                 const AnsichtArt arten[4] = {AnsichtArt::Oben, AnsichtArt::Vorne, AnsichtArt::Links, AnsichtArt::Perspektive};

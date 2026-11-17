@@ -306,11 +306,11 @@ lauf("mb_klein2", "modellblock", 1500, MB + ["BHED_MODELL_NUR=klein2"], bereich=
 for g in "ent3a ent3b fix612 fix612b fix612babsturz fix612c".split():
     lauf("mb_" + g, "modellblock", 1800, MB + ["BHED_MODELL_NUR=" + g, "BHED_FOTOS=<FOTOS>"], bereich="modell")
 # REL613: die Gruppen nach rc612, die bis zur Release-Runde rc613 in keinem Lauf der Runde standen - TEST1411 (die Testrueckmeldungen
-# A-P mit TEST1411b-e) und CW-MODELL (Detailstufen, Bolts, eigenes Skelett; nicht im Pool: der Bildlauf cwmodellhb). TEST1411 in drei
-# Teilen mit frischem Programm (BHED_T1411), wie die Abschnitte gebaut und geprueft wurden; zusammen alle Abschnitte des Laufs ohne
-# BHED_T1411 (in EINEM Programm war am 17.11. nach a/z der Mauspunkt der Statuszeile leer und der leere Model-Tab ohne NPC-Browser)
-for t_, ab_ in (("mb_test1411", "d,i,f,h,g,j,l,m,k,c,n,o,p,e"), ("mb_test1411b", "a,z"), ("mb_test1411c", "x,s,w,b,fotos")):
-    lauf(t_, "modellblock", 3600, MB + ["BHED_MODELL_NUR=test1411", "BHED_T1411=" + ab_, "BHED_FOTOS=<FOTOS>"], bereich="modell")
+# A-P mit TEST1411b-e) und CW-MODELL (Detailstufen, Bolts, eigenes Skelett; nicht im Pool: der Bildlauf cwmodellhb). REST613: TEST1411
+# wieder in EINEM Programm - die drei Teile der Release-Runde rc613 (BHED_T1411) waren Testreste (P liess einen Knochen gewaehlt, E die
+# Sequenz laufen, O die Malerei ungespeichert) und ein Programmfehler (Leinwaende eines vorigen Ladens galten als ungespeichert);
+# ein Lauf 166 s gegen 82 + 45 + 66 s in drei Teilen (docs/intern/NOTIZEN_rest613_1711.md)
+lauf("mb_test1411", "modellblock", 3600, MB + ["BHED_MODELL_NUR=test1411", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 lauf("mb_cwmodell", "modellblock", 1800, MB + ["BHED_MODELL_NUR=cwmodell", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 # E2: die Werkzeugleiste wie Blender breiter ziehen - drei Formen nach Blenders Schwellen (80/120 Punkte), Einrasten (56/96/124),
 # Verstecken und Herausziehen, Halten in jeder Form, "Werkzeugnamen zeigen", Oberflaeche 100/200 %; mb_e2neustart prueft die Breite
