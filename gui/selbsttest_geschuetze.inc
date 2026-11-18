@@ -116,8 +116,10 @@ bool lichtWieHandbuch(const std::string& bild) {
     std::ifstream f(::bhed::utf8Pfad(std::string(ordner) + "\\" + bild + ".bmp"), std::ios::binary);
     unsigned char kopf[54] = {};
     if (!f.read(reinterpret_cast<char*>(kopf), sizeof(kopf))) {
-        diag::detail("Knopftest: Licht " + bild + " - kein Foto");
-        return false;
+        // NEBEL613: mit BHED_FOTO_NUR nimmt hb::fotoTeil nur einige Bilder auf - fehlt dieses, ist das gewollt
+        const char* nur = std::getenv("BHED_FOTO_NUR");
+        diag::detail("Knopftest: Licht " + bild + " - kein Foto" + std::string(nur != nullptr && *nur != '\0' ? " (BHED_FOTO_NUR)" : ""));
+        return nur != nullptr && *nur != '\0';
     }
     const auto i32 = [&](int at) {
         return static_cast<std::int32_t>(static_cast<std::uint32_t>(kopf[at]) | (static_cast<std::uint32_t>(kopf[at + 1]) << 8U) |
@@ -131,9 +133,23 @@ bool lichtWieHandbuch(const std::string& bild) {
         if (!f.read(reinterpret_cast<char*>(bgra.data()), static_cast<std::streamsize>(bgra.size()))) { bgra.clear(); }
     }
     bool ok = !bgra.empty();
+    // NEBEL613: die Felder stehen in Punkten des Handbuchbilds, das tools/handbuch/bilder.py aus dem Foto nach <bild>.rect
+    // schneidet - im Foto liegen sie um die linke obere Ecke des Ausschnitts weiter (ohne .rect: das ganze Fenster)
+    int dx = 0;
+    int dy = 0;
+    {
+        std::ifstream r(::bhed::utf8Pfad(std::string(ordner) + "\\" + bild + ".rect"));
+        int x0 = 0;
+        int y0 = 0;
+        if (r >> x0 >> y0) {
+            dx = std::max(0, x0);
+            dy = std::max(0, y0);
+        }
+    }
     for (const LichtFeld& l : felder) {
         int ist[3] = {-1, -1, -1};
-        const bool da = !bgra.empty() && lichtMedian(bgra, breite, hoehe, l.r, ist);
+        const int imFoto[4] = {l.r[0] + dx, l.r[1] + dy, l.r[2] + dx, l.r[3] + dy};
+        const bool da = !bgra.empty() && lichtMedian(bgra, breite, hoehe, imFoto, ist);
         int ab = 0;
         for (int i = 0; i < 3; ++i) { ab = std::max(ab, std::abs(ist[i] - l.soll[i])); }
         ok = ok && da && ab <= toleranz;

@@ -312,6 +312,9 @@ std::vector<Schritt> messung();    // selbsttest_karte9c.inc: Lichtmessung (BHED
 std::vector<Schritt> leistenNeustart(int lauf);   // BHED_KARTE_NUR=leisten1 / leisten2 (echter Neustart)
 std::vector<Schritt> einrichten();   // in den Karten-Editor, Spieldaten bereit
 }  // namespace stufe9c
+namespace geschuetze_probe {
+bool lichtWieHandbuch(const std::string& bild);   // selbsttest_geschuetze.inc: Felder aus tools/handbuch/bildlicht.txt im Foto
+}  // namespace geschuetze_probe
 namespace stufe9d {
 std::vector<Schritt> schritte();   // selbsttest_karte9d.inc: Stufe 9d (Nebel, Effekte, Skyportal, Shader live, Patch-Bruecke)
 std::vector<Schritt> nebel();         // ... nur der Nebel (BHED_KARTE_NUR=nebel613)
@@ -2348,6 +2351,8 @@ std::vector<Schritt> karte9dHandbuchSchritte() {
     add(warteBis("Handbuch Stufe 9d: Texturen geladen", [] { return ke::kameraBilderFertig(); }, 6000));
     add(pause(1.5));
     add(hb::fotoTeil("h_karte9d_nebel", kamera));
+    // NEBEL613: Licht und Nebel der Echtzeit-Ansicht wie die Sollwerte des Handbuchbilds (tools/handbuch/bildlicht.txt)
+    add(pruefe("Handbuch: Licht der 3D-Ansicht in h_karte9d_nebel wie tools/handbuch/bildlicht.txt", [] { return geschuetze_probe::lichtWieHandbuch("h_karte9d_nebel"); }));
     add(tu("Handbuch Stufe 9d: Shader-Editor mit dem Nebelshader", [] { ke::shaderEditorOeffnen("textures/bhed9d/nebel"); }));
     add(pause(1.0));
     // OFFEN613 Punkt 1: der Editor steht im Bildlauf als eigenes Windows-Fenster ueber dem Hauptfenster - zeichnet er dort, und zeigt
@@ -3605,6 +3610,7 @@ std::vector<Schritt> handbuchSchritteInhalt() {
         t.push_back(tu("Handbuch Zeitleiste: Maus aus dem Bild", [] { setzeMaus(ImVec2{4.0F, ImGui::GetIO().DisplaySize.y - 4.0F}); }));
         t.push_back(pause(0.3));
         t.push_back(hb::fotoTeil("h_zl_detail", band));
+        t.push_back(pruefe("Handbuch: Licht der 3D-Ansicht in h_zl_detail wie tools/handbuch/bildlicht.txt", [] { return geschuetze_probe::lichtWieHandbuch("h_zl_detail"); }));
         t.push_back(tu("Handbuch Zeitleiste: Uebersicht", [] { g_app->zlDetail = false; }));
         t.push_back(pause(0.4));
         t.push_back(klickAn("die zweite Einstellung", [] {
@@ -3622,6 +3628,7 @@ std::vector<Schritt> handbuchSchritteInhalt() {
             const ImRect e = g_app->zlErklaerungRect;
             return ImRect{std::min(b.Min.x, e.Min.x), std::min(b.Min.y, e.Min.y), std::max(b.Max.x, e.Max.x), b.Max.y};
         }));
+        t.push_back(pruefe("Handbuch: Licht der 3D-Ansicht in h_zl_erklaerung wie tools/handbuch/bildlicht.txt", [] { return geschuetze_probe::lichtWieHandbuch("h_zl_erklaerung"); }));
         t.push_back(tu("Handbuch Zeitleiste: Auswahl weg, Probleme", [] {
             g_app->zlAuswahl.da = false;
             g_app->zlProbleme = true;
@@ -3686,6 +3693,7 @@ std::vector<Schritt> handbuchSchritteInhalt() {
         }));
         t.push_back(pause(1.0));
         t.push_back(hb::fotoTeil("h_zl_untertitel", ansicht));
+        t.push_back(pruefe("Handbuch: Licht der 3D-Ansicht in h_zl_untertitel wie tools/handbuch/bildlicht.txt", [] { return geschuetze_probe::lichtWieHandbuch("h_zl_untertitel"); }));
         t.push_back(tu("Handbuch Zeitleiste: Untertitel wie im Spiel, eine Figur waehlen", [] {
             g_app->untertitelStufe = -1;
             g_app->throughCamera = false;
@@ -3753,6 +3761,8 @@ std::vector<Schritt> handbuchSchritteInhalt() {
             return ImRect{ImVec2{g_app->kartenAnsicht[0], g_app->kartenAnsicht[1]},
                           ImVec2{g_app->kartenAnsicht[2], g_app->kartenAnsicht[3] + ImGui::GetFrameHeightWithSpacing() * 1.6F}};
         }));
+        // NEBEL613: h_zl_aufnahme ohne Lichtpruefung im Programm - das Foto entsteht waehrend der Aufnahme (die Figur geht), die
+        // 3D-Ansicht weicht von Lauf zu Lauf bis 7 ab (zl1_d0/zl1_d1); das Handbuchbild prueft der ctest handbuch_bildlicht
         t.push_back(tu("Handbuch Zeitleiste: D loslassen", [] { ImGui::GetIO().AddKeyEvent(ImGuiKey_D, false); }));
         t.push_back(tu("Handbuch Zeitleiste: Aufnahme abbrechen", [] {
             aufnahmeBeenden(false);

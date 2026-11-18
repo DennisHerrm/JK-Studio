@@ -21,3 +21,25 @@ geschuetz_feuer felswand 1830 330 1930 480 17 2 0
 geschuetz_feuer geschuetz 1460 590 1540 660 8 4 3
 geschuetz_feuer boden 760 960 900 1040 18 9 6
 geschuetz_feuer schiff 1660 800 1760 840 8 5 3
+# NEBEL613 (18.11.): dazu die Bilder der Zeitleiste (GESCHUETZHELL hat sie neu aufgenommen; vorher bis 1,9-mal so hell) und
+# h_karte9d_nebel (Echtzeit-Licht des Karten-Editors mit Nebel; vorher aus der Zeit vor rc608 Teil 11, Lightmap mal 2). Die Felder
+# liegen dort, wo alle sechs Sprachen hoechstens um 1 auseinanderliegen (felder.py des Pakets NEBEL613): bei h_zl_aufnahme und
+# h_zl_untertitel ist die 3D-Ansicht je Sprache verschieden breit, bei h_zl_detail und h_zl_erklaerung liegen sie im Filmstreifen.
+# Der Selbsttest prueft dieselben Felder im Foto (um die Ecke des Ausschnitts aus <bild>.rect verschoben) - ausser bei h_zl_aufnahme:
+# das Foto entsteht waehrend einer Aufnahme (die Figur geht), die 3D-Ansicht weicht von Lauf zu Lauf ab; die Felder liegen dort, wo
+# das Handbuchbild und ein frischer Lauf (D3D12) hoechstens um 1 auseinanderliegen.
+h_zl_aufnahme boden 180 420 220 460 12 10 8
+h_zl_aufnahme mitte 380 380 420 420 17 13 11
+h_zl_aufnahme rechts 880 260 920 300 32 28 25
+h_zl_untertitel oben 360 120 400 160 19 15 12
+h_zl_untertitel mitte 620 280 660 320 8 8 8
+h_zl_detail streifen1 1560 180 1580 200 25 8 3
+h_zl_detail streifen2 1950 160 1970 180 40 9 0
+h_zl_detail streifen3 2080 170 2100 190 52 10 0
+h_zl_erklaerung streifen1 520 640 560 680 26 5 1
+h_zl_erklaerung streifen2 600 660 640 700 21 5 0
+h_zl_erklaerung streifen3 1560 640 1600 680 26 10 6
+h_karte9d_nebel wand 150 20 350 70 14 13 11
+h_karte9d_nebel boden 620 620 760 700 22 174 22
+h_karte9d_nebel wandnebel 40 580 80 620 18 85 16
+h_karte9d_nebel wandunten 80 740 120 780 19 99 18
