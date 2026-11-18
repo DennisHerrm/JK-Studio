@@ -140,14 +140,13 @@ std::vector<karte::EchtNebel> raumNebel(float tiefe) {
 }
 
 // NEBEL613: die Farbe, die RB_FogPass aus der Farbe ohne Nebel macht (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA, fogParms 0.1 0.9 0.1),
-// und die groesste Abweichung der gemessenen davon
+// und die groesste Abweichung der gemessenen davon. NEBEL3 Punkt 1: unter Movie Duels liegt die Tabelle von r_gammaShaders ueber dem
+// gemischten Bild (spielgamma::gemischt: zurueck vor die Tabelle, mischen, Tabelle); unter OpenJK wie bisher.
 double nebelAbweichung(const std::array<double, 3>& ohne, const std::array<double, 3>& mit, float alpha, std::array<double, 3>& soll) {
     const double farbe[3] = {25.5, 229.5, 25.5};
     double abw = 0;
-    for (std::size_t c = 0; c < 3; ++c) {
-        soll[c] = ohne[c] + (farbe[c] - ohne[c]) * static_cast<double>(alpha);
-        abw = std::max(abw, std::fabs(mit[c] - soll[c]));
-    }
+    soll = spielgamma::gemischt(ohne, farbe, static_cast<double>(alpha));
+    for (std::size_t c = 0; c < 3; ++c) { abw = std::max(abw, std::fabs(mit[c] - soll[c])); }
     return abw;
 }
 
@@ -189,9 +188,10 @@ std::vector<Schritt> nebel() {
         const float d = nb.empty() ? -1.0F : karte::echtNebelDichte(nb[0], karte::Vektor3f(0, 0, 0), e.kamera.ursprung, vorn);
         const std::array<double, 3>& a = (*f)[0];
         const std::array<double, 3>& b = (*f)[1];
-        const double soll[3] = {a[0] + (25.5 - a[0]) * d, a[1] + (229.5 - a[1]) * d, a[2] + (25.5 - a[2]) * d};
+        const double nebelFarbe[3] = {25.5, 229.5, 25.5};
+        const std::array<double, 3> soll = spielgamma::gemischt(a, nebelFarbe, static_cast<double>(d));   // NEBEL3 Punkt 1
         double abw = 0;
-        for (int c = 0; c < 3; ++c) { abw = std::max(abw, std::fabs(b[static_cast<std::size_t>(c)] - soll[c])); }
+        for (int c = 0; c < 3; ++c) { abw = std::max(abw, std::fabs(b[static_cast<std::size_t>(c)] - soll[static_cast<std::size_t>(c)])); }
         diag::detail("Knopftest: Stufe 9d/3 - Nebel " + std::to_string(e.echtLicht.nebel) + ", Flaeche " + (nb.empty() ? "-" : (nb[0].hatFlaeche ? "ja" : "nein")) +
                      ", Dichte " + std::to_string(d) + ", Boden ohne " + farbText(a) + ", mit " + farbText(b) + ", erwartet " +
                      std::to_string(soll[0]) + " " + std::to_string(soll[1]) + " " + std::to_string(soll[2]) + ", Abweichung " + std::to_string(abw));
@@ -215,9 +215,10 @@ std::vector<Schritt> nebel() {
         const float d = nb.empty() ? -1.0F : karte::echtNebelDichte(nb.back(), karte::Vektor3f(0, 0, 0), e.kamera.ursprung, karte::Vektor3f(0, 0, -1));
         const std::array<double, 3>& a = (*f)[0];
         const std::array<double, 3>& b = (*f)[2];
-        const double soll[3] = {a[0] + (25.5 - a[0]) * d, a[1] + (229.5 - a[1]) * d, a[2] + (25.5 - a[2]) * d};
+        const double nebelFarbe[3] = {25.5, 229.5, 25.5};
+        const std::array<double, 3> soll = spielgamma::gemischt(a, nebelFarbe, static_cast<double>(d));   // NEBEL3 Punkt 1
         double abw = 0;
-        for (int c = 0; c < 3; ++c) { abw = std::max(abw, std::fabs(b[static_cast<std::size_t>(c)] - soll[c])); }
+        for (int c = 0; c < 3; ++c) { abw = std::max(abw, std::fabs(b[static_cast<std::size_t>(c)] - soll[static_cast<std::size_t>(c)])); }
         diag::detail("Knopftest: Stufe 9d/3 - globaler Nebel: Dichte " + std::to_string(d) + ", Boden " + farbText(b) + ", Abweichung " + std::to_string(abw));
         return !nb.empty() && nb.back().global && abw <= 12.0 && b[1] > a[1] + 10.0;
     }));
@@ -488,7 +489,9 @@ std::vector<Schritt> nebelSchraeg() {
             const float alpha = karte::echtNebelBild(st.s, t);
             const float jePunkt = karte::echtNebelBild(st.s, st.t);
             const double r0 = (*m)[0][f][0];
-            const double soll = r0 + (251.0 - r0) * static_cast<double>(alpha);
+            // NEBEL3 Punkt 1: unter Movie Duels die Tabelle von r_gammaShaders nach dem Mischen (r0 hat sie schon)
+            const double roh0 = spielgamma::roh(r0);
+            const double soll = spielgamma::bild(roh0 + (251.0 - roh0) * static_cast<double>(alpha));
             const double abw = std::fabs((*m)[1][f][0] - soll);
             groesste = std::max(groesste, abw);
             diag::detail("Knopftest: Stufe 9d/3 - Rampe " + std::string(kName[f]) + " (Bildpunkt " + std::to_string((*px)[f][0]) + " " +

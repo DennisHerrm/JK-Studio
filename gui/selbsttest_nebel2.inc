@@ -6,6 +6,13 @@
 // Die Sollwerte kommen aus der Quelle, nicht aus einem alten Bild: fuer "zeichnet nichts" ein Bild derselben Karte ohne die
 // Flaeche (gleiche Kamera, gleiches Licht), fuer den Nebel die C++-Abschrift von RB_CalcFogTexCoords und tr.fogImage
 // (karte::echtNebelSt, karte::echtNebelBild) auf der Farbe ohne Nebel.
+//
+// NEBEL3 (selbsttest_nebel3.inc) haengt seine Punkte an diesen Lauf; BHED_NEBEL_NUR=<Liste mit Kommas> faehrt nur die genannten
+// Punkte (a, b, c, d, e hier; 1 ... dort).
+namespace nebel3 {
+std::vector<Schritt> punkte(const std::function<bool(const char*)>& will);   // selbsttest_nebel3.inc
+}  // namespace nebel3
+
 namespace nebel2 {
 
 namespace ke = karteneditor;
@@ -169,20 +176,26 @@ std::array<double, 3> mitte(const std::string& name = std::string()) {
     return r;
 }
 
-// Die Bildpunkte desselben Fensters (fuer den Vergleich Punkt fuer Punkt)
-std::vector<std::array<int, 3>> fenster() {
-    std::vector<unsigned char> px;
-    int w = 0;
-    int h = 0;
+// Die Bildpunkte eines Fensters 2 * halb x 2 * halb um die Mitte eines RGBA-Bilds (leer: das Bild ist zu klein)
+std::vector<std::array<int, 3>> fensterAus(const std::vector<unsigned char>& px, int w, int h, int halb) {
     std::vector<std::array<int, 3>> r;
-    if (!ke::kameraBild(px, w, h) || w < 64 || h < 64) { return r; }
-    for (int y = h / 2 - 16; y < h / 2 + 16; ++y) {
-        for (int x = w / 2 - 16; x < w / 2 + 16; ++x) {
+    if (halb < 1 || w < 2 * halb || h < 2 * halb || px.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U) { return r; }
+    for (int y = h / 2 - halb; y < h / 2 + halb; ++y) {
+        for (int x = w / 2 - halb; x < w / 2 + halb; ++x) {
             const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4U;
             r.push_back({px[i], px[i + 1], px[i + 2]});
         }
     }
     return r;
+}
+
+// Die Bildpunkte desselben Fensters (fuer den Vergleich Punkt fuer Punkt)
+std::vector<std::array<int, 3>> fenster() {
+    std::vector<unsigned char> px;
+    int w = 0;
+    int h = 0;
+    if (!ke::kameraBild(px, w, h) || w < 64 || h < 64) { return {}; }
+    return fensterAus(px, w, h, 16);
 }
 
 // Mittel der groessten Abweichung je Bildpunkt (0..255) zweier Fenster; -1, wenn eines fehlt
@@ -204,13 +217,12 @@ double abweichung(const std::array<double, 3>& a, const std::array<double, 3>& b
 }
 
 // Die Farbe, die RB_FogPass aus `ohne` mischt (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA, fog->colorInt in Bytes)
+// NEBEL3 Punkt 1: unter Movie Duels liegt die Tabelle von r_gammaShaders ueber dem gemischten Bild (spielgamma::gemischt: zurueck vor
+// die Tabelle, mischen, Tabelle); unter OpenJK nur das Mischen wie bisher.
 std::array<double, 3> nebelGemischt(const std::array<double, 3>& ohne, const float farbe[3], float alpha) {
-    std::array<double, 3> r{};
-    for (std::size_t c = 0; c < 3; ++c) {
-        const double f = static_cast<double>(static_cast<unsigned char>(farbe[c] * 255.0F));   // ColorBytes4 (tr_bsp.cpp R_LoadFogs)
-        r[c] = ohne[c] + (f - ohne[c]) * static_cast<double>(alpha);
-    }
-    return r;
+    double f[3] = {0.0, 0.0, 0.0};
+    for (std::size_t c = 0; c < 3; ++c) { f[c] = static_cast<double>(static_cast<unsigned char>(farbe[c] * 255.0F)); }   // ColorBytes4 (tr_bsp.cpp R_LoadFogs)
+    return spielgamma::gemischt(ohne, f, static_cast<double>(alpha));
 }
 
 // Karte schreiben und oeffnen, Kamera setzen, Schnell-Backen mit Spielbild; danach das Spielbild der neuen Karte
@@ -256,17 +268,10 @@ std::vector<Schritt> gebaut(const std::string& was, std::vector<Kasten> kaesten,
     return s;
 }
 
-// --- Punkt A: ein Skript ohne Stufe zeichnet nichts, eines nur mit $lightmap die Lightmap ---------------------------------------
-std::vector<Schritt> punktA() {
+// Vor allen Punkten: die Shader und Bilder des Tests als Extra Resource Path und Spielordner dieser Sitzung
+std::vector<Schritt> quelleEinrichten() {
     std::vector<Schritt> s;
     auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
-    auto add2 = [&s](std::vector<Schritt> v) {
-        for (Schritt& x : v) { s.push_back(std::move(x)); }
-    };
-    // Farben: 0 Wand ohne Tafel, 1 Wand hinter der Tafel ohne Stufe, 2 Tafel nur $lightmap, 3 Tafel Lightmap mal Weiss,
-    // 4 Boden ohne Nebel, 5 Boden unter dem Nebelpinsel, 6 Decke ohne Nebel (Auge auf z 64), 7 Decke durch die Nebelflaeche
-    auto f = std::make_shared<std::array<std::array<double, 3>, 8>>();
-    auto px = std::make_shared<std::array<std::vector<std::array<int, 3>>, 4>>();   // Bildpunkte zu 0 .. 3
     add(tu("NEBEL2 A: Shader und Bilder des Tests in einen Extra Resource Path und als Spielordner dieser Sitzung", [] {
         karteDialogeZu();
         ke::editor().karte.undo.alsGespeichertMarkieren();
@@ -284,6 +289,20 @@ std::vector<Schritt> punktA() {
         const ke::Editor& e = ke::editor();
         return ke::spielBereit() && e.karteSpiel && e.karteSpiel->inventar.shaderFinden(kLeer) != nullptr;
     }, 20000));
+    return s;
+}
+
+// --- Punkt A: ein Skript ohne Stufe zeichnet nichts, eines nur mit $lightmap die Lightmap ---------------------------------------
+std::vector<Schritt> punktA() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto add2 = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    // Farben: 0 Wand ohne Tafel, 1 Wand hinter der Tafel ohne Stufe, 2 Tafel nur $lightmap, 3 Tafel Lightmap mal Weiss,
+    // 4 Boden ohne Nebel, 5 Boden unter dem Nebelpinsel, 6 Decke ohne Nebel (Auge auf z 64), 7 Decke durch die Nebelflaeche
+    auto f = std::make_shared<std::array<std::array<double, 3>, 8>>();
+    auto px = std::make_shared<std::array<std::vector<std::array<int, 3>>, 4>>();   // Bildpunkte zu 0 .. 3
     // (1) Eine Tafel x -300 zwischen Auge (z 200, Blick -x) und Wand; das Licht (0 0 400) geht ueber ihr an die Stelle der Wand
     // im Bild (bei x -300 auf z 283 > 250) - die Wand hat mit und ohne Tafel dasselbe Licht.
     const karte::Vektor3f wandAuge(0, 0, 200);
@@ -466,6 +485,25 @@ std::array<double, 3> glNebelSoll(const std::array<double, 3>& ohne, const float
     return r;
 }
 
+// NEBEL3 Punkt 1, Movie Duels (r_drawfog 1): RB_FogPass mischt im Bildpuffer (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA, Bytes), die Tabelle
+// von r_gammaShaders (selbsttest_spielgamma.inc) kommt am Ende des Bilds darueber. Der Sollwert je Bildpunkt aus dem Bild OHNE Nebel
+// (das die Tabelle schon hat): zurueck vor die Tabelle, mischen, runden, Tabelle. Mittel ueber das Fenster.
+std::array<double, 3> nebelGemischtMd(const std::vector<std::array<int, 3>>& ohne, const float farbe[3], float alpha) {
+    std::array<double, 3> r{-1.0, -1.0, -1.0};
+    if (ohne.empty()) { return r; }
+    double sum[3] = {0.0, 0.0, 0.0};
+    for (const std::array<int, 3>& p : ohne) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            const double roh = static_cast<double>(spielgamma::urbild(p[c]));
+            const double f = static_cast<double>(static_cast<unsigned char>(farbe[c] * 255.0F));   // ColorBytes4 (tr_bsp.cpp R_LoadFogs)
+            const int gemischt = static_cast<int>(std::floor(roh + (f - roh) * static_cast<double>(alpha) + 0.5));
+            sum[c] += static_cast<double>(spielgamma::byte(std::clamp(gemischt, 0, 255)));
+        }
+    }
+    for (std::size_t c = 0; c < 3; ++c) { r[c] = sum[c] / static_cast<double>(ohne.size()); }
+    return r;
+}
+
 // R_FogFactor (tr_image.cpp:1210-1234) mit tr.fogTable (R_InitFogTable :1187-1199: pow(i / 255, 0.5)) - je Ecke fuer
 // RB_CalcModulate*ByFog, ohne tr.fogImage
 float rFogFactor(float s, float t) {
@@ -487,9 +525,10 @@ std::string schnellBsp() {
 }
 
 // Eine gebaute Karte in der Mission-Vorschau (derselbe Zeichner und Lader wie das Spielbild, mit den Einstellungen der Vorschau),
-// Kamera wie im Editor (Nicken: die Vorschau positiv nach unten); die mittlere Farbe nach `ziel`
+// Kamera wie im Editor (Nicken: die Vorschau positiv nach unten); das Bild (RGBA, Zeilen von oben; leer: nicht lesbar) nach `ziel`
 std::vector<Schritt> vorschauBild(const std::string& was, std::shared_ptr<std::string> bsp, const karte::Vektor3f& auge,
-                                  const karte::Vektor3f& winkel, std::function<void(const std::array<double, 3>&)> ziel, const std::string& foto) {
+                                  const karte::Vektor3f& winkel, std::function<void(const std::vector<std::uint8_t>&, int, int)> ziel,
+                                  const std::string& foto) {
     std::vector<Schritt> s;
     s.push_back(tu("NEBEL2: Mission-Vorschau laden (" + was + ")", [bsp] {
         if (bsp->empty()) {
@@ -521,24 +560,49 @@ std::vector<Schritt> vorschauBild(const std::string& was, std::shared_ptr<std::s
         std::vector<std::uint8_t> px;
         int w = 0;
         int h = 0;
-        std::array<double, 3> r{-1.0, -1.0, -1.0};
         if (!gpu::leseFarbe(px, w, h) || w < 64 || h < 64) {
             meldeFehler("NEBEL2: Bild der Mission-Vorschau nicht lesbar");
+            px.clear();
         } else {
             editorportal::bmp(foto, px, w, h);
-            double sum[3] = {0.0, 0.0, 0.0};
-            long n = 0;
-            for (int y = h / 2 - 16; y < h / 2 + 16; ++y) {
-                for (int x = w / 2 - 16; x < w / 2 + 16; ++x) {
-                    const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4U;
-                    for (std::size_t c = 0; c < 3; ++c) { sum[c] += px[i + c]; }
-                    ++n;
-                }
-            }
-            for (std::size_t c = 0; c < 3; ++c) { r[c] = sum[c] / static_cast<double>(n); }
         }
-        ziel(r);
+        ziel(px, w, h);
     }));
+    return s;
+}
+
+// Mittel eines Fensters (-1: leer)
+std::array<double, 3> fensterMittel(const std::vector<std::array<int, 3>>& p) {
+    std::array<double, 3> r{-1.0, -1.0, -1.0};
+    if (p.empty()) { return r; }
+    double sum[3] = {0.0, 0.0, 0.0};
+    for (const std::array<int, 3>& x : p) {
+        for (std::size_t c = 0; c < 3; ++c) { sum[c] += x[c]; }
+    }
+    for (std::size_t c = 0; c < 3; ++c) { r[c] = sum[c] / static_cast<double>(p.size()); }
+    return r;
+}
+
+// Regelwerk, Spielordner und Engine-Pfad wie vor regelwerk() (vorher < 0: nichts gemerkt)
+std::vector<Schritt> regelwerkZurueck(const std::shared_ptr<int>& vorher, const std::string& punkt) {
+    std::vector<Schritt> s;
+    s.push_back(tu(punkt + ": Regelwerk und Spielordner zurueck", [vorher] {
+        if (*vorher >= 0) { g_app->settings.regelwerk = *vorher; }
+        std::vector<std::string> ordner = laufOrdner();
+        ordner.push_back(quelle());
+        setzeSitzungsSpielordner(std::move(ordner));
+        rescanGamePaths();
+        (void)regelwerkPruefen();
+        ke::spielNeuRealisieren("Edit Project Settings", [] {
+            ke::editor().zusatzPfade[0] = karte::ordnerBereinigt(quelle());
+            ke::editor().enginePfad = laufEngine();
+        });
+    }));
+    s.push_back(warteBis(punkt + ": Spieldaten wie vorher", [] {
+        ke::spielPruefen();
+        const ke::Editor& e = ke::editor();
+        return ke::spielBereit() && e.karteSpiel && e.karteSpiel->inventar.shaderFinden(kLeer) != nullptr;
+    }, 20000));
     return s;
 }
 
@@ -559,12 +623,15 @@ std::vector<Schritt> punktB() {
     for (const int r : {kRegelwerkOpenJK, kRegelwerkMovieDuels}) {
         const std::string rn = r == kRegelwerkOpenJK ? "OpenJK" : "Movie Duels";
         auto f = std::make_shared<std::array<std::array<double, 3>, 6>>();   // Spielbild, Echtzeit-Licht, Mission-Vorschau: je ohne/mit
+        // NEBEL3 Punkt 1: die Bildpunkte der drei Bilder ohne Nebel (unter Movie Duels rechnet der Sollwert je Bildpunkt, nebelGemischtMd)
+        auto pxOhne = std::make_shared<std::array<std::vector<std::array<int, 3>>, 3>>();
         auto bspOhne = std::make_shared<std::string>();
         auto bspMit = std::make_shared<std::string>();
         add2(regelwerk(r, vorher));
         add2(gebaut("Wand ohne Nebel (" + rn + ")", {}, auge, winkel));
-        add(tu("NEBEL2 B: Wand ohne Nebel (Spielbild, " + rn + ")", [f, r, bspOhne] {
+        add(tu("NEBEL2 B: Wand ohne Nebel (Spielbild, " + rn + ")", [f, r, bspOhne, pxOhne] {
             (*f)[0] = mitte(r == kRegelwerkOpenJK ? "nebel2_b_ohne_oj" : "nebel2_b_ohne_md");
+            (*pxOhne)[0] = fenster();
             *bspOhne = schnellBsp();
         }));
         add2(gebaut("Wand im globalen Nebel (" + rn + ")", {}, auge, winkel, "textures/fogs/bespin"));
@@ -573,50 +640,47 @@ std::vector<Schritt> punktB() {
             *bspMit = schnellBsp();
         }));
         add2(echt("Wand ohne Nebel, Echtzeit-Licht (" + rn + ")", {}, auge, winkel));
-        add(tu("NEBEL2 B: Wand ohne Nebel (Echtzeit-Licht, " + rn + ")", [f, r] { (*f)[2] = mitte(r == kRegelwerkOpenJK ? "nebel2_b_echt_ohne_oj" : "nebel2_b_echt_ohne_md"); }));
+        add(tu("NEBEL2 B: Wand ohne Nebel (Echtzeit-Licht, " + rn + ")", [f, r, pxOhne] {
+            (*f)[2] = mitte(r == kRegelwerkOpenJK ? "nebel2_b_echt_ohne_oj" : "nebel2_b_echt_ohne_md");
+            (*pxOhne)[1] = fenster();
+        }));
         add2(echt("Wand im globalen Nebel, Echtzeit-Licht (" + rn + ")", {}, auge, winkel, "textures/fogs/bespin"));
         add(tu("NEBEL2 B: Wand im globalen Nebel (Echtzeit-Licht, " + rn + ")", [f, r] { (*f)[3] = mitte(r == kRegelwerkOpenJK ? "nebel2_b_echt_global_oj" : "nebel2_b_echt_global_md"); }));
-        add2(vorschauBild("Wand ohne Nebel, " + rn, bspOhne, auge, winkel, [f](const std::array<double, 3>& x) { (*f)[4] = x; },
-                          r == kRegelwerkOpenJK ? "nebel2_b_vorschau_ohne_oj" : "nebel2_b_vorschau_ohne_md"));
-        add2(vorschauBild("Wand im globalen Nebel, " + rn, bspMit, auge, winkel, [f](const std::array<double, 3>& x) { (*f)[5] = x; },
-                          r == kRegelwerkOpenJK ? "nebel2_b_vorschau_global_oj" : "nebel2_b_vorschau_global_md"));
+        add2(vorschauBild("Wand ohne Nebel, " + rn, bspOhne, auge, winkel, [f, pxOhne](const std::vector<std::uint8_t>& bild, int w, int h) {
+            (*pxOhne)[2] = fensterAus(bild, w, h, 16);
+            (*f)[4] = fensterMittel((*pxOhne)[2]);
+        }, r == kRegelwerkOpenJK ? "nebel2_b_vorschau_ohne_oj" : "nebel2_b_vorschau_ohne_md"));
+        add2(vorschauBild("Wand im globalen Nebel, " + rn, bspMit, auge, winkel, [f](const std::vector<std::uint8_t>& bild, int w, int h) {
+            (*f)[5] = fensterMittel(fensterAus(bild, w, h, 16));
+        }, r == kRegelwerkOpenJK ? "nebel2_b_vorschau_global_oj" : "nebel2_b_vorschau_global_md"));
         add(tu("NEBEL2 B: zurueck in den Karten-Editor", [] { g_app->leftMode = 3; }));
         for (int ansicht = 0; ansicht < 3; ++ansicht) {
             const std::string an = ansicht == 0 ? "Spielbild" : ansicht == 1 ? "Echtzeit-Licht" : "Mission-Vorschau";
-            add(pruefe("NEBEL2 B: globaler Nebel im " + an + " unter " + rn + (r == kRegelwerkOpenJK ? " - r_drawfog 2, GL_EXP2 (Augenebene)" : " - r_drawfog 1, RB_FogPass"),
-                       [f, r, ansicht, farbe, rn, an] {
+            add(pruefe("NEBEL2 B: globaler Nebel im " + an + " unter " + rn +
+                           (r == kRegelwerkOpenJK ? " - r_drawfog 2, GL_EXP2 (Augenebene)" : " - r_drawfog 1, RB_FogPass, danach die Tabelle von r_gammaShaders"),
+                       [f, pxOhne, r, ansicht, farbe, rn, an] {
                 const std::array<double, 3>& ohne = (*f)[static_cast<std::size_t>(ansicht * 2)];
                 const std::array<double, 3>& mit = (*f)[static_cast<std::size_t>(ansicht * 2 + 1)];
                 std::array<double, 3> soll{};
+                // NEBEL3 Punkt 1: unter Movie Duels liegt die Tabelle von r_gammaShaders ueber dem gemischten Bild (RB_GammaCorrectRender am
+                // Ende des Bilds) - bis NEBEL2 mischte der Sollwert den Nebel ueber den Wert NACH der Tabelle (1,70 Stufen daneben). Die
+                // Reihenfolge macht 1,7 Stufen aus, eine fehlende Tabelle 1,2: die Grenze liegt dort darum bei 1 statt 2.
+                double grenze = 2.0;
                 if (r == kRegelwerkOpenJK) {
                     soll = glNebelSoll(ohne, farbe, 768.0F, 512.0F);
                 } else {
-                    soll = nebelGemischt(ohne, farbe, karte::echtNebelBild(512.0F / (768.0F * 8.0F) + 1.0F / 512.0F, 31.0F / 32.0F));
+                    soll = nebelGemischtMd((*pxOhne)[static_cast<std::size_t>(ansicht)], farbe,
+                                           karte::echtNebelBild(512.0F / (768.0F * 8.0F) + 1.0F / 512.0F, 31.0F / 32.0F));
+                    grenze = 1.0;
                 }
                 const double a = abweichung(soll, mit);
                 diag::detail("Knopftest: NEBEL2 B " + an + " " + rn + " - ohne " + stufe9d::farbText(ohne) + ", mit " + stufe9d::farbText(mit) + ", erwartet " +
                              stufe9d::farbText(soll) + ", Abweichung " + std::to_string(a));
-                return ohne[0] >= 0.0 && a <= 2.0;
+                return ohne[0] >= 0.0 && soll[0] >= 0.0 && a <= grenze;
             }));
         }
     }
-    add(tu("NEBEL2 B: Regelwerk und Spielordner zurueck", [vorher] {
-        if (*vorher >= 0) { g_app->settings.regelwerk = *vorher; }
-        std::vector<std::string> ordner = laufOrdner();
-        ordner.push_back(quelle());
-        setzeSitzungsSpielordner(std::move(ordner));
-        rescanGamePaths();
-        (void)regelwerkPruefen();
-        ke::spielNeuRealisieren("Edit Project Settings", [] {
-            ke::editor().zusatzPfade[0] = karte::ordnerBereinigt(quelle());
-            ke::editor().enginePfad = laufEngine();
-        });
-    }));
-    add(warteBis("NEBEL2 B: Spieldaten wie vorher", [] {
-        ke::spielPruefen();
-        const ke::Editor& e = ke::editor();
-        return ke::spielBereit() && e.karteSpiel && e.karteSpiel->inventar.shaderFinden(kLeer) != nullptr;
-    }, 20000));
+    add2(regelwerkZurueck(vorher, "NEBEL2 B"));
     return s;
 }
 
@@ -653,7 +717,10 @@ std::vector<Schritt> punktC() {
             // ComputeColors: rgbGen identity 255, RB_CalcModulateColorsByFog: colors[i] *= 1 - f (Byte); dann Bild mal Farbe, GL_ONE GL_ONE
             const double byte = std::floor(255.0 * static_cast<double>(1.0F - nf));
             std::array<double, 3> soll{};
-            for (std::size_t c = 0; c < 3; ++c) { soll[c] = std::min(255.0, ohne[c] + static_cast<double>(kGrau) * byte / 255.0); }
+            // NEBEL3 Punkt 1: beide Bilder haben unter Movie Duels die Tabelle von r_gammaShaders - addiert wird davor
+            for (std::size_t c = 0; c < 3; ++c) {
+                soll[c] = spielgamma::bild(std::min(255.0, spielgamma::roh(ohne[c]) + static_cast<double>(kGrau) * byte / 255.0));
+            }
             const double a = abweichung(soll, mit);
             diag::detail("Knopftest: NEBEL2 C " + an + " - R_FogFactor " + std::to_string(nf) + ", ohne Glas " + stufe9d::farbText(ohne) + ", mit " +
                          stufe9d::farbText(mit) + ", erwartet " + stufe9d::farbText(soll) + ", Abweichung " + std::to_string(a));
@@ -936,12 +1003,23 @@ std::vector<Schritt> aufraeumen() {
 
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s = stufe9c::einrichten();
-    for (Schritt& x : punktA()) { s.push_back(std::move(x)); }
-    for (Schritt& x : punktB()) { s.push_back(std::move(x)); }
-    for (Schritt& x : punktC()) { s.push_back(std::move(x)); }
-    for (Schritt& x : punktD()) { s.push_back(std::move(x)); }
-    for (Schritt& x : punktE()) { s.push_back(std::move(x)); }
-    for (Schritt& x : aufraeumen()) { s.push_back(std::move(x)); }
+    // BHED_NEBEL_NUR=<Liste mit Kommas>: nur diese Punkte (a .. e NEBEL2, 1 ... NEBEL3); ohne: alle
+    const std::function<bool(const char*)> will = [](const char* punkt) {
+        const char* nur = std::getenv("BHED_NEBEL_NUR");
+        if (nur == nullptr || nur[0] == '\0') { return true; }
+        return ("," + std::string(nur) + ",").find("," + std::string(punkt) + ",") != std::string::npos;
+    };
+    const auto dazu = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    dazu(quelleEinrichten());
+    if (will("a")) { dazu(punktA()); }
+    if (will("b")) { dazu(punktB()); }
+    if (will("c")) { dazu(punktC()); }
+    if (will("d")) { dazu(punktD()); }
+    if (will("e")) { dazu(punktE()); }
+    dazu(nebel3::punkte(will));
+    dazu(aufraeumen());
     return s;
 }
 

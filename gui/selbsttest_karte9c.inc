@@ -685,8 +685,11 @@ std::vector<Schritt> himmel() {
         const int echt = (*werte)[0];
         const int geb = (*werte)[1];
         diag::detail("Knopftest: Stufe 9c/2 - Boden echt " + std::to_string(echt) + ", gebacken " + std::to_string(geb));
-        // Lightmap mal gpu::kSpielLightmapFaktor (1 seit Teil 11, vorher 2): die halbe Schwelle von 90
-        return geb > 45 && echt > 0 && std::abs(echt - geb) * 100 <= geb * 20;
+        // Lightmap mal gpu::kSpielLightmapFaktor (1 seit Teil 11, vorher 2): die halbe Schwelle von 90. NEBEL3 Punkt 1: unter Movie
+        // Duels geht das Bild des Echtzeit-Lichts (auch mit dem Schnell-Backen im Zeichner des Editors) durch die Tabelle von
+        // r_gammaShaders - die Schwelle gilt fuer den Wert davor (die Summe der drei Kanaele, der Boden ist fast grau)
+        const double gebRoh = 3.0 * spielgamma::roh(static_cast<double>(geb) / 3.0);
+        return gebRoh > 45.0 && echt > 0 && std::abs(echt - geb) * 100 <= geb * 20;
     }));
     add(tu("Stufe 9c/2: Echtzeit-Licht und Backen aus", [] {
         ke::Editor& e = ke::editor();

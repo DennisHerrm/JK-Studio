@@ -6002,6 +6002,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
     return s;
 }
 
+#include "selbsttest_spielgamma.inc"   // NEBEL3 Punkt 1: r_gammaShaders von Movie Duels als Sollwert (vor allen, die Ansichten messen)
 #include "selbsttest_programm.inc"   // Stufe 8d: Programm - Updater, Reiter, Speichern, Code-Pruefung, Missionen, Jedi Outcast
 #include "selbsttest_vorschau_a.inc"   // Stufe 8d: Vorschau I - Sicherung, Teiler, Kamera, Kartenpruefung, Fotos
 #include "selbsttest_vorschau_b.inc"   // Stufe 8d: Vorschau II - Bewegung, OpenJK/Movie Duels, Gras, Funde rc604/rc605, Tueren, Spulen
@@ -6093,6 +6094,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_tabfenster.inc"   // rc609 T1: ganze Tabs in eigenen Fenstern
 #include "selbsttest_kartenruhe.inc"   // rc610 R1: der Karten-Editor zeichnet nur bei Bedarf
 #include "selbsttest_nebel2.inc"   // NEBEL2: Nebel in den spielnahen Ansichten wie im Spiel
+#include "selbsttest_nebel3.inc"   // NEBEL3: Nebel-Reste und Licht unter Movie Duels (laeuft in BHED_KARTE_NUR=nebel2, BHED_NEBEL_NUR=1 ...)
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster
