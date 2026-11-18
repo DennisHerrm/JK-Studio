@@ -109,7 +109,7 @@ using Tausch = void (*)(ModellFachZeiger&);
 constexpr Tausch kTausch[] = {&modellTabTauschen,     &modellAnsichtTauschen, &modellExplorerTauschen, &modellMalenTauschen,
                               &modellGewichteTauschen, &modellStapelTauschen,  &modellEnt3aTauschen,    &modellAutoSkinTauschen,
                               &modellZeitTauschen,     &modellNavTauschen,     &modellPruefenTauschen,  &modellRetargetTauschen,
-                              &modellNebenTauschen};
+                              &modellNebenTauschen,    &modellCwTauschen};   // ZUSTAND Teil 2 (K3): eigenes Skelett, Bolts
 constexpr std::size_t kFaecher = sizeof kTausch / sizeof kTausch[0];
 
 struct Reiter {

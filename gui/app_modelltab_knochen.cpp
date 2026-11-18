@@ -278,7 +278,22 @@ V3 achseX(const BoneMatrix& m) {
 
 const Kette& kette() {
     const GlaAnimation& an = g_app->anim;
-    const std::string fuer = an.name + "|" + an.skeletonName + "|" + std::to_string(an.bones.size());
+    // ZUSTAND Teil 2 (K6): dazu Eltern und Grundstellung jedes Knochens (FNV-1a). Mit einem eigenen Skelett (CW-MODELL) aendern
+    // "Knochen aendern" und Strg+Z beides, ohne dass Name, Skelettname oder Knochenzahl sich aendern - die Kaesten und Folgegelenke
+    // blieben die alten; zwei Reiter mit gleichnamigem Skelett teilten sich den Merker.
+    std::uint64_t summe = 1469598103934665603ULL;
+    const auto mische = [&summe](const void* daten, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(daten);
+        for (std::size_t i = 0; i < n; ++i) {
+            summe ^= b[i];
+            summe *= 1099511628211ULL;
+        }
+    };
+    for (const GlaBone& b : an.bones) {
+        mische(&b.parent, sizeof b.parent);
+        mische(&b.basePose.m, sizeof b.basePose.m);
+    }
+    const std::string fuer = an.name + "|" + an.skeletonName + "|" + std::to_string(an.bones.size()) + "|" + std::to_string(summe);
     if (g_kette.fuer == fuer) { return g_kette; }
     const std::size_t n = an.bones.size();
     Kette k;

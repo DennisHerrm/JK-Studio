@@ -135,6 +135,16 @@ void boltTeil(const std::string& pfad) {
     expect("*flash2 zaehlt als Muendung (Rueckfall von *muzzle2)", fahrzeugBoltsPruefen(in).empty());
     expect("umbenennen in einen vergebenen Namen abgewiesen", !boltUmbenennen(in, m1, "*driver"));
     expect("an einen anderen Knochen", boltKnochenSetzen(in, neu, 7) && boltKnochen(in.teile[static_cast<std::size_t>(neu)]) == 7);
+    // ZUSTAND Teil 2 (K5): eine Knochennummer, die das Skelett nicht hat, wird abgewiesen. Bis dahin schrieb boltNetz jede Nummer in
+    // die Ecken - die Knochenwahl der Oberflaeche ueberlebte das Laden eines Modells mit weniger Knochen, und der Bolt hing an
+    // einem Knochen, den es nicht gibt (Anzeige und gespeicherte .glm mit einer Nummer ausserhalb).
+    const std::size_t vorAussen = in.teile.size();
+    expect("K5: Bolt an einem Knochen ausserhalb des Skeletts wird nicht angelegt (Nummer = Knochenzahl und 200)",
+           in.knochenZahl > 8 && boltAnlegen(in, "*aussen1", in.knochenZahl, lage) == -1 && boltAnlegen(in, "*aussen2", 200, lage) == -1 &&
+               boltAnlegen(in, "*aussen3", -1, lage) == -1 && in.teile.size() == vorAussen);
+    expect("K5: ein Bolt wird nicht an einen Knochen ausserhalb des Skeletts gehaengt, er bleibt an seinem",
+           !boltKnochenSetzen(in, neu, in.knochenZahl) && boltKnochen(in.teile[static_cast<std::size_t>(neu)]) == 7);
+    expect("K5: der letzte Knochen des Skeletts geht", boltKnochenSetzen(in, neu, in.knochenZahl - 1) && boltKnochenSetzen(in, neu, 7));
     const BoneMatrix lage2 = drehungZ(-45.0F, 1.0F, 2.0F, 3.0F);
     BoneMatrix l2;
     expect("neue Lage (alle Stufen)", boltLageSetzen(in, neu, lage2) && boltLage(in.teile[static_cast<std::size_t>(neu)], l2) && nah(l2, lage2) &&

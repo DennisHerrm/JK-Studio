@@ -347,6 +347,10 @@ lauf("grafik_f_absturz", "grafik", 900, ["BHED_D3D12_FEHLER=absturz"], bereich="
 # Karten-Editor bestaetigt, steht sofort auf der Platte. Drei Starts mit einem Einstellungsordner: sofort1 legt einen Eintrag an und
 # endet HART (kein destroyApp), sofort2 findet ihn, prueft die Fehlerwege (unlesbare Datei bleibt als Kopie, Schreibfehler wird
 # gemeldet) und endet wie beim Abmelden von Windows (WM_ENDSESSION), sofort3 findet Build-Menue und behaved.cfg (LastMap) vor
+# ZUSTAND Teil 2: was ein Modell im Model-Tab dem naechsten hinterlaesst - der Merker "Bild je Flaeche" des Malens nach dem
+# Schliessen eines Reiters (Zeiger auf eine geloeschte Leinwand) und ueber zwei Reiter, eigenes Skelett und Strg+Z nach einem
+# Reiterwechsel, die Knochenwahl der Bolts nach dem Laden eines kleineren Skeletts, die Knochenketten nach dem Verschieben
+lauf("mb_zustand", "modellblock", 1500, MB + ["BHED_MODELL_NUR=zustand", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 lauf("sofort1", "sofortsichern", 900, ["BHED_SOFORT=1"], bereich="karteneditor")
 lauf("sofort2", "sofortsichern", 900, ["BHED_SOFORT=2"], behalten="sofort1", bereich="karteneditor")
 lauf("sofort3", "sofortsichern", 900, ["BHED_SOFORT=3"], behalten="sofort2", bereich="karteneditor")

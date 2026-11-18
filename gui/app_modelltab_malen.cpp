@@ -841,14 +841,21 @@ SchirmNetz g_schirmNetz;   // je Mausereignis neu gefuellt (der Speicher bleibt)
 
 // TEST1411 O: das Bild unter dem Pinsel - die Leinwand der Gruppe der Flaeche (Stufe 0: das Bild der Flaeche), je Strich gemerkt (ein
 // Tupfer ueber dem Haar ohne Bild fragt nicht jedes Mal neu); nullptr ohne Bild
+// ZUSTAND Teil 2 (K4): "je Strich" heisst je Strich UND je Satz Leinwaende. Die Strichnummer steht im ModellTab und zaehlt in jedem
+// Reiter ab 0, der Merker gilt fuer alle Reiter: der erste Strich ueber zwei Bilder in einem neuen Reiter (wieder Nr. 1) bekam
+// die Leinwand des vorigen Modells - nach dem Schliessen seines Reiters einen Zeiger auf eine geloeschte Leinwand. Der Merker
+// haengt darum auch an g_bilderGeneration (zaehlt jedes Verwerfen in bilderPruefen und jeden Tausch der Reiter), wie die
+// 2D-Ansicht, die sich Bilder ebenfalls nach Adresse merkt.
 std::map<int, MalBild*> g_bildJeTeil;
 long long g_bildJeTeilStrich = -1;
+int g_bildJeTeilGeneration = -1;
 
 MalBild* bildUnter(int teil, int& gruppe) {
     ModellMalen& z = mz();
-    if (g_bildJeTeilStrich != z.strichNummer) {
+    if (g_bildJeTeilStrich != z.strichNummer || g_bildJeTeilGeneration != g_bilderGeneration) {
         g_bildJeTeil.clear();
         g_bildJeTeilStrich = z.strichNummer;
+        g_bildJeTeilGeneration = g_bilderGeneration;
     }
     const std::vector<Gruppe> g = gruppen();
     gruppe = gruppeVonTeil(g, teil);

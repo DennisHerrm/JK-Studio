@@ -158,8 +158,15 @@ bool boltNameFrei(const Inhalt& in, const std::string& name, int ausser) {
     return true;
 }
 
+// ZUSTAND Teil 2 (K5): eine Knochennummer, die das Skelett nicht hat. boltNetz schreibt jede Nummer in die Ecken - bis dahin
+// pruefte sie niemand (die Anzeige und die gespeicherte .glm bekamen eine Nummer ausserhalb). Ohne bekannte Knochenzahl (0) gilt
+// nur "nicht negativ".
+namespace {
+bool knochenAusserhalb(const Inhalt& in, int knochen) { return knochen < 0 || (in.knochenZahl > 0 && knochen >= in.knochenZahl); }
+}  // namespace
+
 int boltAnlegen(Inhalt& in, const std::string& name, int knochen, const BoneMatrix& lage, float groesse) {
-    if (in.herkunft != Herkunft::Glm || !boltNameFrei(in, name)) { return -1; }
+    if (in.herkunft != Herkunft::Glm || !boltNameFrei(in, name) || knochenAusserhalb(in, knochen)) { return -1; }
     float p[3][3];
     boltDreieck(lage, groesse, p);
     Teil t;
@@ -211,7 +218,7 @@ bool boltLageSetzen(Inhalt& in, int teil, const BoneMatrix& lage) {
 }
 
 bool boltKnochenSetzen(Inhalt& in, int teil, int knochen) {
-    if (teil < 0 || uz(teil) >= in.teile.size() || !istBolt(in.teile[uz(teil)]) || knochen < 0) { return false; }
+    if (teil < 0 || uz(teil) >= in.teile.size() || !istBolt(in.teile[uz(teil)]) || knochenAusserhalb(in, knochen)) { return false; }
     Teil& t = in.teile[uz(teil)];
     for (Netz& s : t.stufen) {
         std::vector<Ecke> e = s.ecken;

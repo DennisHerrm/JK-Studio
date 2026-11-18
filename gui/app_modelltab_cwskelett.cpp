@@ -151,23 +151,49 @@ void modellCwSkelettAbgleich() {
         }
     }
     const GlaAnimation* s = t.dok.inhalt().skelett.get();
-    if (s == c.angewendet) { return; }
-    if (s != nullptr) {
-        if (!c.vorherDa) {
-            c.glaVorher = g_app->anim;
-            c.listeVorher = g_app->animList;
-            c.vorherDa = true;
+    if (s != c.angewendet) {
+        if (s != nullptr) {
+            if (!c.vorherDa) {
+                c.glaVorher = g_app->anim;
+                c.listeVorher = g_app->animList;
+                c.vorherDa = true;
+            }
+            g_app->anim = *s;
+        } else if (c.vorherDa) {
+            g_app->anim = c.glaVorher;
+            g_app->animList = c.listeVorher;
+            c.vorherDa = false;
         }
-        g_app->anim = *s;
-    } else if (c.vorherDa) {
-        g_app->anim = c.glaVorher;
-        g_app->animList = c.listeVorher;
-        c.vorherDa = false;
+        c.angewendet = s;
+        if (g_app->animIndex >= 0 && uz(g_app->animIndex) >= g_app->animList.size()) { g_app->animIndex = -1; }
+        g_app->animFrame = std::clamp(g_app->animFrame, 0, std::max(g_app->anim.numFrames - 1, 0));
+        g_app->modelDirty = true;
     }
-    c.angewendet = s;
-    if (g_app->animIndex >= 0 && uz(g_app->animIndex) >= g_app->animList.size()) { g_app->animIndex = -1; }
-    g_app->animFrame = std::clamp(g_app->animFrame, 0, std::max(g_app->anim.numFrames - 1, 0));
-    g_app->modelDirty = true;
+    // ZUSTAND Teil 2 (K5): die Knochenwahl der Felder (Bolts: Knochen, Skelett: Eltern) ist eine Nummer im Skelett der Anzeige. Sie
+    // ueberlebte das Laden eines Modells mit weniger Knochen - die Klappliste zeigte "-", "Anlegen" baute einen Bolt an einem
+    // Knochen, den es nicht gibt. Ausserhalb des Skeletts gilt wieder die Vorgabe (der erste Knochen).
+    const int knochen = static_cast<int>(g_app->anim.bones.size());
+    if (c.boltKnochen >= knochen) { c.boltKnochen = 0; }
+    if (c.knochenEltern >= knochen) { c.knochenEltern = 0; }
+}
+
+// ZUSTAND Teil 2 (K3): der Zustand dieses Moduls gehoert zu EINEM Modell und tauscht mit den Reitern (AP11) wie der der anderen
+// Module. Bis dahin war g_cw einer fuer alle: nach einem Wechsel in einen anderen Reiter und zurueck nahm der Abgleich das schon
+// eingesetzte eigene Skelett als "die GLA davor" - Strg+Z bis vor "Neues Skelett" stellte es statt der GLA der Datei wieder her,
+// und die Wahl in den Listen (Bolt, Knochen) ging bei jedem Wechsel verloren. Ein neuer Reiter beginnt mit der Vorgabe.
+void modellCwTauschen(ModellFachZeiger& f) {
+    struct Fach : ModellFach {
+        ModellCw cw;
+    };
+    if (!f) { f = std::make_unique<Fach>(); }
+    Fach& x = static_cast<Fach&>(*f);
+    std::swap(g_cw, x.cw);
+    // was die Oberflaeche im naechsten Bild vorhat, gehoert keinem Modell
+    g_cw.boltRollen = false;
+    g_cw.zeigenBolts = 0;
+    g_cw.zeigenSkelett = 0;
+    g_cw.probeBolts.clear();
+    g_cw.probeKnochen.clear();
 }
 
 bool modellCwEigenesSkelett() { return mt().dok.inhalt().skelett != nullptr; }

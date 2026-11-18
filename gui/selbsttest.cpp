@@ -64,6 +64,7 @@
 #include "app_modelltab_ent3b.h"    // ENTSCHEID3B: selbsttest_ent3b.inc
 #include "bhed/modell/drehmodus.h"   // ENTSCHEID3A: selbsttest_ent3a.inc
 #include "bhed/modell/werkzeugleiste.h"   // E2: selbsttest_e2.inc
+#include "bhed/modell/bolts.h"            // ZUSTAND Teil 2: selbsttest_zustand.inc (boltKnochen)
 #include "bhed/changelog.h"
 #include "bhed/entdefs.h"
 #include "bhed/navlauf.h"
@@ -6112,6 +6113,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_modelltab.inc"  // MODELLTAB: Zeitleiste wie 3ds Max ohne gewaehlte Sequenz, Skin und LODs (modellblock, BHED_MODELL_NUR=modelltab)
 #include "selbsttest_e2.inc"         // E2: Werkzeugleiste wie Blender breiter ziehen, drei Formen, Einrasten (modellblock, BHED_MODELL_NUR=e2 / e2sprache / e2neustart / e2hb)
 #include "selbsttest_sofort.inc"     // ZUSTAND Punkt 0: das Build-Menue steht nach OK auf der Platte, hartes Ende und Abmelden (sofortsichern, BHED_SOFORT=1/2/3)
+#include "selbsttest_zustand.inc"    // ZUSTAND Teil 2: was ein Modell dem naechsten hinterlaesst - Malen, eigenes Skelett, Bolts, Knochenketten (modellblock, BHED_MODELL_NUR=zustand)
 // --- Teil 1: Ruhe beim Oeffnen --------------------------------------------
 
 struct RuheFall {
@@ -7146,6 +7148,7 @@ void selbsttest() {
                     for (Schritt& x : cwmodell::schritte(nur)) { a.schritte.push_back(std::move(x)); }  // CW-MODELL (Clone-Wars-Kette Teil 3)
                     for (Schritt& x : e2::schritte(nur)) { a.schritte.push_back(std::move(x)); }        // E2 (Werkzeugleiste wie Blender: Formen, Einrasten)
                     for (Schritt& x : mt1811::schritte(nur)) { a.schritte.push_back(std::move(x)); }    // MODELLTAB (Zeitleiste wie 3ds Max, Skin und LODs)
+                    for (Schritt& x : zustand::schritte(nur)) { a.schritte.push_back(std::move(x)); }   // ZUSTAND Teil 2 (Malen, Skelett, Bolts, Ketten ueber Reiter und Laden)
                 }
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;

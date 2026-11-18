@@ -2218,6 +2218,7 @@ void modellNavTauschen(ModellFachZeiger& f);         // app_modelltab_nav.cpp
 void modellPruefenTauschen(ModellFachZeiger& f);     // app_modelltab_pruefen.cpp
 void modellRetargetTauschen(ModellFachZeiger& f);    // app_modelltab_retarget.cpp
 void modellNebenTauschen(ModellFachZeiger& f);       // app_modelltabs.cpp: die Module mit nur Zwischenspeichern (unten)
+void modellCwTauschen(ModellFachZeiger& f);          // app_modelltab_cwskelett.cpp (ZUSTAND Teil 2, K3)
 void modellAnimWechsel();     // app_modelltab_anim.cpp: erkannte Vorlage, Wurzelweg
 void modellBlWechsel();       // app_modelltab_blender.cpp: Messpunkte, Zug in der Seitenleiste
 void modellKdWechsel();       // app_modelltab_knochen.cpp: Formen der Knochen und Griffe
