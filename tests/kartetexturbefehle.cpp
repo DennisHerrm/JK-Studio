@@ -14,6 +14,7 @@
 #include "bhed/karte/texturen.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <memory>
 #include <string>

@@ -19,7 +19,9 @@
 #include "bhed/i18n.h"
 #include "bhed/karte/grenzen.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>

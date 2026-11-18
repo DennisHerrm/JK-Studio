@@ -6,6 +6,7 @@
 #include "bhed/arbeiter.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <thread>
 #include <vector>

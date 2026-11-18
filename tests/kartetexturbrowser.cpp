@@ -20,6 +20,7 @@
 #include "bhed/karte/xyansicht.h"
 #include "bhed/pk3.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

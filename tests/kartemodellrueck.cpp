@@ -23,6 +23,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cctype>
+#include <cstddef>
 
 using namespace bhed::karte;
 

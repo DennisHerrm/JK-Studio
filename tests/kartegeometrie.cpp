@@ -10,7 +10,9 @@
 // folgt in kartevergleich (Punkt 3).
 #include "bhed/karte/pinsel.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

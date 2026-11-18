@@ -19,6 +19,7 @@
 // Aufruf: karterundlauf <tests/karte> [<NRC-Karten-Ordner>] [<fremde Karten>]
 #include "bhed/karte/kartenformat.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

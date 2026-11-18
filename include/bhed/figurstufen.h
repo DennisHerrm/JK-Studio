@@ -17,6 +17,7 @@
 #include "bhed/shaderscript.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace bhed {

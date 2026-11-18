@@ -14,6 +14,7 @@
 #include "bhed/wegpunkte.h"
 
 #include <cmath>
+#include <cstddef>
 #include <numeric>
 #include <vector>
 

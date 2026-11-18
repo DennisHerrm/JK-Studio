@@ -11,6 +11,7 @@
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/texdef.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <memory>
 #include <string>

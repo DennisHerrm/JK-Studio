@@ -18,6 +18,7 @@
 #include "bhed/karte/karte.h"
 #include "bhed/karte/kartenformat.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

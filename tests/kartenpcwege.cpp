@@ -5,7 +5,9 @@
 // Kanten w1-w2, w2-w3, w3-w4 (bei hoechstens drei baut das Spiel keins); ein Testlauf von w1 nach w3 kommt an und geht durch die Luecke (der
 // vorhandene Port: NAV::GoTo und Pmove gegen die Kollision aus den Brushes). Ohne Wegpunkte
 // laeuft die Figur gegen die Wand und kommt nicht an.
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

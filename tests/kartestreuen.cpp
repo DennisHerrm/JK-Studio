@@ -5,6 +5,7 @@
 // misc_model_static (ein Befehl, Undo); der Optimierer zaehlt sie gegen MAX_MISC_ENTS 2000
 // (Jedi Academy SP, Movie Duels; Jedi Outcast kennt die Grenze nicht).
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

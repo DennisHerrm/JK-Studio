@@ -58,8 +58,15 @@ def lies_lauf(pfad):
 
 def beende(p):
     # Nur den eigenen Prozess (mit Kindern) - nie andere behaved.exe.
-    subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        # Ohne taskkill (nicht unter Windows) gibt es keinen Weg zu den
+        # Kindern. Dann wenigstens den eigenen Prozess beenden, statt mit
+        # einem Rueckverfolg abzubrechen und ihn laufen zu lassen
+        # (tools/lint_fremdprogramm.py).
+        p.kill()
     try:
         p.wait(timeout=30)
     except subprocess.TimeoutExpired:

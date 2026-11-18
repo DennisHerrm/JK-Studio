@@ -4,6 +4,7 @@
 #include "bhed/schattenatlas.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <numeric>
 
 namespace bhed {

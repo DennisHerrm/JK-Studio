@@ -11,6 +11,8 @@
 #include <vector>
 #include <cmath>
 #include <cstring>
+#include <cstddef>
+#include <cstdint>
 
 namespace bhed {
 namespace {

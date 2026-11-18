@@ -6,7 +6,9 @@
 // Endung, die Textur und das Shader-Skript im Paket. Dazu: Normalen-Kodierung hin und
 // zurueck, ein grosses Modell wird verkleinert (modelscale), viele Punkte werden auf mehrere
 // Flaechen geteilt (hoechstens 1000 Punkte).
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <set>
 #include <string>

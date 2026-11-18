@@ -10,6 +10,7 @@
 #include "bhed/scene.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <string>

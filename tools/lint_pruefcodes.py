@@ -15,6 +15,12 @@ nie.
 Geprueft wird: jeder in validate.cpp ausgegebene Code hat in app.cpp einen
 Zweig, und jeder Zweig zeigt auf eine Zeichenkette mit derselben Nummer im
 Namen.
+
+"In app.cpp" heisst: in der Datei oder einem Teil, den sie einbindet
+(`#include "app_*.inc"`). Seit der Aufteilung der grossen GUI-Dateien am
+28.10.2026 stehen die Zweige in `app_anordnung.inc`; der Pruefer las weiter
+nur die .cpp und meldete jeden Code als unuebersetzt. Gelesen werden genau
+die eingebundenen Teile, nicht jede .inc im Ordner.
 """
 import re
 import sys
@@ -25,13 +31,24 @@ VALID = HIER.parent / "src" / "validate.cpp"
 APP = HIER.parent / "gui" / "app.cpp"
 
 
+def mit_teilen(pfad: Path) -> str:
+    """Der Text der Datei samt der .inc-Teile, die sie selbst einbindet."""
+    text = pfad.read_text(encoding="utf-8")
+    teile = [text]
+    for name in re.findall(r'^#include "([\w.]+\.inc)"', text, re.M):
+        teil = pfad.parent / name
+        if teil.exists():
+            teile.append(teil.read_text(encoding="utf-8"))
+    return "\n".join(teile)
+
+
 def main() -> int:
     if not VALID.exists() or not APP.exists():
         print("Pruefcodepruefung: validate.cpp oder app.cpp fehlt")
         return 1
     codes = sorted(set(re.findall(r'"(V\d{3})"',
                                   VALID.read_text(encoding="utf-8"))))
-    app = APP.read_text(encoding="utf-8")
+    app = mit_teilen(APP)
     zweige = dict(re.findall(r'i\.code == "(V\d{3})"\s*\)\s*\{\s*'
                              r'muster = tr\(Str::Vmsg(V\d{3})\)', app))
 

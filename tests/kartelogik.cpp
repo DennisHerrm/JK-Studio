@@ -12,6 +12,7 @@
 #include "bhed/karte/logik.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

@@ -6,6 +6,7 @@
 // Fuer tools/karte/q3map2_ueberblenden.py:
 //   karteueberblenden --shader <basis> <textur>...   Shader-Text auf stdout
 //   karteueberblenden --tga <datei>                  4 x 4, linke Haelfte Schicht 0, rechte 1
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <fstream>

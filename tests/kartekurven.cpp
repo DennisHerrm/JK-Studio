@@ -4,7 +4,9 @@
 // gleiche Vorderseite wie NRCs ebener Patch nach oben), Rohr (9 Spalten, Kreis wie eCylinder),
 // Gelaender (zwei Rohre), Bruecke (Deck 7 Spalten, Unterseite 3), path_corner-Kette mit
 // targetname/target in einem Befehl, Undo.
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

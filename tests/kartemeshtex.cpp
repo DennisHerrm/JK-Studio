@@ -15,6 +15,7 @@
 #include "bhed/karte/patch.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

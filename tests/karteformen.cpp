@@ -4,6 +4,7 @@
 // um die Staerke und den Rand nicht, Senken gleicht es aus, Glaetten nimmt eine Spitze zurueck,
 // Ebnen zieht zur Hoehe; ein Strich ist ein Befehl, ein Undo stellt den Patch wieder her.
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <memory>
 

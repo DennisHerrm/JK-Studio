@@ -7,6 +7,7 @@
 // detail), Auto waehlt Modell+Clip fuer offene Netze, Y-oben wird Z-oben, kaputte Dateien
 // werden mit Grund abgewiesen.
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>

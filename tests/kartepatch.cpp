@@ -13,7 +13,9 @@
 //   - Umkehren, Transponieren, Spiegeln, Rueckgaengig.
 #include "bhed/karte/patch.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

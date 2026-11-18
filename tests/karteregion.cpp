@@ -25,6 +25,7 @@
 #include "bhed/karte/texdef.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

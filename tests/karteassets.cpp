@@ -4,6 +4,7 @@
 // im Import-Ordner: Sammeln je Art, Suche mit mehreren Woertern, der erste Shader des MD3, die
 // Wellenform (halbe Lautstaerke -> ~0,5, Stille -> 0), der Grundriss des Prefabs.
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>

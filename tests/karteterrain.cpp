@@ -24,6 +24,7 @@
 #include "noise.h"
 #include "terrain_engine.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -18,6 +18,8 @@
 #include "bhed/karte/eklasse.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <set>

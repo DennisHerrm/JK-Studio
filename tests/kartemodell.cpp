@@ -15,6 +15,7 @@
 #include "bhed/karte/region.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

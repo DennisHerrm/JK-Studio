@@ -9,6 +9,7 @@
 #include "bhed/shaderscript.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>

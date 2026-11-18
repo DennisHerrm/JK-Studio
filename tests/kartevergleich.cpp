@@ -27,7 +27,10 @@
 #include "bhed/bspgeo.h"
 #include "bhed/karte/kartenformat.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

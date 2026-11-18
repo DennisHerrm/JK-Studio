@@ -10,7 +10,9 @@
 #include "bhed/karte/texdef.h"
 #include "bhed/karte/xyansicht.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

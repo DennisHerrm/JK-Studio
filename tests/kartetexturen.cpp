@@ -17,6 +17,7 @@
 #include "bhed/pk3.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

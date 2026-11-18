@@ -21,8 +21,12 @@
 #include "bhed/karte/karte.h"
 #include "bhed/karte/portale.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <random>

@@ -22,6 +22,7 @@
 #include "bhed/karte/region.h"
 #include "bhed/karte/texdef.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <memory>
 #include <string>

@@ -2503,7 +2503,7 @@ void waendeProben() {
     }
 }
 
-// Offene Punkte aus §8.7, Durchsicht 2.
+// Offene Punkte aus Abschnitt 8.7, Durchsicht 2.
 void review2Proben() {
     std::printf("\n== Durchsicht 2: offene Punkte ==\n");
     const std::string geh = set("SET_WALKING", "true") + setZahl("SET_WALKSPEED", "100");
@@ -2528,12 +2528,12 @@ void review2Proben() {
                 if (st.kind == ActorStep::Kind::WalkTo && w != nullptr && st.lauf == w->lauf) { ende = st.endMs; }
             }
         }
-        float grösste = -1.0F;
+        float groesste = -1.0F;
         double wo = -1.0;
         int takte = 0;
         if (w != nullptr && w->lauf) {
             const LaufPlan& p = *w->lauf;
-            grösste = 0.0F;
+            groesste = 0.0F;
             for (std::size_t i = 0; i < p.takte.size(); ++i) {
                 if (p.takte[i].t < w->startMs || p.takte[i].t > ende) { continue; }
                 const float ist = a->at(p.takte[i].t).angles[1];
@@ -2541,15 +2541,15 @@ void review2Proben() {
                 if (d > 180.0F) { d -= 360.0F; }
                 if (d < -180.0F) { d += 360.0F; }
                 ++takte;
-                if (std::fabs(d) > grösste) {
-                    grösste = std::fabs(d);
+                if (std::fabs(d) > groesste) {
+                    groesste = std::fabs(d);
                     wo = p.takte[i].t;
                 }
             }
         }
-        pruefe(takte > 20 && grösste >= 0.0F && grösste < 0.01F,
+        pruefe(takte > 20 && groesste >= 0.0F && groesste < 0.01F,
                "D1 Gier beim Laufen = Gier des Plans je Denkbild (ueber Eck, " + std::to_string(takte) + " Denkbilder): groesste Abweichung " +
-                   std::to_string(grösste) + " Grad bei " + std::to_string(wo) + " ms");
+                   std::to_string(groesste) + " Grad bei " + std::to_string(wo) + " ms");
     }
     // D1b - ... und der Ablauf dreht von DERSELBEN Gier weiter: nach dem Lauf
     // ueber Eck ein SET_DYAW 0 mit dowait (TID_ANGLE_FACE). Die Szene zeigt

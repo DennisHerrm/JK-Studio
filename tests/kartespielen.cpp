@@ -20,7 +20,9 @@
 #include "bhed/kollision.h"
 #include "bhed/navlauf.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <map>

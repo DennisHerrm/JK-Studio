@@ -20,6 +20,7 @@
 #include "bhed/karte/texturtags.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

@@ -16,6 +16,7 @@
 #include "bhed/shaderscript.h"
 
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <map>

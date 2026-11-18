@@ -5,6 +5,7 @@
 #include "bhed/scene.h"   // Pruefung 4b: SaberDef, kStandardGriff
 
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 

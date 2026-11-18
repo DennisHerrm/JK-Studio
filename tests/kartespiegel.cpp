@@ -15,6 +15,7 @@
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/spiegel.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

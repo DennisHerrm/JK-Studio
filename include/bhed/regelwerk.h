@@ -10,7 +10,7 @@
 // Diese Datei ist die EINE Stelle, an der das Regelwerk gilt. Die Pakete
 // fragen ihre bisherigen Schalter (saberMovieDuelsRegeln, navMovieDuelsRegeln)
 // weiter ab - regelwerkAnwenden setzt sie alle zugleich. Was sich je
-// Regelwerk unterscheidet, steht in NOTIZEN_integ.md (§ Regelwerk) mit den
+// Regelwerk unterscheidet, steht in NOTIZEN_integ.md (Abschnitt Regelwerk) mit den
 // Engine-Stellen.
 #ifndef BHED_REGELWERK_H
 #define BHED_REGELWERK_H

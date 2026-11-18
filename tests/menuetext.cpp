@@ -6,6 +6,7 @@
 // Vervollstaendigung, Syntaxfarben.
 #include "bhed/menue/textpuffer.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 

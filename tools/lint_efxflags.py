@@ -26,7 +26,9 @@ Sorte, gegen die es einen Pruefer braucht.
 
 Wie sie arbeitet
 ----------------
-In `gui/app_view3d.cpp` steht eine Tabelle:
+In `gui/app_view3d.cpp` bzw. einem der Teile, die diese Datei einbindet
+(`#include "app_view3d_*.inc"`; seit der Aufteilung der grossen GUI-Dateien
+am 28.10.2026 steht sie in `app_view3d_spiel.inc`), steht eine Tabelle:
 
     {efx::kFlagUseAlpha, "useAlpha", "...", true},
 
@@ -57,6 +59,23 @@ TABELLE = WURZEL / "gui" / "app_view3d.cpp"
 NICHT_ALS_NACHWEIS = {"efx_effect.cpp"}
 
 
+def mit_teilen(pfad):
+    """Der Text der Datei samt der .inc-Teile, die sie selbst einbindet.
+
+    Die Tabelle zog bei der Aufteilung von app_view3d.cpp in einen Teil um.
+    Der Pruefer suchte weiter nur in der .cpp und meldete seitdem "keine
+    Flagtabelle gefunden". Gelesen werden genau die Teile, die im Quelltext
+    eingebunden sind - nicht jede .inc im Ordner.
+    """
+    text = pfad.read_text(encoding="utf-8", errors="replace")
+    teile = [text]
+    for name in re.findall(r'^#include "([\w.]+\.inc)"', text, re.M):
+        teil = pfad.parent / name
+        if teil.exists():
+            teile.append(teil.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(teile)
+
+
 def zeichnerdateien():
     for p in sorted((WURZEL / "src").glob("*.cpp")):
         if p.name not in NICHT_ALS_NACHWEIS:
@@ -67,7 +86,7 @@ def main():
     if not TABELLE.exists():
         print("Effektflagpruefung: " + TABELLE.name + " fehlt")
         return 1
-    text = TABELLE.read_text(encoding="utf-8", errors="replace")
+    text = mit_teilen(TABELLE)
 
     # {efx::kFlagUseAlpha, "useAlpha", "irgendein Text", true},
     eintraege = re.findall(

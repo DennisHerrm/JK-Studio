@@ -18,6 +18,7 @@
 #include "bhed/roffanim.h"
 #include "bhed/script.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
