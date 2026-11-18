@@ -213,7 +213,7 @@ TEXTE = {
     "BahnBlickFrei": "Dívat se ve směru chůze",
     "BahnBlickHinweis": "Postava se při chůzi stále otáčí k tomuto cíli (SET_WATCHTARGET) - je-li cíl za ní, hra přehraje chůzi pozpátku. Funguje v BS_CINEMATIC.",
     "MapFog": "Mlha",
-    "MapFogHint": "Objemy mlhy mapy a globální mlha, jak je hra kreslí s r_drawfog 1: stěny, podlahy a postavy v mlze se se vzdáleností ztrácejí v její barvě.",
+    "MapFogHint": "Objemy mlhy mapy a globální mlha, jak je hra kreslí se svým r_drawfog (OpenJK 2: globální mlha jako hardwarová mlha; Movie Duels a Jedi Outcast 1): stěny, podlahy a postavy v mlze se se vzdáleností ztrácejí v její barvě. Vypnuto odpovídá r_drawfog 0, i v editoru map.",
     "MapShadowOff": "Vypnuto",
     "MapShadowBlob": "Blob (1)",
     "MapShadowStencil": "Stencil (2)",

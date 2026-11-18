@@ -1598,6 +1598,8 @@ struct App {
     std::string missionErstesSkript;
     // fogparms aller Nebelshader - mit shaderMap zusammen gelesen.
     NebelMap nebelMap;
+    // NEBEL2 Punkt A: geltende Skripte ohne Bildstufe (bhed/shaderscript.h SkriptOhneBild) - mit shaderMap zusammen gelesen.
+    SkriptOhneBildMap skripteOhneBild;
     // --- Bilder nur EINMAL lesen und entpacken --------------------------
     //
     // Gemessen in rc186: von 6,2 s beim Laden gingen 5,0 s in das Aufloesen
@@ -3930,6 +3932,8 @@ void schwierigkeitWaehlen(int n);
 // Regelwerks aufgeloest).
 [[nodiscard]] bool regelwerkOrdnerErkannt();
 bool regelwerkPruefen();
+// NEBEL2: r_drawfog wie im Spiel (OpenJK 2, Movie Duels und Jedi Outcast 1, Nebelschalter aus 0) - app_regelwerk.cpp
+int drawfogJetzt();
 // rc604 (Jedi Outcast): das Spiel, wie es gerade gilt (regelwerkSpiel nach
 // Einstellung, Spielordnern und Sitzung); ist ein Ordner JK2 (jk2sp.exe bzw.
 // eine JK2-Karte, zwischengespeichert); die eingerichteten Spielordner des

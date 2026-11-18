@@ -67,6 +67,28 @@ namespace bhed::gui::karteneditor {
 
 namespace {
 
+// NEBEL2 Punkt C: adjustColorsForFog (bhed::nebelAnpassung) aus den Mischfaktoren der Stufe (Codes wie ShaderSkript::mischQuelle:
+// 1 ONE, 2 ZERO, 3 SRC_ALPHA, 4 ONE_MINUS_SRC_ALPHA, 5 DST_COLOR, 6 ONE_MINUS_DST_COLOR, 7 SRC_COLOR, 8 ONE_MINUS_SRC_COLOR,
+// 9 DST_ALPHA, 10 ONE_MINUS_DST_ALPHA; 0 deckend). Ergebnis wie kartegpu::Zustand3::nebelAnpassung.
+int nebelAnpassungCode(int quelle, int ziel, bool ersteGemischt) {
+    if (quelle == 0) { return 0; }
+    const auto faktor = [](int c) {
+        switch (c) {
+            case 2: return BlendFactor::Zero;
+            case 3: return BlendFactor::SrcAlpha;
+            case 4: return BlendFactor::OneMinusSrcAlpha;
+            case 5: return BlendFactor::DstColor;
+            case 6: return BlendFactor::OneMinusDstColor;
+            case 7: return BlendFactor::SrcColor;
+            case 8: return BlendFactor::OneMinusSrcColor;
+            case 9: return BlendFactor::DstAlpha;
+            case 10: return BlendFactor::OneMinusDstAlpha;
+            default: return BlendFactor::One;
+        }
+    };
+    return static_cast<int>(nebelAnpassung(faktor(quelle), faktor(ziel), ersteGemischt));
+}
+
 using karte::Farbe;
 using karte::Kasten;
 using karte::Vektor3f;
@@ -575,6 +597,7 @@ struct Stapel3 {
     Bereich linien;
     std::size_t objekte = 0;      // ShowStats
     std::size_t transforms = 0;
+    int nebelZwang = -1;          // NEBEL2 Punkt E: karte::KameraStapel::nebelZwang
 };
 
 struct Szene3 {
@@ -604,6 +627,131 @@ struct Szene3 {
 // Aenderung der Karte neu) und der Rest (Punktentitaeten, Namen, Auswahl).
 Szene3 g_geo;
 Szene3 g_szene;
+// NEBEL2 Punkt E: Patches, die einen Nebel beruehren - wie im Spiel das Gitter aus R_SubdividePatchToGrid (bhed::spielPatchGitter, derselbe
+// Kern wie die Vorschau) und je Bild die Spalten und Zeilen von RB_SurfaceGrid (patchLodWahl/patchLodTabellen, r_lodCurveError 250).
+// Die Stuecke kommen aus kameraSzeneBauen (geteilt wie q3map2 ChopPatchSurfaceByBrush); ihre Dreiecke stehen in g_spielPatch, neu,
+// sobald sich die Wahl eines Stuecks aendert.
+struct SpielPatch3 {
+    std::string shader;
+    int nebel = -1;
+    std::vector<BspVertex> ecken;
+    BspMesh::PatchGitter gitter;
+    bool umlaufDrehen = false;   // der Umlauf des Spiel-Gitters gegen den des Editors
+    std::uint32_t wahl = 0xFFFFFFFFU;
+};
+std::vector<SpielPatch3> g_spielPatchListe;
+Szene3 g_spielPatch;
+
+// Aus den Stuecken der Szene die Gitter (einmal je Bau der Geometrie)
+void spielPatchesBauen(const std::vector<karte::KameraSpielPatch>& roh) {
+    g_spielPatchListe.clear();
+    for (const karte::KameraSpielPatch& sp : roh) {
+        if (sp.breite < 1 || sp.hoehe < 1 || sp.kontrolle.size() != static_cast<std::size_t>(sp.breite * sp.hoehe)) { continue; }
+        std::vector<BspVertex> kontrolle(sp.kontrolle.size());
+        float lod[2][3] = {{1.0e30F, 1.0e30F, 1.0e30F}, {-1.0e30F, -1.0e30F, -1.0e30F}};
+        for (std::size_t i = 0; i < sp.kontrolle.size(); ++i) {
+            const karte::KameraPunkt& q = sp.kontrolle[i];
+            for (int k = 0; k < 3; ++k) {
+                kontrolle[i].xyz[k] = q.pos[static_cast<std::size_t>(k)];
+                lod[0][k] = std::min(lod[0][k], kontrolle[i].xyz[k]);
+                lod[1][k] = std::max(lod[1][k], kontrolle[i].xyz[k]);
+            }
+            kontrolle[i].st[0] = q.st[0];
+            kontrolle[i].st[1] = q.st[1];
+            for (std::uint8_t& c : kontrolle[i].colour) { c = 255; }
+        }
+        SpielPatch3 z;
+        z.shader = sp.shader;
+        z.nebel = sp.nebel;
+        // q3map2 schreibt die Grenzen der Kontrollpunkte in lightmapVecs[0..1] (lodOrigin, lodRadius: ParseMesh)
+        z.gitter = spielPatchGitter(sp.breite, sp.hoehe, kontrolle.data(), lod, z.ecken);
+        if (z.gitter.breite < 2 || z.gitter.hoehe < 2) { continue; }
+        // Ausrichten wie der Editor: die Normalen (MakeMeshNormals) zur Seite, die der Editor beleuchtet, und der Umlauf der Dreiecke
+        // (RB_SurfaceGrid) so zu den Normalen wie in seiner Tessellierung
+        float summe[3] = {0, 0, 0};
+        for (const BspVertex& v : z.ecken) {
+            for (int k = 0; k < 3; ++k) { summe[k] += v.normal[k]; }
+        }
+        const float d = summe[0] * sp.editorNormale[0] + summe[1] * sp.editorNormale[1] + summe[2] * sp.editorNormale[2];
+        if (d < 0.0F) {
+            for (BspVertex& v : z.ecken) {
+                for (float& n : v.normal) { n = -n; }
+            }
+        }
+        std::vector<int> spalten(static_cast<std::size_t>(z.gitter.breite));
+        std::vector<int> zeilen(static_cast<std::size_t>(z.gitter.hoehe));
+        for (int i = 0; i < z.gitter.breite; ++i) { spalten[static_cast<std::size_t>(i)] = i; }
+        for (int i = 0; i < z.gitter.hoehe; ++i) { zeilen[static_cast<std::size_t>(i)] = i; }
+        std::vector<std::uint32_t> idx;
+        patchLodIndizes(z.gitter, spalten, zeilen, idx);
+        int umlauf = 0;
+        for (std::size_t i = 0; i + 2 < idx.size() && umlauf == 0; i += 3) {
+            const BspVertex& a = z.ecken[idx[i]];
+            const BspVertex& b = z.ecken[idx[i + 1]];
+            const BspVertex& c = z.ecken[idx[i + 2]];
+            const float u[3] = {b.xyz[0] - a.xyz[0], b.xyz[1] - a.xyz[1], b.xyz[2] - a.xyz[2]};
+            const float w[3] = {c.xyz[0] - a.xyz[0], c.xyz[1] - a.xyz[1], c.xyz[2] - a.xyz[2]};
+            const float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+            const float s = n[0] * a.normal[0] + n[1] * a.normal[1] + n[2] * a.normal[2];
+            if (std::fabs(s) > 1e-6F) { umlauf = s > 0 ? 1 : -1; }
+        }
+        z.umlaufDrehen = sp.editorUmlauf != 0 && umlauf != 0 && umlauf != sp.editorUmlauf;
+        g_spielPatchListe.push_back(std::move(z));
+    }
+    g_spielPatch.stapel.clear();
+    g_spielPatch.dreieckDaten.clear();
+    g_spielPatch.stand = static_cast<std::size_t>(-1);
+    g_spielPatch.gpuAktuell = false;
+}
+
+// Je Bild: RB_SurfaceGrid waehlt Spalten und Zeilen nach dem Abstand (LodErrorForVolume); aendert sich eine Wahl, die Dreiecke neu
+void spielPatchesJetzt(const float auge[3], const float vorn[3]) {
+    bool neu = g_spielPatch.stand == static_cast<std::size_t>(-1);
+    for (SpielPatch3& sp : g_spielPatchListe) {
+        const std::uint32_t w = patchLodWahl(sp.gitter, sp.gitter.lodOrt, auge, vorn, kRLodCurveError);
+        if (w != sp.wahl) {
+            sp.wahl = w;
+            neu = true;
+        }
+    }
+    if (!neu) { return; }
+    g_spielPatch.stapel.clear();
+    g_spielPatch.dreieckDaten.clear();
+    std::vector<int> spalten;
+    std::vector<int> zeilen;
+    std::vector<std::uint32_t> idx;
+    for (const SpielPatch3& sp : g_spielPatchListe) {
+        patchLodTabellen(sp.gitter, sp.gitter.lodOrt, auge, vorn, kRLodCurveError, spalten, zeilen);
+        idx.clear();
+        patchLodIndizes(sp.gitter, spalten, zeilen, idx);
+        Stapel3 st;
+        st.art = karte::StapelArt::Shader;
+        st.shader = sp.shader;
+        st.nebelZwang = sp.nebel;
+        st.objekte = 1;
+        st.dreiecke.erstes = g_spielPatch.dreieckDaten.size();
+        for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
+            const std::uint32_t folge[3] = {idx[i], sp.umlaufDrehen ? idx[i + 2] : idx[i + 1], sp.umlaufDrehen ? idx[i + 1] : idx[i + 2]};
+            for (const std::uint32_t j : folge) {
+                const BspVertex& v = sp.ecken[j];
+                kartegpu::Punkt3 q{};
+                for (int k = 0; k < 3; ++k) {
+                    q.pos[k] = v.xyz[k];
+                    q.normale[k] = v.normal[k];
+                }
+                q.st[0] = v.st[0];
+                q.st[1] = v.st[1];
+                q.farbe = 0xFFFFFFFFU;
+                g_spielPatch.dreieckDaten.push_back(q);
+            }
+        }
+        st.dreiecke.anzahl = g_spielPatch.dreieckDaten.size() - st.dreiecke.erstes;
+        g_spielPatch.stapel.push_back(std::move(st));
+    }
+    g_spielPatch.dreieckAnzahl = g_spielPatch.dreieckDaten.size() / 3;
+    g_spielPatch.stand = 0;
+    g_spielPatch.gpuAktuell = false;
+}
 
 kartegpu::Punkt3 punkt3(const karte::KameraPunkt& p, bool weiss) {
     kartegpu::Punkt3 q{};
@@ -654,6 +802,7 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
         o.nebelSeiteVerdeckt = [](const karte::Flaeche& fl) { return nebelSeiteVerdeckt(fl); };
     }
     karte::KameraSzene roh = karte::kameraSzeneBauen(ed.karte, o);
+    if (teil == karte::KameraTeil::Geometrie) { spielPatchesBauen(roh.spielPatches); }   // NEBEL2 Punkt E
     s.stapel.clear();
     s.dreieckDaten.clear();
     s.linienDaten.clear();
@@ -665,6 +814,7 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
         z.farbe = st.farbe;
         z.objekte = st.objekte;
         z.transforms = st.transforms;
+        z.nebelZwang = st.nebelZwang;   // NEBEL2 Punkt E
         z.dreiecke.erstes = s.dreieckDaten.size();
         for (const karte::KameraPunkt& p : st.dreiecke) { s.dreieckDaten.push_back(punkt3(p, false)); }
         z.dreiecke.anzahl = s.dreieckDaten.size() - z.dreiecke.erstes;
@@ -1339,6 +1489,16 @@ void kameraZeichnen() {
     const float schriftHoehe = std::round(ImGui::GetFontSize());
 
     const karte::Matrix4 vp = k.sicht();
+    if (!g_spielPatchListe.empty()) {
+        // NEBEL2 Punkt E: RB_SurfaceGrid mit viewParms.ori (Auge, axis[0]) - die Blickrichtung wie nebelBildSetzen aus der w-Zeile
+        float vorn[3] = {vp[3], vp[7], vp[11]};
+        const float l = std::sqrt(vorn[0] * vorn[0] + vorn[1] * vorn[1] + vorn[2] * vorn[2]);
+        if (l > 0.0F) {
+            for (float& x : vorn) { x /= l; }
+        }
+        const float auge[3] = {k.ursprung[0], k.ursprung[1], k.ursprung[2]};
+        spielPatchesJetzt(auge, vorn);
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const auto& hg = ed.farben.kameraHinten;
     const float hinten[4] = {hg[0], hg[1], hg[2], 0.0F};
@@ -1394,7 +1554,7 @@ void kameraZeichnen() {
         // Das zuletzt gezeichnete Bild bleibt stehen (dasselbe Bild, kein neues im ruhenden Fenster).
         dl->AddImage(reinterpret_cast<ImTextureID>(kartegpu::textur(200)), o, ImVec2{o.x + groesse.x, o.y + groesse.y});
     } else if (kartegpu::verfuegbar() && kartegpu::beginnen(200, f.breite, f.hoehe, c.msaa, hinten, true)) {
-        for (Szene3* q : {&g_geo, &g_szene}) {
+        for (Szene3* q : {&g_geo, &g_szene, &g_spielPatch}) {
             if (q->gpuAktuell && ((!q->dreiecke.gueltig() && q->dreieckAnzahl > 0) || (!q->linien.gueltig() && q->linienPunkte > 0))) {
                 q->stand = static_cast<std::size_t>(-1);   // Grafikgeraet neu: im naechsten Bild neu bauen
             }
@@ -1502,6 +1662,8 @@ void kameraZeichnen() {
             const bool trans = spielBild ? sd.mischQuelle != 0 : (flags & karte::QER_TRANS) != 0U;
             if (trans != durchsichtig) { return; }
             kartegpu::Zustand3 z = basis;
+            z.keinNebel = se != nullptr && se->q3KeinNebel;   // NEBEL2 Punkt D: q3map_noFog (q3map2: fogNum -1)
+            z.nebelZwang = st.nebelZwang;                      // NEBEL2 Punkt E: Dreiecksflaeche bzw. Patchstueck ganz in diesem Nebel
             // m_shader->getSkyBox()->texture_number != 0; Stufe 9d: mit misc_skyportal jede Himmelsflaeche (RDF_SKYBOXPORTAL)
             const bool himmel = (b != nullptr && b->himmel != nullptr) || (spielBild && portalBild != nullptr && sd.himmel);
             const float alpha = (trans && !spielBild) ? se->trans : 1.0F;
@@ -1541,6 +1703,8 @@ void kameraZeichnen() {
                     z.tiefeSchreiben = false;
                     z.echtLicht = false;
                     z.licht = false;
+                    // NEBEL2 Punkt C: die erste Stufe ist gemischt - adjustColorsForFog (nur im Echtzeit-Licht, das den Nebel zeichnet)
+                    if (echtJetzt && !z.keinNebel) { z.nebelAnpassung = nebelAnpassungCode(sd.mischQuelle, sd.mischZiel, true); }
                 } else if (trans) {
                     z.mischen = kartegpu::Mischen::Alpha;
                     z.tiefe = kartegpu::TiefenTest::KleinerGleich;
@@ -1604,6 +1768,8 @@ void kameraZeichnen() {
                         zw.mischen = w.mischQuelle != 0 ? kartegpu::Mischen::Spiel : kartegpu::Mischen::Aus;
                         zw.mischQuelle = w.mischQuelle;
                         zw.mischZiel = w.mischZiel;
+                        // NEBEL2 Punkt C: adjustColorsForFog nur in einem Shader mit gemischter erster Stufe (FinishShader)
+                        zw.nebelAnpassung = (echtJetzt && trans && !z.keinNebel) ? nebelAnpassungCode(w.mischQuelle, w.mischZiel, true) : 0;
                         zw.tiefe = kartegpu::TiefenTest::KleinerGleich;
                         zw.tiefeSchreiben = w.tiefeSchreiben;
                         for (int c = 0; c < 4; ++c) { zw.farbe[c] = w.farbe[c]; }
@@ -1639,7 +1805,7 @@ void kameraZeichnen() {
             kartegpu::linien(q.linien, st.linien.erstes, st.linien.anzahl, z);   // GL_LINES (Pfeile)
             zaehlen(st.objekte, st.transforms);
         };
-        const Szene3* const teile[2] = {&g_geo, &g_szene};
+        const Szene3* const teile[3] = {&g_geo, &g_szene, &g_spielPatch};   // NEBEL2 Punkt E: die Patches im Nebel wie im Spiel
         // Stufe 9d: misc_skyportal wie im Spiel (CG_DrawSkyBoxPortal, cg_view.cpp): erst die Szene vom Ort des
         // Portals aus - derselbe Blick, derselbe Bildwinkel, samt Himmelsbox -, dann die Hauptszene, deren
         // Himmel das Portalbild zeigt (RDF_SKYBOXPORTAL). Mit Echtzeit-Licht (Licht und Schatten fuer den
@@ -1792,7 +1958,7 @@ void kameraZeichnen() {
             for (const Stapel3& st : q->stapel) {
                 if (st.art == karte::StapelArt::Shader) {
                     // Stufe 7 Punkt 5b: gebacken - die gebauten Flaechen statt der Pinsel und Patches
-                    if (!(gebacken && fuellen && q == &g_geo)) {
+                    if (!(gebacken && fuellen && (q == &g_geo || q == &g_spielPatch))) {
                         shaderZiehen(*q, st, false);
                     } else if (const Bild* hb = lager().holen(st.shader); !spielGebacken && hb != nullptr && hb->himmel != nullptr) {
                         shaderZiehen(*q, st, false);   // Stufe 9c: der Himmel auch gebacken (wie im Spiel)

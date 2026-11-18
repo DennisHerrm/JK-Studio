@@ -120,6 +120,10 @@ enum Feature : std::uint32_t {
     // Beide zusammen (rc592): alphaGen oneMinusVertex -> 1 - Eckenwert.
     kAlphaKonst    = 1U << 15,  //        alphaGen const <x>  -> gRgb.a
     kAlphaEins     = 1U << 16,  //        alphaGen identity   -> 1.0
+    // NEBEL2 Punkt B: r_drawfog 2 - der globale Nebel als GL-Nebel GL_EXP2 auf dieser Stufe (RB_IterateStagesGeneric,
+    // tr_shade.cpp:1798-1864 OpenJK): der Vertexshader gibt den Abstand in der Augenebene (pos.w) weiter, der Pixelshader mischt mit
+    // JeNebel.gNebelGl (Farbe der Stufe, Dichte; 0 = dieser Abschnitt ohne). Nur auf Karten mit globalem Nebel unter OpenJK.
+    kGlNebel       = 1U << 17,
 
     // --- Die uebrigen deformVertexes (rc592), siehe DeformZusatz --------
     kBulge         = 1U << 18,  //   17 - Beulen entlang s
@@ -129,6 +133,9 @@ enum Feature : std::uint32_t {
     kWolke         = 1U << 21,
     // alphaGen portal (rc593): Alpha aus dem Abstand zum Auge, im Vertexshader.
     kAlphaPortal   = 1U << 23,
+    // NEBEL2 Punkt C: adjustColorsForFog - eine gemischte Stufe im Nebel mal 1 - R_FogFactor je Ecke (RB_CalcModulate*ByFog,
+    // tr_shade_calc.cpp:743-799); JeNebel wie RB_CalcFogTexCoords, gNebelInfo.w die Art (1 Farbe, 2 Alpha, 3 beides; 0 = ohne).
+    kNebelEcke     = 1U << 22,
     // Spiegelbild (rc593): statt der Textur das Bild des Spiegeldurchgangs
     // (Pixel fuer Pixel), danach der Lichtweg wie sonst - die Lightmap
     // liegt im Spiel auch ueber der Spiegelung. Gesetzt beim Zeichnen.

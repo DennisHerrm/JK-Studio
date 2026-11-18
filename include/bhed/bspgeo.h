@@ -537,6 +537,11 @@ struct BspMesh {
 inline constexpr int kPatchWieImSpiel = 0;
 inline constexpr float kRSubdivisions = 4.0F;
 inline constexpr float kRLodCurveError = 250.0F;
+// NEBEL2: R_SubdividePatchToGrid fuer beliebige Kontrollpunkte (breite x hoehe, zeilenweise wie im .bsp): das Gitter kommt hinten
+// an `ecken`, lodOrigin/lodRadius aus den Grenzen lodPunkte (ParseMesh: lightmapVecs[0..1], tr_bsp.cpp:513-526). Derselbe Kern wie
+// buildMesh mit kPatchWieImSpiel; das Echtzeit-Licht des Karten-Editors zeichnet damit Patches, die einen Nebel beruehren.
+[[nodiscard]] BspMesh::PatchGitter spielPatchGitter(int breite, int hoehe, const BspVertex* kontrolle, const float lodPunkte[2][3],
+                                                    std::vector<BspVertex>& ecken);
 // RB_SurfaceGrid: welche Spalten (spalten) und Zeilen (zeilen) des Gitters dieses Bild nimmt - lodOrigin in der Welt
 // `lodOrt` (bei der Welt g.lodOrt, bei einer Entity mit ihrer Stellung gerechnet), Auge `auge`, Blickrichtung `vorn`
 // (viewParms.ori.axis[0]), Fehlergrenze r_lodCurveError.

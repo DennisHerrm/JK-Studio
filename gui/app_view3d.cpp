@@ -3960,6 +3960,8 @@ std::vector<gpu::NebelGpu> nebelListeFuer(const BspGeometry& geo) {
             tiefe = it->second.tiefe;
         }
         g.tcScale = 1.0F / (std::max(tiefe, 1.0F) * 8.0F);
+        g.tiefe = tiefe;          // NEBEL2: GL-Nebel (r_drawfog 2) - Dichte logtestExp2 / depthForOpaque
+        g.global = n.global;
         g.hatFlaeche = n.hatFlaeche;
         for (int c = 0; c < 4; ++c) { g.ebene[c] = n.ebene[c]; }
         aus.push_back(g);
@@ -3967,6 +3969,24 @@ std::vector<gpu::NebelGpu> nebelListeFuer(const BspGeometry& geo) {
     return aus;
 }
 std::vector<gpu::NebelGpu> nebelListe() { return nebelListeFuer(g_app->geo); }
+
+// NEBEL2 Punkt B/C: der Nebel in den Stufen fuer ein Bild (gpumap.h NebelStufen) - Liste, globaler Nebel, r_drawfog wie im Spiel
+gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3]) {
+    gpu::NebelStufen ns;
+    ns.nebel = &nebel;
+    ns.drawfog = drawfogJetzt();
+    for (std::size_t i = 0; i < nebel.size(); ++i) {
+        if (nebel[i].global) {
+            ns.global = static_cast<int>(i);
+            break;
+        }
+    }
+    for (int k = 0; k < 3; ++k) {
+        ns.kamera[k] = kamera[k];
+        ns.vorn[k] = vorn[k];
+    }
+    return ns;
+}
 
 // Der Radius des Blobschattens nach der Klasse aus der .npc
 // (CG_PlayerShadow): Rancor 64, AT-ST 64 (dazu zwei kleine unter den

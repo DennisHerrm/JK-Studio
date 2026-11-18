@@ -736,6 +736,48 @@ bool NebelTeiler::teilen(std::size_t n, const std::vector<std::array<float, 3>>&
     return true;
 }
 
+bool NebelTeiler::patchTeilen(std::size_t n, const NebelPatchNetz& netz, NebelPatchNetz& drinnen, std::vector<NebelPatchNetz>& draussen) const {
+    if (n >= innen_->pinsel.size() || netz.breite < 1 || netz.hoehe < 1 ||
+        netz.v.size() != static_cast<std::size_t>(netz.breite) * static_cast<std::size_t>(netz.hoehe)) {
+        return false;
+    }
+    const NebelPinsel& b = innen_->pinsel[n];
+    sicht::NebelNetz m;
+    m.breite = netz.breite;
+    m.hoehe = netz.hoehe;
+    for (const NebelPatchPunkt& p : netz.v) {
+        sicht::MetaEcke e;
+        e.xyz = p.xyz;
+        e.normal = p.normal;
+        e.st = p.st;
+        m.v.push_back(e);
+    }
+    std::vector<sicht::NebelNetz> aussen;
+    for (int s = 4; s <= 5; ++s) {
+        // AddBrushBevels: Achse 2, Richtung -1 (Platz 4) und +1 (Platz 5)
+        Ebene e;
+        e.n[0] = 0.0F;
+        e.n[1] = 0.0F;
+        e.n[2] = s == 4 ? -1.0F : 1.0F;
+        e.d = s == 4 ? -b.mins[2] : b.maxs[2];
+        auto [vorn, hinten] = sicht::netzTeilen(std::move(m), e);
+        if (hinten.v.empty()) { return false; }
+        m = std::move(hinten);
+        if (!vorn.v.empty()) { aussen.push_back(std::move(vorn)); }
+    }
+    const auto zurueck = [](const sicht::NebelNetz& x) {
+        NebelPatchNetz o;
+        o.breite = x.breite;
+        o.hoehe = x.hoehe;
+        for (const sicht::MetaEcke& e : x.v) { o.v.push_back({e.xyz, e.normal, e.st}); }
+        return o;
+    };
+    drinnen = zurueck(m);
+    draussen.clear();
+    for (const sicht::NebelNetz& a : aussen) { draussen.push_back(zurueck(a)); }
+    return true;
+}
+
 std::vector<int> NebelTeiler::streifen(const std::vector<std::array<float, 3>>& ecken, const std::array<float, 3>& normale, bool& mitMitte,
                                        std::array<float, 3>& mitte) {
     static const sicht::ShaderDaten si;   // ohne autosprite: StripFaceSurface sucht die kleinste Ecke

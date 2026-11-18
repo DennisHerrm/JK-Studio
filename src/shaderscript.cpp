@@ -1614,10 +1614,83 @@ ShaderTextWieSpiel shaderTextAusOrdnern(const std::vector<GamePath>& ordner, int
     return shaderTextWieSpiel(texte, spiel);
 }
 
-void parseShaderTextWieSpiel(const ShaderTextWieSpiel& t, ShaderMap& out, NebelMap* nebel) {
+SkriptOhneBild skriptStufenZaehlen(const std::string& eintrag, std::string& name) {
+    // Zeilen wie parseShaderScript (shaderEintragText stellt jede Klammer, die ein eigenes Wort ist, auf eine eigene Zeile)
+    SkriptOhneBild z;
+    name.clear();
+    int tiefe = 0;
+    bool lightmapHier = false;
+    std::size_t at = 0;
+    while (at < eintrag.size()) {
+        std::size_t eol = eintrag.find('\n', at);
+        if (eol == std::string::npos) { eol = eintrag.size(); }
+        std::string zeile = trim(eintrag.substr(at, eol - at));
+        at = eol + 1;
+        const std::size_t slash = zeile.find("//");
+        if (slash != std::string::npos) { zeile = trim(zeile.substr(0, slash)); }
+        if (zeile.empty()) { continue; }
+        if (zeile == "{") {
+            ++tiefe;
+            if (tiefe == 2) { lightmapHier = false; }
+            continue;
+        }
+        if (zeile == "}") {
+            if (tiefe == 2) {
+                ++z.stufen;
+                if (lightmapHier) { ++z.lightmapStufen; }
+            }
+            tiefe = std::max(0, tiefe - 1);
+            continue;
+        }
+        if (tiefe == 0 && name.empty()) {
+            name = lower(zeile);
+            continue;
+        }
+        if (tiefe == 2) {
+            const std::string w = lower(firstWord(zeile));
+            if ((w == "map" || w == "clampmap") && lower(secondWord(zeile)) == "$lightmap") { lightmapHier = true; }
+        }
+    }
+    return z;
+}
+
+GlNebelFarbe glNebelFarbe(BlendFactor quelle, BlendFactor ziel, bool lightmap, bool glanzlicht, std::size_t stufe,
+                          bool naechsteLightmap) noexcept {
+    using B = BlendFactor;
+    const bool ohne = quelle == B::One && ziel == B::Zero;   // keine Mischbits (ParseStage)
+    // tr_shader.cpp:3184-3229 OpenJK, in derselben Reihenfolge
+    if (quelle == B::One && ziel == B::One) { return GlNebelFarbe::Schwarz; }
+    if (quelle == B::SrcAlpha && ziel == B::One && glanzlicht && stufe > 0) { return GlNebelFarbe::Schwarz; }
+    if (quelle == B::Zero && ziel == B::Zero) { return GlNebelFarbe::Weiss; }
+    // (GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO) -> weiss: kommt aus einem Skript nie vor (ParseStage macht daraus keine Mischung)
+    if (ohne && stufe > 0) { return GlNebelFarbe::Weiss; }
+    if (ohne && lightmap && naechsteLightmap) { return GlNebelFarbe::Weiss; }   // "multiple light map blending"
+    if (quelle == B::DstColor && ziel == B::Zero && lightmap) { return GlNebelFarbe::Weiss; }
+    if (quelle == B::DstColor && ziel == B::Zero) { return GlNebelFarbe::Schwarz; }
+    if (quelle == B::One && ziel == B::OneMinusSrcColor) { return GlNebelFarbe::Schwarz; }
+    return GlNebelFarbe::Nebel;
+}
+
+NebelAnpassung nebelAnpassung(BlendFactor quelle, BlendFactor ziel, bool ersteGemischt) noexcept {
+    using B = BlendFactor;
+    if (!ersteGemischt || (quelle == B::One && ziel == B::Zero)) { return NebelAnpassung::Keine; }
+    if ((quelle == B::One && ziel == B::One) || (quelle == B::Zero && ziel == B::OneMinusSrcColor)) { return NebelAnpassung::Rgb; }
+    if (quelle == B::SrcAlpha && ziel == B::OneMinusSrcAlpha) { return NebelAnpassung::Alpha; }
+    if (quelle == B::One && ziel == B::OneMinusSrcAlpha) { return NebelAnpassung::Rgba; }
+    return NebelAnpassung::Keine;
+}
+
+void parseShaderTextWieSpiel(const ShaderTextWieSpiel& t, ShaderMap& out, NebelMap* nebel, SkriptOhneBildMap* ohneBild) {
     for (const std::string& e : t.eintraege) {
+        const std::size_t vorher = out.size();
         parseShaderScript(e, out);
         if (nebel != nullptr) { parseFogParms(e, *nebel); }
+        if (ohneBild != nullptr && out.size() == vorher) {
+            // NEBEL2 Punkt A: der Eintrag gilt im Spiel, parseShaderScript hat ihn aber nicht abgelegt (kein Bild)
+            std::string name;
+            const SkriptOhneBild z = skriptStufenZaehlen(e, name);
+            if (!name.empty() && out.find(name) == out.end()) { (*ohneBild)[name] = z; }
+        }
     }
 }
 

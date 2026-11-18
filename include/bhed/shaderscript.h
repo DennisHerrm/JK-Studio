@@ -889,8 +889,49 @@ struct NebelParms {
 };
 using NebelMap = std::map<std::string, NebelParms>;
 void parseFogParms(const std::string& text, NebelMap& out);
-// REST7: parseShaderScript und (wenn nebel) parseFogParms je Eintrag von shaderTextWieSpiel.
-void parseShaderTextWieSpiel(const ShaderTextWieSpiel& t, ShaderMap& out, NebelMap* nebel = nullptr);
+
+// --- NEBEL2 Punkt A: ein Skript ohne Bildstufe ---------------------------
+//
+// parseShaderScript legt nur Shader mit einem Bild, einem Himmel, videoMap oder $whiteimage ab. Ein Skript ohne all das ist
+// fuer das Spiel aber trotzdem ein Skript: R_FindShader findet es (FindShaderInShaderText), ParseShader gelingt, und
+// FinishShader (tr_shader.cpp:3265-3270 OpenJK, :3224-3227 MD9) gibt einem Shader ohne Stufe SS_FOG und keine Stufe - er
+// zeichnet nichts (den Nebeldurchgang nur mit CONTENTS_FOG, GeneratePermanentShader :2811-2815: FP_LE). Ein Skript nur mit
+// "map $lightmap" zeichnet die Lightmap (ParseStage: tr.lightmaps bzw. tr.whiteImage ohne Lightmap). tr.defaultShader (das
+// Kastenbild) gilt dagegen nur ohne Skript und ohne Bild oder bei einem Fehler im Skript (ShaderForShaderNum, tr_bsp.cpp:352).
+// Gezaehlt aus echten Karten (NOTIZEN_nebel2_1811.md): ohne Stufe nur Nebelshader (textures/fogs/lava, fog_black ...), nur
+// $lightmap textures/colors/white2 (Movie Duels, 9 Karten).
+struct SkriptOhneBild {
+    int stufen = 0;           // Bloecke auf Ebene 2
+    int lightmapStufen = 0;   // davon mit "map $lightmap"
+};
+using SkriptOhneBildMap = std::map<std::string, SkriptOhneBild>;
+// REST7: parseShaderScript und (wenn nebel) parseFogParms je Eintrag von shaderTextWieSpiel. NEBEL2: ohneBild bekommt jeden
+// geltenden Eintrag, den parseShaderScript nicht ablegt (Name klein).
+void parseShaderTextWieSpiel(const ShaderTextWieSpiel& t, ShaderMap& out, NebelMap* nebel = nullptr, SkriptOhneBildMap* ohneBild = nullptr);
+// NEBEL2: die Stufen eines Eintrags (Text wie von shaderTextWieSpiel: Name, dann der Block); name wird der Name, klein.
+[[nodiscard]] SkriptOhneBild skriptStufenZaehlen(const std::string& eintrag, std::string& name);
+
+// --- NEBEL2 Punkt B: die Farbe des Hardware-Nebels je Stufe (r_drawfog 2) ---
+//
+// OpenJK (Jedi Academy) zeichnet den globalen Nebel mit r_drawfog 2 nicht mit RB_FogPass, sondern als GL-Nebel GL_EXP2 auf jeder
+// Stufe (RB_IterateStagesGeneric, tr_shade.cpp:1798-1864). Fuer manche Mischarten setzt FinishShader eine andere Nebelfarbe
+// ("rww - begin hw fog", tr_shader.cpp:3184-3229, MD9 gleich), damit eine Stufe, die sich auf das Bild darunter legt, den Nebel
+// nicht noch einmal aufaddiert: GL_ONE GL_ONE schwarz, GL_DST_COLOR GL_ZERO schwarz (eine Lightmap weiss) ... `stufe` ist die Nummer
+// im Shader, `naechsteLightmap`: die Stufe danach ist eine $lightmap-Stufe. "GL_ONE GL_ZERO" setzt ParseStage zu "keine Mischung"
+// (tr_shader.cpp:1762-1768) - quelle One, ziel Zero ist also der Fall ohne Mischbits.
+enum class GlNebelFarbe : std::uint8_t { Nebel, Schwarz, Weiss };
+[[nodiscard]] GlNebelFarbe glNebelFarbe(BlendFactor quelle, BlendFactor ziel, bool lightmap, bool glanzlicht, std::size_t stufe,
+                                        bool naechsteLightmap) noexcept;
+// --- NEBEL2 Punkt C: durchscheinende Stufen im Nebel (adjustColorsForFog) ---
+//
+// Durchscheinendes (Sortierung hinter SS_SEE_THROUGH) bekommt keinen RB_FogPass (GeneratePermanentShader :2811-2815: fogPass
+// nur bis SS_SEE_THROUGH). Stattdessen setzt FinishShader (:3133-3159) einer gemischten Stufe eines Shaders, dessen erste Stufe
+// auch gemischt ist, adjustColorsForFog: GL_ONE GL_ONE und GL_ZERO GL_ONE_MINUS_SRC_COLOR die Farbe, GL_SRC_ALPHA
+// GL_ONE_MINUS_SRC_ALPHA das Alpha, GL_ONE GL_ONE_MINUS_SRC_ALPHA beides mal 1 - R_FogFactor je Ecke (ComputeColors
+// tr_shade.cpp:1629-1648, RB_CalcModulate*ByFog tr_shade_calc.cpp:743-799) - immer, wenn die Flaeche einen Nebel hat, auch mit
+// r_drawfog 0. Andere Mischarten bleiben ("we can't adjust this one correctly").
+enum class NebelAnpassung : std::uint8_t { Keine, Rgb, Alpha, Rgba };
+[[nodiscard]] NebelAnpassung nebelAnpassung(BlendFactor quelle, BlendFactor ziel, bool ersteGemischt) noexcept;
 
 // Kandidaten fuer eine Bilddatei zu einem Namen, in der Reihenfolge, in der
 // gesucht werden sollte. JKA meldet in tr_image_load.cpp jpg, png und tga an.

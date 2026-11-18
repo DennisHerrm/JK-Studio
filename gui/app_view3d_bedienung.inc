@@ -3587,6 +3587,15 @@ void drawMapView() {
                         }
                     }
                 };
+                // NEBEL2 Punkt B/C: der Nebel in den Stufen von Karte, Halmen und Movern (r_drawfog 2: GL-Nebel des globalen Nebels;
+                // adjustColorsForFog der gemischten Stufen) - im Spiegeldurchgang wie der Nebeldurchgang nicht
+                const std::vector<gpu::NebelGpu> stufenNebel =
+                    (!g_app->imSpiegelDurchgang && !g_app->geo.nebel.empty()) ? nebelListe() : std::vector<gpu::NebelGpu>{};
+                gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, bildCam.pos, gvorn);
+                gpu::setzeNebelStufen(stufenNebel.empty() ? nullptr : &stufenLage);
+                struct NebelStufenWeg {
+                    ~NebelStufenWeg() { gpu::setzeNebelStufen(nullptr); }
+                } nebelStufenWeg;
                 for (int durchgang = 0; durchgang < 2; ++durchgang) {
                     const gpu::Lage lage = (durchgang == 0)
                                                ? gpu::Lage::Deckend
@@ -3655,6 +3664,7 @@ void drawMapView() {
                         std::string fm;
                         // rc610 R2a: der Umriss nur, wo der gewaehlte Mover im Bild ist (Stencil, siehe gpu::umrissMarke)
                         gpu::umrissMarke(umrissImBild && auswahl.mover(mv));
+                        stufenLage.objektNebel = nebelFuer(mv.offset);   // NEBEL2: Kartenmodelle ohne Abschnitte (R_ComputeFogNum)
                         const int nm = gpu::zeichneMover(
                             *mv.mesh, &g_app->textures, &g_app->geo, vp, mw,
                             bildCam.pos, gvorn, grechts, ghoch, gfokus, zeit,
@@ -3664,6 +3674,7 @@ void drawMapView() {
                         g_app->gpuMover += nm;
                         if (f.empty()) { f = fm; }
                     }
+                    stufenLage.objektNebel = -1;
                     gpu::umrissMarke(false);
                     gpu::beendeMessung(erst ? gpu::Abschnitt::MoverDeckend
                                             : gpu::Abschnitt::MoverGemischt);

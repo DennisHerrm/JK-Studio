@@ -584,7 +584,27 @@ struct NebelGpu {
     float tcScale = 1.0F / 2000.0F;           // 1 / (max(1, depthForOpaque) * 8)
     bool hatFlaeche = false;
     float ebene[4]{};                         // BspGeometry::Nebel::ebene
+    float tiefe = 250.0F;                     // NEBEL2: depthForOpaque (GL-Nebel: Dichte logtestExp2 / tiefe)
+    bool global = false;                      // NEBEL2: der globale Nebel (Pinsel -1, R_LoadFogs globalFog)
 };
+// --- NEBEL2 Punkt B und C: der Nebel in den Stufen selbst ----------------
+//
+// r_drawfog wie im Spiel (OpenJK 2, Movie Duels und Jedi Outcast 1; der Nebelschalter aus = 0): mit 2 zeichnet OpenJK den
+// globalen Nebel als GL-Nebel GL_EXP2 auf jeder Stufe der Flaechen mit fogPass (RB_IterateStagesGeneric, tr_shade.cpp:1798-1864)
+// statt RB_FogPass; adjustColorsForFog (gemischte Stufen im Nebel) gilt immer, auch mit r_drawfog 0 (ComputeColors
+// tr_shade.cpp:1629-1648 fragt nur tess.fogNum). zeichneKarte/zeichneMover lesen das fuer ihre Stufen, zeichneNebel laesst mit 2
+// den globalen Nebel aus. nullptr: kein Nebel in den Stufen (Spiegeldurchgang, Effekte).
+struct NebelStufen {
+    const std::vector<NebelGpu>* nebel = nullptr;   // wie zeichneNebel: Platz = fogNum der Flaeche (BspGeometry::Surface::fog)
+    int global = -1;                                // Platz des globalen Nebels, -1 keiner
+    int drawfog = 1;                                // r_drawfog
+    float kamera[3]{};                              // Auge und Blickrichtung (viewParms.ori) in der Welt
+    float vorn[3]{};
+    int objektNebel = -1;                           // Netze ohne Abschnitte (Kartenmodelle): der Nebel am Ursprung
+    bool gluehen = false;                           // im Gluehdurchgang (g_bRenderGlowingObjects)
+};
+void setzeNebelStufen(const NebelStufen* n);
+[[nodiscard]] const NebelStufen* nebelStufen();
 int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeometry* geo,
                  const float* viewProj, float zeitSekunden, const float* kamera,
                  const std::vector<NebelGpu>& nebel,

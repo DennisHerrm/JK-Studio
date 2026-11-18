@@ -51,6 +51,7 @@
 namespace bhed::gui {
 std::vector<gpu::NebelGpu> nebelListeFuer(const BspGeometry& geo);   // app_view3d.cpp
 int nebelFuerIn(const BspGeometry& geo, const float ort[3]);          // app_view3d.cpp
+gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3]);   // app_view3d.cpp, NEBEL2
 }
 
 namespace bhed::gui::karteneditor {
@@ -559,6 +560,14 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
                                          erst ? 1 : 2);
         }
     };
+    // NEBEL2 Punkt B/C: der Nebel in den Stufen (r_drawfog 2: GL-Nebel des globalen Nebels; adjustColorsForFog) - im Spiegel wie die
+    // Vorschau nicht
+    const std::vector<gpu::NebelGpu> stufenNebel = (!spiegel && !s.geo.nebel.empty()) ? nebelListeFuer(s.geo) : std::vector<gpu::NebelGpu>{};
+    gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, cam.pos, vorn);
+    gpu::setzeNebelStufen(stufenNebel.empty() ? nullptr : &stufenLage);
+    struct NebelStufenWeg {
+        ~NebelStufenWeg() { gpu::setzeNebelStufen(nullptr); }
+    } nebelStufenWeg;
     // Erst alles Deckende ueber alle Quellen, dann der Nebel dazu (RB_FogPass nach den Stufen), dann alles Gemischte -
     // wie die Vorschau (app_view3d_bedienung.inc, die beiden Durchgaenge).
     for (int durchgang = 0; durchgang < 2; ++durchgang) {
@@ -582,10 +591,12 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
             const Marke mk(durchgang == 0 ? gpu::Abschnitt::MoverDeckend : gpu::Abschnitt::MoverGemischt, messen);
             for (const ModellBild& m : modelle) {
                 std::string fm;
+                stufenLage.objektNebel = nebelFuerIn(s.geo, m.ort);   // NEBEL2: Kartenmodelle ohne Abschnitte (R_ComputeFogNum)
                 modellAufrufe += gpu::zeichneMover(*m.netz, &s.bilder, &s.geo, vp, m.welt, cam.pos, vorn, rechts, hoch, fokus, zeit,
                                                    gpu::kSpielLightmapFaktor, 0.0F, &fm, nullptr, lage, m.modellLicht ? &m.licht : nullptr);
                 if (f.empty()) { f = fm; }
             }
+            stufenLage.objektNebel = -1;
         }
         // Die Vorschau zeichnet im Spiegeldurchgang keinen Nebel (imSpiegelDurchgang).
         if (durchgang == 0 && !spiegel && g_app->showFog && !s.geo.nebel.empty()) {

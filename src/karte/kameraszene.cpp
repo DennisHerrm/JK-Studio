@@ -527,6 +527,81 @@ void flaecheFuellen(const std::vector<KameraPunkt>& ecken, const Flaeche& fl, co
 
 // --- Die Szene ----------------------------------------------------------------
 
+namespace {
+
+// NEBEL2 Punkt E: der Nebel einer Flaeche mit diesem Kasten wie FogDrawSurfaces (MinMax::test gegen den Kasten des Nebelpinsels, die
+// Nebel in ihrer Reihenfolge, der letzte gewinnt) - die Nummer im Bild (NebelPinsel::index) oder -1
+int nebelFuerKasten(const NebelTeiler& teiler, const std::array<float, 3>& mn, const std::array<float, 3>& mx) {
+    int nr = -1;
+    for (std::size_t n = 0; n < teiler.zahl(); ++n) {
+        const NebelPinsel& b = teiler.pinsel(n);
+        bool schneidet = true;
+        for (std::size_t a = 0; a < 3; ++a) { schneidet = schneidet && b.maxs[a] >= mn[a] && b.mins[a] <= mx[a]; }
+        if (schneidet && b.index >= 0) { nr = b.index; }
+    }
+    return nr;
+}
+
+// NEBEL2 Punkt E: FogDrawSurfaces fuer einen Patch - je Nebel (in ihrer Reihenfolge) ChopPatchSurfaceByBrush an allen Stuecken, die es
+// vor diesem Nebel gab; das Stueck drinnen bekommt den Nebel. false: kein Nebel beruehrt den Patch (er bleibt, wie er ist).
+bool spielPatchesImNebel(const Patch& patch, const KameraSzenenOptionen& o, std::vector<KameraSpielPatch>& aus) {
+    if (o.nebel == nullptr || o.nebel->zahl() == 0 || (o.keinNebel && o.keinNebel(patch.shader()))) { return false; }
+    struct Stueck {
+        NebelPatchNetz netz;
+        int nebel = -1;
+    };
+    std::vector<Stueck> stuecke(1);
+    stuecke[0].netz.breite = static_cast<int>(patch.breite());
+    stuecke[0].netz.hoehe = static_cast<int>(patch.hoehe());
+    for (const PatchPunkt& p : patch.punkte()) {
+        NebelPatchPunkt q;
+        q.xyz = {p.vertex[0], p.vertex[1], p.vertex[2]};
+        q.st = {p.texcoord[0], p.texcoord[1]};
+        stuecke[0].netz.v.push_back(q);
+    }
+    bool beruehrt = false;
+    for (std::size_t n = 0; n < o.nebel->zahl(); ++n) {
+        const NebelPinsel& b = o.nebel->pinsel(n);
+        const std::size_t basis = stuecke.size();
+        for (std::size_t i = 0; i < basis; ++i) {
+            std::array<float, 3> mn{1.0e30F, 1.0e30F, 1.0e30F};
+            std::array<float, 3> mx{-1.0e30F, -1.0e30F, -1.0e30F};
+            for (const NebelPatchPunkt& p : stuecke[i].netz.v) {
+                for (std::size_t a = 0; a < 3; ++a) {
+                    mn[a] = std::min(mn[a], p.xyz[a]);
+                    mx[a] = std::max(mx[a], p.xyz[a]);
+                }
+            }
+            bool schneidet = true;
+            for (std::size_t a = 0; a < 3; ++a) { schneidet = schneidet && b.maxs[a] >= mn[a] && b.mins[a] <= mx[a]; }
+            if (!schneidet) { continue; }
+            NebelPatchNetz drinnen;
+            std::vector<NebelPatchNetz> draussen;
+            if (!o.nebel->patchTeilen(n, stuecke[i].netz, drinnen, draussen)) { continue; }
+            beruehrt = true;
+            const int alt = stuecke[i].nebel;
+            for (NebelPatchNetz& d : draussen) { stuecke.push_back({std::move(d), alt}); }   // AllocDrawSurface( ds ): dieselben Werte
+            stuecke[i].netz = std::move(drinnen);
+            stuecke[i].nebel = b.index;
+        }
+    }
+    if (!beruehrt) { return false; }
+    for (const Stueck& st : stuecke) {
+        KameraSpielPatch sp;
+        sp.shader = patch.shader();
+        sp.breite = st.netz.breite;
+        sp.hoehe = st.netz.hoehe;
+        sp.nebel = st.nebel;
+        for (const NebelPatchPunkt& p : st.netz.v) {
+            sp.kontrolle.push_back(KameraPunkt{Vektor3f(p.xyz[0], p.xyz[1], p.xyz[2]), Vektor3f(0, 0, 1), Vektor2f(p.st[0], p.st[1]), 0xFFFFFFFFU});
+        }
+        aus.push_back(std::move(sp));
+    }
+    return true;
+}
+
+}  // namespace
+
 KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) {
     KameraSzene s;
     const Kontext& k = karte.kontext;
@@ -541,19 +616,22 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
     std::string letzterShader;
     bool letzterGueltig = false;
     std::size_t letzterStapel = 0;
-    const auto stapel = [&](StapelArt art, const std::string& shader, Farbe farbe) -> KameraStapel& {
-        if (art == StapelArt::Shader && letzterGueltig && letzterShader == shader) { return s.stapel[letzterStapel]; }
+    const auto stapel = [&](StapelArt art, const std::string& shader, Farbe farbe, int nebelZwang = -1) -> KameraStapel& {
+        if (art == StapelArt::Shader && nebelZwang < 0 && letzterGueltig && letzterShader == shader) { return s.stapel[letzterStapel]; }
         std::map<std::string, std::size_t>* sm = nullptr;
         std::map<Farbe, std::size_t>* fm = nullptr;
         std::string schluessel;
         if (art == StapelArt::Shader) {
             sm = &shaderStapel;
             schluessel = klein(shader);
+            if (nebelZwang >= 0) { schluessel += "\n" + std::to_string(nebelZwang); }   // NEBEL2: eigener Stapel je Nebel
             const auto it = sm->find(schluessel);
             if (it != sm->end()) {
-                letzterShader = shader;
-                letzterGueltig = true;
-                letzterStapel = it->second;
+                if (nebelZwang < 0) {
+                    letzterShader = shader;
+                    letzterGueltig = true;
+                    letzterStapel = it->second;
+                }
                 return s.stapel[it->second];
             }
         } else {
@@ -565,12 +643,15 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
         neu.art = art;
         neu.shader = shader;
         neu.farbe = farbe;
+        neu.nebelZwang = nebelZwang;
         s.stapel.push_back(std::move(neu));
         if (sm != nullptr) {
             (*sm)[schluessel] = s.stapel.size() - 1;
-            letzterShader = shader;
-            letzterGueltig = true;
-            letzterStapel = s.stapel.size() - 1;
+            if (nebelZwang < 0) {
+                letzterShader = shader;
+                letzterGueltig = true;
+                letzterStapel = s.stapel.size() - 1;
+            }
         } else {
             (*fm)[farbe] = s.stapel.size() - 1;
         }
@@ -668,7 +749,12 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 const PatchTesselierung& t = patch.tesselierung();
                 std::vector<KameraPunkt> nurWahl;
                 KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, patch.shader(), 0xFFFFFFFFU) : nullptr;
-                std::vector<KameraPunkt>& dreieckZiel = stp != nullptr ? stp->dreiecke : nurWahl;
+                // NEBEL2 Punkt E: beruehrt der Patch einen Nebel, zeichnet die Echtzeit-Ansicht ihn wie das Spiel (Spiel-Gitter, geteilt wie
+                // q3map2); hier dann nur Umriss und Auswahl aus der Tessellierung des Editors
+                const std::size_t spielVorher = s.spielPatches.size();
+                const bool imNebel = geometrie && spielPatchesImNebel(patch, o, s.spielPatches);
+                std::vector<KameraPunkt> nurUmriss;
+                std::vector<KameraPunkt>& dreieckZiel = (stp != nullptr && !imNebel) ? stp->dreiecke : (imNebel ? nurUmriss : nurWahl);
                 const std::size_t vorher = dreieckZiel.size();
                 std::vector<KameraKante>* ziel =
                     (o.kanten && stp != nullptr) ? ((gew && rest) ? &stp->kantenGewaehlt : &stp->kanten) : nullptr;
@@ -696,6 +782,25 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                                                    {d.pos, a.pos, b.pos, d.farbe, a.farbe, true}};
                         if (ziel != nullptr) { ziel->insert(ziel->end(), std::begin(kk), std::end(kk)); }
                         if (gew) { s.wahlKanten.insert(s.wahlKanten.end(), std::begin(kk), std::end(kk)); }
+                    }
+                }
+                if (imNebel) {
+                    // NEBEL2 Punkt E: die Seite, die der Editor als Vorderseite zeichnet und beleuchtet - die mittlere Normale und der
+                    // Umlauf (Dreiecksnormale zur Eckennormale) seiner Tessellierung; das Spiel-Gitter wird danach ausgerichtet
+                    Vektor3f summe(0, 0, 0);
+                    int umlauf = 0;
+                    for (std::size_t i = 0; i + 2 < nurUmriss.size(); i += 3) {
+                        const KameraPunkt& a = nurUmriss[i];
+                        summe = summe + a.normale;
+                        if (umlauf == 0) {
+                            const Vektor3f n = kreuz(nurUmriss[i + 1].pos - a.pos, nurUmriss[i + 2].pos - a.pos);
+                            const float d = n[0] * a.normale[0] + n[1] * a.normale[1] + n[2] * a.normale[2];
+                            if (std::fabs(d) > 1e-6F) { umlauf = d > 0 ? 1 : -1; }
+                        }
+                    }
+                    for (std::size_t i = spielVorher; i < s.spielPatches.size(); ++i) {
+                        s.spielPatches[i].editorNormale = summe;
+                        s.spielPatches[i].editorUmlauf = umlauf;
                     }
                 }
                 if (stp != nullptr) { objekt(*stp, nullptr); }
@@ -743,7 +848,22 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     wahlDazu(0, wahl, true);
                     continue;
                 }
-                KameraStapel& st = stapel(StapelArt::Shader, sh, 0xFFFFFFFFU);
+                // NEBEL2 Punkt E: q3map2 teilt eine Dreiecksflaeche nicht - beruehrt ihr Kasten einen Nebel, liegt sie ganz darin
+                // (FogDrawSurfaces "fixme: split triangle surfaces", der letzte Nebel gewinnt), nur fuer misc_model (eingebacken)
+                int zwang = -1;
+                if (o.nebel != nullptr && klein(ent->klassenname()) == "misc_model" && !(o.keinNebel && o.keinNebel(sh))) {
+                    std::array<float, 3> mn{1.0e30F, 1.0e30F, 1.0e30F};
+                    std::array<float, 3> mx{-1.0e30F, -1.0e30F, -1.0e30F};
+                    for (const unsigned int ix : f.indizes) {
+                        const Vektor3f q = transformierterPunkt(m, f.punkte[ix].ort);
+                        for (std::size_t a2 = 0; a2 < 3; ++a2) {
+                            mn[a2] = std::min(mn[a2], q[a2]);
+                            mx[a2] = std::max(mx[a2], q[a2]);
+                        }
+                    }
+                    zwang = nebelFuerKasten(*o.nebel, mn, mx);
+                }
+                KameraStapel& st = stapel(StapelArt::Shader, sh, 0xFFFFFFFFU, zwang);
                 const std::size_t vorher = st.dreiecke.size();
                 for (std::size_t i = 0; i + 2 < f.indizes.size(); i += 3) {
                     std::vector<KameraPunkt> d(3);

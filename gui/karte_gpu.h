@@ -143,6 +143,14 @@ struct Zustand3 {
     // Stufe 9d: eine Nebelflaeche (Shader mit fogParms ohne Stufe): nur RB_FogPass mit FP_LE - die
     // Farbe des Nebels, an dessen Rand die Stelle liegt, mit seiner Dichte (nur mit echtLicht)
     bool nebelNur = false;
+    // NEBEL2 Punkt D: q3map_noFog - die Flaeche hat im Spiel keinen Nebel (q3map2 FogDrawSurfaces: fogNum -1)
+    bool keinNebel = false;
+    // NEBEL2 Punkt C: adjustColorsForFog einer gemischten Stufe (bhed::NebelAnpassung: 1 Farbe, 2 Alpha, 3 beides; 0 keine) - mit
+    // echtLicht aus und Nebel in der Karte zeichnet die Echtzeit-Ansicht sie mit 1 - R_FogFactor je Ecke
+    int nebelAnpassung = 0;
+    // NEBEL2 Punkt E: alle Ecken in diesem Nebel (s und t je Ecke wie im Spiel, auch ausserhalb des Pinsels) - eine Dreiecksflaeche, die
+    // q3map2 nicht teilt, und das Stueck eines Patches im Nebel; -1: der Nebel am Ort (nebelFuer)
+    int nebelZwang = -1;
     // Stufe 9d: misc_skyportal - eine Himmelsflaeche zeigt dieses Bild an derselben Bildstelle
     void* himmelPortal = nullptr;
     // MR9 Punkt 4: das Bild mit GL_CLAMP (clampMap dessen, der es im Spiel zuerst geladen hat, R_CreateImage tr_image.cpp:1040-1053)
@@ -290,8 +298,10 @@ struct NebelEcht {
     float flaeche[4];
     float info[4];
 };
-// vorn: xyz Blickrichtung, w dot(Auge, vorn); ebenen je vier (Normale nach aussen, Abstand)
-void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& ebenen, int global, const float* vorn);
+// vorn: xyz Blickrichtung, w dot(Auge, vorn); ebenen je vier (Normale nach aussen, Abstand). NEBEL2: drawfog wie r_drawfog im Spiel
+// (0 kein Nebeldurchgang, 1 RB_FogPass, 2 der globale als GL-Nebel GL_EXP2 mit glDichte = logtestExp2 / depthForOpaque)
+void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& ebenen, int global, const float* vorn, int drawfog = 1,
+                 float glDichte = 0.0F);
 // NEBEL613: die Karte hat Nebel - die Echtzeit-Ansicht zeichnet mit der Fassung der Shader mit s und t je Ecke (NEBEL_ECKE); ohne
 // Nebel mit der ohne (dasselbe Bild, ohne das Interpolat)
 [[nodiscard]] bool nebelJeEcke();

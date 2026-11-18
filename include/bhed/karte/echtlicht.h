@@ -198,6 +198,7 @@ struct EchtNebel {
     std::string shader;
     Vektor3f farbe{1, 0, 0};
     float tcScale = 1.0F / 8.0F;
+    float tiefe = 250.0F;             // NEBEL2: depthForOpaque (GL-Nebel mit r_drawfog 2: Dichte logtestExp2 / tiefe)
     bool global = false;
     bool hatFlaeche = false;
     float ebene[4]{0, 0, 0, 0};       // t = dot(p, ebene.xyz) + ebene.w: Tiefe unter der Flaeche

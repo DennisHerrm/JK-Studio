@@ -61,6 +61,7 @@
 
 namespace bhed::gui {
 bool lumpEditKarteSpielbild(std::shared_ptr<const std::string>& daten, std::uint64_t& nummer);   // app_lumpedit.cpp
+int drawfogJetzt();   // app_regelwerk.cpp, NEBEL2: r_drawfog wie im Spiel
 }  // namespace bhed::gui
 
 namespace bhed::gui::karteneditor {
@@ -1468,9 +1469,13 @@ karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand) {
             p.mins[a] = n.mins[a];
             p.maxs[a] = n.maxs[a];
         }
+        // NEBEL2 Punkt E: die Nummer des Nebels in der Liste des Bilds (nebelBildSetzen: dieselbe Reihenfolge, hoechstens kNebelMax)
+        const std::size_t nr = static_cast<std::size_t>(&n - liste.data());
+        p.index = nr < static_cast<std::size_t>(kartegpu::kNebelMax) ? static_cast<int>(nr) : -1;
         schluessel.insert(schluessel.end(), n.ebenen.begin(), n.ebenen.end());
         schluessel.insert(schluessel.end(), std::begin(n.mins), std::end(n.mins));
         schluessel.insert(schluessel.end(), std::begin(n.maxs), std::end(n.maxs));
+        schluessel.push_back(static_cast<float>(p.index));
         pinsel.push_back(std::move(p));
     }
     NebelTeilerStand& t = g_nebelTeiler;
@@ -1523,7 +1528,17 @@ void nebelBildSetzen(const Vektor3f& auge, const float* vp, std::size_t geoStand
         for (int i = 0; i < 3; ++i) { vorn[i] /= l; }
     }
     vorn[3] = vorn[0] * auge[0] + vorn[1] * auge[1] + vorn[2] * auge[2];
-    kartegpu::nebelSetzen(gpu, ebenen, global, vorn);
+    // NEBEL2 Punkt B: r_drawfog wie im Spiel (Regelwerk, Nebelschalter der Ansicht); mit 2 der globale Nebel als GL-Nebel GL_EXP2,
+    // Dichte logtestExp2 / depthForOpaque (tr_shade.cpp:1798, 1850 OpenJK)
+    const int drawfog = drawfogJetzt();
+    float glDichte = 0.0F;
+    for (const karte::EchtNebel& n : liste) {
+        if (n.global) {
+            glDichte = static_cast<float>(std::sqrt(-std::log(1.0 / 255.0))) / n.tiefe;
+            break;
+        }
+    }
+    kartegpu::nebelSetzen(gpu, ebenen, global, vorn, drawfog, glDichte);
 }
 
 namespace {

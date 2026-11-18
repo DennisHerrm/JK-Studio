@@ -1627,6 +1627,7 @@ void rescanGamePaths() {
     // er den Ordner hinzugefuegt hat.
     g_app->shaderMapRead = false;
     g_app->shaderMap.clear();
+    g_app->skripteOhneBild.clear();   // NEBEL2 Punkt A
     g_app->modelCache.clear();
     // Die Bildtabelle GEHOERT dazu: ihre Bilder stammen aus denselben
     // Archiven. Wer einen Spielordner hinzufuegt, will die Textur von dort
@@ -1751,9 +1752,9 @@ void shaderTabelleLesen() {
     // Eintrag. Bis REST7 lasen Welt und Figuren alle .shader der .pk3 (auch ausserhalb von shaders/, ohne die losen
     // Dateien) nach Namen sortiert, und der letzte Eintrag gewann - 45 Shader der Movie-Duels-Installation sahen anders aus.
     const ShaderTextWieSpiel t = shaderTextAusSpielordnern();
-    parseShaderTextWieSpiel(t, g_app->shaderMap, &g_app->nebelMap);
+    parseShaderTextWieSpiel(t, g_app->shaderMap, &g_app->nebelMap, &g_app->skripteOhneBild);
     diag::info(std::to_string(g_app->shaderMap.size()) + " Shadereintraege gelesen (" + std::to_string(t.namen) + " Namen, " +
-               std::to_string(t.verdeckt) + " verdeckte Doppel)");
+               std::to_string(t.verdeckt) + " verdeckte Doppel, " + std::to_string(g_app->skripteOhneBild.size()) + " ohne Bildstufe)");
 }
 
 // Wie lange dauert ein Klang? -1, wenn er nicht zu finden ist.
@@ -2977,6 +2978,37 @@ void lightmapFilterLaden(TextureSet::Tex& t) {
     ladeSatz().byShader.push_back(std::move(filter));
 }
 
+// NEBEL2 Punkt B/C: der Nebel einer Stufe `nr` des Skripts (bhed/shaderscript.h glNebelFarbe, nebelAnpassung) - die Farbe des
+// GL-Nebels mit r_drawfog 2 im Bild und im Gluehdurchgang, adjustColorsForFog. Im Gluehdurchgang (g_bRenderGlowingObjects) ist die
+// Nebelfarbe zuerst schwarz; RB_IterateStagesGeneric (tr_shade.cpp:1872-1945 OpenJK) geht nur die glow-Stufen durch (die anderen
+// "continue" vor dem Nebelblock), setzt bei einer Stufe mit mGLFogColorOverride deren Farbe und bei der naechsten ohne wieder
+// fog->parms.color - also auch im Gluehen die echte Nebelfarbe, sobald vorher eine Stufe eine eigene hatte.
+static void stufenNebelSetzen(const ShaderInfo& info, std::size_t nr, TextureSet::Tex& t) {
+    const std::vector<ShaderInfo::Stage>& st = info.stages;
+    if (nr >= st.size()) { return; }
+    const auto farbe = [&st](std::size_t i) {
+        const ShaderInfo::Stage& s = st[i];
+        return glNebelFarbe(s.srcFactor, s.dstFactor, s.lightmap, s.alphaGen == AlphaGen::LightingSpecular, i, i + 1 < st.size() && st[i + 1].lightmap);
+    };
+    t.glNebel = farbe(nr);
+    GlNebelFarbe glueh = GlNebelFarbe::Schwarz;
+    bool geaendert = false;
+    for (std::size_t i = 0; i <= nr; ++i) {
+        if (!st[i].glow || st[i].ss.aktiv()) { continue; }
+        const GlNebelFarbe f = farbe(i);
+        if (f != GlNebelFarbe::Nebel) {
+            glueh = f;
+            geaendert = true;
+        } else if (geaendert) {
+            glueh = GlNebelFarbe::Nebel;
+            geaendert = false;
+        }
+    }
+    t.glNebelGlueh = glueh;
+    const bool ersteGemischt = !(st[0].srcFactor == BlendFactor::One && st[0].dstFactor == BlendFactor::Zero);
+    t.nebelAnpassung = nebelAnpassung(st[nr].srcFactor, st[nr].dstFactor, ersteGemischt);
+}
+
 // rc604 fix604b (B1): EINE Zusatzstufe eines Shaders laden und an `t` haengen
 // (Rumpf aus loadMapTextures herausgezogen, damit die Effektshader dieselben
 // Stufen bekommen - RB_IterateStagesGeneric zeichnet jede Stufe, tr_shade.cpp).
@@ -3092,6 +3124,10 @@ void zusatzstufeLaden(const ShaderInfo& info, const ShaderInfo::Stage& st, const
     zusatz.deform2 = info.deform2;
     zusatz.srcFactor = st.srcFactor;
     zusatz.dstFactor = st.dstFactor;
+    // NEBEL2 Punkt B/C: der Nebel dieser Stufe (ihre Nummer im Skript)
+    if (!info.stages.empty() && &st >= info.stages.data() && &st < info.stages.data() + info.stages.size()) {
+        stufenNebelSetzen(info, static_cast<std::size_t>(&st - info.stages.data()), zusatz);
+    }
     // --- animMap: die uebrigen Bilder dazuladen ---------
     //
     // Jedes Bild bekommt einen VOLLSTAENDIGEN Eintrag mit
@@ -3440,6 +3476,34 @@ void loadMapTextures() {
                 t.skyFaces.clear();
             }
         }
+        // NEBEL2 Punkt A: ein geltendes Skript ohne Bildstufe ist kein fehlendes Bild (bhed/shaderscript.h SkriptOhneBild).
+        // Ohne Stufe: FinishShader gibt SS_FOG und keine Stufe - die Flaeche zeichnet nichts, eine Nebelflaeche (CONTENTS_FOG)
+        // nur ihren Nebel (zeichneNebel, FP_LE). Bis NEBEL2 galt es als "kein Skript" und zeigte das Kastenbild
+        // (tr.defaultShader) - die Aussenseite eines Nebelpinsels (fogNum -1) lag als Gitter ueber der Karte.
+        // Nur "map $lightmap": die Lightmap allein (ParseStage bindet tr.lightmaps; rgbGen ohne Angabe CGEN_IDENTITY,
+        // tr_shader.cpp:1749-1756 OpenJK) - wie Weiss mal Lightmap.
+        {
+            std::string low = sh.name;
+            for (char& c : low) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            const auto ob = g_app->skripteOhneBild.find(low);
+            if (ob != g_app->skripteOhneBild.end() && (ob->second.stufen == 0 || ob->second.lightmapStufen == ob->second.stufen)) {
+                TextureSet::Tex z;
+                z.ausSkript = true;
+                if (ob->second.stufen == 0) {
+                    z.ohneStufe = true;   // kein Bild: buildDrawCalls ueberspringt die Flaeche
+                    diag::detail("Shader " + sh.name + ": Skript ohne Stufe - zeichnet nichts (SS_FOG), wie im Spiel");
+                } else {
+                    z.width = 8;
+                    z.height = 8;
+                    z.rgba.assign(8U * 8U * 4U, 255);   // tr.whiteImage-Ersatz: die Lightmap mal Weiss
+                    z.lightmapStufe = true;
+                    diag::detail("Shader " + sh.name + ": Skript nur mit $lightmap - die Lightmap allein, wie im Spiel");
+                }
+                ladeSatz().byShader[i] = std::move(z);
+                ++ladeSatz().found;
+                continue;
+            }
+        }
         if (loadTextureFor(sh.name, t)) {
             // --- Die Stufen DARUEBER mitladen -------------------------
             //
@@ -3459,6 +3523,7 @@ void loadMapTextures() {
             }
             const auto si = g_app->shaderMap.find(low);
             if (si != g_app->shaderMap.end()) {
+                stufenNebelSetzen(si->second, 0, t);   // NEBEL2 Punkt B/C: die Grundstufe ist im Spiel Stufe 0 (nach CollapseMultitexture)
                 bool ersteEchte = true;
                 const bool lichtZuletzt = lightmapNachBildstufen(si->second);
                 if (lichtZuletzt) { t.lightmapStufe = false; }

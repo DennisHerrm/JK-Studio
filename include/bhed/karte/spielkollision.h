@@ -235,6 +235,18 @@ struct NebelPinsel {
     std::vector<std::array<float, 4>> seiten;   // Normale nach aussen und Abstand (n.p = d), in der Reihenfolge der Seiten
     std::array<float, 3> mins{};                // Kasten des Pinsels (MinMax::test in FogDrawSurfaces)
     std::array<float, 3> maxs{};
+    int index = -1;                             // NEBEL2: die Nummer des Nebels im Bild (Liste der Echtzeit-Ansicht)
+};
+// NEBEL2 Punkt E: ein Patch als Netz der Kontrollpunkte (breite x hoehe, zeilenweise) fuer ChopPatchSurfaceByBrush
+struct NebelPatchPunkt {
+    std::array<float, 3> xyz{};
+    std::array<float, 3> normal{};
+    std::array<float, 2> st{};
+};
+struct NebelPatchNetz {
+    int breite = 0;
+    int hoehe = 0;
+    std::vector<NebelPatchPunkt> v;
 };
 class NebelTeiler {
 public:
@@ -253,6 +265,11 @@ public:
     // (mitte), die Ecken folgen ab 1.
     std::vector<int> streifen(const std::vector<std::array<float, 3>>& ecken, const std::array<float, 3>& normale, bool& mitMitte,
                               std::array<float, 3>& mitte);
+    // NEBEL2 Punkt E: ChopPatchSurfaceByBrush (fog.c, Port metaflaechen.inc patchImNebel) - einen Patch nur an der unteren und oberen
+    // Ebene des Nebels n teilen (b->sides[4] und [5]: nach AddBrushBevels die Achsenebenen z = mins und z = maxs des Pinsels; "to avoid
+    // some messy patch clipping issues"), mit SplitMeshByPlane (netzTeilen). true - drinnen liegt im Nebel, draussen die Stuecke
+    // ausserhalb; false - der Patch liegt nicht darin ("nothing actually contained inside").
+    bool patchTeilen(std::size_t n, const NebelPatchNetz& netz, NebelPatchNetz& drinnen, std::vector<NebelPatchNetz>& draussen) const;
 
 private:
     struct Innen;

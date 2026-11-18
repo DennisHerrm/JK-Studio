@@ -1093,6 +1093,7 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             n.quelle = ep.get();
             n.farbe = ns.farbe;
             n.tcScale = 1.0F / (std::max(ns.tiefe, 1.0F) * 8.0F);
+            n.tiefe = ns.tiefe;
             std::vector<const Flaeche*> seiten;
             for (const auto& fl : p.flaechen()) {
                 if (!fl->traegtBei()) { continue; }
@@ -1199,6 +1200,7 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             if (s.nebel) {
                 n.farbe = s.farbe;
                 n.tcScale = 1.0F / (std::max(s.tiefe, 1.0F) * 8.0F);
+                n.tiefe = s.tiefe;
             } else {   // R_LoadFogs: "bad shader" - Rot, Tiefe 250
                 n.farbe = Vektor3f(1, 0, 0);
                 n.tcScale = 1.0F / (250.0F * 8.0F);

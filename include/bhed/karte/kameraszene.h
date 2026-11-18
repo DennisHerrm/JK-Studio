@@ -88,6 +88,22 @@ struct KameraStapel {
     std::size_t objekte = 0;
     std::size_t transforms = 0;
     const void* letzteMatrix = nullptr;   // beim Bauen: die Matrix des letzten Objekts
+    // NEBEL2 Punkt E: alle Ecken in diesem Nebel (NebelPinsel::index), s und t je Ecke - eine Dreiecksflaeche (misc_model), die
+    // q3map2 nicht teilt ("fixme: split triangle surfaces"), und das Stueck eines Patches im Nebel; -1: der Nebel am Ort der Ecke
+    int nebelZwang = -1;
+};
+// NEBEL2 Punkt E: ein Patch (oder das Stueck eines Patches), der einen Nebel beruehrt - die Echtzeit-Ansicht zeichnet ihn wie das Spiel
+// mit dem Gitter aus R_SubdividePatchToGrid und dem LOD je Bild (RB_SurfaceGrid); kontrolle: breite x hoehe, zeilenweise
+struct KameraSpielPatch {
+    std::string shader;
+    int breite = 0;
+    int hoehe = 0;
+    std::vector<KameraPunkt> kontrolle;
+    int nebel = -1;   // wie KameraStapel::nebelZwang
+    // die Vorderseite, wie der Editor den ganzen Patch zeichnet: Summe seiner Normalen und der Umlauf seiner Dreiecke zu ihnen
+    // (1 gleichsinnig, -1 gegensinnig, 0 unbekannt) - Spiel-Gitter und Editor sollen dieselbe Seite zeigen und beleuchten
+    Vektor3f editorNormale{0, 0, 0};
+    int editorUmlauf = 0;
 };
 
 // Ein Name (RenderableNamedEntity): Ankerpunkt in der Welt, Text, Farbe.
@@ -139,6 +155,7 @@ struct KameraSzene {
     std::size_t overlayTransforms = 0;
     std::size_t wahlPrimitive = 0;   // ausgewaehlte Pinselflaechen und Patches (nicht in $CAM_WIRE)
     std::size_t model2Anzahl = 0;    // p_render: gezeichnete model2 an Brush-Entities
+    std::vector<KameraSpielPatch> spielPatches;   // NEBEL2 Punkt E: ihre Dreiecke stehen in keinem Stapel (Umriss und Auswahl schon)
 };
 
 [[nodiscard]] KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o);

@@ -320,6 +320,9 @@ std::vector<Schritt> schritte();   // selbsttest_karte9d.inc: Stufe 9d (Nebel, E
 std::vector<Schritt> nebel();         // ... nur der Nebel (BHED_KARTE_NUR=nebel613)
 std::vector<Schritt> nebelSchraeg();  // ... NEBEL613: schraege Flaeche im Nebel gegen die gebaute Karte
 }  // namespace stufe9d
+namespace nebel2 {
+std::vector<Schritt> schritte();   // selbsttest_nebel2.inc: NEBEL2, der Nebel in den spielnahen Ansichten (BHED_KARTE_NUR=nebel2)
+}  // namespace nebel2
 namespace licht1 {
 std::vector<Schritt> schritte();   // selbsttest_kartelicht1.inc: rc610 LICHT1, das Echtzeit-Licht zeigt die ganze Karte
 }  // namespace licht1
@@ -706,6 +709,15 @@ std::vector<Schritt> karteneditorSchritte() {
             ke::neueKarte();
         }));
         add(tu("Karten-Editor: zurueck zu Events", [] { g_app->leftMode = 0; }));
+        return s;
+    }
+    // =nebel2: NEBEL2 - Nebel in Spielbild, Vorschau und Echtzeit-Licht wie im Spiel (Skripte ohne Stufe, r_drawfog 2, ...)
+    if (const char* nur = std::getenv("BHED_KARTE_NUR"); nur != nullptr && std::strcmp(nur, "nebel2") == 0) {
+        for (Schritt& x : nebel2::schritte()) { add(std::move(x)); }
+        add(tu("NEBEL2: neue Karte, zurueck zu Events", [] {
+            ke::neueKarte();
+            g_app->leftMode = 0;
+        }));
         return s;
     }
     // =licht1: rc610 LICHT1 - das Echtzeit-Licht zeigt die ganze Karte (langer Hangar gegen gebacken)

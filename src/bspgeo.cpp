@@ -1000,14 +1000,16 @@ void punkteAufKurve(PatchFeld& c, int breite, int hoehe) {
     }
 }
 
+}  // namespace
+
 // R_SubdividePatchToGrid; das Gitter kommt hinten an `ecken`, lodOrigin/lodRadius wie ParseMesh (tr_bsp.cpp:513-526).
-BspMesh::PatchGitter unterteilePatch(const BspGeometry& geo, const BspSurface& s, std::vector<BspVertex>& ecken) {
+// NEBEL2: der Kern fuer die Vorschau (unterteilePatch) und das Echtzeit-Licht des Karten-Editors (Patches im Nebel).
+BspMesh::PatchGitter spielPatchGitter(int breite, int hoehe, const BspVertex* kontrolle, const float lodPunkte[2][3], std::vector<BspVertex>& ecken) {
     PatchFeld c;
-    int breite = s.patchWidth;
-    int hoehe = s.patchHeight;
+    if (kontrolle == nullptr || breite < 1 || hoehe < 1 || breite > kMaxGitter || hoehe > kMaxGitter) { return BspMesh::PatchGitter{}; }
     for (int i = 0; i < breite; ++i) {
         for (int j = 0; j < hoehe; ++j) {
-            c.at(j, i) = geo.verts[static_cast<std::size_t>(s.firstVert) + static_cast<std::size_t>(j * breite + i)];
+            c.at(j, i) = kontrolle[static_cast<std::size_t>(j * breite + i)];
         }
     }
     float fehler[2][kMaxGitter];
@@ -1107,12 +1109,18 @@ BspMesh::PatchGitter unterteilePatch(const BspGeometry& geo, const BspSurface& s
     }
     float b1[3];
     for (int k = 0; k < 3; ++k) {
-        b1[k] = s.patchLod[0][k] + s.patchLod[1][k];
+        b1[k] = lodPunkte[0][k] + lodPunkte[1][k];
         g.lodOrt[k] = b1[k] * 0.5F;
     }
-    const float d[3] = {s.patchLod[0][0] - g.lodOrt[0], s.patchLod[0][1] - g.lodOrt[1], s.patchLod[0][2] - g.lodOrt[2]};
+    const float d[3] = {lodPunkte[0][0] - g.lodOrt[0], lodPunkte[0][1] - g.lodOrt[1], lodPunkte[0][2] - g.lodOrt[2]};
     g.lodRadius = laenge3(d);
     return g;
+}
+
+namespace {
+
+BspMesh::PatchGitter unterteilePatch(const BspGeometry& geo, const BspSurface& s, std::vector<BspVertex>& ecken) {
+    return spielPatchGitter(s.patchWidth, s.patchHeight, geo.verts.data() + s.firstVert, s.patchLod, ecken);
 }
 
 }  // namespace

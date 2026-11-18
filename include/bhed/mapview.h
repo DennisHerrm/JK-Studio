@@ -283,6 +283,11 @@ struct TextureSet {
         bool ausSkript = false;
         // REST4 Punkt 3: ein Figurenshader ohne Skript und ohne Bild (R_FindShader: defaultShader ohne Stufe) - zeichnet nichts
         bool ohneStufe = false;
+        // NEBEL2 Punkt B/C (bhed/shaderscript.h): die Farbe des GL-Nebels dieser Stufe mit r_drawfog 2 - im Bild und im
+        // Gluehdurchgang (dort beginnt sie schwarz, g_bRenderGlowingObjects) - und adjustColorsForFog
+        GlNebelFarbe glNebel = GlNebelFarbe::Nebel;
+        GlNebelFarbe glNebelGlueh = GlNebelFarbe::Schwarz;
+        NebelAnpassung nebelAnpassung = NebelAnpassung::Keine;
         bool lightmapStufe = false;
         // rc608: Die Stufe ist `map $lightmap` nach mehreren Bildstufen: zeichnet nur das Licht.
         bool lightmapFilter = false;

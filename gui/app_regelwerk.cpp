@@ -213,6 +213,15 @@ bool regelwerkPruefen() {
     return true;
 }
 
+// NEBEL2 Punkt B: r_drawfog wie im Spiel - OpenJK (Jedi Academy) "2" (tr_init.cpp:1606, CVAR_CHEAT), Jedi Outcast "1" (JK2_MODE,
+// :1604; RB_IterateStagesGeneric hat dort keinen GL-Nebel), Movie Duels 9 "1" (md9 tr_init.cpp:1796, CVAR_ARCHIVE). Der Nebelschalter
+// der Ansicht ist der cvar: aus = 0 (kein RB_FogPass, kein GL-Nebel; adjustColorsForFog gilt trotzdem, ComputeColors fragt nur
+// tess.fogNum).
+int drawfogJetzt() {
+    if (g_app == nullptr || !g_app->showFog) { return 0; }
+    return (regelwerkMovieDuels() || regelwerkJediOutcast()) ? 1 : 2;
+}
+
 int schwierigkeitJetzt() { return schwierigkeitWirksam(g_app->settings.schwierigkeit, regelwerkMovieDuels()); }
 
 std::string regelwerkStatusZeile() {

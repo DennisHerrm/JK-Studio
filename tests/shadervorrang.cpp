@@ -10,12 +10,17 @@
 // Echtzeit-Licht - lose Dateien vor jeder .pk3, die .pk3 von base vor denen des Mods, der erste Eintrag gilt; shaderlist.txt,
 // ":q3map", der Rest einer Zeile, Matrizen ueber Zeilen, Bytes ab 0x80, ';'-Kommentar. Gegenprobe: das Inventar von
 // NetRadiant-Custom (bis REST8 die Quelle des Echtzeit-Lichts) und die Regel des Spiels entscheiden hier anders.
+//
+// NEBEL2: ein Skript ohne Bildstufe ist fuer das Spiel ein Skript (FinishShader: SS_FOG ohne Stufe, nur $lightmap: die Lightmap),
+// die Farbe des GL-Nebels je Stufe (FinishShader "rww - begin hw fog", OpenJK tr_shader.cpp:3184-3229) und adjustColorsForFog
+// (:3133-3160) - die Tabellen unten sind aus der Quelle abgeschrieben, nicht aus dem Programm.
 #include "bhed/karte/q3map2shader.h"
 #include "bhed/karte/texturen.h"
 #include "bhed/pk3.h"
 #include "bhed/regelwerk.h"
 #include "bhed/shaderscript.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -223,6 +228,74 @@ int main() {
         pruefe(!qk.abbruch.empty() && qk.eintraege.count("textures/q/a") == 1 && qk.eintraege.count("textures/q/c") == 0,
                "fehlendes { : Abbruch, d.shader danach nicht gelesen: " + qk.abbruch);
         fs::remove_all(w, ec);
+    }
+
+    // --- NEBEL2 Punkt A: Skripte ohne Bildstufe -----------------------------------------------------------------------------
+    {
+        const std::string text =
+            "textures/n/leer\n{\n\tqer_editorimage textures/n/vorschau\n\tsurfaceparm fog\n\tsurfaceparm nonsolid\n"
+            "\tfogparms ( 0.5 0.25 0.125 ) 256\n}\n"
+            "textures/n/lm\n{\n\t{\n\t\tmap $lightmap\n\t}\n}\n"
+            "textures/n/bild\n{\n\t{\n\t\tmap textures/n/a\n\t}\n\t{\n\t\tmap $lightmap\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t}\n}\n";
+        ShaderMap m;
+        NebelMap nm;
+        SkriptOhneBildMap ob;
+        parseShaderTextWieSpiel(shaderTextWieSpiel({text}, kRegelwerkOpenJK), m, &nm, &ob);
+        const auto leer = ob.find("textures/n/leer");
+        const auto lm = ob.find("textures/n/lm");
+        pruefe(leer != ob.end() && leer->second.stufen == 0 && leer->second.lightmapStufen == 0,
+               "NEBEL2 A: Nebelshader ohne Stufe steht als Skript ohne Bild (0 Stufen) - kein Kastenbild");
+        pruefe(lm != ob.end() && lm->second.stufen == 1 && lm->second.lightmapStufen == 1, "NEBEL2 A: nur $lightmap: eine Stufe, die Lightmap");
+        pruefe(ob.count("textures/n/bild") == 0 && m.count("textures/n/bild") == 1, "NEBEL2 A: mit Bild in der Shadertabelle, nicht ohne Bild");
+        pruefe(nm.count("textures/n/leer") == 1, "NEBEL2 A: der Nebel des Shaders ohne Stufe bleibt");
+    }
+    // --- NEBEL2 Punkt B: Farbe des GL-Nebels je Stufe (OpenJK tr_shader.cpp:3184-3229) ------------------------------------
+    {
+        using B = BlendFactor;
+        using F = GlNebelFarbe;
+        struct Fall {
+            B q;
+            B z;
+            bool lightmap;
+            bool glanz;
+            std::size_t stufe;
+            bool naechsteLm;
+            F soll;
+            const char* was;
+        };
+        // "GL_ONE GL_ZERO" setzt ParseStage auf keine Mischbits (:1762-1768): One/Zero ist hier der Fall ohne Mischung
+        const Fall faelle[] = {
+            {B::One, B::One, false, false, 0, false, F::Schwarz, "GL_ONE GL_ONE: schwarz"},
+            {B::One, B::One, false, false, 2, false, F::Schwarz, "GL_ONE GL_ONE in Stufe 2: schwarz"},
+            {B::SrcAlpha, B::One, false, true, 1, false, F::Schwarz, "GL_SRC_ALPHA GL_ONE mit alphaGen lightingSpecular ab Stufe 1: schwarz"},
+            {B::SrcAlpha, B::One, false, true, 0, false, F::Nebel, "dasselbe in Stufe 0: Nebelfarbe"},
+            {B::SrcAlpha, B::One, false, false, 1, false, F::Nebel, "GL_SRC_ALPHA GL_ONE ohne Glanz: Nebelfarbe"},
+            {B::Zero, B::Zero, false, false, 0, false, F::Weiss, "GL_ZERO GL_ZERO: weiss"},
+            {B::One, B::Zero, false, false, 1, false, F::Weiss, "ohne Mischung ab Stufe 1: weiss"},
+            {B::One, B::Zero, false, false, 0, false, F::Nebel, "ohne Mischung in Stufe 0: Nebelfarbe"},
+            {B::One, B::Zero, true, false, 0, true, F::Weiss, "Lightmap ohne Mischung in Stufe 0, danach eine Lightmap: weiss"},
+            {B::One, B::Zero, true, false, 0, false, F::Nebel, "Lightmap ohne Mischung in Stufe 0, danach keine: Nebelfarbe"},
+            {B::DstColor, B::Zero, true, false, 1, false, F::Weiss, "GL_DST_COLOR GL_ZERO mit Lightmap: weiss"},
+            {B::DstColor, B::Zero, false, false, 1, false, F::Schwarz, "GL_DST_COLOR GL_ZERO mit Bild: schwarz"},
+            {B::One, B::OneMinusSrcColor, false, false, 1, false, F::Schwarz, "GL_ONE GL_ONE_MINUS_SRC_COLOR: schwarz"},
+            {B::SrcAlpha, B::OneMinusSrcAlpha, false, false, 1, false, F::Nebel, "GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA: Nebelfarbe"},
+            {B::Zero, B::SrcColor, false, false, 1, false, F::Nebel, "GL_ZERO GL_SRC_COLOR: Nebelfarbe (keine Regel)"},
+        };
+        for (const Fall& f : faelle) {
+            pruefe(glNebelFarbe(f.q, f.z, f.lightmap, f.glanz, f.stufe, f.naechsteLm) == f.soll, std::string("NEBEL2 B: ") + f.was);
+        }
+    }
+    // --- NEBEL2 Punkt C: adjustColorsForFog (OpenJK tr_shader.cpp:3133-3160) -----------------------------------------------
+    {
+        using B = BlendFactor;
+        using N = NebelAnpassung;
+        pruefe(nebelAnpassung(B::One, B::One, true) == N::Rgb, "NEBEL2 C: GL_ONE GL_ONE - Farbe");
+        pruefe(nebelAnpassung(B::Zero, B::OneMinusSrcColor, true) == N::Rgb, "NEBEL2 C: GL_ZERO GL_ONE_MINUS_SRC_COLOR - Farbe");
+        pruefe(nebelAnpassung(B::SrcAlpha, B::OneMinusSrcAlpha, true) == N::Alpha, "NEBEL2 C: GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA - Alpha");
+        pruefe(nebelAnpassung(B::One, B::OneMinusSrcAlpha, true) == N::Rgba, "NEBEL2 C: GL_ONE GL_ONE_MINUS_SRC_ALPHA - beides");
+        pruefe(nebelAnpassung(B::DstColor, B::Zero, true) == N::Keine, "NEBEL2 C: GL_DST_COLOR GL_ZERO - nicht anpassbar");
+        pruefe(nebelAnpassung(B::One, B::Zero, true) == N::Keine, "NEBEL2 C: eine Stufe ohne Mischung - keine");
+        pruefe(nebelAnpassung(B::One, B::One, false) == N::Keine, "NEBEL2 C: GL_ONE GL_ONE ueber einer deckenden Stufe 0 - keine");
     }
 
     if (g_fehler == 0) { std::printf("shadervorrang: alles richtig\n"); }

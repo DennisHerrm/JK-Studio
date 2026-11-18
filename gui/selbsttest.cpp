@@ -6092,6 +6092,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_dock4.inc"   // dock4: Map Editor und Menu Editor im DockSpace
 #include "selbsttest_tabfenster.inc"   // rc609 T1: ganze Tabs in eigenen Fenstern
 #include "selbsttest_kartenruhe.inc"   // rc610 R1: der Karten-Editor zeichnet nur bei Bedarf
+#include "selbsttest_nebel2.inc"   // NEBEL2: Nebel in den spielnahen Ansichten wie im Spiel
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster

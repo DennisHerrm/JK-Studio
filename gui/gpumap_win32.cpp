@@ -2923,6 +2923,99 @@ const std::vector<DrawCall>& zeichenliste(const BspMesh& mesh, const TextureSet*
     return it->second;
 }
 
+// --- NEBEL2 Punkt B und C: der Nebel in den Stufen (gpumap.h NebelStufen) ---------------------------------------------
+const NebelStufen* g_nebelStufen = nullptr;
+ID3D11Buffer* g_cbNebelStufe = nullptr;   // JeNebel (b6) fuer die Stufen, 80 Bytes wie gpushader.cpp kNebelPuffer
+bool istKartenNetz(const BspMesh& mesh, const BspGeometry* geo);   // unten
+// logtestExp2 (tr_shade.cpp:1798 OpenJK, MD9 gleich): sqrt(-log(1/255)) in double, als float
+const float kLogtestExp2 = static_cast<float>(std::sqrt(-std::log(1.0 / 255.0)));
+
+// Die Abschnitte eines Aufrufs mit gleichem Nebel (fogNum der Flaeche; Netze ohne Abschnitte: der Nebel am Ursprung), in der
+// Reihenfolge des Netzes zusammengefasst
+template <class F>
+void nebelAbschnitte(const DrawCall& call, const BspMesh& mesh, const BspGeometry* geo, bool kartenNetz, int objektNebel, F&& fn) {
+    const BspMesh::Batch& bt = mesh.batches[call.batch];
+    if (bt.numRuns == 0U || geo == nullptr) {
+        fn(objektNebel, call.firstIndex, call.numIndexes);
+        return;
+    }
+    const std::uint32_t ende = std::min<std::uint32_t>(bt.firstRun + bt.numRuns, static_cast<std::uint32_t>(mesh.runs.size()));
+    int offen = -2;
+    std::uint32_t anfang = 0;
+    std::uint32_t zahl = 0;
+    for (std::uint32_t r = bt.firstRun; r < ende; ++r) {
+        const BspMesh::Run& run = mesh.runs[r];
+        const int fog = (kartenNetz && run.surface < geo->surfaces.size()) ? geo->surfaces[run.surface].fog : objektNebel;
+        if (fog == offen && run.firstIndex == anfang + zahl) {
+            zahl += run.numIndexes;
+            continue;
+        }
+        if (offen != -2 && zahl != 0U) { fn(offen, anfang, zahl); }
+        offen = fog;
+        anfang = run.firstIndex;
+        zahl = run.numIndexes;
+    }
+    if (offen != -2 && zahl != 0U) { fn(offen, anfang, zahl); }
+}
+
+// JeNebel fuer einen Abschnitt im Nebel `fog`: Punkt B (GL-Nebel nur im globalen Nebel, Farbe nach mGLFogColorOverride der Stufe),
+// Punkt C (adjustColorsForFog: RB_CalcFogTexCoords im Raum des Netzes - ein Mover wie zeichneNebel). false ohne Puffer.
+bool packeNebelStufe(ID3D11DeviceContext* c, const NebelStufen& ns, const TextureSet::Tex& tx, std::uint32_t bits, int fog) {
+    if (g_cbNebelStufe == nullptr) {
+        ID3D11Device* d = dev();
+        if (d == nullptr) { return false; }
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = 80U;
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(d->CreateBuffer(&bd, nullptr, &g_cbNebelStufe)) || g_cbNebelStufe == nullptr) { return false; }
+    }
+    float f[20] = {};
+    const std::vector<NebelGpu>& liste = *ns.nebel;
+    if (fog >= 0 && static_cast<std::size_t>(fog) < liste.size() && liste[static_cast<std::size_t>(fog)].gueltig) {
+        const NebelGpu& n = liste[static_cast<std::size_t>(fog)];
+        if ((bits & kGlNebel) != 0U && fog == ns.global) {
+            const GlNebelFarbe art = ns.gluehen ? tx.glNebelGlueh : tx.glNebel;
+            for (int k = 0; k < 3; ++k) {
+                f[12 + k] = art == GlNebelFarbe::Nebel ? n.farbe[k] : art == GlNebelFarbe::Weiss ? 1.0F : 0.0F;
+            }
+            f[15] = kLogtestExp2 / n.tiefe;   // GL_FOG_DENSITY (tr_shade.cpp:1850)
+        }
+        if ((bits & kNebelEcke) != 0U) {
+            for (int k = 0; k < 3; ++k) { f[k] = n.farbe[k]; }
+            f[3] = n.tcScale;
+            float ebene[4] = {n.ebene[0], n.ebene[1], n.ebene[2], n.ebene[3]};
+            float vorn[3] = {ns.vorn[0], ns.vorn[1], ns.vorn[2]};
+            float kt = ns.kamera[0] * ns.vorn[0] + ns.kamera[1] * ns.vorn[1] + ns.kamera[2] * ns.vorn[2];
+            const float augeT = ns.kamera[0] * n.ebene[0] + ns.kamera[1] * n.ebene[1] + ns.kamera[2] * n.ebene[2] + n.ebene[3];
+            if (g_moverLod != nullptr && g_moverLod->welt != nullptr) {
+                // wie zeichneNebel: Abstand = dot(v, A^T vorn) - dot(kamera - T, vorn), Tiefe = dot(v, A^T n) + (dot(T, n) + w)
+                const float* w = g_moverLod->welt;
+                for (int k = 0; k < 3; ++k) {
+                    vorn[k] = w[0 * 4 + k] * ns.vorn[0] + w[1 * 4 + k] * ns.vorn[1] + w[2 * 4 + k] * ns.vorn[2];
+                    ebene[k] = w[0 * 4 + k] * n.ebene[0] + w[1 * 4 + k] * n.ebene[1] + w[2 * 4 + k] * n.ebene[2];
+                }
+                ebene[3] = w[3] * n.ebene[0] + w[7] * n.ebene[1] + w[11] * n.ebene[2] + n.ebene[3];
+                kt = (ns.kamera[0] - w[3]) * ns.vorn[0] + (ns.kamera[1] - w[7]) * ns.vorn[1] + (ns.kamera[2] - w[11]) * ns.vorn[2];
+            }
+            for (int k = 0; k < 4; ++k) { f[4 + k] = ebene[k]; }
+            f[8] = n.hatFlaeche ? 1.0F : 0.0F;
+            f[9] = augeT;
+            f[11] = static_cast<float>(static_cast<int>(tx.nebelAnpassung));   // 1 Farbe, 2 Alpha, 3 beides
+            for (int k = 0; k < 3; ++k) { f[16 + k] = vorn[k]; }
+            f[19] = kt;
+        }
+    }
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(c->Map(g_cbNebelStufe, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
+    std::memcpy(m.pData, f, sizeof(f));
+    c->Unmap(g_cbNebelStufe, 0);
+    c->VSSetConstantBuffers(6, 1, &g_cbNebelStufe);
+    c->PSSetConstantBuffers(6, 1, &g_cbNebelStufe);
+    return true;
+}
+
 int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
                    const TextureSet* textures, const BspGeometry* geo,
                    float zeitSekunden, std::string* fehler) {
@@ -2956,6 +3049,11 @@ int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
     bool cbWeltDiffus = false;
     ID3D11ShaderResourceView* srvDa[4] = {nullptr, nullptr, nullptr, nullptr};
     UINT srvZahl = 0;
+    // NEBEL2 Punkt B/C: Nebel in den Stufen nur, wenn die Karte Nebel hat (ohne bleibt alles wie vorher, Bit fuer Bit)
+    const NebelStufen* ns = (g_nebelStufen != nullptr && !g_umriss && g_nebelStufen->nebel != nullptr && !g_nebelStufen->nebel->empty() &&
+                             textures != nullptr) ? g_nebelStufen : nullptr;
+    const bool nebelKartenNetz = ns != nullptr && (g_moverLod == nullptr || istKartenNetz(mesh, geo));   // wie zeichneNebel
+    std::uint32_t letzteNebelBits = 0U;
     for (const DrawCall& call : calls) {
         // --- Auffaelliges vermerken ---------------------------------
         //
@@ -2988,8 +3086,27 @@ int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
             }
         }
         // Himmelsportal (rc593): RDF_SKYBOXPORTAL im Spiel, die Hauptszene zeichnet keinen Himmel und keine Wolken.
-        const std::uint32_t merkmale = call.state.features;
-        if (g_himmelPortalSatz >= 0 && (merkmale & (kSky | kWolke)) != 0U) { continue; }
+        if (g_himmelPortalSatz >= 0 && (call.state.features & (kSky | kWolke)) != 0U) { continue; }
+        // --- NEBEL2 Punkt B/C: welche Nebelrechnung diese Stufe braucht -----------------------------------------------------------
+        // B: r_drawfog 2 und ein Abschnitt im globalen Nebel - eine Stufe eines Shaders mit fogPass (deckende Grundstufe: bis
+        // SS_SEE_THROUGH, GeneratePermanentShader); C: eine gemischte Stufe eines gemischten Shaders mit adjustColorsForFog und ein
+        // Abschnitt in irgendeinem Nebel. Der Himmel nie (RB_StageIteratorSky).
+        std::uint32_t nebelBits = 0U;
+        const TextureSet::Tex* nebelTex = nullptr;
+        if (ns != nullptr && (call.state.features & (kSky | kWolke)) == 0U) {
+            const int pz = (call.bild >= 0) ? call.bild : mesh.batches[call.batch].shader;
+            if (pz >= 0 && static_cast<std::size_t>(pz) < textures->byShader.size()) { nebelTex = &textures->byShader[static_cast<std::size_t>(pz)]; }
+            const bool gl = nebelTex != nullptr && call.grundDeckend && ns->drawfog == 2 && ns->global >= 0;
+            const bool ecke = nebelTex != nullptr && !call.grundDeckend && nebelTex->nebelAnpassung != NebelAnpassung::Keine;
+            if (gl || ecke) {
+                nebelAbschnitte(call, mesh, geo, nebelKartenNetz, ns->objektNebel, [&](int fog, std::uint32_t, std::uint32_t) {
+                    const bool da = fog >= 0 && static_cast<std::size_t>(fog) < ns->nebel->size() && (*ns->nebel)[static_cast<std::size_t>(fog)].gueltig;
+                    if (gl && da && fog == ns->global) { nebelBits |= kGlNebel; }
+                    if (ecke && da) { nebelBits |= kNebelEcke; }
+                });
+            }
+        }
+        const std::uint32_t merkmale = call.state.features | nebelBits;
         std::string sfehler;
         ShaderPaar* sp = holeShader(merkmale, call.state.numTexMods,
                                     &sfehler);
@@ -2997,7 +3114,8 @@ int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
             if (fehler != nullptr && fehler->empty()) { *fehler = sfehler; }
             continue;
         }
-        if (letzter == nullptr || !letzter->gleichWie(call.state)) {
+        if (letzter == nullptr || !letzter->gleichWie(call.state) || nebelBits != letzteNebelBits) {
+            letzteNebelBits = nebelBits;
             c->VSSetShader(sp->vs, nullptr, 0);
             c->PSSetShader(sp->ps, nullptr, 0);
             c->IASetInputLayout(sp->layout);
@@ -3146,8 +3264,20 @@ int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
             for (int k = 0; k < 4; ++k) { srvDa[k] = srvs[k]; }
             srvZahl = zahl;
         }
-        c->DrawIndexed(call.numIndexes, call.firstIndex, 0);
-        ++abgesetzt;
+        if (nebelBits != 0U && nebelTex != nullptr) {
+            // NEBEL2: je Abschnitt gleichen Nebels die Nebelwerte (ausserhalb des globalen bzw. ohne Nebel: 0 = ohne)
+            bool gezeichnet = false;
+            nebelAbschnitte(call, mesh, geo, nebelKartenNetz, ns->objektNebel, [&](int fog, std::uint32_t anfang, std::uint32_t zahl2) {
+                if (packeNebelStufe(c, *ns, *nebelTex, nebelBits, fog)) {
+                    c->DrawIndexed(zahl2, anfang, 0);
+                    gezeichnet = true;
+                }
+            });
+            if (gezeichnet) { ++abgesetzt; }   // ein Aufruf der Liste, auch in mehreren Abschnitten
+        } else {
+            c->DrawIndexed(call.numIndexes, call.firstIndex, 0);
+            ++abgesetzt;
+        }
         if (ueberSpiegel) {
             // Die naechste Flaeche bekommt ihren Zustand wieder ganz neu.
             letzter = nullptr;
@@ -3955,6 +4085,10 @@ bool g_nebelNurGlueh = false;
 const std::vector<NebelGpu>* g_gluehNebel = nullptr;
 float g_gluehNebelAuge[3]{};
 int g_gluehenNebel = 0;
+// NEBEL2 Punkt B/C (gpumap.h)
+void setzeNebelStufen(const NebelStufen* n) { g_nebelStufen = n; }
+const NebelStufen* nebelStufen() { return g_nebelStufen; }
+
 void gluehenNebel(const std::vector<NebelGpu>* nebel, const float auge[3]) {
     g_gluehNebel = nebel;
     for (int k = 0; k < 3; ++k) { g_gluehNebelAuge[k] = auge != nullptr ? auge[k] : 0.0F; }
@@ -4116,6 +4250,18 @@ int zeichneGluehen(const BspMesh& mesh, const TextureSet* textures,
     const BspMesh* const gluehEffekte = std::exchange(g_gluehEffekte, nullptr);
     const std::vector<KlingenQuad>* const gluehKlingen = std::exchange(g_gluehKlingen, nullptr);
     const std::vector<NebelGpu>* const gluehNebel = std::exchange(g_gluehNebel, nullptr);
+    // NEBEL2 Punkt B/C: die Stufen im Gluehdurchgang mit g_bRenderGlowingObjects - der GL-Nebel beginnt schwarz (tr_shade.cpp:1852-1856)
+    NebelStufen gluehStufen;
+    const NebelStufen* const stufenVorher = g_nebelStufen;
+    if (stufenVorher != nullptr) {
+        gluehStufen = *stufenVorher;
+        gluehStufen.gluehen = true;
+        g_nebelStufen = &gluehStufen;
+    }
+    struct StufenZurueck {
+        const NebelStufen* vorher;
+        ~StufenZurueck() { g_nebelStufen = vorher; }
+    } stufenZurueck{stufenVorher};
     g_gluehenNebel = 0;
     g_gluehenRauch = 0;
     g_gluehenMover = 0;
@@ -6013,7 +6159,7 @@ bool holeNebelZeug(std::string* fehler) {
         d->CreateInputLayout(ein, static_cast<UINT>(std::size(ein)), vs->GetBufferPointer(),
                              vs->GetBufferSize(), &g_nebelLayout);
         D3D11_BUFFER_DESC bd{};
-        bd.ByteWidth = 48U;
+        bd.ByteWidth = 80U;   // NEBEL2: JeNebel mit gNebelGl und gNebelVorn (gpushader.cpp kNebelPuffer)
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -6036,11 +6182,12 @@ void gibNebelFrei() {
     if (g_nebelPs != nullptr) { g_nebelPs->Release(); g_nebelPs = nullptr; }
     if (g_nebelLayout != nullptr) { g_nebelLayout->Release(); g_nebelLayout = nullptr; }
     if (g_cbNebel != nullptr) { g_cbNebel->Release(); g_cbNebel = nullptr; }
+    if (g_cbNebelStufe != nullptr) { g_cbNebelStufe->Release(); g_cbNebelStufe = nullptr; }   // NEBEL2
     g_nebelVersucht = false;
 }
 
 // JeNebel fuer einen Nebel und eine Alphaschwelle.
-bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float schwelle) {
+bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float schwelle, float glDichte = 0.0F) {
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(c->Map(g_cbNebel, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
         return false;
@@ -6055,6 +6202,10 @@ bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float sc
     f[9] = augeT;
     f[10] = schwelle;
     f[11] = 0.0F;
+    // NEBEL2: gNebelGl - eine Figur im globalen Nebel mit r_drawfog 2 (GL-Nebel, Dichte > 0); gNebelVorn liest der Durchgang nicht
+    for (int k = 0; k < 3; ++k) { f[12 + k] = n.farbe[k]; }
+    f[15] = glDichte;
+    for (int k = 16; k < 20; ++k) { f[k] = 0.0F; }
     c->Unmap(g_cbNebel, 0);
     return true;
 }
@@ -6178,6 +6329,9 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
     if (bs != nullptr) { c->OMSetBlendState(bs, faktor, 0xFFFFFFFFU); }
 
     int abgesetzt = 0;
+    // NEBEL2 Punkt B: mit r_drawfog 2 hat der globale Nebel keinen RB_FogPass (tr_shade.cpp:2150 OpenJK) - er liegt als GL-Nebel in
+    // den Stufen (zeichneAufrufe, kGlNebel); -1: kein globaler hier ausgenommen
+    const int ohneGlobal = (g_nebelStufen != nullptr && g_nebelStufen->drawfog == 2) ? g_nebelStufen->global : -1;
     // --- Die Karte: je Flaeche ihr eigener Nebel (dsurface_t.fogNum) ------
     Netzpuffer& np = *npp;
     if (np.vb != nullptr && np.ib != nullptr && np.schrittweite != 0) {
@@ -6249,7 +6403,7 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
             // Nebel des Ursprungs.
             if (bt.numRuns == 0U) {
                 if (objektNebel >= 0 && static_cast<std::size_t>(objektNebel) < nebel.size() &&
-                    nebel[static_cast<std::size_t>(objektNebel)].gueltig) {
+                    nebel[static_cast<std::size_t>(objektNebel)].gueltig && objektNebel != ohneGlobal) {
                     offenNebel = objektNebel;
                     offenAnfang = call.firstIndex;
                     offenZahl = call.numIndexes;
@@ -6268,7 +6422,7 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
                     fog = geo->surfaces[run.surface].fog;
                 }
                 if (fog < 0 || static_cast<std::size_t>(fog) >= nebel.size() ||
-                    !nebel[static_cast<std::size_t>(fog)].gueltig) {
+                    !nebel[static_cast<std::size_t>(fog)].gueltig || fog == ohneGlobal) {
                     fog = -1;
                 }
                 if (fog == offenNebel && fog >= 0 && run.firstIndex == offenAnfang + offenZahl) {
@@ -6281,6 +6435,54 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
                 offenZahl = run.numIndexes;
             }
             absetzen();
+        }
+        // --- NEBEL2 Punkt A: die Nebelflaechen selbst ------------------------
+        // Ein Nebelshader hat kein Skript mit Stufe (FinishShader: SS_FOG, keine Stufe, tr_shader.cpp:3265-3270 OpenJK) und
+        // CONTENTS_FOG - GeneratePermanentShader gibt ihm FP_LE (:2811-2815), RB_FogPass zeichnet ihn ohne GLS_DEPTHFUNC_EQUAL
+        // (tr_shade.cpp:1349-1354): nur die Nebelfarbe mit tr.fogImage als Alpha, Tiefentest LEQUAL, ohne Tiefe zu schreiben. Das
+        // gilt fuer die Innenseite (fogNum, q3map2 "make a back side for fog"); die Aussenseite (fogNum -1) zeichnet gar nichts.
+        // SS_FOG liegt hinter allem Deckenden und vor allem Gemischten - so wie zeichneNebel zwischen den Durchgaengen.
+        if (!g_nebelNurGlueh && grasLage == 0 && textures != nullptr) {
+            ID3D11ShaderResourceView* leer = holeErsatzBild();
+            PipelineState le;
+            le.blend = Blend::AlphaBlend;
+            le.depthWrite = false;
+            ID3D11DepthStencilState* dsLe = holeTiefe(le);
+            bool leGesetzt = false;
+            for (const BspMesh::Batch& bt : mesh.batches) {
+                if (bt.numRuns == 0U || bt.shader < 0 || static_cast<std::size_t>(bt.shader) >= textures->byShader.size() ||
+                    static_cast<std::size_t>(bt.shader) >= geo->shaders.size()) {
+                    continue;
+                }
+                const TextureSet::Tex& tx = textures->byShader[static_cast<std::size_t>(bt.shader)];
+                if (!tx.ohneStufe || (geo->shaders[static_cast<std::size_t>(bt.shader)].contentFlags & 0x00000008U) == 0U || leer == nullptr) {
+                    continue;   // CONTENTS_FOG
+                }
+                if (!leGesetzt) {
+                    if (dsLe != nullptr) { c->OMSetDepthStencilState(dsLe, 0); }
+                    std::uint32_t merkmale = 0U;
+                    if (tx.cull == CullMode::Two) { merkmale |= kCullNone; }
+                    if (tx.cull == CullMode::Back) { merkmale |= kCullBack; }
+                    c->RSSetState(holeRaster(merkmale));
+                    c->PSSetShaderResources(0, 1, &leer);
+                    leGesetzt = true;
+                }
+                const std::uint32_t ende = std::min<std::uint32_t>(bt.firstRun + bt.numRuns, static_cast<std::uint32_t>(mesh.runs.size()));
+                for (std::uint32_t r = bt.firstRun; r < ende; ++r) {
+                    const BspMesh::Run& run = mesh.runs[r];
+                    const int fog = (kartenNetz && run.surface < geo->surfaces.size()) ? geo->surfaces[run.surface].fog : -1;
+                    // NEBEL2: eine Nebelflaeche im globalen Nebel mit r_drawfog 2 - keine Stufe fuer den GL-Nebel, kein RB_FogPass
+                    if (fog < 0 || static_cast<std::size_t>(fog) >= nebelListe->size() || !(*nebelListe)[static_cast<std::size_t>(fog)].gueltig ||
+                        fog == ohneGlobal) {
+                        continue;
+                    }
+                    if (packeNebel(c, (*nebelListe)[static_cast<std::size_t>(fog)], augeT[static_cast<std::size_t>(fog)], 0.0F)) {
+                        c->DrawIndexed(run.numIndexes, run.firstIndex, 0);
+                        ++abgesetzt;
+                    }
+                }
+            }
+            if (leGesetzt && ds != nullptr) { c->OMSetDepthStencilState(ds, 0); }
         }
     }
 
@@ -6319,8 +6521,10 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
         float* l = fk + static_cast<std::size_t>(kMaxKnochen) * 12U + 16U;
         for (int k = 0; k < 12; ++k) { l[k] = 0.0F; }
         c->Unmap(g_cbFigur, 0);
+        // NEBEL2 Punkt B: im globalen Nebel mit r_drawfog 2 der GL-Nebel (Dichte logtestExp2 / depthForOpaque)
+        const float figurGl = (f.nebel == ohneGlobal) ? kLogtestExp2 / nebel[static_cast<std::size_t>(f.nebel)].tiefe : 0.0F;
         if (!packeNebel(c, nebel[static_cast<std::size_t>(f.nebel)],
-                        augeT[static_cast<std::size_t>(f.nebel)], 0.0F)) {
+                        augeT[static_cast<std::size_t>(f.nebel)], 0.0F, figurGl)) {
             continue;
         }
         const UINT schritt = sizeof(SkinVertex);
@@ -7562,6 +7766,7 @@ void shutdown() {
     if (g_nebelPs != nullptr) { g_nebelPs->Release(); g_nebelPs = nullptr; }
     if (g_nebelLayout != nullptr) { g_nebelLayout->Release(); g_nebelLayout = nullptr; }
     if (g_cbNebel != nullptr) { g_cbNebel->Release(); g_cbNebel = nullptr; }
+    if (g_cbNebelStufe != nullptr) { g_cbNebelStufe->Release(); g_cbNebelStufe = nullptr; }   // NEBEL2
     // Dieselben Freigaben noch einmal ausgeschrieben, damit lint_d3dbesitz
     // sie sieht (gibKlingenFrei/gibModellFrei haben sie schon genullt).
     if (g_klingeVb != nullptr) { g_klingeVb->Release(); g_klingeVb = nullptr; }
@@ -9599,6 +9804,8 @@ int zeichneGluehen(const BspMesh&, const TextureSet*, const BspGeometry*,
 }
 int gluehenMoverAufrufe() { return 0; }
 void gluehenNebel(const std::vector<NebelGpu>*, const float*) {}
+void setzeNebelStufen(const NebelStufen*) {}
+const NebelStufen* nebelStufen() { return nullptr; }
 int gluehenNebelAufrufe() { return 0; }
 void gluehenCpuInstanzen(int& eigen, int& fremd) {
     eigen = 0;

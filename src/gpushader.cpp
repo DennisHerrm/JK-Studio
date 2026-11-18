@@ -863,16 +863,23 @@ float4 main(VSOut ein) : SV_TARGET {
 //     gNebelEbene   fog->surface als Tiefenvektor (xyz, w)
 //     gNebelInfo    x 1 = mit Oberflaeche, y eye_t, z Alphaschwelle
 namespace {
-const char* kNebelKonstanten = R"(
+// NEBEL2: dazu gNebelGl (Punkt B: Farbe der Stufe und Dichte des GL-Nebels, w 0 = ohne) und gNebelVorn (Punkt C: die Blickrichtung
+// und das Auge dazu im Raum des Netzes, xyz vorn, w dot(Auge, vorn)); gNebelInfo.w die Art von adjustColorsForFog.
+const char* kNebelPuffer = R"(
 cbuffer JeNebel : register(b6) {
     float4 gNebelFarbe;
     float4 gNebelEbene;
     float4 gNebelInfo;
+    float4 gNebelGl;
+    float4 gNebelVorn;
 };
+)";
+const char* kNebelKonstanten = R"(
 struct VSNebel {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
     float2 st  : TEXCOORD1;
+    float  augeZ : TEXCOORD2;   // NEBEL2: Abstand in der Augenebene (GL-Nebel einer Figur mit r_drawfog 2)
 };
 float2 nebelST(float3 v) {
     float s = gNebelFarbe.w * (dot(v, gVorn) - dot(gKamera, gVorn)) + 1.0 / 512.0;
@@ -894,6 +901,7 @@ float2 nebelST(float3 v) {
 
 std::string nebelVertexShaderHlsl() {
     std::string s = kKonstanten;
+    s += kNebelPuffer;
     s += kNebelKonstanten;
     s += R"(
 struct VSIn {
@@ -908,6 +916,7 @@ VSNebel main(VSIn ein) {
     aus.pos = mul(gViewProj, float4(ein.pos, 1.0));
     aus.uv = ein.uv;
     aus.st = nebelST(ein.pos);
+    aus.augeZ = aus.pos.w;
     return aus;
 }
 )";
@@ -918,6 +927,7 @@ std::string nebelFigurVertexShaderHlsl() {
     std::string s = kKonstanten;
     s += kKnochen;
     s += kSchattenHaut;
+    s += kNebelPuffer;
     s += kNebelKonstanten;
     s += R"(
 VSNebel main(VSIn ein) {
@@ -926,6 +936,7 @@ VSNebel main(VSIn ein) {
     aus.pos = mul(gViewProj, float4(p, 1.0));
     aus.uv = ein.uv;
     aus.st = nebelST(p);
+    aus.augeZ = aus.pos.w;
     return aus;
 }
 )";
@@ -964,6 +975,7 @@ float nebelBild(float2 st) {
 
 std::string nebelPixelShaderHlsl() {
     std::string s = kKonstanten;
+    s += kNebelPuffer;
     s += kNebelKonstanten;
     s += nebelBildHlsl();
     s += R"(
@@ -974,6 +986,13 @@ float4 main(VSNebel ein) : SV_TARGET {
         clip(gBild.Sample(gSampler, ein.uv).a - gNebelInfo.z);
     }
     float a = nebelBild(ein.st);
+    // NEBEL2 Punkt B: eine Figur im globalen Nebel mit r_drawfog 2 - GL_EXP2 statt RB_FogPass (tr_shade.cpp:1809-1857 OpenJK): ihre
+    // Stufen bekommen f C + (1 - f) Nebelfarbe; nach den Stufen gemischt ist das dasselbe fuer deckende, gemischte und additive
+    // Stufen (die schwarze Nebelfarbe von GL_ONE GL_ONE), nicht fuer multiplizierende (bei Figuren selten)
+    if (gNebelGl.w > 0.0) {
+        float d = gNebelGl.w * ein.augeZ;
+        a = 1.0 - saturate(exp(-d * d));
+    }
     if (a <= 0.0) {
         discard;
     }
@@ -1531,10 +1550,51 @@ VSOut main(VSIn ein) {
     return s;
 }
 
+namespace {
+// NEBEL2: die Glieder der Stufen-Shader fuer den Nebel (vor SV_ClipDistance0, in VS und PS in derselben Reihenfolge)
+std::string nebelGlieder(std::uint32_t features) {
+    std::string s;
+    if ((features & kGlNebel) != 0U) { s += "    float  nebelZ   : TEXCOORD2;\n"; }
+    if ((features & kNebelEcke) != 0U) { s += "    float2 nebelMod : TEXCOORD3;\n"; }
+    return s;
+}
+
+// NEBEL2 Punkt C: RB_CalcFogTexCoords je Ecke (tr_shade_calc.cpp:818-893 OpenJK) im Raum des Netzes (gNebelVorn, gNebelEbene) und
+// R_FogFactor (tr_image.cpp:1210-1234) mit tr.fogTable (R_InitFogTable :1187-1199, pow(i / 255, 0.5)) - ohne tr.fogImage, so wie
+// RB_CalcModulate*ByFog (tr_shade_calc.cpp:743-799) die Farben der Ecken rechnet.
+const char* kNebelEckeText = R"(
+float2 nebelStV(float3 v) {
+    float s = gNebelFarbe.w * (dot(v, gNebelVorn.xyz) - gNebelVorn.w) + 1.0 / 512.0;
+    float t = 1.0;
+    float augeT = 1.0;
+    if (gNebelInfo.x > 0.5) {
+        t = dot(v, gNebelEbene.xyz) + gNebelEbene.w;
+        augeT = gNebelInfo.y;
+    }
+    if (augeT < 0.0) {
+        t = (t < 1.0) ? 1.0 / 32.0 : 1.0 / 32.0 + 30.0 / 32.0 * t / (t - augeT);
+    } else {
+        t = (t < 0.0) ? 1.0 / 32.0 : 31.0 / 32.0;
+    }
+    return float2(s, t);
+}
+float nebelFaktor(float2 st) {
+    float s = st.x - 1.0 / 512.0;
+    float t = st.y;
+    if (s < 0.0 || t < 1.0 / 32.0) { return 0.0; }
+    if (t < 31.0 / 32.0) { s *= (t - 1.0 / 32.0) / (30.0 / 32.0); }
+    s = min(s * 8.0, 1.0);
+    return sqrt(floor(s * 255.0) / 255.0);
+}
+)";
+}  // namespace
+
 std::string vertexShaderHlsl(std::uint32_t features, int numTexMods) {
     std::string s;
     s += kKonstanten;
     s += tcTextMitTafel();   // FIX3, FIX4 P33
+    if ((features & (kGlNebel | kNebelEcke)) != 0U) { s += kNebelPuffer; }
+    if ((features & kNebelEcke) != 0U) { s += kNebelEckeText; }
     s += R"(
 struct VSIn {
     float3 pos    : POSITION;
@@ -1548,7 +1608,9 @@ struct VSOut {
     float2 uv     : TEXCOORD0;
     float2 uvLm   : TEXCOORD1;
     float4 farbe  : COLOR0;
-    float  clip   : SV_ClipDistance0;
+)";
+    s += nebelGlieder(features);   // NEBEL2
+    s += R"(    float  clip   : SV_ClipDistance0;
 };
 )";
     // FIX5: deformVertexes (verformeEcke) - die Funktionen samt Zufallstafel nur in den Varianten, die sie brauchen
@@ -1682,6 +1744,15 @@ struct VSOut {
     // alphaGen portal: der Abstand zum Auge durch die Weite, hoechstens 1.
     wenn(s, features, kAlphaPortal,
          "    aus.farbe.a = saturate(length(welt - gKamera) / max(gPortalWeite, 1.0));\n");
+    // NEBEL2 Punkt B: GL-Nebel - der Abstand in der Augenebene (|z_e|, GL ohne GL_NV_fog_distance) ist das w der Projektion
+    wenn(s, features, kGlNebel, "    aus.nebelZ = aus.pos.w;\n");
+    // NEBEL2 Punkt C: adjustColorsForFog - die Farbe der Ecke mal 1 - R_FogFactor (Byte: colors[i] *= f schneidet ab)
+    wenn(s, features, kNebelEcke, R"(    aus.nebelMod = float2(1.0, 1.0);
+    if (gNebelInfo.w > 0.5) {
+        float m = floor(255.0 * (1.0 - nebelFaktor(nebelStV(welt)))) / 255.0;
+        aus.nebelMod = float2((gNebelInfo.w < 1.5 || gNebelInfo.w > 2.5) ? m : 1.0, gNebelInfo.w > 1.5 ? m : 1.0);
+    }
+)");
     s += "    aus.clip = dot(float4(welt, 1.0), gClip);\n";
     s += "    return aus;\n}\n";
     return s;
@@ -1717,6 +1788,7 @@ std::string alphaZeile(std::uint32_t features) {
 std::string pixelShaderHlsl(std::uint32_t features) {
     std::string s;
     s += kKonstanten;
+    if ((features & kGlNebel) != 0U) { s += kNebelPuffer; }   // NEBEL2 Punkt B
     if ((features & kWolke) != 0U) { s += tcTextMitTafel(); }   // FIX4 P33: die tcMod-Kette der Wolkenstufe (tcKette)
     s += R"(
 Texture2D    gBild     : register(t0);
@@ -1734,7 +1806,9 @@ struct VSOut {
     float2 uv     : TEXCOORD0;
     float2 uvLm   : TEXCOORD1;
     float4 farbe  : COLOR0;
-};
+)";
+    s += nebelGlieder(features);   // NEBEL2
+    s += R"(};
 float4 main(VSOut ein) : SV_TARGET {
 )";
     // --- Wolkenschicht (rc592) - R_InitSkyTexCoords ------------------------
@@ -1929,6 +2003,9 @@ float4 main(VSOut ein) : SV_TARGET {
     // weit ueber 1 und Gruen knapp darunter. Abgeschnitten bleibt Rot bei 1
     // und Gruen holt auf - gelb. Heruntergerechnet bleibt das Verhaeltnis -
     // orange, wie im Rasterer.
+    // NEBEL2 Punkt C: adjustColorsForFog - die Farbe (bzw. das Alpha) der Stufe mal 1 - R_FogFactor der Ecken (Vertexshader); im
+    // Spiel multipliziert die Texturumgebung Bild und Eckenfarbe, also gleichwertig hier am Ende
+    wenn(s, features, kNebelEcke, "    c.rgb *= ein.nebelMod.x;\n    c.a *= ein.nebelMod.y;\n");
     s += R"(    {
         float spitze = max(c.r, max(c.g, c.b));
         if (spitze > 1.0) {
@@ -1936,6 +2013,13 @@ float4 main(VSOut ein) : SV_TARGET {
         }
     }
 )";
+    // NEBEL2 Punkt B: GL_FOG_MODE GL_EXP2 nach der Texturumgebung (die Farbe ist schon auf 0..1): C = f C + (1 - f) Nebelfarbe,
+    // f = exp(-(Dichte z)^2) (OpenGL 1.x, Abschnitt Fog); gNebelGl.w 0: dieser Abschnitt liegt nicht im globalen Nebel
+    wenn(s, features, kGlNebel, R"(    if (gNebelGl.w > 0.0) {
+        float d = gNebelGl.w * ein.nebelZ;
+        c.rgb = lerp(gNebelGl.rgb, c.rgb, saturate(exp(-d * d)));
+    }
+)");
 
     s += "    return c;\n}\n";
     return s;
@@ -1958,6 +2042,7 @@ std::string shaderName(std::uint32_t features, int numTexMods) {
         {kRgbConst, "_rc"},      {kSpecular, "_sp"},
         // alphaGen: DREI verschiedene Quelltexte, also drei Kuerzel.
         {kAlphaKonst, "_ak"},    {kAlphaEins, "_a1"},
+        {kGlNebel, "_gn"},       {kNebelEcke, "_ne"},   // NEBEL2
         {kSky, "_sky"},
         {kBulge, "_bu"},
         {kDeformMove, "_mv"},    {kDeformNormal, "_dn"},

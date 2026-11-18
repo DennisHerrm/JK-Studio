@@ -211,7 +211,7 @@ TEXTE = {
     "BahnBlickFrei": "Mirar en la dirección de la marcha",
     "BahnBlickHinweis": "La figura se sigue girando hacia este objetivo (SET_WATCHTARGET) mientras camina; si el objetivo queda detrás, el juego reproduce el paso hacia atrás. Funciona en BS_CINEMATIC.",
     "MapFog": "Niebla",
-    "MapFogHint": "Los volúmenes de niebla del mapa y la niebla global, como los dibuja el juego con r_drawfog 1: paredes, suelos y personajes dentro de la niebla se funden con su color según la distancia.",
+    "MapFogHint": "Los volúmenes de niebla del mapa y la niebla global, como los dibuja el juego con su r_drawfog (OpenJK 2: la niebla global como niebla por hardware; Movie Duels y Jedi Outcast 1): paredes, suelos y personajes dentro de la niebla se funden con su color según la distancia. Desactivado equivale a r_drawfog 0, también en el editor de mapas.",
     "MapShadowOff": "Desactivado",
     "MapShadowBlob": "Blob (1)",
     "MapShadowStencil": "Stencil (2)",
