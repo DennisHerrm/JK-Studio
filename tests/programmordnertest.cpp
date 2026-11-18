@@ -9,8 +9,10 @@
 
 #include "bhed/programmordner.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -57,9 +59,38 @@ void fall(const char* name, const std::wstring& datei, const std::wstring& soll)
            kopf + ": \"" + schmal(text.native()) + "\" ist dieselbe Datei wie \"" + schmal(neben.native()) + "\"");
 }
 
+// ZUSTAND Teil 2 (K1): es gibt EINE Herleitung des Programmordners (ordnerVon). OFFEN613 stellte platform::executableDirectory
+// um; gui/main_win32.cpp hatte daneben eine zweite (exeDirectory: abgeschnitten am letzten Trenner) - fuer X:\jkstudio.exe kam
+// "X:" heraus, der Datenordner wurde "X:data\base" (relativ zum Arbeitsordner auf X:), und mit einem anderen Arbeitsordner auf
+// demselben Laufwerk fand das Programm data\base nicht. Die Probe liest die Quellen: wer den Pfad eines Moduls selbst am letzten
+// Trenner abschneidet (find_last_of auf einem breiten Text), hat eine eigene Herleitung.
+void eigeneHerleitungen(const fs::path& wurzel) {
+    int dateien = 0;
+    for (const char* ordner : {"gui", "starter", "src"}) {
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(wurzel / ordner, ec), ende; !ec && it != ende; it.increment(ec)) {
+            const std::string endung = it->path().extension().string();
+            if (!it->is_regular_file() || (endung != ".cpp" && endung != ".inc" && endung != ".h")) { continue; }
+            ++dateien;
+            std::ifstream f(it->path(), std::ios::binary);
+            std::string zeile;
+            for (int nr = 1; std::getline(f, zeile); ++nr) {
+                const std::size_t kommentar = zeile.find("//");
+                const std::string code = zeile.substr(0, kommentar);
+                if (code.find("find_last_of(L\"\\\\/\")") != std::string::npos || code.find("find_last_of(L\"/\\\\\")") != std::string::npos) {
+                    pruefe(false, "eigene Herleitung eines Ordners aus einem Modulpfad: " + it->path().generic_string() + ":" + std::to_string(nr) +
+                                      " - bhed::ordnerVon nehmen (bhed/programmordner.h)");
+                }
+            }
+        }
+    }
+    pruefe(dateien > 300, "Quellen gelesen (" + std::to_string(dateien) + " Dateien unter gui, starter, src)");
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1) { eigeneHerleitungen(fs::path(argv[1])); }
     // Wurzel eines Laufwerks (der Fund aus REST613: Bildlauf von X:\jkstudio.exe, M5b "X:projekt_probe")
     fall("Wurzel", L"X:\\jkstudio.exe", L"X:\\");
     fall("Wurzel mit /", L"X:/jkstudio.exe", L"X:/");

@@ -1000,7 +1000,8 @@ if(BEHAVED_TESTS)
   # langer Pfad, UNC; dazu die Verbindungen der Aufrufer ("ordner / datei" und "ordner + \\datei")
   add_executable(programmordnertest tests/programmordnertest.cpp)
   target_link_libraries(programmordnertest PRIVATE bhed_core)
-  add_test(NAME programmordner COMMAND programmordnertest)
+  # ZUSTAND Teil 2 (K1): mit dem Quellordner sucht die Probe nach eigenen Herleitungen des Programmordners neben ordnerVon
+  add_test(NAME programmordner COMMAND programmordnertest ${CMAKE_CURRENT_SOURCE_DIR})
   # MR4 Punkt 7: Texturkompression wie das Spiel (DXT5, bhed/dxt.h) - Grau 32 des Standardbilds wie im Spielfoto 33 32 33.
   add_executable(dxttest tests/dxttest.cpp)
   target_link_libraries(dxttest PRIVATE bhed_core)

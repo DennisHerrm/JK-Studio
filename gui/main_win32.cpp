@@ -177,11 +177,9 @@ std::wstring einzelName() {
     }
     wchar_t pfad[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, pfad, MAX_PATH);
-    std::wstring ordner = pfad;
-    const auto strich = ordner.find_last_of(L"\\/");
-    if (strich != std::wstring::npos) {
-        ordner.resize(strich);
-    }
+    // ZUSTAND Teil 2 (K1): der Ordner ueber die eine Herleitung (bhed/programmordner.h) statt eines eigenen Schnitts am letzten
+    // Trenner. Fuer jeden Ordner derselbe Text wie bisher; nur in der Wurzel eines Laufwerks "x:\" statt "x:".
+    std::wstring ordner = bhed::ordnerVon(pfad);
     for (wchar_t& c : ordner) {
         c = static_cast<wchar_t>(towlower(c));
     }
@@ -409,13 +407,11 @@ std::string toUtf8(const std::wstring& text) {
     return out;
 }
 
-std::string exeDirectory() {
-    wchar_t buffer[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    std::wstring path(buffer, n);
-    const std::size_t cut = path.find_last_of(L"\\/");
-    return toUtf8(cut == std::wstring::npos ? std::wstring{} : path.substr(0, cut));
-}
+// ZUSTAND Teil 2 (K1): die eine Herleitung des Programmordners (platform::executableDirectory -> bhed::ordnerVon). Hier stand eine
+// zweite, am letzten Trenner abgeschnitten: fuer X:\jkstudio.exe kam "X:" heraus, der Datenordner wurde "X:data\base" - relativ
+// zum Arbeitsordner auf X:. Mit einem anderen Arbeitsordner auf demselben Laufwerk (Verknuepfung, Doppelklick auf eine zugeordnete
+// Datei) fand das Programm data\base neben der .exe nicht und nahm die eingebauten Daten aus dem Einstellungsordner.
+std::string exeDirectory() { return bhed::platform::executableDirectory(); }
 
 // --- rc601 release: die .exe allein ---------------------------------------
 //
