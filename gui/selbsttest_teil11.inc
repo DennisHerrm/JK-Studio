@@ -144,6 +144,9 @@ inline std::vector<Schritt> messung() {
             }));
             add(pause(0.5));
             add(stufe9c::langeWarten("Teil 11: gebacken (noch) " + p->name, [] { return ke::editor().echtLicht.gebackenZeigen; }, 400000));
+            // K7: der Zeichner des Editors laedt seine Texturen erst jetzt (siehe pruefungen) - auf das Lager warten, nicht auf die Uhr
+            add(warteBis("Teil 11: Texturen des Editor-Zeichners (gebaut) " + p->name, [] { return ke::kameraBilderFertig(); }, 20000));
+            add(pause(0.5));
             add(tu("Teil 11: gebaut, eigener Zeichner " + p->name, [p] {
                 bildSichern(p->name + "_gebaut");
                 ke::editor().echtLicht.spielbild = true;
@@ -201,6 +204,8 @@ inline std::vector<Schritt> messung() {
             bildSichern(p->name + "_vorlagespiel");
             ke::editor().echtLicht.spielbild = false;
         }));
+        add(pause(0.5));
+        add(warteBis("Teil 11: Texturen des Editor-Zeichners (Vorlage) " + p->name, [] { return ke::kameraBilderFertig(); }, 20000));   // K7
         add(pause(0.5));
         add(tu("Teil 11: Vorlage, eigener Zeichner " + p->name, [p] {
             bildSichern(p->name + "_vorlage");
@@ -283,6 +288,22 @@ inline std::vector<Schritt> pruefungen() {
         ke::editor().echtLicht.spielbild = false;
     }));
     add(pause(1.0));
+    // ZUSTAND Teil 2 (K7): Der Zeichner des Editors nimmt die Bilder des Editors, nicht die des Spiels (eigene Eintraege im
+    // Bildlager seit MR7 P40/P57; seit REST2 P3 laedt das Spielbild die Fassung des Editors nicht mehr mit). Er fordert sie erst
+    // an, wenn er zeichnet - also erst jetzt; "Texturen duel_jeditemple" oben gilt einem Lager, das noch nichts zu laden hat.
+    // Geladen wird nebenher; bis ein Bild da ist, zeichnet er die Flaeche in der Ersatzfarbe. Der Schritt las das Bild 1 s nach
+    // dem Umschalten: unter Last (Leerlauf-Prioritaet, andere Laeufe) war das Lager dann noch nicht fertig, das Bild grau (Boden
+    // 52,1 52,1 52,1). Jetzt wartet er auf das Lager statt auf die Uhr; der Stand nach 1 s wird nur noch gemeldet.
+    add(tu("Teil 11: Editor-Zeichner 1 s nach dem Umschalten (nur gemessen)", [] {
+        const bool fertig = ke::kameraBilderFertig();
+        stufe9c::Bild b;
+        if (ke::kameraBild(b.rgba, b.breite, b.hoehe) && b.breite == 1920 && b.hoehe == 1440) {
+            diag::detail("Knopftest: Teil 11 Editor-Zeichner 1 s nach dem Umschalten: Boden rechts " + text3(mittel(b, 1250, 1000, 1920, 1440)) +
+                         ", Texturen " + (fertig ? "fertig" : "laden noch"));
+        }
+    }));
+    add(warteBis("Teil 11: Texturen des Editor-Zeichners", [] { return ke::kameraBilderFertig(); }, 20000));
+    add(pause(0.5));
     add(tu("Teil 11: Bild des Editor-Zeichners lesen", [eigen] {
         if (!ke::kameraBild(eigen->rgba, eigen->breite, eigen->hoehe)) { meldeFehler("Teil 11: Kamerabild nicht lesbar"); }
         ke::editor().echtLicht.spielbild = true;
