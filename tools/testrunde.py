@@ -330,6 +330,9 @@ lauf("mb_e2sprache", "modellblock", 1200, MB + ["BHED_MODELL_NUR=e2sprache", "BH
 for sp_ in ("de", "ja", "es"):
     lauf("mb_e2sprache_" + sp_, "modellblock", 1200, MB + ["BHED_MODELL_NUR=e2sprache", "BHED_FOTOS=<FOTOS>"], sprache=sp_, bereich="modell",
          sprachlauf=True)
+# MODELLTAB (18.11.): Zeitleiste des Model-Tabs wie 3ds Max - aktives Zeitsegment, Zeitschieber ohne gewaehlte Sequenz, gebackene
+# Bilder als Schluessel in der Spurleiste; Skin und LODs getrennt (selbsttest_modelltab.inc)
+lauf("mb_modelltab", "modellblock", 1800, MB + ["BHED_MODELL_NUR=modelltab", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 # FIX612 R3: Bauen fortsetzen startet nichts aus dem Zwischenstand, Verwerfen/Fortsetzen nach dem Verschieben des Kartenordners
 lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="karteneditor")
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11

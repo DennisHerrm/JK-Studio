@@ -676,6 +676,32 @@ int main() {
         expect("Reduzieren nur ein Knochen: die anderen ohne Schluessel (bleiben die GLA), gebacken innerhalb der Grenze", andere == 0 && b1.gewaehlt == 1 &&
                                                                                                                          !r1.knochen[static_cast<std::size_t>(nur.knochen[0])].empty() &&
                                                                                                                          b1.ueberGrenze == 0);
+        // MODELLTAB (18.11.): die Bilder eines Knochens als Schluessel, einer je Bild - der erste Eingriff an gebackenen Bildern in der
+        // Spurleiste (wie 3ds Max eine eingelesene, gebackene Animation fuehrt)
+        {
+            const int kn = nur.knochen[0];
+            RigSchicht d;
+            std::string fehler;
+            expect("Bilder zu Schluesseln: rhumerus", rigBilderZuSchluesseln(g, leer, 0, 60, {kn}, d, &fehler));
+            std::size_t sonst = 0;
+            for (std::size_t k = 0; k < d.knochen.size(); ++k) {
+                if (static_cast<int>(k) != kn) { sonst += d.knochen[k].size(); }
+            }
+            ReduzierBericht pr;
+            const bool geprueft = reduziertPruefen(g, leer, d, 0, 60, pr);
+            const std::size_t am = static_cast<std::size_t>(kn) < d.knochen.size() ? d.knochen[static_cast<std::size_t>(kn)].size() : 0U;
+            std::printf("    Bilder zu Schluesseln: %zu Schluessel an rhumerus, %zu an anderen, Bindebasis %d, Anteil %.4f, ueber %d\n", am, sonst, d.bindeBasis ? 1 : 0,
+                        pr.maxAnteil, pr.ueberGrenze);
+            expect("Bilder zu Schluesseln: ein Schluessel je Bild am Knochen, die anderen ohne (bleiben die GLA), gebacken innerhalb der Grenze",
+                   d.bindeBasis && am == 60U && sonst == 0 && geprueft && pr.ueberGrenze == 0);
+            // ein zweiter Knochen dazu: der erste behaelt seine Schluessel
+            const int k2 = knochen(g, "rradius");
+            RigSchicht d2;
+            expect("Bilder zu Schluesseln: rradius dazu", rigBilderZuSchluesseln(g, d, 0, 60, {k2}, d2, &fehler));
+            expect("Bilder zu Schluesseln: der zweite Knochen bekommt je Bild einen, der erste behaelt seine",
+                   static_cast<std::size_t>(k2) < d2.knochen.size() && d2.knochen[static_cast<std::size_t>(k2)].size() == 60U &&
+                       d2.knochen[static_cast<std::size_t>(kn)].size() == 60U);
+        }
         // Spanne auf einer reduzierten Schicht: Schluessel ausserhalb bleiben Bit fuer Bit
         RigSchicht voll;
         ReduzierBericht bv;
