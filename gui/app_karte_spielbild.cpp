@@ -431,6 +431,8 @@ struct Marke {
     Marke& operator=(const Marke&) = delete;
 };
 
+bool g_ohneTabelle = false;   // NEBEL3 Punkt 1: dieses Spielbild ohne r_gammaShaders (spielbildZeichnen, ohneTabelle)
+
 int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit, Sicht art, std::string& f, const App::NebenSicht* ns = nullptr) {
     const bool portal = art != Sicht::Haupt;
     const bool messen = !portal && abschnitteMessen();
@@ -652,8 +654,9 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
         if (art == Sicht::Spiegel) { g_stand.spiegelGlueh = gl; }
     }
     if (!portal) {
-        // r_gammaShaders (nur Movie Duels, die Quelle von OpenJK hat es nicht) - wie die Vorschau.
-        if (regelwerkMovieDuels()) {
+        // r_gammaShaders (nur Movie Duels, die Quelle von OpenJK hat es nicht) - wie die Vorschau. NEBEL3 Punkt 1: nicht, wenn das
+        // Echtzeit-Licht der Kamera noch darueber zeichnet (g_ohneTabelle) - die Tabelle kommt dann am Ende des Kamerabilds.
+        if (regelwerkMovieDuels() && !g_ohneTabelle) {
             const Marke mk(gpu::Abschnitt::Gamma, messen);
             gpu::spielGammaAnwenden();
         }
@@ -665,8 +668,9 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
 }  // namespace
 
 void* spielbildZeichnen(const std::shared_ptr<const std::string>& daten, std::uint64_t nummer, const std::string& kartenName, const karte::Kamera& k,
-                        int breite, int hoehe) {
+                        int breite, int hoehe, bool ohneTabelle) {
     if (!daten || breite <= 0 || hoehe <= 0 || !gpu::verfuegbar()) { return nullptr; }
+    g_ohneTabelle = ohneTabelle;
     const auto t0 = std::chrono::steady_clock::now();
     if (g_szene.nummer != nummer && !aufbauen(*daten, nummer)) { return nullptr; }
     Szene& s = g_szene;

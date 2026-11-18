@@ -147,6 +147,11 @@ inline constexpr float kSpielLightmapFaktor = 1.0F;
 // herunter: 3 -> 1, 5 -> 3, 13 -> 11.
 [[nodiscard]] float spielGammaWert(float wert);
 [[nodiscard]] std::string spielGammaPixelShaderHlsl();
+// NEBEL3 Punkt 1: dieselbe Rechnung fuer das Echtzeit-Licht des Karten-Editors (kartegpu::spielGammaAnwenden) - das Bild je
+// Bildpunkt geladen (Load, wie GL_TEXTURE_RECTANGLE im Spiel) statt ueber einen Abtaster, zu einem Vollbild-Vertexshader ohne uv.
+// Quelle seit Movie Duels 9 (code/rd-vanilla): r_gammaShaders "1" tr_init.cpp:1720, RB_GammaCorrectRender tr_backend.cpp:1650-1727
+// (am Ende des Bilds, RB_SwapBuffers :1749-1753), die Tabelle R_SetGammaCorrectionLUT tr_image.cpp:1534-1578.
+[[nodiscard]] std::string spielGammaLadenPixelShaderHlsl();
 // rc608 Teil 9b: Mit r_ext_multisample hat der Tiefenpuffer Proben, und Direct3D kopiert ihn nicht in einen
 // Lesepuffer. Dieser Durchgang schreibt die Tiefe der Probe 0 je Bildpunkt in ein R32_FLOAT-Ziel (fuer die Gizmos).
 [[nodiscard]] std::string tiefeProbePixelShaderHlsl();

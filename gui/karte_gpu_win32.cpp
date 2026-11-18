@@ -245,6 +245,15 @@ struct Zustand {
     ID3D11PixelShader* psA = nullptr;
     ID3D11BlendState* blendAuflegen[2] = {nullptr, nullptr};   // r_DynamicGlowSoft 1: GL_ONE GL_ONE_MINUS_SRC_COLOR; 0: GL_ONE GL_ONE
     ID3D11SamplerState* klemmAbtaster = nullptr;               // GL_LINEAR, am Rand geklemmt (GL_TEXTURE_RECTANGLE_ARB)
+    // NEBEL3 Punkt 1: r_gammaShaders von Movie Duels im Echtzeit-Licht (RB_GammaCorrectRender, md9 tr_backend.cpp:1650-1727)
+    bool gescheitertGamma = false;
+    ID3D11PixelShader* psGamma = nullptr;
+    ID3D11BlendState* blendGamma = nullptr;        // ohne Mischen, nur die Farbe (qglColorMask ohne Alpha)
+    ID3D11Texture2D* gammaTex = nullptr;           // das Bild vor der Tabelle, aufgeloest (tr.sceneImage)
+    ID3D11ShaderResourceView* gammaSrv = nullptr;
+    int gammaBreite = 0;
+    int gammaHoehe = 0;
+    int gammaZiel = -1;                            // das Ziel, dessen letztes Bild durch die Tabelle ging (Selbsttest)
     // waehrend beginnen/beenden
     int aktiv = -1;
     ID3D11RenderTargetView* altRtv = nullptr;
@@ -292,6 +301,14 @@ void gluehLoesen() {
     g.gluehBreite = 0;
     g.gluehHoehe = 0;
     g.gluehProben = 0;
+}
+
+void gammaLoesen() {
+    los(g.gammaSrv);
+    los(g.gammaTex);
+    g.gammaBreite = 0;
+    g.gammaHoehe = 0;
+    g.gammaZiel = -1;
 }
 
 void echtLichtLoesen() {
@@ -343,6 +360,10 @@ void echtLichtLoesen() {
     los(g.blendAuflegen[1]);
     los(g.klemmAbtaster);
     g.gescheitertA = false;
+    gammaLoesen();
+    los(g.psGamma);
+    los(g.blendGamma);
+    g.gescheitertGamma = false;
     g.gescheitert4 = false;
     g.kaskadeAn[0] = g.kaskadeAn[1] = false;
 }
@@ -644,6 +665,7 @@ bool beginnen(int kennung, int breite, int hoehe, int msaa, const float* hinten,
     c->OMSetDepthStencilState(g.dsAus, 0);
     c->RSSetState(stufe > 1 ? g.rsMsaa : g.rsEinfach);
     g.aktiv = kennung;
+    if (g.gammaZiel == kennung) { g.gammaZiel = -1; }   // NEBEL3: ein neues Bild dieses Ziels - noch ohne die Tabelle
     return true;
 }
 
@@ -2882,6 +2904,99 @@ void bildUnterlegen(void* srv) {
     c->Draw(3, 0);
     ID3D11ShaderResourceView* nichts = nullptr;
     c->PSSetShaderResources(0, 1, &nichts);
+}
+
+namespace {
+// NEBEL3 Punkt 1: gammaCorrectPxShader (md9 tr_arb.cpp:118-123) - der Text aus gpu:: (eine Rechnung fuer alle Ansichten), der
+// Vertexshader ist das Vollbild-Dreieck von bildUnterlegen (vsu)
+bool bereitGamma() {
+    if (g.psGamma != nullptr) { return true; }
+    if (g.gescheitertGamma || !bereitU()) { return false; }
+    g.gescheitertGamma = true;
+    const std::string text = gpu::spielGammaLadenPixelShaderHlsl();
+    ID3DBlob* b = nullptr;
+    ID3DBlob* fehler = nullptr;
+    if (FAILED(D3DCompile(text.data(), text.size(), "karteGamma", nullptr, nullptr, "main", "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &fehler))) {
+        los(fehler);
+        los(b);
+        return false;
+    }
+    los(fehler);
+    ID3D11Device* d = geraet();
+    d->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g.psGamma);
+    los(b);
+    // "write colour only" (qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE ), tr_backend.cpp:1691): das Alpha des Ziels bleibt
+    D3D11_BLEND_DESC bd{};
+    bd.RenderTarget[0].BlendEnable = FALSE;
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    bd.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
+    bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+    bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+    d->CreateBlendState(&bd, &g.blendGamma);
+    g.gescheitertGamma = g.psGamma == nullptr || g.blendGamma == nullptr;
+    return !g.gescheitertGamma;
+}
+}  // namespace
+
+void spielGammaAnwenden() {
+    if (g.aktiv < 0 || !bereitGamma()) { return; }
+    const Ziel& z = g.ziele[g.aktiv];
+    if (z.tex == nullptr || z.rtv == nullptr) { return; }
+    ID3D11Device* d = geraet();
+    ID3D11DeviceContext* c = kontext();
+    if (g.gammaTex == nullptr || g.gammaBreite != z.breite || g.gammaHoehe != z.hoehe) {
+        gammaLoesen();
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = static_cast<UINT>(z.breite);
+        td.Height = static_cast<UINT>(z.hoehe);
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(d->CreateTexture2D(&td, nullptr, &g.gammaTex)) || FAILED(::bhed::render::sichtAnlegen(d, g.gammaTex, nullptr, &g.gammaSrv))) {
+            gammaLoesen();
+            return;
+        }
+        g.gammaBreite = z.breite;
+        g.gammaHoehe = z.hoehe;
+    }
+    // qglCopyTexImage2D( GL_TEXTURE_RECTANGLE_ARB, ... ) aus dem Bildpuffer (tr.sceneImage): mit Mehrfachabtastung das aufgeloeste
+    // Bild - danach hat jede Probe eines Bildpunkts denselben Wert, wie im Spiel nach dem Vollbild-Viereck
+    ::bhed::render::zielSetzen(c, 0, nullptr, nullptr);
+    if (z.msaa > 1) {
+        ::bhed::render::aufloesen(c, g.gammaTex, 0, z.tex, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    } else {
+        ::bhed::render::kopieren(c, g.gammaTex, z.tex);
+    }
+    ::bhed::render::zielSetzen(c, 1, &z.rtv, z.dsv);
+    D3D11_VIEWPORT vp{};
+    vp.Width = static_cast<float>(z.breite);
+    vp.Height = static_cast<float>(z.hoehe);
+    vp.MaxDepth = 1.0F;
+    c->RSSetViewports(1, &vp);
+    const float faktor[4] = {0, 0, 0, 0};
+    c->OMSetBlendState(g.blendGamma, faktor, 0xFFFFFFFFU);
+    c->OMSetDepthStencilState(tiefenZustand(TiefenTest::Aus, false), 0);
+    c->RSSetState(g.rs3[z.msaa > 1 ? 2 : 0]);
+    c->IASetInputLayout(nullptr);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(g.vsU, nullptr, 0);
+    c->GSSetShader(nullptr, nullptr, 0);
+    c->PSSetShader(g.psGamma, nullptr, 0);
+    c->PSSetShaderResources(0, 1, &g.gammaSrv);
+    c->Draw(3, 0);
+    ID3D11ShaderResourceView* nichts = nullptr;
+    c->PSSetShaderResources(0, 1, &nichts);
+    g.gammaZiel = g.aktiv;
+}
+
+void* spielGammaVorher(int kennung) {
+    return (kennung >= 0 && g.gammaZiel == kennung && g.stand == render::texturStand()) ? g.gammaSrv : nullptr;
 }
 
 void ohneMischen(void* dl) {

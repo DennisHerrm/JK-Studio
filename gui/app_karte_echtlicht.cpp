@@ -2293,7 +2293,7 @@ void lumpSpielbildSetzen(bool an) {
 }
 bool lumpSpielbildGezeigt() { return g_lumpSpielbildGezeigt; }
 
-void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe) {
+void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe, bool echtFolgt) {
     g_lumpSpielbildGezeigt = false;
     if (!ed().echtLicht.spielbild) { return nullptr; }
     // rc609 J: die geoeffnete .bsp mit den bearbeiteten Shadern, Nebeln und Flaechen - durch denselben
@@ -2309,7 +2309,11 @@ void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe) {
     }
     const Gebacken* q = spielQuelle();
     if (q == nullptr) { return nullptr; }
-    return spielbildZeichnen(q->daten, q->nummer, q == &g_vorlage ? g_vorlagePfad : ed().letzteKarte, k, breite, hoehe);
+    // NEBEL3 Punkt 1: ersetzt das Spielbild die Pinsel nicht (die Vorlage ohne Schnell-Backen) und zeichnet das Echtzeit-Licht
+    // danach darueber, legt die Kamera die Tabelle von r_gammaShaders am Ende ueber das ganze Bild (RB_GammaCorrectRender laeuft
+    // im Spiel einmal je Bild) - hier dann nicht
+    const bool tabelleSpaeter = echtFolgt && !ed().echtLicht.gebackenZeigen;
+    return spielbildZeichnen(q->daten, q->nummer, q == &g_vorlage ? g_vorlagePfad : ed().letzteKarte, k, breite, hoehe, tabelleSpaeter);
 }
 
 void spielbildTiefe(const float* matrix) {

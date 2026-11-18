@@ -347,6 +347,15 @@ void bildUnterlegen(void* srv);
 [[nodiscard]] bool gluehenBeginnen();
 [[nodiscard]] void* gluehenVoll(int& breite, int& hoehe);
 void gluehenAuflegen(void* weich, bool soft);
+// NEBEL3 Punkt 1: r_gammaShaders von Movie Duels im Echtzeit-Licht (md9 code/rd-vanilla: Vorgabe "1" tr_init.cpp:1720;
+// RB_GammaCorrectRender tr_backend.cpp:1650-1727, am Ende des Bilds in RB_SwapBuffers :1749-1753). Das laufende Ziel wird in eine
+// Kopie aufgeloest (glCopyTexImage2D aus dem Bildpuffer) und ueber das ganze Ziel durch die Tabelle gezeichnet
+// (gpu::spielGammaLadenPixelShaderHlsl - dieselbe Rechnung wie gpu::spielGammaAnwenden von Vorschau und Spielbild), nur die Farbe
+// (glColorMask ohne Alpha), ohne Tiefe. Nach der Szene und dem Gluehen, vor Auswahl, Griffen und Linien des Editors.
+void spielGammaAnwenden();
+// Fuer den Selbsttest: die Kopie des Bilds VOR der Tabelle (ID3D11ShaderResourceView* fuer texturLesen), wenn der Durchgang im
+// letzten Bild dieses Ziels lief; sonst nullptr.
+[[nodiscard]] void* spielGammaVorher(int kennung);
 // Fuer den Selbsttest: ein Bildpunkt des aufgeloesten Renderziels.
 bool pixel(int kennung, int x, int y, unsigned char rgba[4]);
 // Stufe 9c: das ganze Bild (RGBA, Zeilen von oben) fuer die Lichtmessung.

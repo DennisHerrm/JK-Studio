@@ -20,6 +20,7 @@
 #include "bhed/gpustate.h"
 #include "bhed/shaderscript.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cmath>
 #include <cstdio>
@@ -515,6 +516,35 @@ int main() {
     erwarte("spielGammaWert 5 wird 3", std::fabs(bytes(5.0F) - 3.0F) < 0.5F);
     erwarte("spielGammaWert 13 wird 11", std::fabs(bytes(13.0F) - 11.0F) < 0.5F);
     erwarte("spielGammaWert 128 bleibt", std::fabs(bytes(128.0F) - 128.0F) < 1.0F);
+    // NEBEL3 Punkt 1: die Tabelle gegen die Quelle von Movie Duels 9 - R_SetGammaCorrectionLUT (tr_image.cpp:1534-1578, r_gamma 1,
+    // tr.overbright 0): gamma_corrected[i] = (int)(i / 63 * 255 + 0.5); gelesen mit GL_LINEAR, GL_CLAMP_TO_EDGE aus 64 Texeln
+    // (Texel i bei (i + 0,5) / 64). Jedes Byte des Bildpuffers.
+    {
+        float groesste = 0.0F;
+        for (int v = 0; v < 256; ++v) {
+            const double u = std::min(63.0, std::max(0.0, static_cast<double>(v) / 255.0 * 64.0 - 0.5));
+            const int i = static_cast<int>(std::floor(u));
+            const int j = std::min(i + 1, 63);
+            const int ti = static_cast<int>(static_cast<float>(i) / 63.0F * 255.0F + 0.5F);
+            const int tj = static_cast<int>(static_cast<float>(j) / 63.0F * 255.0F + 0.5F);
+            const double soll = ti + (tj - ti) * (u - i);
+            groesste = std::max(groesste, std::fabs(bytes(static_cast<float>(v)) - static_cast<float>(soll)));
+        }
+        erwarte("spielGammaWert: alle 256 Bytes wie R_SetGammaCorrectionLUT mit GL_LINEAR", groesste < 0.01F);
+    }
+    // ... und EINE Rechnung in beiden Durchgaengen: Vorschau/Spielbild (Abtaster) und Echtzeit-Licht (Load)
+    {
+        const std::string a = bhed::gpu::spielGammaPixelShaderHlsl();
+        const std::string b = bhed::gpu::spielGammaLadenPixelShaderHlsl();
+        const std::string rechnung = "float3 u = clamp(c.rgb * 64.0 - 0.5, 0.0, 63.0);";
+        const std::size_t pa = a.find(rechnung);
+        const std::size_t pb = b.find(rechnung);
+        erwarte("Spielgamma: beide Shader enthalten die Tabelle", pa != std::string::npos && pb != std::string::npos);
+        erwarte("Spielgamma: dieselbe Rechnung in beiden Shadern", pa != std::string::npos && pb != std::string::npos && a.substr(pa) == b.substr(pb));
+        erwarte("Spielgamma Echtzeit-Licht: laedt je Bildpunkt, ohne Abtaster",
+                b.find("gBild.Load(int3(pos.xy, 0))") != std::string::npos && b.find("SamplerState") == std::string::npos);
+        erwarte("Spielgamma Vorschau: tastet ab wie bisher", a.find("gBild.Sample(gAbtaster, ein.uv)") != std::string::npos);
+    }
 
     // REST8: rgbGen const / alphaGen const als byte wie ParseStage (stage->constantColor, tr_local.h:388 OpenJK, :376 MD9, JK2 :367):
     // 255 * Wert, zur Null hin abgeschnitten, das untere Byte der Ganzzahl; rgbGen const nur mit "(" (ParseVector, sonst schwarz),

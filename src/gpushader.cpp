@@ -1216,20 +1216,34 @@ float spielGammaWert(float wert) {
     return tief + (hoch - tief) * (u - i);
 }
 
-std::string spielGammaPixelShaderHlsl() {
-    return R"(
-Texture2D gBild : register(t0);
-SamplerState gAbtaster : register(s0);
-struct Ein { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
-float4 main(Ein ein) : SV_TARGET {
-    float4 c = gBild.Sample(gAbtaster, ein.uv);
-    float3 u = clamp(c.rgb * 64.0 - 0.5, 0.0, 63.0);
+namespace {
+// Die Tabelle von r_gammaShaders fuer die Farbe c (wie spielGammaWert) - EIN Text fuer den Durchgang von Vorschau und Spielbild
+// (spielGammaPixelShaderHlsl) und den des Echtzeit-Lichts (spielGammaLadenPixelShaderHlsl, NEBEL3 Punkt 1)
+const char* const kSpielGammaRechnung = R"(    float3 u = clamp(c.rgb * 64.0 - 0.5, 0.0, 63.0);
     float3 i = floor(u);
     float3 tief = floor(i * 255.0 / 63.0 + 0.5) / 255.0;
     float3 hoch = floor(min(i + 1.0, 63.0) * 255.0 / 63.0 + 0.5) / 255.0;
     return float4(lerp(tief, hoch, u - i), c.a);
 }
 )";
+}  // namespace
+
+std::string spielGammaPixelShaderHlsl() {
+    return std::string(R"(
+Texture2D gBild : register(t0);
+SamplerState gAbtaster : register(s0);
+struct Ein { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+float4 main(Ein ein) : SV_TARGET {
+    float4 c = gBild.Sample(gAbtaster, ein.uv);
+)") + kSpielGammaRechnung;
+}
+
+std::string spielGammaLadenPixelShaderHlsl() {
+    return std::string(R"(
+Texture2D gBild : register(t0);
+float4 main(float4 pos : SV_Position) : SV_TARGET {
+    float4 c = gBild.Load(int3(pos.xy, 0));
+)") + kSpielGammaRechnung;
 }
 
 std::string tiefeProbePixelShaderHlsl() {

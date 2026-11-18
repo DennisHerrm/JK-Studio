@@ -141,14 +141,17 @@ bool gebackenZeichnen(const float* matrix);
 // Mission-Tab (gpumap: alle Shader-Stufen, tcGen, rgbGen, Blend, Himmelsbox, Gluehen, Nebel, PVS, Spielgamma, die
 // Lightmap mal gpu::kSpielLightmapFaktor). Vor beginnen() der Kamera: das fertige Bild in Kameragroesse
 // (ID3D11ShaderResourceView*) oder nullptr (Schalter aus, nichts gebaut, kein Direct3D).
-[[nodiscard]] void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe);
+// NEBEL3 Punkt 1: echtFolgt - in diesem Bild zeichnet danach das Echtzeit-Licht; liegt das Spielbild dann nur darunter (Vorlage
+// ohne Schnell-Backen), kommt die Tabelle von r_gammaShaders (Movie Duels) erst am Ende des Kamerabilds (kartegpu::spielGammaAnwenden).
+[[nodiscard]] void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe, bool echtFolgt = false);
 // Nach kartegpu::bildUnterlegen: die Tiefe der gebauten Flaechen, damit Auswahl, Griffe und Linien davor und
 // dahinter liegen wie bisher.
 void spielbildTiefe(const float* matrix);
 // app_karte_spielbild.cpp: die Szene aus der .bsp (bei neuer Nummer neu) und ihr Bild.
-// `kartenName`: die Datei der Karte (Movie Duels liest Weather/<name>.cfg).
+// `kartenName`: die Datei der Karte (Movie Duels liest Weather/<name>.cfg). ohneTabelle (NEBEL3 Punkt 1): ohne den Durchgang von
+// r_gammaShaders - der Aufrufer legt die Tabelle spaeter ueber das ganze Bild.
 [[nodiscard]] void* spielbildZeichnen(const std::shared_ptr<const std::string>& daten, std::uint64_t nummer, const std::string& kartenName,
-                                      const karte::Kamera& k, int breite, int hoehe);
+                                      const karte::Kamera& k, int breite, int hoehe, bool ohneTabelle = false);
 // Fuer den Selbsttest: Kennzahlen des letzten Spielbilds (Zeichenaufrufe, ms auf dem Prozessor).
 struct SpielbildStand {
     int aufrufe = 0;

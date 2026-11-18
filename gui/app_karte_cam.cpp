@@ -1535,7 +1535,10 @@ void kameraZeichnen() {
     const bool zeichnen = !kartegpu::verfuegbar() || ansichtZeichnen(f.anlass, std::move(lage), laeuft, kartegpu::textur(200));
     void* spielbildSrv = nullptr;
     if (zeichnen && kartegpu::verfuegbar() && texturModus) {
-        spielbildSrv = spielbildFuerKamera(k, f.breite, f.hoehe);
+        // NEBEL3 Punkt 1: folgt in diesem Bild das Echtzeit-Licht (dieselbe Bedingung wie echtJetzt unten, ohne das Schnell-Backen),
+        // kommt die Tabelle von r_gammaShaders einmal am Ende ueber alles - das Spielbild darunter laesst seine dann aus
+        const bool echtFolgt = echtLichtAktiv() && g_geo.gpuAktuell && g_geo.dreiecke.gueltig();
+        spielbildSrv = spielbildFuerKamera(k, f.breite, f.hoehe, echtFolgt);
     }
     // rc609 J: die bearbeitete fertige Karte im Spielbild ersetzt die Pinsel wie das Schnell-Backen
     const bool lumpBild = lumpSpielbildGezeigt();
@@ -1994,6 +1997,12 @@ void kameraZeichnen() {
         // ihrem blendFunc, ohne Tiefe zu schreiben), weichzeichnen mit demselben Code wie das Spielbild (RB_BlurGlowTexture) und
         // mit r_DynamicGlowSoft 1 auflegen (RB_DrawGlowOverlay: GL_ONE GL_ONE_MINUS_SRC_COLOR). Vor Auswahl und Griffen (2D).
         gluehenZeichnen();
+        // NEBEL3 Punkt 1: unter Movie Duels geht das fertige Bild durch die Tabelle von r_gammaShaders (Vorgabe "1", md9
+        // tr_init.cpp:1720; RB_GammaCorrectRender am Ende des Bilds, tr_backend.cpp:1650-1727 und :1749-1753) - wie Spielbild und
+        // Mission-Vorschau (gpu::spielGammaAnwenden). Nach dem Gluehen (RB_DrawSurfs), vor Auswahl, Griffen und Linien des Editors;
+        // nur das Hauptbild (Spiegel-, Portalsicht und Himmelsportal stehen schon darin). Eine Vorlage, die als Spielbild unter den
+        // Pinseln liegt, hat ihre Tabelle fuer dieses Bild ausgelassen (spielbildFuerKamera) - so gilt sie genau einmal.
+        if (echtJetzt && texturen && fuellen && regelwerkMovieDuels()) { kartegpu::spielGammaAnwenden(); }
         const auto& sel = ed.farben.auswahl3d;
         // gewaehlte Flaechen (Komponenten): Polygone, Kanten, Schwerpunkte
         std::vector<kartegpu::Punkt3> flaechenTint;
