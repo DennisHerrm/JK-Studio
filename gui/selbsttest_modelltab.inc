@@ -831,7 +831,7 @@ void menueSchritte(std::vector<Schritt>& s) {
     add(foto("mt_create_key"));
     add(pruefe("MT1811 menue: Rechtsziehen am Zeitschieber oeffnet Create Key mit Quellzeit (2) und Zielzeit (10)", [st] { return st->dialog && st->quelle == 2 && st->ziel == 10; }));
     add(klickAn("MT1811 menue: OK", [] {
-        const Element* e = finde("OK##mtkey", "", 0, false);
+        const Element* e = finde(std::string(tr(Str::EditorOk)) + "##mtkey", "", 0, false);
         return e != nullptr ? e->rect.GetCenter() : ansichtMitte();
     }));
     add(pause(0.4));

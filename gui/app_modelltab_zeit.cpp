@@ -1763,7 +1763,7 @@ void createKeyFenster() {
     cjkTextDisabled("%s", tr(Str::MtCreateKeyHint));
     ImGui::PopTextWrapPos();
     ImGui::BeginDisabled(!z.keyOrt && !z.keyDrehung);
-    if (ImGui::Button("OK##mtkey", ImVec2{fs * 6.0F, 0.0F})) {
+    if (ImGui::Button((std::string(tr(Str::EditorOk)) + "##mtkey").c_str(), ImVec2{fs * 6.0F, 0.0F})) {
         const int n = modellKvCreateKey(z.keyQuelle, z.keyZiel, z.keyOrt, z.keyDrehung);
         if (n > 0) {
             z.keysErzeugt += n;
