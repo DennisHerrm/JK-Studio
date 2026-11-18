@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <iterator>
 #include <cctype>
 #include <chrono>
@@ -56,7 +57,13 @@ struct MdGriff {
     const char* name;
     const char* griff;
 };
+struct MdMpKlasse {   // classModel_t (codemp/game/g_classmodels.h): pattern, botclass, exactOnly
+    const char* muster;
+    const char* klasse;
+    bool nurGenau;
+};
 #include "md_tabellen.inc"
+#include "md_mp_tabellen.inc"   // MD9OD: Movie Duels MP (mdSingleSaberHilts, mdStaffSaberHilts, charMDAll, classModels)
 
 constexpr int kMdEpochenZahl = static_cast<int>(std::size(kMdEpochen));   // TOTAL_ERAS
 constexpr int kMdFigurenZahl = static_cast<int>(std::size(kMdFiguren));   // NO_OF_MD_MODELS
@@ -292,6 +299,12 @@ void FeederDaten::baue() {
     kartenDatei.clear();
     mdShop.clear();
     mdShopDa = false;
+    saberEinhand.clear();
+    saberStab.clear();
+    saberEinhandNamen.clear();
+    saberStabNamen.clear();
+    mdMpFiguren.clear();   // MD9OD: die Figurenwahl des MP haengt an den Spieldaten - beim naechsten Gebrauch neu bestimmen
+    mdMpFigurenDa = false;
     if (daten == nullptr) { return; }
     const Spieldaten& d = *daten;
     if (spiel == Spiel::MD) { mdShopDa = d.lies("ext_data/md_shop.dat", mdShop); }   // Shop_LoadItems (MD 9)
@@ -485,11 +498,21 @@ void FeederDaten::baue() {
         // M7: WP_SaberLoadParms (alle ext_data/sabers/*.sab hintereinander) und WP_SaberGetHiltInfo: jeder
         // Name mit "{" in einer folgenden Zeile, ohne notInMP; twoHanded -> Stab-Liste (je MAX_SABER_HILTS - 1)
         std::string parms;
-        for (const std::string& f : dateiListe(d, "ext_data/sabers", ".sab")) {
-            std::string t;
-            if (d.lies("ext_data/sabers/" + f, t)) { parms += t; }
+        if (spiel == Spiel::MD) {
+            // MD9OD: Movie Duels MP laedt seine Saebel aus ext_data/MD_MP_SABERS (md9 codemp/game/bg_saberLoad.c:3416-3450; je
+            // Datei ein Zeilenende dahinter) und sortiert sie nach eigenen Regeln (saberListenMdMp)
+            for (const std::string& f : dateiListe(d, "ext_data/MD_MP_SABERS", ".sab")) {
+                std::string t;
+                if (d.lies("ext_data/MD_MP_SABERS/" + f, t)) { parms += t + "\n"; }
+            }
+            saberListenMdMp(parms, saberEinhandNamen, saberEinhand, saberStabNamen, saberStab);
+        } else {
+            for (const std::string& f : dateiListe(d, "ext_data/sabers", ".sab")) {
+                std::string t;
+                if (d.lies("ext_data/sabers/" + f, t)) { parms += t; }
+            }
+            saberListen(parms, saberEinhand, saberStab);
         }
-        saberListen(parms, saberEinhand, saberStab);
         for (const std::string& f : dateiListe(d, "demos", ".dm_26")) { demos.push_back(ohneEndung(f)); }   // UI_LoadDemos
         for (const std::string& f : dateiListe(d, "video", ".roq")) { filme.push_back(ohneEndung(f)); }     // UI_LoadMovies
         kraefte.emplace_back("Custom");   // UI_LoadForceConfig_List: [0] immer "custom"
@@ -632,9 +655,137 @@ std::vector<FeederEintrag> FeederDaten::eintraege(float feeder, int sp, int tite
                 r.push_back(e);
             }
             break;
-        default: break;   // Server, Spieler, Siege ...: ohne laufendes Spiel leer
+        default:   // Server, Spieler, Siege ...: ohne laufendes Spiel leer
+            if (spiel == Spiel::MD) { mdMpEintraege(f, r); }
+            break;
     }
     return r;
+}
+
+// MD9OD: die Listen von Movie Duels MP (md9 codemp/ui/ui_main.c UI_FeederCount :10233-10250 und :10439, UI_FeederItemText
+// :10540-10560 und :10935-10942)
+void FeederDaten::mdMpEintraege(int f, std::vector<FeederEintrag>& r) const {
+    auto eintrag = [&](std::string text) {
+        FeederEintrag x;
+        x.spalten.push_back(std::move(text));
+        r.push_back(std::move(x));
+    };
+    auto eigenname = [&](const std::string& x) { return !x.empty() && x[0] == '@' && se ? se(x.substr(1)) : x; };
+    // MD_BuildSaberHiltList (:7108-7140): erst die Zeilen der Tabelle, deren Saebel geladen ist (MD_HiltLoaded, ohne
+    // Gross/Klein), mit dem Text der Tabelle; dann die geladenen Saebel, die in der Tabelle fehlen, mit ihrem eigenen Namen
+    // (UI_SaberProperNameForSaber, leer: der Saebelname). Hoechstens MAX_SABER_HILTS (512, codemp/ui/ui_local.h:42).
+    auto griffe = [&](const MdGriff* tab, std::size_t n, const std::vector<std::string>& namen, const std::vector<std::string>& eigen) {
+        constexpr std::size_t kMax = 512;
+        std::size_t anzahl = 0;
+        for (std::size_t i = 0; i < n && anzahl < kMax; ++i) {
+            const bool geladen = std::any_of(namen.begin(), namen.end(), [&](const std::string& x) { return klein(x) == klein(tab[i].griff); });
+            if (!geladen) { continue; }
+            const std::string name = tab[i].name;
+            std::string text;
+            if (!name.empty() && name[0] == '@') {
+                text = se ? se(name.substr(1)) : name;
+            } else {
+                for (std::size_t k = 0; k < namen.size() && k < eigen.size(); ++k) {
+                    if (klein(namen[k]) == klein(tab[i].griff)) {
+                        text = eigenname(eigen[k]);
+                        break;
+                    }
+                }
+                if (text.empty()) { text = tab[i].griff; }
+            }
+            eintrag(text);
+            ++anzahl;
+        }
+        for (std::size_t k = 0; k < namen.size() && anzahl < kMax; ++k) {
+            bool inTabelle = false;
+            for (std::size_t i = 0; i < n && !inTabelle; ++i) { inTabelle = klein(namen[k]) == klein(tab[i].griff); }
+            if (inTabelle) { continue; }
+            std::string text = k < eigen.size() ? eigenname(eigen[k]) : std::string();
+            if (text.empty()) { text = namen[k]; }
+            eintrag(text);
+            ++anzahl;
+        }
+    };
+    // die Figurenwahl: charMD (gefiltert), uiEra = 0, uiModelIndex = 0 wie nach dem Start
+    auto figurBild = [](int zeile) {   // MD_FeederItemImage: gfx/menus/charactermenuicons/<icon, sonst npc>
+        const MdFigur& m = kMdMpFiguren[zeile];
+        return std::string("gfx/menus/charactermenuicons/") + (m.icon[0] != 0 ? m.icon : m.npc);
+    };
+    auto bildEintrag = [&](std::string bild) {
+        FeederEintrag x;
+        x.spalten.emplace_back();
+        x.bild = std::move(bild);
+        r.push_back(std::move(x));
+    };
+    switch (f) {
+        case feeder_mp::MD_MODELS:
+        case feeder_mp::MD_VARIANTS: {
+            mdMpFigurenBauen();
+            const std::vector<MdMpZeile>& t = mdMpFiguren;
+            const int n = static_cast<int>(t.size());   // NO_OF_MD_MODELS = mdNumModels
+            constexpr int uiEra = 0, uiModelIndex = 0;
+            // MD_BG_GenerateEraIndexes (:192-205)
+            std::array<int, kMdEpochenZahl + 1> ei{};
+            int era = 0;
+            for (int i = 0; i < n; ++i) {
+                while (era < kMdEpochenZahl && kMdMpFiguren[t[static_cast<std::size_t>(i)].zeile].era > era) {
+                    ++era;
+                    ei[static_cast<std::size_t>(era)] = i;
+                }
+            }
+            const auto sub = [&](int i) { return i >= 0 && i < n && t[static_cast<std::size_t>(i)].subDiv; };   // dahinter: leere Zeilen
+            if (f == feeder_mp::MD_MODELS) {
+                int anzahl = 0;   // MD_FeederCount (:326-337)
+                for (int i = ei[uiEra]; i < ei[uiEra + 1]; ++i) { anzahl += sub(i) ? 0 : 1; }
+                for (int index = 0; index < anzahl; ++index) {
+                    // MD_UI_SelectedTeamHead_SubDivs (:224-256); ohne Treffer bleibt actual 0
+                    int actual = 0;
+                    int c = 0;
+                    for (int i = ei[uiEra]; i < ei[uiEra + 1]; ++i) {
+                        if (!sub(i)) {
+                            for (int k = 1; k < n; ++k) {
+                                if (sub(i + k)) {
+                                    --c;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        if (c == index) {
+                            while (sub(i)) { --i; }
+                            actual = i;
+                            break;
+                        }
+                        ++c;
+                    }
+                    // MD_FeederItemImage (:341-370): nur Zeilen der Epoche haben ein Bild
+                    bildEintrag(actual >= ei[uiEra] && actual < ei[uiEra + 1] && actual < n ? figurBild(t[static_cast<std::size_t>(actual)].zeile) : std::string());
+                }
+            } else {
+                int varianten = 1;   // MD_VariantCount (:259-269)
+                for (int i = 1; uiModelIndex + i < n; ++i) {
+                    if (!sub(uiModelIndex + i)) {
+                        varianten = i;
+                        break;
+                    }
+                }
+                for (int index = 0; index < varianten; ++index) {
+                    const int i = uiModelIndex + index;
+                    bildEintrag(i < n ? figurBild(t[static_cast<std::size_t>(i)].zeile) : std::string());
+                }
+            }
+            break;
+        }
+        case feeder_mp::HOLOCRON_LIST:   // uiInfo.holocronNames (:12707-12717)
+            for (const char* n : {"Push", "Pull", "Speed", "Grip", "Lightning", "Rage", "Protect", "Absorb", "Heal", "Sight"}) { eintrag(n); }
+            break;
+        case feeder_mp::MD_FACTION:   // eraNames (codemp/ui/ui_mdchars.h:30-39, dieselben acht wie im SP)
+            for (const char* n : kMdEpochen) { eintrag(n); }
+            break;
+        case feeder_mp::SINGLE_SABER_HILTS: griffe(kMdMpEinhandGriffe, std::size(kMdMpEinhandGriffe), saberEinhandNamen, saberEinhand); break;
+        case feeder_mp::STAFF_SABER_HILTS: griffe(kMdMpStabGriffe, std::size(kMdMpStabGriffe), saberStabNamen, saberStab); break;
+        default: break;
+    }
 }
 
 // M7: Movie Duels FEEDER_MD_FACTION .. FEEDER_STAFF_SABER_HILTS (code/ui/ui_main.cpp UI_FeederCount,
@@ -757,7 +908,13 @@ int FeederDaten::art(float feeder) const {
         case feeder_mp::MOVES_TITLES:
         case feeder_mp::SABER_SINGLE_INFO:
         case feeder_mp::SABER_STAFF_INFO: return 1;
-        default: return (f >= 0x18 && f <= 0x23) ? 1 : 0;   // FEEDER_TEAM1/2_*: Siege-Klassen der Partie
+        default:
+            // MD9OD: Movie Duels MP - Holocron-Liste, Epochen, Figurenwahl, Griffe
+            if (spiel == Spiel::MD && (f == feeder_mp::HOLOCRON_LIST || f == feeder_mp::MD_FACTION || f == feeder_mp::MD_MODELS ||
+                                       f == feeder_mp::MD_VARIANTS || f == feeder_mp::SINGLE_SABER_HILTS || f == feeder_mp::STAFF_SABER_HILTS)) {
+                return 1;
+            }
+            return (f >= 0x18 && f <= 0x23) ? 1 : 0;   // FEEDER_TEAM1/2_*: Siege-Klassen der Partie
     }
 }
 
@@ -780,6 +937,408 @@ void saberListen(const std::string& parms, std::vector<std::string>& einhand, st
         const std::string zwei = saberParm(parms, name, "twoHanded");
         auto& liste = (!zwei.empty() && std::atoi(zwei.c_str()) != 0) ? stab : einhand;
         if (liste.size() < 255) { liste.push_back(proper); }   // MAX_SABER_HILTS 256, NULL-Ende
+        st.klammerBlock();
+    }
+}
+
+// ============================================================================
+// MD9OD: Movie Duels MP - welche Figuren die Figurenwahl zeigt. Das Menue bietet an, was der Server spielen laesst
+// (MD_CharModelSupported, md9 codemp/ui/ui_main.c:95-141): kein gesperrtes Modell (BG_ModelBlocked), eine model.glm, und
+// entweder bleibt die glm auf einem Humanoid-Satz (BG_ModelUsesHumanoidGLA) oder das Modell hat ein eigenes Skelett
+// (BG_ModelSkeletonFlags), das die Klasse des Modells benutzen darf (BG_ClassModelBotclass, BG_ClassSkeletonOk).
+// Gelesen werden nur die Koepfe von model.glm und der .gla (Spieldaten::liesAnfang).
+// ============================================================================
+namespace {
+
+constexpr int SKELF_OWN = 0x0001, SKELF_RHAND = 0x0002, SKELF_LHAND = 0x0004, SKELF_HEAD = 0x0008, SKELF_MOTION = 0x0010, SKELF_LLUMBAR = 0x0020,
+              SKELF_ULUMBAR = 0x0040, SKELF_CRANIUM = 0x0080, SKELF_FULL = 0x0100;   // codemp/game/bg_public.h:2263-2271
+constexpr std::size_t kQPath = 64;   // MAX_QPATH
+
+char kleinZ(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c; }
+bool gleichQ(const std::string& a, const std::string& b) {   // Q_stricmp == 0
+    if (a.size() != b.size()) { return false; }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (kleinZ(a[i]) != kleinZ(b[i])) { return false; }
+    }
+    return true;
+}
+// Q_IsColorString (shared/qcommon/q_color.h:16): '^' und eine Ziffer
+bool farbcode(const std::string& s, std::size_t i) { return s[i] == '^' && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9'; }
+
+// der Ordner einer Modell-Zeichenkette: bis '/', '\' oder '|', ohne Farbcodes (bg_skeleton.c:316-326, bg_misc.c:4214-4224)
+std::string modellOrdner(const std::string& model) {
+    std::string f;
+    for (std::size_t i = 0; i < model.size() && model[i] != '/' && model[i] != '\\' && model[i] != '|' && f.size() < kQPath - 1; ++i) {
+        if (farbcode(model, i)) {
+            ++i;
+            continue;
+        }
+        f += model[i];
+    }
+    return f;
+}
+
+// Com_sprintf / Q_strncpyz in ein char[MAX_QPATH]: was nicht passt, faellt weg
+std::string qpfad(std::string s) {
+    if (s.size() > kQPath - 1) { s.resize(kQPath - 1); }
+    return s;
+}
+
+// BG_ClassModelHas (bg_classmodel.c:32-78): das Muster irgendwo im Namen, ohne Gross/Klein; ein '^' im Namen ueberspringt drei Zeichen
+bool klasseHat(const std::string& hay, const std::string& needle) {
+    for (std::size_t s0 = 0; s0 < hay.size(); ++s0) {
+        std::size_t h = s0, n = 0;
+        if (kleinZ(hay[h]) != kleinZ(needle.empty() ? '\0' : needle[0])) { continue; }
+        while (h < hay.size() && n < needle.size()) {
+            if (hay[h] == '^') {
+                for (int i = 0; i < 3; ++i) {
+                    if (h < hay.size()) { ++h; }
+                }
+                continue;
+            }
+            if (kleinZ(hay[h]) != kleinZ(needle[n])) { break; }
+            ++h;
+            ++n;
+        }
+        if (n >= needle.size()) { return true; }
+    }
+    return false;
+}
+
+// BG_ModelBlocked (bg_classmodel.c:80-98)
+bool modellGesperrt(const std::string& model) {
+    static constexpr const char* kGesperrt[] = {"model_siege", "atst", "lambdashuttle", "marka_ragnos", "probe", "rocks", "sand_creature", "sentry",
+                                                "swoop", "tauntaun", "tie_bomber", "tie_fighter", "droideka", "droideka/main", "droideka_mp",
+                                                "x-wing", "z-95"};
+    for (const char* g : kGesperrt) {
+        if (klasseHat(model, g)) { return true; }
+    }
+    return false;
+}
+
+// BG_IsHumanoidFamilyPath (bg_skeleton.c:102-157): der Pfad beginnt mit einem der Humanoid-Ordner (strstr(path, prefix) == path)
+bool humanoidPfad(const std::string& pfad) {
+    static constexpr const char* kPraefixe[] = {
+        "models/players/_humanoid",        "models/players/JK2anims",           "models/players/_humanoid_ani",   "models/players/_humanoid_bdroid",
+        "models/players/_humanoid_ben",    "models/players/_humanoid_cal",      "models/players/_humanoid_clo",   "models/players/_humanoid_deka",
+        "models/players/_humanoid_df2",    "models/players/_humanoid_dooku",    "models/players/_humanoid_galen", "models/players/_humanoid_gon",
+        "models/players/_humanoid_grievous", "models/players/_humanoid_jabba",  "models/players/_humanoid_jango", "models/players/_humanoid_kotor",
+        "models/players/_humanoid_luke",   "models/players/_humanoid_mace",     "models/players/_humanoid_maul",  "models/players/_humanoid_md",
+        "models/players/_humanoid_melee",  "models/players/_humanoid_obi",      "models/players/_humanoid_obi3",  "models/players/_humanoid_pal",
+        "models/players/_humanoid_reb",    "models/players/_humanoid_ren",      "models/players/_humanoid_rey",   "models/players/_humanoid_sbd",
+        "models/players/_humanoid_vader",  "models/players/_humanoid_yoda",     "models/players/darktrooper_tv",
+        "models/players/hazardtrooper/hazardtrooper", "models/players/rockettrooper/rockettrooper", "models/players/protocol/protocol",
+        "models/players/assassin_droid/model", "models/players/saber_droid/model", "models/players/wampa/wampa"};
+    if (pfad.empty()) { return false; }
+    for (const char* p : kPraefixe) {
+        if (pfad.compare(0, std::strlen(p), p) == 0) { return true; }
+    }
+    return false;
+}
+
+// BG_ClassIsCreature (bg_skeleton.c:353-372) und BG_ClassSkeletonOk (:377-402), mit dem Namen der Klasse
+bool klasseIstKreatur(const std::string& k) {
+    for (const char* c : {"BCLASS_R2D2", "BCLASS_R5D2", "BCLASS_GONK", "BCLASS_PROTOCOL", "BCLASS_WAMPA", "BCLASS_RANCOR", "BCLASS_HOWLER",
+                          "BCLASS_MINEMONSTER", "BCLASS_ASSASSIN_DROID", "BCLASS_HAZARDTROOPER", "BCLASS_SABER_DROID"}) {
+        if (k == c) { return true; }
+    }
+    return false;
+}
+bool klasseSkelettOk(const std::string& klasse, int flags) {
+    if ((flags & SKELF_OWN) == 0 || (flags & SKELF_FULL) != 0) { return true; }
+    if (klasse == "BCLASS_ELDER") { return (flags & (SKELF_RHAND | SKELF_LHAND | SKELF_HEAD)) == (SKELF_RHAND | SKELF_LHAND | SKELF_HEAD); }
+    if (!klasseIstKreatur(klasse)) { return false; }
+    if (klasse == "BCLASS_ASSASSIN_DROID" || klasse == "BCLASS_HAZARDTROOPER") { return (flags & SKELF_RHAND) != 0; }
+    if (klasse == "BCLASS_SABER_DROID") { return (flags & (SKELF_RHAND | SKELF_LHAND)) == (SKELF_RHAND | SKELF_LHAND); }
+    return true;
+}
+
+struct MdMpSkelett {
+    const Spieldaten& d;
+    mutable int meister = 0;   // BG_MasterBoneCount
+    mutable std::map<std::string, std::string> glmKoepfe;   // Pfad (klein) -> die ersten 164 Bytes der model.glm
+    mutable std::map<std::string, int> skelette;            // Ordner (klein) -> SKELF_* (die Quelle merkt sie sich auch je Ordner)
+
+    // Der Kopf einer model.glm, einmal gelesen. Die Quelle liest ihn dreimal: die Laenge (FS_Open), 144 Bytes
+    // (BG_IsOwnSkeletonModel) und 164 (BG_ModelUsesHumanoidGLA) - alle drei sind der Anfang dieser 164.
+    const std::string& glmKopf(const std::string& pfad) const {
+        const std::string k = klein(pfad);
+        auto it = glmKoepfe.find(k);
+        if (it == glmKoepfe.end()) { it = glmKoepfe.emplace(k, anfang(pfad, 164)).first; }
+        return it->second;
+    }
+
+    // BG_ReadFileStart / BG_ReadFileHead: hoechstens n Bytes, leer = nicht lesbar oder leer
+    std::string anfang(const std::string& pfad, std::size_t n) const {
+        std::string s;
+        if (!d.liesAnfang(pfad, n, s)) { s.clear(); }
+        return s;
+    }
+    static int zahlBei(const std::string& b, std::size_t ofs) {   // BG_ReadFileInt: -1 ausserhalb
+        if (ofs + 4 > b.size()) { return -1; }
+        int v = 0;
+        std::memcpy(&v, b.data() + ofs, 4);
+        return v;
+    }
+    static bool nameBei(const std::string& b, std::size_t ofs, std::string& out) {   // BG_ReadFileName: char[64] mit Endnull
+        if (ofs + kQPath > b.size() || std::memchr(b.data() + ofs, 0, kQPath) == nullptr) { return false; }
+        out.assign(b.data() + ofs);
+        return true;
+    }
+    // BG_GLAHasBone (bg_skeleton.c:67-94): numBones bei 84, hinter dem Kopf von 100 Bytes die Versatztabelle, jeder Knochen
+    // beginnt mit seinem Namen
+    static bool glaHatKnochen(const std::string& b, const std::string& name) {
+        if (b.size() < 100 || b.compare(0, 4, "2LGA") != 0) { return false; }
+        const int anzahl = zahlBei(b, 84);
+        if (anzahl <= 0 || anzahl > 1024) { return false; }
+        for (int i = 0; i < anzahl; ++i) {
+            const int versatz = zahlBei(b, 100 + static_cast<std::size_t>(i) * 4);
+            if (versatz < 0 || 100 + static_cast<std::size_t>(versatz) + kQPath > b.size()) { return false; }
+            std::string n;
+            if (nameBei(b, 100 + static_cast<std::size_t>(versatz), n) && gleichQ(n, name)) { return true; }
+        }
+        return false;
+    }
+    // BG_GLMHasSurface (bg_skeleton.c:193-222): numSurfaces bei 152, ofsSurfHierarchy bei 156; je Flaeche name[64] flags
+    // shader[64] shaderIndex parentIndex numChildren childIndexes[numChildren]
+    static bool glmHatFlaeche(const std::string& b, const std::string& name) {
+        if (b.size() < 164 || b.compare(0, 4, "2LGM") != 0) { return false; }
+        const int anzahl = zahlBei(b, 152);
+        const int start = zahlBei(b, 156);
+        if (anzahl <= 0 || anzahl > 1024 || start < 164) { return false; }
+        std::size_t ofs = static_cast<std::size_t>(start);
+        for (int i = 0; i < anzahl; ++i) {
+            std::string n;
+            const bool da = nameBei(b, ofs, n);
+            const int kinder = zahlBei(b, ofs + kQPath + 4 + kQPath + 4 + 4);
+            if (!da || kinder < 0 || kinder > 1024) { return false; }
+            if (gleichQ(n, name)) { return true; }
+            ofs += kQPath + 4 + kQPath + 4 + 4 + 4 + static_cast<std::size_t>(kinder) * 4;
+        }
+        return false;
+    }
+    // BG_MasterBoneCount (bg_misc.c:4038-4050) ueber BG_GLABoneCount: numBones der _humanoid.gla, sonst 53
+    int meisterKnochen() const {
+        if (meister <= 0) {
+            const std::string kopf = anfang(qpfad("models/players/_humanoid/_humanoid.gla"), 100);
+            meister = kopf.size() >= 100 && kopf.compare(0, 4, "2LGA") == 0 ? zahlBei(kopf, 84) : 0;
+            if (meister <= 0) { meister = 53; }
+        }
+        return meister;
+    }
+    // BG_BoneCountIsOwnSkeleton (bg_misc.c:4055-4058); 72 = BG_OLD_HUMANOID_BONES
+    bool eigeneKnochenzahl(int n) const { return n > 0 && n != 72 && n != meisterKnochen(); }
+    // BG_IsOwnSkeletonModel (bg_misc.c:4202-4258): die glm hat weder die Knochenzahl des Meisters noch 72 - oder ihre GLA liegt
+    // ausserhalb der Humanoid-Ordner - und im Ordner der GLA liegt eine animation.cfg
+    bool eigenesSkelett(const std::string& ordner) const {
+        const std::string& kopf = glmKopf(qpfad("models/players/" + ordner + "/model.glm"));   // die Quelle: genau 144 Bytes gelesen
+        std::string anim;
+        if (kopf.size() < 144 || kopf.compare(0, 4, "2LGM") != 0 || !nameBei(kopf, 72, anim)) { return false; }
+        if (!eigeneKnochenzahl(zahlBei(kopf, 140)) && humanoidPfad(anim)) { return false; }
+        const std::size_t strich = anim.rfind('/');
+        if (strich == std::string::npos || anim.size() + std::strlen("/animation.cfg") >= kQPath) { return false; }
+        return d.gibt(anim.substr(0, strich) + "/animation.cfg");
+    }
+    // BG_ModelSkeletonCheck (bg_skeleton.c:230-297)
+    int skelettPruefen(const std::string& ordner) const {
+        if (!eigenesSkelett(ordner)) { return 0; }
+        const std::string glm = anfang(qpfad("models/players/" + ordner + "/model.glm"), 131072);
+        std::string anim;
+        if (glm.size() < 164 || glm.compare(0, 4, "2LGM") != 0 || !nameBei(glm, 72, anim) || anim.empty()) { return 0; }
+        const std::string gla = anfang(qpfad(anim + ".gla"), 65536);
+        if (gla.empty() || !glaHatKnochen(gla, "model_root")) { return 0; }
+        const auto bolzen = [&](const char* n) { return glmHatFlaeche(glm, n) || glaHatKnochen(gla, n); };   // BG_SkelHasBolt
+        int flags = SKELF_OWN;
+        if (bolzen("*r_hand")) { flags |= SKELF_RHAND; }
+        if (bolzen("*l_hand")) { flags |= SKELF_LHAND; }
+        const bool kopfOben = bolzen("*head_top") || bolzen("ceyebrow");
+        if (kopfOben || bolzen("*head_t") || bolzen("*head_eyes")) { flags |= SKELF_HEAD; }
+        if (bolzen("Motion")) { flags |= SKELF_MOTION; }
+        if (bolzen("lower_lumbar")) { flags |= SKELF_LLUMBAR; }
+        if (glaHatKnochen(gla, "upper_lumbar")) { flags |= SKELF_ULUMBAR; }
+        if (glaHatKnochen(gla, "cranium")) { flags |= SKELF_CRANIUM; }
+        constexpr int kAlle = SKELF_RHAND | SKELF_LHAND | SKELF_MOTION | SKELF_LLUMBAR | SKELF_ULUMBAR | SKELF_CRANIUM;
+        if (kopfOben && (flags & kAlle) == kAlle) { flags |= SKELF_FULL; }
+        return flags;
+    }
+    // BG_ModelSkeletonFlags (bg_skeleton.c:301-348)
+    int skelettFlags(const std::string& model) const {
+        const std::string ordner = modellOrdner(model);
+        if (ordner.empty()) { return 0; }
+        const std::string k = klein(ordner);
+        auto it = skelette.find(k);
+        if (it == skelette.end()) { it = skelette.emplace(k, skelettPruefen(ordner)).first; }
+        return it->second;
+    }
+    // BG_ModelUsesHumanoidGLA (bg_skeleton.c:408-443)
+    bool nutztHumanoid(const std::string& model) const {
+        const std::string ordner = modellOrdner(model);
+        if (ordner.empty()) { return false; }
+        const std::string& kopf = glmKopf(qpfad("models/players/" + ordner + "/model.glm"));
+        std::string anim;
+        if (kopf.size() < 164 || kopf.compare(0, 4, "2LGM") != 0 || !nameBei(kopf, 72, anim)) { return false; }
+        return humanoidPfad(anim) && !eigeneKnochenzahl(zahlBei(kopf, 140));
+    }
+    // BG_CharVariantOrigin / BG_ReadCharVariant (bg_classmodel.c:115-178): das erste Wort von models/players/<ordner>/charvariant.txt
+    std::string variantenUrsprung(const std::string& ordner) const {
+        if (ordner.empty() || ordner.size() >= kQPath) { return {}; }
+        const std::string t = anfang("models/players/" + ordner + "/charvariant.txt", kQPath * 2 - 1);
+        std::size_t i = 0;
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '\r' || t[i] == '\n')) { ++i; }
+        std::string wort;
+        while (i < t.size() && t[i] != '\0' && t[i] != ' ' && t[i] != '\t' && t[i] != '\r' && t[i] != '\n' && wort.size() < kQPath - 1) { wort += t[i++]; }
+        return wort;
+    }
+    // BG_ClassModelLookup (bg_classmodel.c:180-251): 1. die Zeile, die genau dieses Modell/Skin nennt (auch "ordner/X" fuer
+    // "ordner/head_X|torso_X|lower_X"), 2. die Zeile, die genau den Ordner nennt, 3. das erste Muster, das im Namen vorkommt
+    static int klassenZeile(const std::string& model) {
+        std::string rein;
+        for (std::size_t i = 0; i < model.size() && rein.size() < kQPath - 1; ++i) {
+            if (farbcode(model, i)) {
+                ++i;
+                continue;
+            }
+            rein += model[i];
+        }
+        const std::size_t strich = rein.find('/');
+        const std::string ordner = rein.substr(0, strich);
+        std::string einheitlich;
+        if (strich != std::string::npos) {
+            // sscanf(skin, "head_%63[^|]|torso_%63[^|]|lower_%63s", ...) == 3 und dreimal derselbe Name
+            const std::string skin = rein.substr(strich + 1);
+            const auto leer = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };   // isspace
+            const auto teil = [&skin, &leer](std::size_t& p, const char* vor, bool wort, std::string& out) {
+                const std::size_t n = std::strlen(vor);
+                if (skin.compare(p, n, vor) != 0) { return false; }
+                p += n;
+                out.clear();
+                if (wort) {   // %63s: Leerraum davor ueberspringen, dann bis zum naechsten Leerraum
+                    while (p < skin.size() && leer(skin[p])) { ++p; }
+                }
+                while (p < skin.size() && out.size() < 63 && (wort ? !leer(skin[p]) : skin[p] != '|')) { out += skin[p++]; }
+                return !out.empty();
+            };
+            std::size_t p = 0;
+            std::string kopf, rumpf, beine;
+            if (teil(p, "head_", false, kopf) && teil(p, "|torso_", false, rumpf) && teil(p, "|lower_", true, beine) && gleichQ(kopf, rumpf) &&
+                gleichQ(kopf, beine)) {
+                einheitlich = ordner + "/" + kopf;
+            }
+        }
+        const int n = static_cast<int>(std::size(kMdMpKlassen));
+        const auto mitSkin = [](const char* muster) {
+            const char* s = std::strchr(muster, '/');
+            return s != nullptr && s[1] != '\0';
+        };
+        for (int i = 0; i < n; ++i) {
+            const char* m = kMdMpKlassen[i].muster;
+            if (mitSkin(m) && (gleichQ(m, rein) || (!einheitlich.empty() && gleichQ(m, einheitlich)))) { return i; }
+        }
+        for (int i = 0; i < n; ++i) {
+            const char* m = kMdMpKlassen[i].muster;
+            if (mitSkin(m)) { continue; }
+            const char* s = std::strchr(m, '/');
+            const std::string name = s != nullptr ? std::string(m, static_cast<std::size_t>(s - m)) : std::string(m);
+            if (gleichQ(name, ordner)) { return i; }
+        }
+        for (int i = 0; i < n; ++i) {
+            if (!kMdMpKlassen[i].nurGenau && klasseHat(model, kMdMpKlassen[i].muster)) { return i; }
+        }
+        return -1;
+    }
+    // BG_ClassModelIndex / BG_ClassModelBotclass (bg_classmodel.c:253-282)
+    std::string klasse(const std::string& model) const {
+        if (model.empty()) { return "BCLASS_SABERNOFP"; }
+        const std::string ordner = model.substr(0, std::min(model.find('/'), kQPath - 1));
+        const std::string ursprung = variantenUrsprung(ordner);
+        const int i = klassenZeile(ursprung.empty() ? model : ursprung);
+        return i >= 0 ? kMdMpKlassen[i].klasse : "BCLASS_SABERNOFP";
+    }
+    // MD_CharModelSupported (codemp/ui/ui_main.c:95-141)
+    bool spielbar(const std::string& model) const {
+        if (model.empty()) { return true; }
+        const std::string ordner = model.substr(0, std::min(model.find('/'), kQPath - 1));
+        if (gleichQ(ordner, "wampa")) { return false; }   // "the Wampa is a bot only, not a player choice"
+        if (modellGesperrt(model)) { return false; }
+        if (glmKopf("models/players/" + ordner + "/model.glm").empty()) { return false; }   // FS_Open: len <= 0
+        const int flags = skelettFlags(model);
+        if (flags == 0) { return nutztHumanoid(model); }
+        return klasseSkelettOk(klasse(model), flags);
+    }
+};
+
+// MD_PlayerModelForCharacter (codemp/ui/ui_main.c:300-318): "model", "model/skin" (model_<skin>.skin) oder "model/kopf|rumpf|beine"
+std::string mdMpSpielermodell(const MdFigur& c) {
+    const std::string skin = c.skin;
+    if (skin.empty() || gleichQ(skin, "model_default")) { return qpfad(c.model); }   // char modelString[MAX_QPATH]
+    if (skin.compare(0, 6, "model_") == 0) { return qpfad(std::string(c.model) + "/" + skin.substr(6)); }
+    if (skin[0] == '|') { return qpfad(std::string(c.model) + "/" + skin.substr(1)); }
+    return qpfad(std::string(c.model) + "/" + skin);
+}
+
+}  // namespace
+
+bool mdMpModellSpielbar(const Spieldaten& d, const std::string& modell) { return MdMpSkelett{d}.spielbar(modell); }
+int mdMpSkelettFlags(const Spieldaten& d, const std::string& modell) { return MdMpSkelett{d}.skelettFlags(modell); }
+std::string mdMpKlasse(const Spieldaten& d, const std::string& modell) { return MdMpSkelett{d}.klasse(modell); }
+
+// MD_BG_FilterCharacters (codemp/ui/ui_main.c:147-179): charMD = die spielbaren Zeilen von charMDAll; faellt die Hauptzeile
+// einer Figur weg, nimmt ihre erste spielbare Variante ihren Platz ein. Die Abschlusszeile (Epoche TOTAL_ERAS) bleibt.
+void FeederDaten::mdMpFigurenBauen() const {
+    if (mdMpFigurenDa) { return; }
+    mdMpFigurenDa = true;
+    mdMpFiguren.clear();
+    if (daten == nullptr) { return; }
+    const MdMpSkelett s{*daten};
+    std::map<std::string, bool> bekannt;   // je Modell-Zeichenkette einmal nachsehen
+    bool hauptWeg = false;
+    for (int i = 0; i < static_cast<int>(std::size(kMdMpFiguren)); ++i) {
+        const MdFigur& c = kMdMpFiguren[i];
+        const std::string modell = mdMpSpielermodell(c);
+        auto gefunden = bekannt.find(modell);
+        if (gefunden == bekannt.end()) { gefunden = bekannt.emplace(modell, s.spielbar(modell)).first; }
+        if (c.era != kMdEpochenZahl && !gefunden->second) {
+            if (!c.subDiv) { hauptWeg = true; }
+            continue;
+        }
+        MdMpZeile z{i, c.subDiv};
+        if (!c.subDiv) {
+            hauptWeg = false;
+        } else if (hauptWeg) {
+            z.subDiv = false;
+            hauptWeg = false;
+        }
+        mdMpFiguren.push_back(z);
+    }
+}
+
+void saberListenMdMp(const std::string& parms, std::vector<std::string>& einhandNamen, std::vector<std::string>& einhandEigen,
+                     std::vector<std::string>& stabNamen, std::vector<std::string>& stabEigen) {
+    einhandNamen.clear();
+    einhandEigen.clear();
+    stabNamen.clear();
+    stabEigen.clear();
+    SaberText st{parms};
+    while (!st.ende()) {
+        const std::string name = st.wort(true);
+        if (name.empty()) { continue; }
+        st.zeilenRest();
+        if (st.wort(true) != "{") { continue; }
+        // WP_SaberValidForPlayerInMP: ohne notInMP oder mit leerem Wert nicht; nur der Wert 0 gilt
+        const std::string nichtMp = saberParm(parms, name, "notInMP");
+        if (nichtMp.empty() || std::atoi(nichtMp.c_str()) != 0) {
+            st.klammerBlock();
+            continue;
+        }
+        const std::string zwei = saberParm(parms, name, "twoHanded");
+        const std::string typ = klein(saberParm(parms, name, "saberType"));
+        const bool stab = (!zwei.empty() && std::atoi(zwei.c_str()) != 0) || typ.compare(0, 11, "saber_staff") == 0;   // WP_IsSaberStaffType
+        auto& namen = stab ? stabNamen : einhandNamen;
+        auto& eigen = stab ? stabEigen : einhandEigen;
+        if (namen.size() < 511) {   // MAX_SABER_HILTS 512, NULL-Ende
+            namen.push_back(name);
+            eigen.push_back(saberParm(parms, name, "name"));
+        }
         st.klammerBlock();
     }
 }

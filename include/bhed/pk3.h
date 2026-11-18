@@ -59,6 +59,12 @@ struct Pk3 {
 [[nodiscard]] bool readPk3File(const Pk3& archive, const Pk3Entry& entry,
                                std::string& out, std::string* error = nullptr);
 
+// MD9OD: nur den Anfang einer Datei auspacken - hoechstens n Bytes (weniger, wenn sie kuerzer ist). Fuer Dateikoepfe
+// (model.glm, .gla), ohne die ganze Datei von mehreren MB zu lesen: aus dem Archiv kommt nur so viel, wie fuer n Bytes
+// noetig ist.
+[[nodiscard]] bool readPk3FileAnfang(const Pk3& archive, const Pk3Entry& entry, std::size_t n,
+                                     std::string& out, std::string* error = nullptr);
+
 // Alle .pk3 eines Ordners, in der Reihenfolge, die die Engine benutzt:
 // alphabetisch, spaetere ueberdecken fruehere.
 struct GamePath {

@@ -16,6 +16,11 @@
 // codemp/rd-vanilla/tr_init.cpp (TruncateGLExtensionsString), code/ui/ui_main.cpp
 // (UI_OwnerDraw, UI_DrawEffects, UI_DrawGLInfo, UI_DrawKeyBindStatus) und aus Movie Duels
 // code/ui/ui_main.cpp (UI_DUELMAPS_SELECTION).
+// MD9OD: Movie Duels MP nach Update 9 (Jacesolaris/MovieDuels-SJE-SP-MP-master 03e8c88 vom 17.11.2026):
+// codemp/ui/ui_main.c (UI_OwnerDraw mit UI_FORCE_RANK_STASIS .. UI_FORCE_RANK_PROJECTION 340-351, UI_OwnerDrawWidth,
+// UI_GetGameTypeName, UI_DrawRedBlue, UI_DrawNetFilter, UI_GetCurrentLevelshot, die Texte aus MD_MP_INGAME),
+// codemp/ui/ui_force.c und ui_force.h (UI_UpdateForcePowers, UpdateForceUsed, UI_ForceMenusShowItem,
+// UI_FORCE_RANK_INDEX), codemp/game/bg_misc.c (bgForcePowerCost mit 30 Kraeften).
 //
 //   Copyright (C) 1999 - 2005, Id Software, Inc.
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
@@ -130,14 +135,21 @@ struct OdErgebnis {
 [[nodiscard]] int ownerDrawBreite(int id, float scale, const OdKontext& k);
 
 // MP-Kraftwerte wie UI_UpdateForcePowers (aus der cvar "forcepowers") + UpdateForceUsed
+// MD9OD: Movie Duels MP hat 30 Kraefte (codemp/qcommon/q_shared.h:402-438: nach FP_SABERTHROW die aus dem SP
+// portierten FP_STASIS .. FP_PROJECTION) und eigene Regeln (ui_force.c:700-825, :359-540); mit spiel = MD gelten sie.
+inline constexpr int kMpKraefteJa = 18;   // NUM_FORCE_POWERS (OpenJK, Jedi Outcast)
+inline constexpr int kMpKraefteMd = 30;   // NUM_FORCE_POWERS (Movie Duels MP)
 struct MpKraft {
     int seite = 1;   // uiForceSide
     int rang = 7;    // uiForceRank
     int verfuegbar = 0;   // uiForceAvailable
     int jediNonJedi = -1;
-    std::array<int, 18> raenge{};   // uiForcePowersRank[NUM_FORCE_POWERS]
+    int anzahl = kMpKraefteJa;   // NUM_FORCE_POWERS der Fassung
+    std::array<int, kMpKraefteMd> raenge{};   // uiForcePowersRank[NUM_FORCE_POWERS]
 };
-[[nodiscard]] MpKraft mpKraft(const std::string& forcepowers, bool freeSaber, const Spielbeispiel& b);
+[[nodiscard]] MpKraft mpKraft(const std::string& forcepowers, bool freeSaber, const Spielbeispiel& b, Spiel spiel = Spiel::JA);
+// MD9OD: UI_FORCE_RANK_INDEX (md9 codemp/ui/ui_force.h:47-49): die Kraft zu einem ownerdraw 259-276 bzw. 340-351; -1 = keine
+[[nodiscard]] int mpKraftIndex(int ownerDraw, Spiel spiel);
 
 }  // namespace bhed::menue
 

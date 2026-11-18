@@ -23,6 +23,8 @@ struct Spieldaten {
     // Gross/Klein egal, / oder \.
     [[nodiscard]] bool lies(const std::string& pfad, std::string& out) const;
     [[nodiscard]] bool gibt(const std::string& pfad) const;
+    // MD9OD: die ersten n Bytes der Datei, die lies() faende (weniger, wenn sie kuerzer ist) - fuer Dateikoepfe
+    [[nodiscard]] bool liesAnfang(const std::string& pfad, std::size_t n, std::string& out) const;
     // rc609 ME2: wo das Spiel die Datei findet (wie lies) - der volle Pfad der losen Datei (lose = true) oder die .pk3.
     [[nodiscard]] bool herkunft(const std::string& pfad, std::string& wo, bool& lose) const;
     // Alle Dateien unter praefix mit einer der Endungen (klein, mit Punkt),

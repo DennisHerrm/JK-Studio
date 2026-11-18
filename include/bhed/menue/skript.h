@@ -9,6 +9,10 @@
 // Menu_ShowItemByName, Menus_ActivateByName, Menus_CloseByName,
 // Menu_RunCloseScript, Item_SetFocus, Item_Action, Item_YesNo_HandleKey,
 // Item_Multi_HandleKey, Item_Slider_HandleKey, Item_EnableShowViaCvar).
+// MD9OD: item->disabled (Script_Disable, Menu_ItemDisable; Movie Duels MP UI_ViewWeaponWheel), Item_ListBox_MouseEnter,
+// Item_ListBox_OverLB, Item_ListBox_HandleKey (Maus), Item_TextScroll_MouseEnter, Item_TextScroll_OverLB,
+// Item_TextScroll_HandleKey (Maus) - OpenJK code/ui/ui_shared.cpp und codemp/ui/ui_shared.c, Movie Duels Update 9
+// (Jacesolaris/MovieDuels-SJE-SP-MP-master 03e8c88) code/ui und codemp/ui.
 //
 //   Copyright (C) 1999 - 2005, Id Software, Inc.
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
@@ -122,10 +126,23 @@ struct Laufzeit {
     void setzeCvar(const std::string& n, const std::string& w);
     // Maus ueber (x, y) im virtuellen Bildschirm, je Bewegung (Menu_HandleMouseMove): mouseEnter/Exit, Fokus.
     void maus(int menu, float x, float y);
+    // MD9OD: wo der Zeiger nach dem letzten maus() steht (DC->cursorx/y) - die Flags der Listen gelten fuer diese Stelle
+    int zeigerMenu = -1;
+    float zeigerX = -1, zeigerY = -1;
     // Klick (Taste 1) auf (x, y): Item_HandleKey / Item_Action fuer das Element mit dem Fokus.
     void klick(int menu, float x, float y);
     // M4: Mausrad (schritte > 0 = rauf) ueber einer Textscroll mit Fokus (nur Movie Duels)
     void rad(int menu, float x, float y, int schritte);
+    // MD9OD: was die Maus ueber einer Listbox bzw. Textscroll hinterlaesst (Item_ListBox_MouseEnter,
+    // Item_TextScroll_MouseEnter): die Pfeil-, Seiten- und Daumen-Flags WINDOW_LB_* und die Zeile unter dem Zeiger
+    // (ItemZustand::listCursor). Der Klick handelt danach (Item_ListBox_HandleKey, Item_TextScroll_HandleKey).
+    void listeMaus(int menu, std::size_t item, float x, float y, const Umgebung& u);
+    void textscrollMaus(int menu, std::size_t item, float x, float y, const Umgebung& u);
+    // DC->feederSelection: false = die Auswahl wird zurueckgenommen
+    bool feederAuswahl(int menu, std::size_t item, int index, const Umgebung& u);
+    // Menu_ItemDisable: alle Items des Menues mit diesem Namen oder dieser Gruppe sperren bzw. freigeben
+    void sperre(int menu, const std::string& name, bool sperren);
+    int letzterListenKlick = 0;   // lastListBoxClickTime (DOUBLE_CLICK_DELAY 300)
     void escape(int menu);   // onESC
     // Umgebung fuer zeichneMenu mit den Laufzeit-Flags dieses Menues.
     void fuelle(int menu, Umgebung& u) const;

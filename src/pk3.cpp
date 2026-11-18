@@ -246,6 +246,56 @@ bool readPk3File(const Pk3& archive, const Pk3Entry& entry, std::string& out,
     return true;
 }
 
+bool readPk3FileAnfang(const Pk3& archive, const Pk3Entry& entry, std::size_t n, std::string& out,
+                       std::string* error) {
+    out.clear();
+    if (n >= entry.size) { return readPk3File(archive, entry, out, error); }   // die ganze Datei ist nicht groesser
+    std::ifstream f(archive.path, std::ios::binary);
+    if (!f) {
+        if (error != nullptr) { *error = "Archiv nicht lesbar"; }
+        return false;
+    }
+    std::string head(30, '\0');
+    f.seekg(static_cast<std::streamoff>(entry.localHeaderOffset));
+    f.read(head.data(), 30);
+    if (!f || u32(head, 0) != kLocalFileHeader) {
+        if (error != nullptr) { *error = "lokaler Dateikopf fehlt"; }
+        return false;
+    }
+    const std::streamoff dataAt = static_cast<std::streamoff>(entry.localHeaderOffset) + 30 + u16(head, 26) + u16(head, 28);
+    // Ohne Packung: die ersten n Bytes. Deflate: so viel gepackte Daten, wie n Bytes hoechstens brauchen (Deflate dehnt
+    // nicht aus - nicht gepackte Bloecke kosten 5 Bytes je 64 KiB, feste Codes hoechstens 9 Bit je Byte, dazu die Tabellen).
+    const std::size_t holen =
+        entry.method == 0 ? n : static_cast<std::size_t>(std::min<std::uint64_t>(entry.compressedSize, static_cast<std::uint64_t>(n) + n / 4 + 8192));
+    std::string b(holen, '\0');
+    f.seekg(dataAt);
+    f.read(b.data(), static_cast<std::streamsize>(holen));
+    if (f.gcount() != static_cast<std::streamsize>(holen)) {
+        if (error != nullptr) { *error = "Daten liegen ausserhalb der Datei"; }
+        return false;
+    }
+    if (entry.method == 0) {
+        out = std::move(b);
+        return true;
+    }
+    if (entry.method != 8) {
+        if (error != nullptr) { *error = "Packverfahren " + std::to_string(entry.method) + " nicht unterstuetzt"; }
+        return false;
+    }
+    // Der Auspacker hoert an seiner Obergrenze auf (oder am Ende der geholten Daten) und meldet das als Fehler; was er
+    // bis dahin geliefert hat, ist der Anfang der Datei. Ein Rueckverweis darf die Grenze nicht ueberschreiten: 300 Bytes Luft
+    // (laengster Verweis 258).
+    const inflate::Result r = inflate::raw(reinterpret_cast<const unsigned char*>(b.data()), holen, n + 300);
+    if (r.data.size() >= n) {
+        out.assign(r.data.begin(), r.data.begin() + static_cast<std::ptrdiff_t>(n));
+        return true;
+    }
+    // zu wenig herausgekommen (etwa ein nicht gepackter Block ueber die Grenze): die ganze Datei lesen und kuerzen
+    if (!readPk3File(archive, entry, out, error)) { return false; }
+    if (out.size() > n) { out.resize(n); }
+    return true;
+}
+
 int fsPathCmp(const std::string& a, const std::string& b) noexcept {
     // FS_PathCmp, code/qcommon/files.cpp:2475-2508 OpenJK - Zeichen fuer
     // Zeichen bis zur Endnull, als (signed) char wie im Original.

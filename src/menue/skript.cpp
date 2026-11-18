@@ -97,6 +97,9 @@ int uiSkriptWoerter(const std::string& name, Dialekt dl, Spiel sp) {
         for (const Eintrag& e : kMp) {
             if (n == e.name) { return e.woerter; }
         }
+        // MD9OD: Movie Duels MP liest dazu nur bei md_wheelpick ein Wort (md9 codemp/ui/ui_main.c:8214-8221 Int_Parse(args, &weapon);
+        // alle 119 Zweige von UI_RunMenuScript durchgezaehlt)
+        if (sp == Spiel::MD && n == "md_wheelpick") { return 1; }
         return 0;
     }
     for (const Eintrag& e : kSp) {
@@ -275,7 +278,7 @@ void Laufzeit::start(const Datei& datei) {
         std::vector<ItemZustand> z;
         std::vector<Rechteck> r;
         for (const Item& it : m.items) {
-            z.push_back(ItemZustand{it.window.flags, true});
+            z.push_back(zustandAus(it));   // MD9OD: mit item->disabled aus Item_ApplyHacks
             r.push_back(it.window.rect);
         }
         items.push_back(z);
@@ -583,6 +586,23 @@ void Laufzeit::fuehreAus(int menu, int item, const std::string& s) {
                 melde(cmd + " " + a);
                 klaenge.push_back(c == "playlooped" ? "musik:" + a : a);
             }
+        } else if (c == "disable" && d->spiel != Spiel::JK2) {
+            // MD9OD: Script_Disable (OpenJK codemp/ui/ui_shared.c:1733-1760, Movie Duels md9 codemp/ui/ui_shared.c:1857-1880):
+            // der Name ("*cvar" = Name aus der cvar), dann Int_Parse; Menu_ItemDisable auf dem Menue mit dem Fokus
+            // (Menu_GetFocused). Jedi Outcast MP hat hier keine Quelle und meldet den Befehl wie bisher nur.
+            if (stringParse(s, p, a)) {
+                if (!a.empty() && a[0] == '*') { a = cvar(a.substr(1)); }
+                if (stringParse(s, p, b) && !b.empty()) {
+                    int ziel = menu;
+                    for (std::size_t k = 0; k < menuFlags.size(); ++k) {
+                        if ((menuFlags[k] & WINDOW_HASFOCUS) != 0 && (menuFlags[k] & WINDOW_VISIBLE) != 0) {
+                            ziel = static_cast<int>(k);
+                            break;
+                        }
+                    }
+                    sperre(ziel, a, std::atoi(b.c_str()) != 0);
+                }
+            }
         } else if (c == "exec" || c == "setitembackground" || c == "setasset" ||
                    c == "setplayermodel" || c == "setteamcolor" || c == "setitemflag" || c == "defer" || c == "rundeferred" ||
                    c == "delay" || c == "activate" || c == "showmenu" || c == "opengotomenu" || c == "stopvoice" ||
@@ -678,6 +698,7 @@ std::vector<int> Laufzeit::tabReihenfolge(int menu) const {
         const Item& it = m.items[static_cast<std::size_t>(i)];
         const int flags = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)].flags;
         if ((flags & WINDOW_DECORATION) != 0 || !itemSichtbar(it, flags, u)) { return false; }
+        if (items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)].disabled) { return false; }   // MD9OD: "if (item->disabled)"
         if (d->dialekt == Dialekt::SP && (flags & WINDOW_INACTIVE) != 0) { return false; }
         return !((it.cvarFlags & (CVAR_ENABLE | CVAR_DISABLE)) != 0 && !itemZeigtUeberCvar(it, CVAR_ENABLE, u));
     };
@@ -710,6 +731,9 @@ std::vector<int> Laufzeit::tabReihenfolge(int menu) const {
 // Movie Duels Update 9 gleich) mit Item_MouseEnter, Item_MouseLeave, Item_SetFocus und Menu_ClearFocus. Vorher bekam nur
 // das oberste Element unter dem Zeiger mouseEnter und den Fokus, auch ein inaktives, und nie eine Dekoration.
 void Laufzeit::maus(int menu, float x, float y) {
+    zeigerMenu = menu;
+    zeigerX = x;
+    zeigerY = y;
     if (d == nullptr || menu < 0 || static_cast<std::size_t>(menu) >= d->menus.size()) { return; }
     if ((menuFlags[static_cast<std::size_t>(menu)] & (WINDOW_VISIBLE | WINDOW_FORCED)) == 0) { return; }
     Umgebung u;
@@ -738,8 +762,10 @@ void Laufzeit::maus(int menu, float x, float y) {
     };
     const auto mausRein = [&](std::size_t i) {   // Item_MouseEnter
         const Item& it = m.items[i];
+        if (z[i].disabled) { return; }   // MD9OD: "items can be enabled and disabled" (item->disabled)
         if (cvarGesperrt(it)) { return; }
-        if (imRechteck(textRectHier(i), x, y)) {
+        const bool imText = imRechteck(textRectHier(i), x, y);
+        if (imText) {
             if ((z[i].flags & WINDOW_MOUSEOVERTEXT) == 0) {
                 fuehreAus(menu, static_cast<int>(i), it.mouseEnterText);
                 z[i].flags |= WINDOW_MOUSEOVERTEXT;
@@ -754,6 +780,14 @@ void Laufzeit::maus(int menu, float x, float y) {
             fuehreAus(menu, static_cast<int>(i), it.mouseEnter);
             z[i].flags |= WINDOW_MOUSEOVER;
             ++version;
+        }
+        // MD9OD: ausserhalb des textRect ("not in the text rect") die Leiste und die Zeile unter dem Zeiger
+        if (!imText) {
+            if (it.type == ITEM_TYPE_LISTBOX) {
+                listeMaus(menu, i, x, y, u);
+            } else if (it.type == ITEM_TYPE_TEXTSCROLL) {
+                textscrollMaus(menu, i, x, y, u);
+            }
         }
     };
     const auto fokusWeg = [&]() {   // Menu_ClearFocus: SP leaveFocus nur beim Element mit Fokus, MP bei jedem
@@ -770,6 +804,7 @@ void Laufzeit::maus(int menu, float x, float y) {
         const Item& it = m.items[i];
         const int f = flagsGemalt(menu, i, u);
         if ((f & (WINDOW_DECORATION | WINDOW_HASFOCUS)) != 0 || (f & WINDOW_VISIBLE) == 0 || (sp && (f & WINDOW_INACTIVE) != 0)) { return false; }
+        if (z[i].disabled) { return false; }   // MD9OD: "items can be enabled and disabled"
         if (cvarGesperrt(it)) { return false; }
         const int alt = fokusWeg();
         ++version;
@@ -800,6 +835,7 @@ void Laufzeit::maus(int menu, float x, float y) {
             const Item& it = m.items[i];
             const int f = flagsGemalt(menu, i, u);
             if ((f & (WINDOW_VISIBLE | WINDOW_FORCED)) == 0) { continue; }
+            if (z[i].disabled) { continue; }   // MD9OD: "if (menu->items[i]->disabled) continue;"
             if (sp && (f & WINDOW_INACTIVE) != 0) { continue; }   // nur SP
             if (cvarGesperrt(it)) { continue; }
             if (imRechteck(rects[static_cast<std::size_t>(menu)][i], x, y)) {
@@ -826,8 +862,68 @@ void Laufzeit::klick(int menu, float x, float y) {
         if ((z[k].flags & WINDOW_HASFOCUS) != 0) { i = static_cast<int>(k); }
     }
     if (i < 0 || !imRechteck(rects[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)], x, y)) { return; }
+    // MD9OD: Menu_HandleKey "Ignore if disabled" (codemp/ui/ui_shared.c:4254, code/ui/ui_shared.cpp:11246)
+    if (items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)].disabled) { return; }
     const Item& it = d->menus[static_cast<std::size_t>(menu)].items[static_cast<std::size_t>(i)];
+    // MD9OD: Die Flags einer Liste stammen von der letzten Mausbewegung (Item_ListBox_MouseEnter, Item_TextScroll_MouseEnter).
+    // Ein Klick an einer anderen Stelle heisst, der Zeiger ist dorthin gegangen - im Spiel laeuft davor Menu_HandleMouseMove
+    // und setzt sie fuer die neue Stelle. Steht der Zeiger noch dort, bleiben sie (nach einem Seitenschritt liegt der Daumen
+    // unter dem Zeiger, die Seite gilt weiter).
+    if ((it.type == ITEM_TYPE_LISTBOX || it.type == ITEM_TYPE_TEXTSCROLL) && (menu != zeigerMenu || x != zeigerX || y != zeigerY)) {
+        if (it.type == ITEM_TYPE_LISTBOX) {
+            listeMaus(menu, static_cast<std::size_t>(i), x, y, u);
+        } else {
+            textscrollMaus(menu, static_cast<std::size_t>(i), x, y, u);
+        }
+        zeigerMenu = menu;
+        zeigerX = x;
+        zeigerY = y;
+    }
     switch (it.type) {
+        case ITEM_TYPE_LISTBOX: {
+            // MD9OD: Item_ListBox_HandleKey mit A_MOUSE1 (OpenJK code/ui/ui_shared.cpp:10400-10430, codemp/ui/ui_shared.c
+            // :3170-3225; Movie Duels md9 codemp/ui/ui_shared.c:3478-3540): nach den Flags, die Item_ListBox_MouseEnter
+            // hinterlassen hat - Pfeile eine Zeile, die Flaeche neben dem Daumen eine Seite, der Daumen nichts (die Engine
+            // faengt die Maus), sonst die Zeile unter dem Zeiger waehlen (DC->feederSelection), doubleClick binnen 300 ms.
+            // Die Taste gilt als genommen: danach Item_Action.
+            Item ri = it;
+            ri.window.rect = rects[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
+            ItemZustand& zi = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
+            const int anzahl = u.feeder ? static_cast<int>(u.feeder(it.special).size()) : 0;
+            const int max = listenMaxScroll(ri, zi.flags, anzahl, d->spiel);
+            const Rechteck& r = ri.window.rect;
+            int viewmax = 0;
+            if ((zi.flags & WINDOW_HORIZONTAL) != 0) {
+                viewmax = ri.elementWidth > 0 ? static_cast<int>(r.w / ri.elementWidth) : 0;
+            } else if (d->dialekt == Dialekt::MP && r.w > ri.elementWidth * 2 && ri.elementStyle == 1) {
+                viewmax = ri.elementWidth > 0 ? static_cast<int>(r.w / ri.elementWidth) : 0;   // "Multiple rows and columns"
+            } else {
+                viewmax = ri.elementHeight > 0 ? static_cast<int>(r.h / ri.elementHeight) : 0;
+            }
+            if ((zi.flags & WINDOW_LB_LEFTARROW) != 0) {
+                zi.startPos = std::max(0, zi.startPos - 1);
+            } else if ((zi.flags & WINDOW_LB_RIGHTARROW) != 0) {
+                zi.startPos = std::min(max, zi.startPos + 1);
+            } else if ((zi.flags & WINDOW_LB_PGUP) != 0) {
+                zi.startPos = std::max(0, zi.startPos - viewmax);
+            } else if ((zi.flags & WINDOW_LB_PGDN) != 0) {
+                zi.startPos = std::min(max, zi.startPos + viewmax);
+            } else if ((zi.flags & WINDOW_LB_THUMB) != 0) {
+                // Display_SetCaptureItem(item)
+            } else {
+                if (jetztMs < letzterListenKlick && !it.doubleClick.empty()) { fuehreAus(menu, i, it.doubleClick); }
+                letzterListenKlick = jetztMs + 300;   // DOUBLE_CLICK_DELAY
+                ItemZustand& zj = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
+                const int vorher = zj.cursorPos;
+                zj.cursorPos = zj.listCursor;
+                if (!feederAuswahl(menu, static_cast<std::size_t>(i), zj.cursorPos, u)) {
+                    ItemZustand& zk = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
+                    zk.cursorPos = zk.listCursor = vorher;
+                }
+            }
+            ++version;
+            break;
+        }
         case ITEM_TYPE_YESNO:   // Item_YesNo_HandleKey
             if (!it.cvar.empty()) { setzeCvar(it.cvar, zahl(cvar(it.cvar)) != 0.0F ? "0" : "1"); }
             break;
@@ -857,38 +953,215 @@ void Laufzeit::klick(int menu, float x, float y) {
             setzeCvar(it.cvar, zahlText(it.minVal + rel * (it.maxVal - it.minVal)));
             break;
         }
-        case ITEM_TYPE_TEXTSCROLL: {   // M4: Item_TextScroll_HandleKey(A_MOUSE1) mit Item_TextScroll_OverLB
+        case ITEM_TYPE_TEXTSCROLL: {
+            // M4: Item_TextScroll_HandleKey(A_MOUSE1). MD9OD: nach den Flags von Item_TextScroll_MouseEnter (vorher nach der
+            // Lage beim Klick - nach einem Seitenschritt lag der Daumen unter dem Zeiger und der naechste Klick tat nichts;
+            // im Spiel bleibt die Seite, bis sich die Maus bewegt), und die Taste gilt als genommen: danach Item_Action
+            // (Menu_HandleKey: "if (Item_HandleKey(item, key, down)) { ... Item_Action(item); return; }")
             Item ri = it;
             ri.window.rect = rects[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
             const int n = static_cast<int>(textScrollZeilen(ri, u).zeilen.size());
-            if (static_cast<float>(n * it.lineHeight) <= ri.window.rect.h - 2) { break; }   // keine Leiste: nichts
-            const Rechteck& r = ri.window.rect;
-            const auto in = [&](float rx, float ry, float rw, float rh) { return x > rx && x < rx + rw && y > ry && y < ry + rh; };
-            int& sp = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)].startPos;
+            ItemZustand& zi = items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)];
             const int max = textScrollMaxScroll(ri, n);
-            const int viewmax = it.lineHeight != 0 ? static_cast<int>(r.h / static_cast<float>(it.lineHeight)) : 0;
-            const float lx = r.x + r.w - kScrollbar;
-            const float daumen = textScrollDaumen(ri, n, sp);
-            if (in(lx, r.y, kScrollbar, kScrollbar)) {
-                sp = std::max(0, sp - 1);
-            } else if (in(lx, r.y + r.h - kScrollbar, kScrollbar, kScrollbar)) {
-                sp = std::min(max, sp + 1);
-            } else if (in(lx, daumen, kScrollbar, kScrollbar)) {
-                return;   // Daumen: die Engine faengt die Maus (Ziehen) - ein Klick allein bewegt nichts
-            } else if (in(lx, r.y + kScrollbar, kScrollbar, daumen - (r.y + kScrollbar))) {
-                sp = std::max(0, sp - viewmax);
-            } else if (in(lx, daumen + kScrollbar, kScrollbar, r.y + r.h - kScrollbar)) {
-                sp = std::min(max, sp + viewmax);
-            } else {
-                break;
+            const int viewmax = it.lineHeight != 0 ? static_cast<int>(ri.window.rect.h / static_cast<float>(it.lineHeight)) : 0;
+            if ((zi.flags & WINDOW_LB_LEFTARROW) != 0) {
+                zi.startPos = std::max(0, zi.startPos - 1);
+            } else if ((zi.flags & WINDOW_LB_RIGHTARROW) != 0) {
+                zi.startPos = std::min(max, zi.startPos + 1);
+            } else if ((zi.flags & WINDOW_LB_PGUP) != 0) {
+                zi.startPos = std::max(0, zi.startPos - viewmax);
+            } else if ((zi.flags & WINDOW_LB_PGDN) != 0) {
+                zi.startPos = std::min(max, zi.startPos + viewmax);
             }
             ++version;
-            return;   // Item_HandleKey hat die Taste genommen: keine Item_Action
+            break;
         }
         default:
             break;
     }
+    // "It is possible for an item to be disable after Item_HandleKey is run (like in Voice Chat)"
+    if (items[static_cast<std::size_t>(menu)][static_cast<std::size_t>(i)].disabled) { return; }
     fuehreAus(menu, i, it.action);   // Item_Action
+}
+
+// MD9OD: Menu_ItemDisable (OpenJK codemp/ui/ui_shared.c:1713-1730, code/ui/ui_shared.cpp:1960-1977)
+void Laufzeit::sperre(int menu, const std::string& name, bool sperren) {
+    if (d == nullptr || menu < 0 || static_cast<std::size_t>(menu) >= d->menus.size()) { return; }
+    const Menu& m = d->menus[static_cast<std::size_t>(menu)];
+    auto& z = items[static_cast<std::size_t>(menu)];
+    for (std::size_t i = 0; i < m.items.size() && i < z.size(); ++i) {
+        if (!gleich(m.items[i].window.name, name) && (m.items[i].window.group.empty() || !gleich(m.items[i].window.group, name))) { continue; }
+        z[i].disabled = sperren;
+        z[i].flags &= ~WINDOW_MOUSEOVER;   // "Just in case it had focus"
+    }
+    ++version;
+}
+
+namespace {
+constexpr int kLbFlags = WINDOW_LB_LEFTARROW | WINDOW_LB_RIGHTARROW | WINDOW_LB_THUMB | WINDOW_LB_PGUP | WINDOW_LB_PGDN;
+
+// Item_ListBox_OverLB (OpenJK code/ui/ui_shared.cpp:8970-9050, codemp/ui/ui_shared.c:2642-2755 mit "Multiple rows and
+// columns"; Movie Duels gleich): welcher Teil der Leiste unter dem Zeiger liegt. w = window.rect des Items.
+int listeUeber(const Item& it, int flags, int anzahl, int startPos, float x, float y, Dialekt dl, Spiel spiel) {
+    const Rechteck& w = it.window.rect;
+    const float daumen = static_cast<float>(listenDaumen(it, flags, anzahl, startPos, spiel));
+    Rechteck r;
+    if ((flags & WINDOW_HORIZONTAL) != 0) {
+        r = Rechteck{w.x, w.y + w.h - kScrollbar, kScrollbar, kScrollbar};
+        if (imRechteck(r, x, y)) { return WINDOW_LB_LEFTARROW; }
+        r.x = w.x + w.w - kScrollbar;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_RIGHTARROW; }
+        r.x = daumen;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_THUMB; }
+        r.x = w.x + kScrollbar;
+        r.w = daumen - r.x;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_PGUP; }
+        r.x = daumen + kScrollbar;
+        r.w = w.x + w.w - kScrollbar;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_PGDN; }
+        return 0;
+    }
+    r = Rechteck{w.x + w.w - kScrollbar, w.y, kScrollbar, kScrollbar};
+    if (dl == Dialekt::MP && w.w > it.elementWidth * 2 && it.elementStyle == 1) {   // Bilder in Zeilen und Spalten: nur Seiten
+        if (imRechteck(r, x, y)) { return WINDOW_LB_PGUP; }
+        r.y = w.y + w.h - kScrollbar;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_PGDN; }
+        r.y = daumen;
+        if (imRechteck(r, x, y)) { return WINDOW_LB_THUMB; }
+        return 0;
+    }
+    if (imRechteck(r, x, y)) { return WINDOW_LB_LEFTARROW; }
+    r.y = w.y + w.h - kScrollbar;
+    if (imRechteck(r, x, y)) { return WINDOW_LB_RIGHTARROW; }
+    r.y = daumen;
+    if (imRechteck(r, x, y)) { return WINDOW_LB_THUMB; }
+    r.y = w.y + kScrollbar;
+    r.h = daumen - r.y;
+    if (imRechteck(r, x, y)) { return WINDOW_LB_PGUP; }
+    r.y = daumen + kScrollbar;
+    r.h = w.y + w.h - kScrollbar;
+    if (imRechteck(r, x, y)) { return WINDOW_LB_PGDN; }
+    return 0;
+}
+}  // namespace
+
+// MD9OD: Item_ListBox_MouseEnter (OpenJK code/ui/ui_shared.cpp:9052-9110, codemp/ui/ui_shared.c:2757-2845; Movie Duels md9
+// code/ui/ui_shared.cpp:9127-9230 und codemp/ui/ui_shared.c:3004-3116 mit dem Zweig der Figurenwahl).
+void Laufzeit::listeMaus(int menu, std::size_t i, float x, float y, const Umgebung& u) {
+    Item it = d->menus[static_cast<std::size_t>(menu)].items[i];
+    it.window.rect = rects[static_cast<std::size_t>(menu)][i];
+    ItemZustand& z = items[static_cast<std::size_t>(menu)][i];
+    const int anzahl = u.feeder ? static_cast<int>(u.feeder(it.special).size()) : 0;
+    const ListenMass lm = listenMass(it, z.flags, anzahl, z.startPos, d->dialekt, d->spiel);   // Stand nach Item_ListBox_Paint
+    const ItemZustand vorher = z;
+    z.startPos = lm.startPos;
+    z.flags &= ~kLbFlags;
+    z.flags |= listeUeber(it, z.flags, anzahl, z.startPos, x, y, d->dialekt, d->spiel);
+    const bool waagrecht = (z.flags & WINDOW_HORIZONTAL) != 0;
+    const bool mp = d->dialekt == Dialekt::MP;
+    const Rechteck& w = it.window.rect;
+    const float ew = it.elementWidth, eh = it.elementHeight;
+    const bool leiste = (z.flags & kLbFlags) != 0;
+    if (mdRaster(it, d->spiel)) {
+        // "The character portraits (SP): pointing at an empty cell keeps the current portrait"
+        if (!leiste && ew > 0 && eh > 0) {
+            const Rechteck r{w.x, w.y, w.w - (waagrecht ? lm.drawPadding : kScrollbar), w.h - (waagrecht ? kScrollbar : lm.drawPadding)};
+            if (imRechteck(r, x, y)) {
+                if (it.elementStyle == 1 && w.w > ew * 2 && w.h > eh * 2) {
+                    const int zeile = static_cast<int>((y - r.y) / eh);
+                    const int spalte = static_cast<int>((x - r.x) / ew);
+                    const int zeilenLaenge = static_cast<int>(r.w / ew);
+                    z.listCursor = zeile * zeilenLaenge + spalte + z.startPos;
+                } else if (waagrecht) {
+                    z.listCursor = static_cast<int>((x - r.x) / ew) + z.startPos;
+                } else {
+                    z.listCursor = static_cast<int>((y - r.y) / eh) + z.startPos;
+                }
+                if (z.listCursor >= lm.endPos) { z.listCursor = z.cursorPos; }
+            }
+        }
+    } else if (waagrecht) {
+        if (!leiste && it.elementStyle == 1 && ew > 0) {   // "check for selection hit as we have exausted buttons and thumb"
+            const Rechteck r{w.x, w.y, w.w - lm.drawPadding, w.h - kScrollbar};
+            if (imRechteck(r, x, y)) {
+                z.listCursor = static_cast<int>((x - r.x) / ew) + z.startPos;
+                if (mp ? z.listCursor >= lm.endPos : z.listCursor > lm.endPos) { z.listCursor = lm.endPos; }
+            }
+        }
+    } else if (!leiste && eh > 0) {
+        const Rechteck r{w.x, w.y, w.w - kScrollbar, w.h - lm.drawPadding};
+        if (imRechteck(r, x, y)) {
+            if (mp && w.w > ew * 2 && it.elementStyle == 1 && ew > 0) {
+                const int zeile = static_cast<int>((y - 2 - r.y) / eh);
+                const int zeilenLaenge = static_cast<int>(static_cast<float>(static_cast<int>(r.w)) / ew);   // (int)r.w / elementWidth
+                const int spalte = static_cast<int>((x - r.x) / ew);
+                z.listCursor = zeile * zeilenLaenge + spalte + z.startPos;
+                if (z.listCursor >= lm.endPos) { z.listCursor = lm.endPos; }
+            } else {
+                z.listCursor = static_cast<int>((y - 2 - r.y) / eh) + z.startPos;
+                if (z.listCursor > lm.endPos) { z.listCursor = lm.endPos; }
+            }
+        }
+    }
+    if (z.flags != vorher.flags || z.listCursor != vorher.listCursor || z.startPos != vorher.startPos) { ++version; }
+}
+
+// MD9OD: Item_TextScroll_MouseEnter mit Item_TextScroll_OverLB (OpenJK code/ui/ui_shared.cpp:7600-7650, codemp/ui/ui_shared.c
+// :2380-2430; Movie Duels md9 codemp/ui/ui_shared.c:2558-2605)
+void Laufzeit::textscrollMaus(int menu, std::size_t i, float x, float y, const Umgebung& u) {
+    Item it = d->menus[static_cast<std::size_t>(menu)].items[i];
+    it.window.rect = rects[static_cast<std::size_t>(menu)][i];
+    ItemZustand& z = items[static_cast<std::size_t>(menu)][i];
+    const int n = static_cast<int>(textScrollZeilen(it, u).zeilen.size());
+    const Rechteck& w = it.window.rect;
+    const float daumen = textScrollDaumen(it, n, z.startPos);
+    int f = 0;
+    Rechteck r{w.x + w.w - kScrollbar, w.y, kScrollbar, kScrollbar};
+    if (imRechteck(r, x, y)) {
+        f = WINDOW_LB_LEFTARROW;
+    } else {
+        r.y = w.y + w.h - kScrollbar;
+        if (imRechteck(r, x, y)) {
+            f = WINDOW_LB_RIGHTARROW;
+        } else {
+            r.y = daumen;
+            if (imRechteck(r, x, y)) {
+                f = WINDOW_LB_THUMB;
+            } else {
+                r.y = w.y + kScrollbar;
+                r.h = daumen - r.y;
+                if (imRechteck(r, x, y)) {
+                    f = WINDOW_LB_PGUP;
+                } else {
+                    r.y = daumen + kScrollbar;
+                    r.h = w.y + w.h - kScrollbar;
+                    if (imRechteck(r, x, y)) { f = WINDOW_LB_PGDN; }
+                }
+            }
+        }
+    }
+    const int neu = (z.flags & ~kLbFlags) | f;
+    if (neu != z.flags) {
+        z.flags = neu;
+        ++version;
+    }
+}
+
+// MD9OD: DC->feederSelection (UI_FeederSelection). Die Vorschau fuehrt aus, was ohne Spiel geht; alles andere meldet sie
+// mit Liste und Zeile und laesst die Auswahl gelten.
+bool Laufzeit::feederAuswahl(int menu, std::size_t i, int index, const Umgebung& u) {
+    const Item& it = d->menus[static_cast<std::size_t>(menu)].items[i];
+    const int f = static_cast<int>(it.special);
+    if (d->dialekt == Dialekt::MP && d->spiel == Spiel::MD && f == 0x2d) {
+        // FEEDER_HOLOCRON_LIST (md9 codemp/ui/ui_main.c:11582-11586): Cvar_Set("ui_selectedHolocron", uiInfo.holocronNames[index])
+        const std::vector<FeederEintrag> zeilen = u.feeder ? u.feeder(it.special) : std::vector<FeederEintrag>{};
+        if (index >= 0 && static_cast<std::size_t>(index) < zeilen.size() && !zeilen[static_cast<std::size_t>(index)].spalten.empty()) {
+            setzeCvar("ui_selectedHolocron", zeilen[static_cast<std::size_t>(index)].spalten.front());
+        }
+        return true;
+    }
+    if (static_cast<int>(protokoll.size()) < maxProtokoll) { protokoll.push_back("feederSelection " + std::to_string(f) + " " + std::to_string(index)); }
+    return true;
 }
 
 // M4: Mausrad ueber einer Textscroll mit Fokus - nur Movie Duels (Item_TextScroll_HandleKey,
@@ -1181,6 +1454,49 @@ bool Laufzeit::uiSkript(int menu, const std::string& name) {
             setzeCvar("ui_saber_type", "single");
             setzeCvar("ui_saber", "single_1");
             setzeCvar("ui_saber2", "");
+        }
+    } else if (name == "md_viewweaponwheel" && d->dialekt == Dialekt::MP && d->spiel == Spiel::MD) {
+        // MD9OD: UI_ViewWeaponWheel (md9 codemp/ui/ui_main.c:7775-7830): im Menue "ingameWeaponWheelMenu" sind die Symbole der
+        // Waffen, die der Spieler nicht hat, gesperrt (item->disabled) und auf Deckung 0,4 gesetzt; die, die er hat, weiss, mit
+        // dem Bit in cg_holsterHide roetlich (1 0,4 0,4). Die Waffenbits setzt cgame in ui_wheelweapons (0-31) und
+        // ui_wheelweapons2 (32-63) - ohne Spiel sind sie leer, also alles gesperrt. Waffennummern: codemp/game/bg_weapons.h.
+        struct RadSymbol {
+            const char* name;
+            int waffe;
+        };
+        static constexpr RadSymbol kRad[] = {
+            {"melee_icon", 2},       {"saber_icon", 3},           {"stun_baton_icon", 1},  {"blaster_pistol_icon", 4}, {"clone_pistol_icon", 27},
+            {"lpann14_icon", 24},    {"westar_icon", 25},         {"briar_icon", 32},      {"dh17_icon", 19},          {"blaster_icon", 5},
+            {"a280_icon", 23},       {"clone_rifle_icon", 20},    {"dc15s_icon", 18},      {"dc17m_icon", 21},         {"e5_icon", 16},
+            {"ee3_icon", 26},        {"f11d_icon", 17},           {"repeater_icon", 8},    {"rotary_cannon_icon", 22}, {"bowcaster_icon", 7},
+            {"rocket_launcher_icon", 11}, {"demp2_icon", 9},      {"concussion_icon", 15}, {"flechette_icon", 10},     {"disruptor_icon", 6},
+            {"thermal_icon", 12},    {"trip_mine_icon", 13},      {"det_pack_icon", 14}};
+        const int rad = finde("ingameWeaponWheelMenu");
+        if (rad >= 0) {
+            const auto mu = static_cast<std::size_t>(rad);
+            const Menu& rm = d->menus[mu];
+            const unsigned long habe = std::strtoul(cvar("ui_wheelweapons").c_str(), nullptr, 10);
+            const unsigned long habe2 = std::strtoul(cvar("ui_wheelweapons2").c_str(), nullptr, 10);
+            const unsigned long verborgen = std::strtoul(cvar("cg_holsterHide").c_str(), nullptr, 16);
+            for (const RadSymbol& sy : kRad) {
+                std::size_t k = 0;
+                while (k < rm.items.size() && !gleich(rm.items[k].window.name, sy.name)) { ++k; }   // Menu_FindItemByName
+                if (k >= rm.items.size()) { continue; }
+                const unsigned long bit = sy.waffe < 32 ? 1UL << sy.waffe : 0UL;
+                const bool hat = sy.waffe < 32 ? (habe & (1UL << sy.waffe)) != 0 : (habe2 & (1UL << (sy.waffe - 32))) != 0;
+                Farbe f = vorderGesetzt[mu][k] ? vorder[mu][k] : rm.items[k].window.foreColor;
+                if (hat) {
+                    items[mu][k].disabled = false;
+                    const float gb = (verborgen & bit) != 0 ? 0.4F : 1.0F;
+                    f = Farbe{1.0F, gb, gb, 1.0F};
+                } else {
+                    items[mu][k].disabled = true;
+                    f.a = 0.4F;
+                }
+                vorder[mu][k] = f;
+                vorderGesetzt[mu][k] = true;
+            }
+            ++version;
         }
     } else {
         return false;

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 
 namespace bhed::menue {
 
@@ -42,6 +43,32 @@ constexpr int kForcePowerCost[kNumForcePowers][kForceLevels] = {
 constexpr int kForceDarkLight[kNumForcePowers] = {1, 0, 0, 0, 0, 1, 2, 2, 2, 1, 1, 1, 2, 2, 0, 0, 0, 0};
 // codemp/ui/ui_main.c skillLevels
 constexpr const char* kSkillLevels[5] = {"SKILL1", "SKILL2", "SKILL3", "SKILL4", "SKILL5"};
+
+// MD9OD: Movie Duels MP (md9 = Jacesolaris/MovieDuels-SJE-SP-MP-master 03e8c88, 17.11.2026).
+// codemp/qcommon/q_shared.h:402-438: nach FP_SABERTHROW (17) die aus dem SP portierten Kraefte FP_STASIS (18),
+// FP_DESTRUCTION, FP_GRASP, FP_REPULSE, FP_LIGHTNING_STRIKE, FP_FEAR, FP_DEADLYSIGHT, FP_BLAST, FP_INSANITY,
+// FP_BLINDING, FP_DARK_STASIS, FP_PROJECTION (29); NUM_FORCE_POWERS = 30.
+constexpr int kMdNumForcePowers = kMpKraefteMd;
+constexpr int kMdFpStasis = 18;   // FP_STASIS
+// codemp/game/bg_misc.c:195-229 bgForcePowerCost: Sprung 2/4/6 (OpenJK 0/2/6), Saebelwurf 2/6/8 (OpenJK 4/6/8), dazu die
+// zwoelf portierten Kraefte
+constexpr int kMdForcePowerCost[kMdNumForcePowers][kForceLevels] = {
+    {0, 2, 4, 6}, {0, 2, 4, 6}, {0, 2, 4, 6}, {0, 1, 3, 6}, {0, 1, 3, 6}, {0, 4, 6, 8}, {0, 1, 3, 6}, {0, 2, 5, 8}, {0, 4, 6, 8}, {0, 2, 5, 8},
+    {0, 1, 3, 6}, {0, 1, 3, 6}, {0, 1, 3, 6}, {0, 2, 4, 6}, {0, 2, 5, 8}, {0, 1, 5, 8}, {0, 1, 5, 8}, {0, 2, 6, 8},
+    {0, 2, 4, 6},   // FP_STASIS
+    {0, 2, 5, 8},   // FP_DESTRUCTION
+    {0, 1, 3, 6},   // FP_GRASP
+    {0, 1, 3, 6},   // FP_REPULSE
+    {0, 2, 5, 8},   // FP_LIGHTNING_STRIKE
+    {0, 2, 4, 6},   // FP_FEAR
+    {0, 2, 5, 8},   // FP_DEADLYSIGHT
+    {0, 1, 3, 6},   // FP_BLAST
+    {0, 2, 5, 8},   // FP_INSANITY
+    {0, 2, 4, 6},   // FP_BLINDING
+    {0, 2, 5, 8},   // FP_DARK_STASIS
+    {0, 2, 4, 6}};  // FP_PROJECTION
+// codemp/ui/menudef.h:349-361: UI_FORCE_RANK_STASIS .. UI_FORCE_RANK_PROJECTION
+constexpr int kMdRankStasis = 340, kMdRankProjection = 351;
 
 // codemp/ui/menudef.h
 enum MpOd {
@@ -169,7 +196,11 @@ void glInfo(Zeichner& z, float x, float y, float w, float h) {
 }
 
 // UI_GetGameTypeName (codemp/ui/ui_main.c)
-std::string spieltypName(int gt) {
+// MD9OD: Movie Duels MP (md9 codemp/ui/ui_main.c:2496-2522) nennt GT_JEDIMASTER (2) und GT_SINGLE_PLAYER (5) aus
+// MD_MENU_MP ("Saber Hunt", "SinglePlayer Missions"); OpenJK nimmt fuer beide MENUS_SAGA
+std::string spieltypName(int gt, bool md = false) {
+    if (md && gt == 2) { return "MD_MENU_MP_JEDIMASTER"; }
+    if (md && gt == 5) { return "MD_MENU_MP_COOP"; }
     switch (gt) {
         case 0: return "MENUS_FREE_FOR_ALL";
         case 1: return "MENUS_HOLOCRON_FFA";
@@ -203,13 +234,17 @@ std::string netQuelleText(const OdKontext& k) {
     if (src < 0 || src >= 7) { src = 0; }   // numNetSources = 7
     const int lan = src == 0 ? 0 : src <= 5 ? 1 : 2;   // UI_SourceForLAN
     std::string name;
-    if (!zeileAus(se(k, "MP_INGAME_NET_SOURCES"), lan, name)) { name.clear(); }
+    // MD9OD: Movie Duels MP liest die Liste aus MD_MP_INGAME (md9 codemp/ui/ui_main.c:1362 GetNetSourceString)
+    if (!zeileAus(se(k, k.spiel == Spiel::MD ? "MD_MP_INGAME_NET_SOURCES" : "MP_INGAME_NET_SOURCES"), lan, name)) { name.clear(); }
     if (src >= 1 && src <= 5) { name += " " + std::to_string(src); }
     return se(k, "MENUS_SOURCE") + " " + name;
 }
 
 // UI_DrawNetFilter: "%s %s", MENUS_GAME und UI_FilterDescription (auch UI_OwnerDrawWidth)
+// MD9OD: Movie Duels MP zeigt fest "MovieDuels" ("Only show MovieDuels as the filter option", md9 codemp/ui/ui_main.c
+// :3386-3414 UI_DrawNetFilter, :3869-3875 UI_OwnerDrawWidth) - in einem Wort; die Breite rechnete vorher mit "Movie Duels"
 std::string netFilterText(const OdKontext& k) {
+    if (k.spiel == Spiel::MD) { return se(k, "MENUS_GAME") + " MovieDuels"; }
     const FeederDaten* fd = k.daten;
     const int v = zahl(k, "ui_serverFilterType");
     const int n = fd != nullptr ? static_cast<int>(fd->mods.size()) : 0;
@@ -221,6 +256,19 @@ std::string netFilterText(const OdKontext& k) {
 
 // UI_TrueJediEnabled mit leerem bzw. Beispiel-CS_SERVERINFO
 bool trueJedi(const Spielbeispiel& b) { return b.jediVmerc; }
+
+// MD9OD: Movie Duels MP UI_GetCurrentLevelshot (md9 codemp/ui/ui_main.c:3028-3068), das Bild einer Karte ohne levelshot:
+// "menu/art/unknownmap%i" - die Engine zaehlt einmal, wie viele es ab 0 gibt (SCREENSHOT_TOTAL = Anzahl - 1), und geht
+// alle 2500 ms eins weiter (SCREENSHOT_CHOICE++, hinter dem letzten wieder 0; der erste Aufruf zaehlt schon weiter, das
+// erste gezeigte Bild ist also Nummer 1). Die Vorschau rechnet die Schritte aus ihrer Zeit.
+std::string mdLevelshot(const OdKontext& k) {
+    int total = 0;
+    while (total < 1000 && k.bildDa && k.bildDa("menu/art/unknownmap" + std::to_string(total))) { ++total; }
+    --total;
+    int wahl = 1 + (k.zeitMs > 0 ? k.zeitMs / 2500 : 0);
+    wahl = total > 0 ? wahl % (total + 1) : 0;   // "if (SCREENSHOT_CHOICE > SCREENSHOT_TOTAL) SCREENSHOT_CHOICE = 0"
+    return "menu/art/unknownmap" + std::to_string(wahl);
+}
 
 void mp(Zeichner& z, OdErgebnis& r) {
     const OdAufruf& a = z.a;
@@ -234,11 +282,18 @@ void mp(Zeichner& z, OdErgebnis& r) {
     auto gtEnum = [&](const std::vector<std::pair<std::string, int>>& liste, const char* cv, bool joinGrenze) {
         int i = zahl(k, cv);
         const int n = static_cast<int>(liste.size());
-        if (joinGrenze ? (i < 0 || i > n) : (i < 0 || i >= n)) { i = 0; }   // UI_DrawJoinGameType: "> num"
+        // UI_DrawJoinGameType: "> num"; Movie Duels MP ">= uiInfo.numJoinGameTypes" (md9 codemp/ui/ui_main.c:2587-2597)
+        if (joinGrenze && k.spiel != Spiel::MD ? (i < 0 || i > n) : (i < 0 || i >= n)) { i = 0; }
         return (i >= 0 && i < n) ? liste[static_cast<std::size_t>(i)].second : 0;
     };
-    const MpKraft kraft = mpKraft(k.cvar ? k.cvar("forcepowers") : std::string(), zahl(k, "ui_freeSaber") != 0, bsp);
+    // MD9OD: Movie Duels MP (md9 codemp/ui/ui_main.c) - eigene Kraftregeln und -kosten (ui_force.c, bg_misc.c), die Texte aus
+    // MD_MP_INGAME statt MP_INGAME (UI_DrawForceMastery :2741, UI_DrawSkill :2709, UI_DrawBotSkill :3926,
+    // UI_DrawServerRefreshDate :3976-4000)
+    const bool md = k.spiel == Spiel::MD;
+    const std::string ingame = md ? "MD_MP_INGAME_" : "MP_INGAME_";
+    const MpKraft kraft = mpKraft(k.cvar ? k.cvar("forcepowers") : std::string(), zahl(k, "ui_freeSaber") != 0, bsp, k.spiel);
     const int id = a.id;
+    const int findex = mpKraftIndex(id, k.spiel);
     r.bekannt = true;
     if (id == UI_SKIN_COLOR) {   // uiSkinColor = TEAM_FREE
         z.text(x, y, c, se(k, "MENUS_DEFAULT"));
@@ -249,7 +304,14 @@ void mp(Zeichner& z, OdErgebnis& r) {
             if (team == 1 || team == 2) { f = Farbe{0.2F, 0.2F, 0.2F, c.a}; }
         }
         const bool hell = kraft.seite == 1;
-        for (const char* m : {"forcealloc", "ingame_playerforce"}) {
+        // Movie Duels MP: UI_ForceMenusShowItem (ui_force.c:345-357) - "forcealloc", dann "ingame_playerforce" und
+        // "ingame_charforce" (md9 codemp/ui/ui_main.c:2801-2836)
+        static constexpr const char* kMenuesJa[] = {"forcealloc", "ingame_playerforce"};
+        static constexpr const char* kMenuesMd[] = {"forcealloc", "ingame_playerforce", "ingame_charforce"};
+        const char* const* menues = md ? kMenuesMd : kMenuesJa;
+        const std::size_t menueZahl = md ? std::size(kMenuesMd) : std::size(kMenuesJa);
+        for (std::size_t mi = 0; mi < menueZahl; ++mi) {
+            const char* m = menues[mi];
             if (hell) {
                 r.zeigen.push_back({m, "lightpowers", true});
                 r.zeigen.push_back({m, "darkpowers", false});
@@ -274,15 +336,19 @@ void mp(Zeichner& z, OdErgebnis& r) {
         // rc608: im Spiel steht beim Server g_maxForceRank (jk2mp: Jedi Knight), nicht der Rang des Spielers (Jedi Master)
         const std::string serverRang = id == UI_FORCE_MASTERY_SET && k.cvar ? k.cvar("g_maxForceRank") : std::string();
         const int i = std::clamp(serverRang.empty() ? kraft.rang : std::atoi(serverRang.c_str()), 0, kMaxForceRank);
-        z.text(x, y, c, se(k, std::string("MP_INGAME_") + kForceMasteryLevels[i]));
+        z.text(x, y, c, se(k, ingame + kForceMasteryLevels[i]));
         r.beispiel = id == UI_FORCE_RANK;
-    } else if (id > UI_FORCE_RANK && id <= UI_FORCE_RANK_SABERTHROW) {   // UI_DrawForceStars
-        const int findex = id - UI_FORCE_RANK - 1;
+    } else if (findex >= 0) {   // UI_DrawForceStars
+        // MD9OD: 259-276 und in Movie Duels MP 340-351 (md9 codemp/ui/ui_main.c:4194-4235: findex =
+        // UI_FORCE_RANK_INDEX(ownerDraw), UI_DrawForceStars ui_force.c:184-224), Sternfarbe aus bgForcePowerCost der Fassung
         int val = kraft.raenge[static_cast<std::size_t>(findex)];
         if (val < 0 || val > kForceLevels - 1) { val = 0; }
         float xPos = x;
         for (int i = 1; i <= kForceLevels - 1; ++i) {
-            const int stern = kForcePowerCost[findex][i];
+            int stern = md ? kMdForcePowerCost[findex][i] : kForcePowerCost[findex][i];
+            // Movie Duels MP: UpdateForceUsed schreibt die erste Stufe von Saebelangriff und -abwehr in die Tabelle selbst
+            // (ui_force.c:447-475: 0 mit ui_freeSaber, sonst 1)
+            if (md && i == 1 && (findex == FP_SABER_OFFENSE || findex == FP_SABER_DEFENSE)) { stern = zahl(k, "ui_freeSaber") != 0 ? 0 : 1; }
             // uiForceStarShaders[0][*] = forcestar0, sonst forcecircle<n> / forcestar<n>
             const std::string bild = stern == 0 ? std::string("forcestar0") : (val >= i ? "forcestar" : "forcecircle") + std::to_string(stern);
             z.bild(xPos, y + 6, 16, 16, bild);
@@ -291,14 +357,14 @@ void mp(Zeichner& z, OdErgebnis& r) {
         r.beispiel = true;
     } else if (id == UI_GAMETYPE || id == UI_NETGAMETYPE) {
         const std::vector<std::pair<std::string, int>> leer;
-        z.text(x, y, c, se(k, spieltypName(gtEnum(fd != nullptr ? fd->spieltypen : leer, id == UI_GAMETYPE ? "ui_gametype" : "ui_netGametype", false))));
+        z.text(x, y, c, se(k, spieltypName(gtEnum(fd != nullptr ? fd->spieltypen : leer, id == UI_GAMETYPE ? "ui_gametype" : "ui_netGametype", false), md)));
     } else if (id == UI_JOINGAMETYPE) {
         const std::vector<std::pair<std::string, int>> leer;
-        z.text(x, y, c, se(k, spieltypName(gtEnum(fd != nullptr ? fd->joinSpieltypen : leer, "ui_joinGametype", true))));
+        z.text(x, y, c, se(k, spieltypName(gtEnum(fd != nullptr ? fd->joinSpieltypen : leer, "ui_joinGametype", true), md)));
     } else if (id == UI_SKILL) {   // UI_DrawSkill: g_spSkill 1..5
         int i = zahl(k, "g_spSkill");
         if (i < 1 || i > 5) { i = 1; }
-        z.text(x, y, c, se(k, "MP_INGAME_SKILL" + std::to_string(i)));
+        z.text(x, y, c, se(k, ingame + "SKILL" + std::to_string(i)));
     } else if ((id >= 210 && id <= 219) || (id >= 280 && id <= 285)) {   // UI_DrawTeamMember
         const bool blau = (id >= 210 && id <= 214) || (id >= 280 && id <= 282);
         const int num = id <= 214 ? id - 209 : id <= 219 ? id - 214 : id <= 282 ? id - 274 : id - 277;
@@ -329,7 +395,7 @@ void mp(Zeichner& z, OdErgebnis& r) {
         int map = zahl(k, id == UI_STARTMAPCINEMATIC ? "ui_currentNetMap" : "ui_currentMap");
         if (map < 0 || static_cast<std::size_t>(map) > anzahl) { map = 0; }
         std::string bild = static_cast<std::size_t>(map) < anzahl ? "levelshots/" + fd->kartenDatei[static_cast<std::size_t>(map)] : std::string();
-        if (bild.empty() || !k.bildDa || !k.bildDa(bild)) { bild = "menu/art/unknownmap_mp"; }
+        if (bild.empty() || !k.bildDa || !k.bildDa(bild)) { bild = md ? mdLevelshot(k) : std::string("menu/art/unknownmap_mp"); }
         z.bild(a.x + a.textX, a.y + a.textY, a.w, a.h, bild);
     } else if (id == UI_ALLMAPS_SELECTION) {   // UI_DrawAllMapsSelection(net = qtrue)
         const int map = zahl(k, "ui_currentNetMap");
@@ -343,9 +409,15 @@ void mp(Zeichner& z, OdErgebnis& r) {
     } else if (id == UI_BOTNAME) {   // UI_DrawBotName: uiInfo.botIndex = 0
         z.text(x, y, c, fd != nullptr && !fd->bots.empty() ? fd->bots.front() : std::string());
     } else if (id == UI_BOTSKILL) {   // uiInfo.skillIndex = 0
-        z.text(x, y, c, se(k, std::string("MP_INGAME_") + kSkillLevels[0]));
+        z.text(x, y, c, se(k, ingame + kSkillLevels[0]));
     } else if (id == UI_REDBLUE) {   // uiInfo.redBlue = 0
-        z.text(x, y, c, se(k, "MP_INGAME_RED"));
+        if (md) {
+            // Movie Duels MP UI_DrawRedBlue (md9 codemp/ui/ui_main.c:3931-3950): redBlue 0 = "Auto (faction)" (1 RED, 2 BLUE aus
+            // MD_MP_INGAME); mit g_gametype GT_SINGLE_PLAYER (5) redBlue 2 = MD_MENU_MP_PLAYERTEAM, sonst MD_MENU_MP_ENEMYTEAM
+            z.text(x, y, c, zahl(k, "g_gametype") == 5 ? se(k, "MD_MENU_MP_ENEMYTEAM") : std::string("Auto (faction)"));
+        } else {
+            z.text(x, y, c, se(k, "MP_INGAME_RED"));
+        }
     } else if (id == UI_SELECTEDPLAYER) {
         z.text(x, y, c, k.cvar ? k.cvar("cg_selectedPlayerName") : std::string());
     } else if (id == UI_SERVERREFRESHDATE) {
@@ -355,7 +427,7 @@ void mp(Zeichner& z, OdErgebnis& r) {
             const float w = k.spiel == Spiel::MD ? static_cast<float>(k.zeitMs) / static_cast<float>(kPulseDivisor) : static_cast<float>(k.zeitMs / kPulseDivisor);
             const float t = 0.5F + 0.5F * std::sin(w);
             const Farbe f{c.r + t * (tief.r - c.r), c.g + t * (tief.g - c.g), c.b + t * (tief.b - c.b), c.a + t * (tief.a - c.a)};
-            std::string s = se(k, "MP_INGAME_GETTINGINFOFORSERVERS");
+            std::string s = se(k, ingame + "GETTINGINFOFORSERVERS");
             const std::size_t p = s.find("%d");
             if (p != std::string::npos) { s.replace(p, 2, std::to_string(bsp.serverAnzahl)); }
             z.text(x, y, f, s);
@@ -363,7 +435,7 @@ void mp(Zeichner& z, OdErgebnis& r) {
         } else {
             std::string buff = k.cvar ? k.cvar("ui_lastServerRefresh_" + std::to_string(zahl(k, "ui_netSource"))) : std::string();
             if (buff.size() > 63) { buff.resize(63); }
-            z.text(x, y, c, se(k, "MP_INGAME_SERVER_REFRESHTIME") + ": " + buff);
+            z.text(x, y, c, se(k, ingame + "SERVER_REFRESHTIME") + ": " + buff);
         }
     } else if (id == UI_SERVERMOTD) {   // motdLen 0: nichts; mit Beispieltext der erste Schritt (motdPaintX = x + 1)
         if (!bsp.motd.empty()) { z.text(a.x + 1, a.y + a.h - 3, c, bsp.motd, static_cast<int>(a.w - 3), 0); }
@@ -441,7 +513,115 @@ GlDaten glBeispiel() {
     return g;
 }
 
-MpKraft mpKraft(const std::string& forcePowers, bool freeSaber, const Spielbeispiel& b) {
+namespace {
+
+// MD9OD: Movie Duels MP - UI_UpdateForcePowers (md9 codemp/ui/ui_force.c:700-825) und UpdateForceUsed (:359-540).
+// Gegen OpenJK: alle 30 Kraefte beginnen mit 0 (:93-114), der Sprung hat keine freie Stufe mehr (weder beim Lesen noch
+// im validitycheck noch in UpdateForceUsed), eine Zeichenkette mit den 18 Kraeften von Jedi Academy gilt (i_f < FP_STASIS
+// ist der Fehler, die portierten Kraefte sind dann 0), nach dem ersten Satz ist Schluss ("break"); im Modus Jedi gegen
+// Soeldner zaehlt nur der Saebelangriff als Jedi-Merkmal; Kosten aus bgForcePowerCost von Movie Duels.
+MpKraft mpKraftMd(const std::string& forcePowers, bool freeSaber, const Spielbeispiel& b) {
+    MpKraft k;
+    k.anzahl = kMdNumForcePowers;
+    k.raenge.fill(0);   // uiForcePowersRank
+    int seite = 0;      // uiForceSide = 0
+    int rang = 6;       // uiForceRank = FORCE_MASTERY_JEDI_KNIGHT (:47), bis die Zeichenkette oder der validitycheck ihn setzt
+    std::size_t i = 0;
+    auto feld = [&](int& out) {   // bis zum '-' lesen: i_r >= 255 || !forcePowers[i] || forcePowers[i] != '-' ist der Fehler
+        std::string buf;
+        while (i < forcePowers.size() && forcePowers[i] != '-' && buf.size() < 255) { buf += forcePowers[i++]; }
+        if (buf.size() >= 255 || i >= forcePowers.size() || forcePowers[i] != '-') { return false; }
+        out = std::atoi(buf.c_str());
+        ++i;
+        return true;
+    };
+    if (!forcePowers.empty()) {   // while (forcePowers[i]) { ... break; }
+        do {
+            if (!feld(rang)) { seite = 0; break; }
+            if (rang > b.maxRank) { rang = b.maxRank; }
+            if (!feld(seite)) { seite = 0; break; }
+            int f = 0;
+            while (i < forcePowers.size() && f < kMdNumForcePowers) {
+                const char ch[2] = {forcePowers[i], 0};
+                int& v = k.raenge[static_cast<std::size_t>(f)];
+                v = std::atoi(ch);
+                if ((f == FP_SABER_OFFENSE || f == FP_SABER_DEFENSE) && v < 1 && freeSaber) { v = 1; }
+                ++f;
+                ++i;
+            }
+            if (f < kMdFpStasis) { seite = 0; break; }   // "info for all the powers wasn't there.."
+            while (f < kMdNumForcePowers) { k.raenge[static_cast<std::size_t>(f++)] = 0; }   // "a JKA string (18 powers)"
+        } while (false);
+    }
+    if (seite == 0) {   // validitycheck: "Everything else starts at 0, including FP_LEVITATION"
+        seite = 1;
+        rang = 1;
+        for (int p = 0; p < kMdNumForcePowers; ++p) {
+            k.raenge[static_cast<std::size_t>(p)] = ((p == FP_SABER_OFFENSE || p == FP_SABER_DEFENSE) && freeSaber) ? 1 : 0;
+        }
+    }
+    k.seite = seite;
+    // UpdateForceUsed: "Always use max rank for point calculations"
+    rang = b.maxRank;
+    k.rang = rang;
+    int verfuegbar = kForceMasteryPoints[std::clamp(rang, 0, kMaxForceRank)];
+    if (b.jediVmerc && k.jediNonJedi == -1) {   // UI_TrueJediEnabled: "Saber Offense is the ONLY Jedi indicator"
+        k.jediNonJedi = 0;
+        bool leeren = false;
+        for (int p = 0; p < kMdNumForcePowers; ++p) {
+            const int v = k.raenge[static_cast<std::size_t>(p)];
+            if (p == FP_SABER_OFFENSE) {
+                if (v > 1) { k.jediNonJedi = 1; break; }
+                if (v > 0) { leeren = true; }
+            } else if (v > 0) {
+                k.jediNonJedi = 1;
+                break;
+            }
+        }
+        if (k.jediNonJedi == 1) {
+            if (k.raenge[FP_SABER_OFFENSE] < 1) { k.raenge[FP_SABER_OFFENSE] = 1; }
+        } else if (leeren) {
+            k.raenge.fill(0);
+        }
+    }
+    int kosten[kMdNumForcePowers][kForceLevels];
+    std::copy(&kMdForcePowerCost[0][0], &kMdForcePowerCost[0][0] + kMdNumForcePowers * kForceLevels, &kosten[0][0]);
+    kosten[FP_SABER_OFFENSE][1] = freeSaber ? 0 : 1;
+    kosten[FP_SABER_DEFENSE][1] = freeSaber ? 0 : 1;
+    if (freeSaber) {
+        if (k.raenge[FP_SABER_OFFENSE] < 1) { k.raenge[FP_SABER_OFFENSE] = 1; }
+        if (k.raenge[FP_SABER_DEFENSE] < 1) { k.raenge[FP_SABER_DEFENSE] = 1; }
+    } else if (k.raenge[FP_SABER_OFFENSE] < 1) {
+        k.raenge[FP_SABER_DEFENSE] = 0;
+        k.raenge[FP_SABERTHROW] = 0;
+    }
+    for (int p = 0; p < kMdNumForcePowers; ++p) {   // COST ACCRUAL: frei sind nur Saebelangriff und -abwehr Stufe 1 mit ui_freeSaber
+        int& v = k.raenge[static_cast<std::size_t>(p)];
+        if (v < 0) { v = 0; }
+        else if (v >= kForceLevels) { v = kForceLevels - 1; }
+        for (int r = 1; r <= v; ++r) {
+            if ((p == FP_SABER_OFFENSE || p == FP_SABER_DEFENSE) && r == 1 && freeSaber) { continue; }
+            if (kosten[p][r] > verfuegbar) {
+                v = r - 1;
+                break;
+            }
+            verfuegbar -= kosten[p][r];
+        }
+    }
+    k.verfuegbar = verfuegbar;
+    return k;
+}
+
+}  // namespace
+
+int mpKraftIndex(int ownerDraw, Spiel spiel) {
+    if (ownerDraw > UI_FORCE_RANK && ownerDraw <= UI_FORCE_RANK_SABERTHROW) { return ownerDraw - UI_FORCE_RANK - 1; }
+    if (spiel == Spiel::MD && ownerDraw >= kMdRankStasis && ownerDraw <= kMdRankProjection) { return kMdFpStasis + ownerDraw - kMdRankStasis; }
+    return -1;
+}
+
+MpKraft mpKraft(const std::string& forcePowers, bool freeSaber, const Spielbeispiel& b, Spiel spiel) {
+    if (spiel == Spiel::MD) { return mpKraftMd(forcePowers, freeSaber, b); }
     MpKraft k;
     // UI_UpdateForcePowers
     k.raenge = {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0};   // uiForcePowersRank (Vorbelegung)
@@ -538,8 +718,8 @@ MpKraft mpKraft(const std::string& forcePowers, bool freeSaber, const Spielbeisp
 }
 
 // rc610 F46 B6-3: UI_OwnerDrawWidth - der Text, dessen Breite Item_SetTextExtents bei ITEM_ALIGN_CENTER und RIGHT
-// dazurechnet: Text_Width(s, scale, 0). MP: codemp/ui/ui_main.c:2578-2797 (OpenJK), :3643 ff. (Movie Duels: Schluessel
-// MD_MP_INGAME, UI_NETFILTER "Movie Duels"). uiInfo.teamCount und aliasCount bleiben 0 (nie gefuellt): Teamnamen ohne
+// dazurechnet: Text_Width(s, scale, 0). MP: codemp/ui/ui_main.c:2578-2797 (OpenJK), md9 :3646-3908 (Movie Duels: Schluessel
+// MD_MP_INGAME, UI_NETFILTER "MovieDuels", die Kraefte 340-351). uiInfo.teamCount und aliasCount bleiben 0 (nie gefuellt): Teamnamen ohne
 // Text, Teammitglieder (Bot) mit aliasList[1].name = NULL ("%s" -> "(null)" im MSVC-printf). SP (code/ui/ui_main.cpp:
 // 3946): nur UI_KEYBINDSTATUS mit wartender Taste (Display_KeyBindPending) - die Vorschau wartet nie.
 int ownerDrawBreite(int id, float scale, const OdKontext& k) {
@@ -556,9 +736,11 @@ int ownerDrawBreite(int id, float scale, const OdKontext& k) {
         s = kHandicap[20 - h / 5];
     } else if (id == UI_SKIN_COLOR) {   // uiSkinColor = TEAM_FREE: default
         s = se(k, "MENUS_DEFAULT");
-    } else if (id == UI_FORCE_SIDE || id == UI_JEDI_NONJEDI || id == UI_FORCE_RANK || (id > UI_FORCE_RANK && id <= UI_FORCE_RANK_SABERTHROW)) {
+    } else if (id == UI_FORCE_SIDE || id == UI_JEDI_NONJEDI || id == UI_FORCE_RANK || mpKraftIndex(id, k.spiel) >= 0) {
+        // MD9OD: Movie Duels MP zaehlt 340-351 dazu (md9 codemp/ui/ui_main.c:3725-3765: findex = UI_FORCE_RANK_INDEX(ownerDraw),
+        // s = va("%i", uiForcePowersRank[findex])) und rechnet die Raenge nach seinen Regeln (mpKraftMd)
         const Spielbeispiel bsp = k.beispiel != nullptr ? *k.beispiel : Spielbeispiel{};
-        const MpKraft kraft = mpKraft(k.cvar ? k.cvar("forcepowers") : std::string(), zahl(k, "ui_freeSaber") != 0, bsp);
+        const MpKraft kraft = mpKraft(k.cvar ? k.cvar("forcepowers") : std::string(), zahl(k, "ui_freeSaber") != 0, bsp, k.spiel);
         if (id == UI_FORCE_SIDE) {
             s = se(k, kraft.seite == 2 ? "MENUS_FORCEDESC_DARK" : "MENUS_FORCEDESC_LIGHT");   // i < 1 || i > 2: 1
         } else if (id == UI_JEDI_NONJEDI) {
@@ -568,7 +750,7 @@ int ownerDrawBreite(int id, float scale, const OdKontext& k) {
             const int i = kraft.rang < 1 || kraft.rang > kMaxForceRank ? 1 : kraft.rang;
             s = se(k, ingame + kForceMasteryLevels[i]);
         } else {
-            s = std::to_string(kraft.raenge[static_cast<std::size_t>(id - UI_FORCE_RANK - 1)]);   // va("%i", ...) ungekuerzt
+            s = std::to_string(kraft.raenge[static_cast<std::size_t>(mpKraftIndex(id, k.spiel))]);   // va("%i", ...) ungekuerzt
         }
     } else if (id == UI_CLANNAME) {
         s = k.cvar ? k.cvar("ui_teamName") : std::string();
@@ -588,7 +770,7 @@ int ownerDrawBreite(int id, float scale, const OdKontext& k) {
     } else if (id == UI_NETSOURCE) {
         s = netQuelleText(k);
     } else if (id == UI_NETFILTER) {
-        s = md ? se(k, "MENUS_GAME") + " Movie Duels" : netFilterText(k);
+        s = netFilterText(k);   // Movie Duels MP: MENUS_GAME und "MovieDuels" (md9 codemp/ui/ui_main.c:3869-3875)
     } else if (id == UI_SERVERREFRESHDATE) {
         s = k.cvar ? k.cvar("ui_lastServerRefresh_" + std::to_string(zahl(k, "ui_netSource"))) : std::string();
     } else {

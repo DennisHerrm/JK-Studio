@@ -769,6 +769,9 @@ bool itemArg(Grund& g, const Schluessel& k, Dialekt d, Spiel spiel, Item& it) {
                 if (it.special == arten || it.special == sprachen) { return true; }
             }
             if (s.empty() || s[0] != '{') { return false; }
+            // MD9OD: MAX_MULTI_CVARS ist 32 (OpenJK code/ui/ui_shared.h, codemp/ui/ui_shared.h), in Movie Duels 128
+            // (md9 code/ui/ui_shared.h:103, codemp/ui/ui_shared.h:215)
+            const std::size_t maxMulti = spiel == Spiel::MD ? 128 : 32;
             int pass = 0;
             while (true) {
                 if (!g.str(s)) {
@@ -784,14 +787,14 @@ bool itemArg(Grund& g, const Schluessel& k, Dialekt d, Spiel spiel, Item& it) {
                     } else {
                         it.cvarStr.push_back(s);
                         pass = 0;
-                        if (it.cvarStr.size() >= 32) { return false; }   // MAX_MULTI_CVARS
+                        if (it.cvarStr.size() >= maxMulti) { return false; }   // MAX_MULTI_CVARS
                     }
                 } else {
                     it.cvarList.push_back(s);
                     float v = 0;
                     if (!g.komma(v)) { return false; }
                     it.cvarValue.push_back(v);
-                    if (it.cvarValue.size() >= 32) { return false; }
+                    if (it.cvarValue.size() >= maxMulti) { return false; }
                 }
             }
         }
@@ -1042,6 +1045,56 @@ public:
         }
     }
 
+    // MD9OD: Item_ApplyHacks (md9 code/ui/ui_shared.cpp:1031-1100 SP, codemp/ui/ui_shared.c:9781-9860 MP) - nur unter Movie Duels.
+    // OpenJK hat dieselben Stellen (code/ui/ui_shared.cpp:1036 ff., codemp/ui/ui_shared.c:8463 ff.); das Regelwerk Jedi Academy
+    // der Vorschau folgt aber dem Originalspiel (jasp.exe/jamp.exe, 32 Bit, ohne diese Zusaetze) und bleibt wie es war.
+    //   - "#if !defined(_WIN32) || (defined(_WIN32) && defined(idx64))": die Programme von Movie Duels sind 64 Bit
+    //     (MovieDuels-SP.x86_64.exe, MovieDuels-MP.x86_64.exe). Die Mehrfachwahl mit cvar s_UseOpenAL wird gesperrt
+    //     (item->disabled), der Text "eax_icon" mit cvarTest s_UseOpenAL, enableCvar und CVAR_HIDE gesperrt und verborgen
+    //     (disabledHidden); beide setzen parent->disableColor auf 0,5 0,5 0,5 1 - ein spaeteres "disablecolor" ueberschreibt es.
+    //   - MP: das Eingabefeld von ui_favoriteAddress fasst mindestens 48 Zeichen, die von ui_Name und ui_findplayer
+    //     MAX_NAME_LENGTH (64, codemp/qcommon/q_shared.h:229; maxPaintChars hoechstens das alte maxChars).
+    //   - die Mehrfachwahl "sound_quality" bekommt "@MENUS_VERY_HIGH" = 44, wenn der Wert fehlt; im SP die Mehrfachwahl
+    //     "voice" mit cvar g_subtitles "@MENUS_ALL_VOICEOVERS" = 1 (MAX_MULTI_CVARS 128).
+    void hacksAnwenden(Item& it, Menu& m) const {
+        if (d_.spiel != Spiel::MD) { return; }
+        const Farbe grau{0.5F, 0.5F, 0.5F, 1.0F};
+        if (it.type == ITEM_TYPE_MULTI && gleichOhneFall(it.cvar, "s_UseOpenAL")) {
+            m.disableColor = grau;
+            it.disabled = true;
+            it.window.flags &= ~WINDOW_MOUSEOVER;
+        }
+        if (it.type == ITEM_TYPE_TEXT && gleichOhneFall(it.window.name, "eax_icon") && gleichOhneFall(it.cvarTest, "s_UseOpenAL") &&
+            !it.enableCvar.empty() && (it.cvarFlags & CVAR_HIDE) != 0) {
+            m.disableColor = grau;
+            it.disabled = true;
+            it.disabledHidden = true;
+            it.window.flags &= ~WINDOW_MOUSEOVER;
+        }
+        if (mp()) {
+            if (it.type == ITEM_TYPE_EDITFIELD && gleichOhneFall(it.cvar, "ui_favoriteAddress") && it.typeData && it.maxChars < 48) { it.maxChars = 48; }
+            if (it.type == ITEM_TYPE_EDITFIELD && (gleichOhneFall(it.cvar, "ui_Name") || gleichOhneFall(it.cvar, "ui_findplayer")) && it.typeData &&
+                it.maxChars < 64) {
+                if (it.maxPaintChars > it.maxChars) { it.maxPaintChars = it.maxChars; }
+                it.maxChars = 64;
+            }
+        }
+        const auto mehr = [&it](float wert, const char* text) {   // multiPtr->cvarList/cvarValue um einen Eintrag erweitern
+            if (!it.typeData || it.strDef) { return; }
+            for (const float v : it.cvarValue) {
+                if (v == wert) { return; }
+            }
+            if (it.cvarValue.size() < 128) {
+                it.cvarList.emplace_back(text);
+                it.cvarValue.push_back(wert);
+            }
+        };
+        if (it.type == ITEM_TYPE_MULTI && gleichOhneFall(it.window.name, "sound_quality")) { mehr(44.0F, "@MENUS_VERY_HIGH"); }
+        if (!mp() && it.type == ITEM_TYPE_MULTI && gleichOhneFall(it.window.name, "voice") && gleichOhneFall(it.cvar, "g_subtitles")) {
+            mehr(1.0F, "@MENUS_ALL_VOICEOVERS");
+        }
+    }
+
     void abbruchMerken(Menu& m, const Token& t) const {
         if (m.abbruchZeile == 0) {
             m.abbruchZeile = t.zeile;
@@ -1104,6 +1157,7 @@ public:
                     if (!ok) { return false; }   // Dateiende: auch weiterlesen geht nicht
                     continue;
                 }
+                hacksAnwenden(it, m);   // MenuParse_itemDef: Item_ApplyHacks(newItem) nach Item_Parse
                 m.items.push_back(std::move(it));
                 continue;
             }

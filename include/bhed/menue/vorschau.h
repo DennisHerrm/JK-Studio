@@ -129,8 +129,14 @@ struct FeederEintrag {
 struct ItemZustand {
     int flags = 0;        // windowDef_t.flags
     bool gueltig = false; // false = die gelesenen Flags nehmen
-    int startPos = 0;     // M4: textScrollDef_t.startPos (erste gezeigte Zeile)
+    int startPos = 0;     // M4: textScrollDef_t.startPos (erste gezeigte Zeile); MD9OD: auch listBoxDef_t.startPos
+    // MD9OD: item->disabled / disabledHidden (Script "disable", Item_ApplyHacks, uiScripts von Movie Duels)
+    bool disabled = false, disabledHidden = false;
+    int cursorPos = 0;    // MD9OD: item->cursorPos - die gewaehlte Zeile einer Listbox
+    int listCursor = 0;   // MD9OD: listBoxDef_t.cursorPos - die Zeile unter dem Zeiger (Item_ListBox_MouseEnter)
 };
+// MD9OD: der Zustand eines Items, wie die Engine es nach dem Lesen hat (Flags, disabled aus Item_ApplyHacks)
+[[nodiscard]] ItemZustand zustandAus(const Item& it);
 
 // rc608 Punkt 5: eine vom Spiel gezeichnete Textzeile, fuer das Schreiben an Ort und Stelle (Cursor und Auswahl)
 struct TextLauf {
@@ -207,6 +213,19 @@ struct UmbruchZeile {
 [[nodiscard]] UmbruchZeile naechsteZeile(const std::string& text, std::size_t& pos, int boxBreite,
                                          const std::function<int(const std::string&)>& breite, Kodierung k);
 [[nodiscard]] int textScrollMaxScroll(const Item& it, int zeilen);          // Item_TextScroll_MaxScroll
+// MD9OD: die Listbox wie die Engine sie fuehrt. Item_ListBox_MaxScroll und Item_ListBox_ThumbPosition (OpenJK
+// code/ui/ui_shared.cpp:8902-8968, codemp/ui/ui_shared.c:2584-2640; Movie Duels md9 codemp/ui/ui_shared.c:2747-2804 mit dem
+// Raster der Figurenwahl), dazu endPos und drawPadding, wie Item_ListBox_Paint sie beim Zeichnen hinterlaesst
+// (Item_ListBox_MouseEnter rechnet damit).
+struct ListenMass {
+    int startPos = 0;      // nach der Klemme von Item_ListBox_Paint
+    int endPos = 0;
+    float drawPadding = 0;
+};
+[[nodiscard]] bool mdRaster(const Item& it, Spiel spiel);   // FEEDER_MD_MODELS / FEEDER_MD_VARIANTS unter Movie Duels
+[[nodiscard]] int listenMaxScroll(const Item& it, int flags, int anzahl, Spiel spiel);
+[[nodiscard]] int listenDaumen(const Item& it, int flags, int anzahl, int startPos, Spiel spiel);
+[[nodiscard]] ListenMass listenMass(const Item& it, int flags, int anzahl, int startPos, Dialekt d, Spiel spiel);
 [[nodiscard]] float textScrollDaumen(const Item& it, int zeilen, int startPos);   // Item_TextScroll_ThumbPosition
 
 // Item_EnableShowViaCvar

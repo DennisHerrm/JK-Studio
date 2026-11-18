@@ -169,6 +169,9 @@ struct Item {
     // textScrollDef_t
     int lineHeight = 0, maxLineChars = 0;
     std::string rectcvar;
+    // MD9OD: item->disabled / item->disabledHidden, wie Item_ApplyHacks sie beim Lesen setzt (nur Movie Duels, 64 Bit:
+    // die Mehrfachwahl von s_UseOpenAL gesperrt, das eax_icon gesperrt und verborgen); zur Laufzeit ItemZustand
+    bool disabled = false, disabledHidden = false;
 
     std::vector<Eigenschaft> eigenschaften;
     Token kopf;                 // "itemDef"

@@ -22,6 +22,16 @@
 //   warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 //   GNU General Public License for more details (LICENSE).
 //
+// MD9OD: Movie Duels MP nach Update 9 (Jacesolaris/MovieDuels-SJE-SP-MP-master 03e8c88): codemp/ui/ui_main.c
+// (UI_FeederCount, UI_FeederItemText, MD_BuildSaberHiltList mit mdSingleSaberHilts/mdStaffSaberHilts,
+// uiInfo.holocronNames) und codemp/game/bg_saberLoad.c (WP_SaberLoadParms aus ext_data/MD_MP_SABERS,
+// WP_SaberGetHiltInfo, WP_SaberValidForPlayerInMP, WP_IsSaberStaffType); die Figurenwahl des MP: codemp/ui/ui_main.c
+// (MD_CharModelSupported, MD_BG_FilterCharacters, MD_PlayerModelForCharacter, MD_BG_GenerateEraIndexes, MD_FeederCount,
+// MD_FeederItemImage, MD_UI_SelectedTeamHead_SubDivs, MD_VariantCount) mit codemp/ui/ui_mdchars.h (charMDAll),
+// codemp/game/bg_skeleton.c (BG_ModelSkeletonFlags, BG_ClassSkeletonOk, BG_ModelUsesHumanoidGLA, BG_IsHumanoidFamilyPath),
+// codemp/game/bg_misc.c (BG_IsOwnSkeletonModel, BG_BoneCountIsOwnSkeleton, BG_MasterBoneCount) und
+// codemp/game/bg_classmodel.c mit g_classmodels.h (BG_ModelBlocked, BG_CharVariantOrigin, BG_ClassModelBotclass).
+//
 // Was ein laufendes Spiel braucht (Server, Spieler, Punktestand, Siege-
 // Klassen) bleibt leer - so zeigt das Spiel diese Listen im Hauptmenue auch.
 #ifndef BHED_MENUE_FEEDER_H
@@ -47,6 +57,9 @@ inline constexpr int MAPS = 0x01, SERVERS = 0x02, ALLMAPS = 0x04, MODS = 0x09, D
                      FORCECFG = 0x10, PLAYER_SPECIES = 0x13, PLAYER_SKIN_HEAD = 0x14, PLAYER_SKIN_TORSO = 0x15, PLAYER_SKIN_LEGS = 0x16,
                      COLORCHOICES = 0x17, LANGUAGES = 0x28, MOVES = 0x29, MOVES_TITLES = 0x2a, PLAYER_LIST = 0x07,
                      SABER_SINGLE_INFO = 0x2b, SABER_STAFF_INFO = 0x2c;
+// MD9OD: Movie Duels MP (md9 codemp/ui/menudef.h:138-144)
+inline constexpr int HOLOCRON_LIST = 0x2d, MD_FACTION = 0x54, MD_MODELS = 0x55, MD_VARIANTS = 0x56, SINGLE_SABER_HILTS = 0x58,
+                     STAFF_SABER_HILTS = 0x59;
 }
 
 // Ein Spezies-Ordner aus models/players (UI_BuildPlayerModel_List)
@@ -77,6 +90,19 @@ struct FeederDaten {
     // Serverliste vor der Abfrage), 2 = Beispielwerte (nur im laufenden Spiel gefuellt)
     [[nodiscard]] int art(float feeder) const;
     void mdEintraege(int f, std::vector<FeederEintrag>& r) const;
+    // MD9OD: die Listen, die nur Movie Duels MP hat (FEEDER_HOLOCRON_LIST, FEEDER_MD_FACTION, FEEDER_MD_MODELS/VARIANTS,
+    // FEEDER_SINGLE/STAFF_SABER_HILTS)
+    void mdMpEintraege(int f, std::vector<FeederEintrag>& r) const;
+    // MD9OD: charMD von Movie Duels MP = die spielbaren Zeilen von charMDAll (MD_BG_FilterCharacters), beim ersten Gebrauch
+    // aus den Spieldaten bestimmt. zeile = Index in charMDAll; subDiv kann von der Tabelle abweichen (faellt die Hauptzeile
+    // einer Figur weg, nimmt ihre erste spielbare Variante ihren Platz ein).
+    struct MdMpZeile {
+        int zeile = 0;
+        bool subDiv = false;
+    };
+    mutable std::vector<MdMpZeile> mdMpFiguren;
+    mutable bool mdMpFigurenDa = false;
+    void mdMpFigurenBauen() const;
     std::vector<Spezies> spezies;
     std::vector<std::string> sprachen;
     std::vector<std::pair<std::string, std::string>> mods;   // Ordner, Beschreibung
@@ -89,6 +115,9 @@ struct FeederDaten {
     std::vector<std::string> demos, filme, kraefte;
     std::function<std::string(const std::string&)> se;   // M7: SE_GetStringTextString (ohne "@"); die Oberflaeche setzt es
     std::vector<std::string> saberEinhand, saberStab;   // M7: WP_SaberGetHiltInfo (MP), Name wie UI_SaberProperNameForSaber
+    // MD9OD: dazu die Saebelnamen selbst (saberSingleHiltInfo / saberStaffHiltInfo), gleiche Reihenfolge - Movie Duels MP
+    // sucht seine Griffliste darin (MD_HiltLoaded)
+    std::vector<std::string> saberEinhandNamen, saberStabNamen;
     std::vector<std::pair<std::string, std::string>> spielstaende;   // Name, Datum
     std::string mdShop;      // Movie Duels 9: ext_data/md_shop.dat (Shop_LoadItems liest sie einmal)
     bool mdShopDa = false;
@@ -101,6 +130,19 @@ struct FeederDaten {
 // M7: WP_SaberGetHiltInfo ueber saberParms (alle .sab hintereinander): jeder Name mit "{" auf einer
 // folgenden Zeile, ohne notInMP; twoHanded -> Stab. Eintrag = "name" des Saebels (UI_SaberProperNameForSaber).
 void saberListen(const std::string& parms, std::vector<std::string>& einhand, std::vector<std::string>& stab);
+// MD9OD: dasselbe mit den Regeln von Movie Duels MP (md9 codemp/game/bg_saberLoad.c:3299-3316, :3478-3540): ein Saebel gilt nur
+// mit "notInMP 0" (fehlt die Angabe: nein), ein Stab ist "twoHanded" ungleich 0 oder ein saberType, der mit SABER_STAFF
+// beginnt; je Liste MAX_SABER_HILTS - 1 = 511. namen = die Saebelnamen, eigen = "name" des Saebels dazu.
+void saberListenMdMp(const std::string& parms, std::vector<std::string>& einhandNamen, std::vector<std::string>& einhandEigen,
+                     std::vector<std::string>& stabNamen, std::vector<std::string>& stabEigen);
+// MD9OD: Movie Duels MP - was der Server spielen laesst (die Figurenwahl zeigt nur das). modell ist die Zeichenkette des
+// Spielermodells ("ordner", "ordner/skin" oder "ordner/kopf|rumpf|beine").
+//   mdMpModellSpielbar  MD_CharModelSupported (md9 codemp/ui/ui_main.c:95-141)
+//   mdMpSkelettFlags    BG_ModelSkeletonFlags (codemp/game/bg_skeleton.c:230-348): SKELF_* des eigenen Skeletts, 0 = keins
+//   mdMpKlasse          BG_ClassModelBotclass (codemp/game/bg_classmodel.c:180-282): der Name der Klasse (BCLASS_*)
+[[nodiscard]] bool mdMpModellSpielbar(const Spieldaten& d, const std::string& modell);
+[[nodiscard]] int mdMpSkelettFlags(const Spieldaten& d, const std::string& modell);
+[[nodiscard]] std::string mdMpKlasse(const Spieldaten& d, const std::string& modell);
 // M7: Movie Duels duelMaps[index].duelMapImage (UI_DUELMAPS_SELECTION); "" ausserhalb
 [[nodiscard]] std::string mdDuellKarteBild(int index);
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <set>
 
 namespace bhed::menue {
@@ -41,6 +42,33 @@ bool Spieldaten::lies(const std::string& pfad, std::string& out) const {
 bool Spieldaten::herkunft(const std::string& pfad, std::string& wo, bool& lose) const {
     std::string inhalt;
     return liesWieSpiel(ordner, norm(pfad), false, inhalt, &wo, &lose);
+}
+
+// MD9OD: dieselbe Suche wie liesWieSpiel mit fs_dirbeforepak 0 (spaetere Spielordner zuerst, je Ordner die .pk3 von der
+// letzten an, dann die lose Datei), aber nur der Anfang der Datei
+bool Spieldaten::liesAnfang(const std::string& pfad, std::size_t n, std::string& out) const {
+    out.clear();
+    std::string name = norm(pfad);
+    if (!name.empty() && name[0] == '/') { name.erase(0, 1); }
+    if (name.empty() || name.find("..") != std::string::npos || name.find("::") != std::string::npos) { return false; }
+    for (auto gp = ordner.rbegin(); gp != ordner.rend(); ++gp) {
+        for (auto a = gp->archives.rbegin(); a != gp->archives.rend(); ++a) {
+            if (const Pk3Entry* e = a->find(name)) {
+                if (readPk3FileAnfang(*a, *e, n, out)) { return true; }
+            }
+        }
+        if (gp->directory.empty()) { continue; }
+        std::error_code ec;
+        const std::filesystem::path p = utf8Pfad(gp->directory) / utf8Pfad(name);
+        if (!std::filesystem::is_regular_file(p, ec)) { continue; }
+        std::ifstream f(p, std::ios::binary);
+        if (!f) { continue; }
+        out.resize(n);
+        f.read(out.data(), static_cast<std::streamsize>(n));
+        out.resize(static_cast<std::size_t>(f.gcount()));
+        return true;
+    }
+    return false;
 }
 
 bool Spieldaten::gibt(const std::string& pfad) const {

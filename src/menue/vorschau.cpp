@@ -236,6 +236,15 @@ private:
         if (dimmen_) { c.a *= 0.35F; }
         return c;
     }
+    // MD9OD: der Laufzeitstand des Items, das gerade gemalt wird (nullptr = wie gelesen), und item->disabled
+    const ItemZustand* zustand() const {
+        const auto i = static_cast<std::size_t>(item_);
+        return item_ >= 0 && i < u_.zustand.size() && u_.zustand[i].gueltig ? &u_.zustand[i] : nullptr;
+    }
+    bool gesperrt(const Item& it) const {
+        const ItemZustand* z = zustand();
+        return z != nullptr ? z->disabled : it.disabled;
+    }
 
     // DC->drawRect (UI_DrawRect: drawSides + drawTopBottom)
     // rc608 Teil 3b, im Spiel gemessen (Rahmen 1: 4 Bildpunkte bei 1280 x 960): _UI_DrawSides und _UI_DrawTopBottom rechnen size *= xscale bzw. yscale,
@@ -327,6 +336,9 @@ private:
         } else {
             c = it.window.foreColor;
         }
+        // MD9OD: "if (item->disabled) memcpy(newColor, &parent->disableColor, ...)" (OpenJK code/ui/ui_shared.cpp:6305,
+        // codemp/ui/ui_shared.c:4506; Movie Duels md9 :6261 und :5104)
+        if (gesperrt(it)) { c = m_.disableColor; }
         if (!it.enableCvar.empty() && !it.cvarTest.empty()) {
             if ((it.cvarFlags & (CVAR_ENABLE | CVAR_DISABLE)) != 0 && !itemZeigtUeberCvar(it, CVAR_ENABLE, u_)) {
                 c = m_.disableColor;
@@ -353,6 +365,7 @@ private:
         } else if (it.textStyle == ITEM_TEXTSTYLE_BLINK && blinkAn()) {
             color = lerp(it.window.foreColor, mal(it.window.foreColor, 0.8F), puls);
         }
+        if (gesperrt(it)) { color = m_.disableColor; }   // MD9OD: Item_OwnerDraw_Paint "if (item->disabled)" (codemp/ui/ui_shared.c:5925)
         if ((it.cvarFlags & (CVAR_ENABLE | CVAR_DISABLE)) != 0 && !itemZeigtUeberCvar(it, CVAR_ENABLE, u_)) { color = m_.disableColor; }
         OdAufruf a;
         a.id = it.window.ownerDraw;
@@ -550,7 +563,10 @@ private:
             flags = u_.zustand[static_cast<std::size_t>(item_)].flags;
         }
         dimmen_ = false;
-        if (!itemSichtbar(it, flags, u_)) {
+        // MD9OD: Item_Paint "if (item->disabled && item->disabledHidden) return;" (codemp/ui/ui_shared.c:6367, code/ui :8217)
+        const ItemZustand* zu = zustand();
+        const bool verborgen = zu != nullptr ? zu->disabled && zu->disabledHidden : it.disabled && it.disabledHidden;
+        if (verborgen || !itemSichtbar(it, flags, u_)) {
             if (!u_.alleItems) { return; }
             dimmen_ = true;
         }
@@ -690,7 +706,7 @@ private:
     }
 
     // Item_ListBox_Paint (SP code/ui/ui_shared.cpp, MP codemp/ui/ui_shared.c)
-    // mit startPos 0 und cursorPos aus der Laufzeit (sonst 0).
+    // mit startPos und cursorPos aus der Laufzeit (ItemZustand; ohne sie 0 und listCursor).
     // M4: Item_TextScroll_Paint (OpenJK SP/MP, Movie Duels): Bildlaufleiste rechts, wenn die
     // Zeilen nicht passen (Movie Duels: nicht fuer "char_desc", NEW_FEEDER_V2), dann ab startPos
     // die Zeilen mit lineHeight, bis der Platz kleiner als eine Zeile ist.
@@ -735,43 +751,112 @@ private:
         const Rechteck& r = it.window.rect;
         const std::vector<FeederEintrag> z = u_.feeder ? u_.feeder(it.special) : std::vector<FeederEintrag>{};
         const int count = static_cast<int>(z.size());
-        const int cursorPos = std::clamp(u_.listCursor, 0, std::max(0, count - 1));
         const bool mp = u_.dialekt == Dialekt::MP;
         const Farbe weiss{1, 1, 1, 1};
         const bool waagrecht = (aktFlags_ & WINDOW_HORIZONTAL) != 0;
-        auto maxScroll = [&]() {   // Item_ListBox_MaxScroll
-            const float m = waagrecht ? static_cast<float>(count) - (r.w / it.elementWidth) + 1
-                                      : static_cast<float>(count) - (r.h / it.elementHeight) + 1;
-            const int mi = static_cast<int>(m);
-            return mi < 0 ? 0 : mi;
-        };
+        // MD9OD: listPtr->startPos und item->cursorPos aus der Laufzeit (ohne sie 0 bzw. listCursor), geklemmt wie am Anfang
+        // von Item_ListBox_Paint ("probably changed feeders, so reset")
+        const ItemZustand* zu = zustand();
+        int startPos = zu != nullptr ? zu->startPos : 0;
+        if (startPos > (count != 0 ? count - 1 : count)) { startPos = 0; }
+        const int cursorPos = std::clamp(zu != nullptr ? zu->cursorPos : u_.listCursor, 0, std::max(0, count - 1));
+        auto maxScroll = [&]() { return listenMaxScroll(it, aktFlags_, count, d_.spiel); };   // Item_ListBox_MaxScroll
         auto spalte = [&](const FeederEintrag& e, std::size_t j) -> std::string {
             return j < e.spalten.size() ? e.spalten[j] : std::string();
         };
         auto bildVon = [&](const FeederEintrag& e, std::size_t j) -> std::string {
             return j < e.spaltenBild.size() ? e.spaltenBild[j] : std::string();
         };
+        const auto leisteWaagrecht = [&]() {
+            float x = r.x + 1;
+            const float y = r.y + r.h - kScrollbar - 1;
+            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_left.tga", weiss, item_);
+            x += kScrollbar - 1;
+            const float size = r.w - (kScrollbar * 2);
+            bild(x, y, size + 1, kScrollbar, "gfx/menus/scrollbar.tga", weiss, item_);
+            x += size - 1;
+            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_right.tga", weiss, item_);
+            // Item_ListBox_ThumbPosition (int); mit startPos 0 wie bisher r.x + 1 + SCROLLBAR_SIZE
+            float thumb = startPos == 0 ? r.x + 1 + kScrollbar : static_cast<float>(listenDaumen(it, aktFlags_, count, startPos, d_.spiel));
+            if (thumb > x - kScrollbar - 1) { thumb = x - kScrollbar - 1; }
+            bild(thumb, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_thumb.tga", weiss, item_);
+        };
+        const auto leisteSenkrecht = [&]() {
+            const float x = r.x + r.w - kScrollbar - 1;
+            float y = r.y + 1;
+            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_up_a.tga", weiss, item_);
+            y += kScrollbar - 1;
+            const float size = r.h - (kScrollbar * 2);
+            bild(x, y, kScrollbar, size + 1, "gfx/menus/scrollbar.tga", weiss, item_);
+            y += size - 1;
+            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_dwn_a.tga", weiss, item_);
+            float thumb = startPos == 0 ? r.y + 1 + kScrollbar : static_cast<float>(listenDaumen(it, aktFlags_, count, startPos, d_.spiel));
+            if (thumb > y - kScrollbar - 1) { thumb = y - kScrollbar - 1; }
+            bild(x, thumb, kScrollbar, kScrollbar, "gfx/menus/scrollbar_thumb.tga", weiss, item_);
+        };
+        if (mdRaster(it, d_.spiel)) {
+            // MD9OD: die Figurenwahl von Movie Duels - Item_ListBox_Paint mit NEW_FEEDER_V5 (md9 code/ui/ui_shared.cpp:6571-6690,
+            // q_shared.h:319-329) bzw. Item_ListBox_PaintMDGrid (md9 codemp/ui/ui_shared.c:6358-6490): die Leiste nur, wenn es
+            // etwas zu rollen gibt; eine Seite Bilder in Spalten und Zeilen, jedes auf icon_background, darueber icon_border
+            // bzw. icon_border_gold fuer das gewaehlte (ui_main.cpp:5707-5709, codemp/ui/ui_main.c:1385-1387)
+            if (!it.scrollhidden && maxScroll() > 0) {
+                if (waagrecht) {
+                    leisteWaagrecht();
+                } else {
+                    leisteSenkrecht();
+                }
+            }
+            float availW = r.w - 2;
+            float availH = r.h - 2;
+            if (!waagrecht) {
+                availW -= kScrollbar;
+            } else {
+                availH -= kScrollbar;
+            }
+            int cols = 1, rows = 1;
+            if (it.elementStyle == 1 && it.elementWidth > 0 && it.elementHeight > 0) {
+                cols = std::max(1, static_cast<int>(availW / it.elementWidth));
+                rows = std::max(1, static_cast<int>(availH / it.elementHeight));
+            }
+            int idx = startPos;
+            float curY = r.y + 1;
+            Farbe farbe = weiss;   // DC->setColor(colorWhite) vor dem Hintergrund; der SP faerbt ab dem Bild mit WINDOW_PLAYERCOLOR
+            for (int zeile = 0; zeile < rows && idx < count; ++zeile) {
+                float curX = r.x + 1;
+                for (int c = 0; c < cols && idx < count; ++c, ++idx) {
+                    const std::string& image = z[static_cast<std::size_t>(idx)].bild;
+                    farbe = weiss;
+                    bild(curX + 1, curY + 1, it.elementWidth - 2, it.elementHeight - 2, "gfx/menus/charactermenuicons/icon_background.tga", farbe, item_);
+                    if (!image.empty()) {
+                        if (!mp && (aktFlags_ & WINDOW_PLAYERCOLOR) != 0) {
+                            farbe = Farbe{cvarWert("ui_char_color_red") / 255.0F, cvarWert("ui_char_color_green") / 255.0F,
+                                          cvarWert("ui_char_color_blue") / 255.0F, 1};
+                        }
+                        bild(curX + 1, curY + 1, it.elementWidth - 2, it.elementHeight - 2, image, farbe, item_);
+                    }
+                    bild(curX + 1, curY + 1, it.elementWidth - 2, it.elementHeight - 2,
+                         idx == cursorPos ? "gfx/menus/charactermenuicons/icon_border_gold.tga" : "gfx/menus/charactermenuicons/icon_border.tga", farbe,
+                         item_);
+                    if (idx == cursorPos) { rahmen(curX, curY, it.elementWidth - 1, it.elementHeight - 1, it.window.borderSize, it.window.borderColor); }
+                    curX += it.elementWidth;
+                }
+                curY += it.elementHeight;
+            }
+            return;
+        }
         if (waagrecht) {
             if (!it.scrollhidden) {
                 if (maxScroll() > 0) {
-                    float x = r.x + 1;
-                    const float y = r.y + r.h - kScrollbar - 1;
-                    bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_left.tga", weiss, item_);
-                    x += kScrollbar - 1;
-                    const float size = r.w - (kScrollbar * 2);
-                    bild(x, y, size + 1, kScrollbar, "gfx/menus/scrollbar.tga", weiss, item_);
-                    x += size - 1;
-                    bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_right.tga", weiss, item_);
-                    float thumb = r.x + 1 + kScrollbar;   // Item_ListBox_ThumbPosition, startPos 0
-                    if (thumb > x - kScrollbar - 1) { thumb = x - kScrollbar - 1; }
-                    bild(thumb, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_thumb.tga", weiss, item_);
+                    leisteWaagrecht();
+                } else if (startPos > 0) {
+                    startPos = 0;
                 }
             }
             float size = r.w - 2;
             if (it.elementStyle == 1) {   // LISTBOX_IMAGE
                 float x = r.x + 1;
                 const float y = r.y + 1;
-                for (int i = 0; i < count; i++) {
+                for (int i = startPos; i < count; i++) {
                     const std::string& image = z[static_cast<std::size_t>(i)].bild;
                     if (!image.empty()) {
                         Farbe c = weiss;
@@ -793,23 +878,11 @@ private:
             }
             return;
         }
-        if (!it.scrollhidden) {
-            const float x = r.x + r.w - kScrollbar - 1;
-            float y = r.y + 1;
-            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_up_a.tga", weiss, item_);
-            y += kScrollbar - 1;
-            const float size = r.h - (kScrollbar * 2);
-            bild(x, y, kScrollbar, size + 1, "gfx/menus/scrollbar.tga", weiss, item_);
-            y += size - 1;
-            bild(x, y, kScrollbar, kScrollbar, "gfx/menus/scrollbar_arrow_dwn_a.tga", weiss, item_);
-            float thumb = r.y + 1 + kScrollbar;   // startPos 0
-            if (thumb > y - kScrollbar - 1) { thumb = y - kScrollbar - 1; }
-            bild(x, thumb, kScrollbar, kScrollbar, "gfx/menus/scrollbar_thumb.tga", weiss, item_);
-        }
+        if (!it.scrollhidden) { leisteSenkrecht(); }
         float size = r.h - 2;
         if (it.elementStyle == 1 && mp && r.w > it.elementWidth * 2 && it.elementWidth > 0 && it.elementHeight > 0) {
             // M5: MP-Item_ListBox_Paint - mehr als doppelt so breit wie ein Element: Zeilen und Spalten
-            int start = 0, ende = 0;
+            int start = startPos, ende = startPos;
             float y = r.y + 1;
             float hoehe = r.h - 2;
             for (int i2 = start; i2 < count; i2++) {
@@ -842,7 +915,7 @@ private:
         if (it.elementStyle == 1) {   // LISTBOX_IMAGE
             const float x = r.x + 1;
             float y = r.y + 1;
-            for (int i = 0; i < count; i++) {
+            for (int i = startPos; i < count; i++) {
                 const std::string& image = z[static_cast<std::size_t>(i)].bild;
                 if (!image.empty()) { bild(x + 1, y + 1, it.elementWidth - 2, it.elementHeight - 2, image, weiss, item_); }
                 if (i == cursorPos) { rahmen(x, y, it.elementWidth - 1, it.elementHeight - 1, it.window.borderSize, it.window.borderColor); }
@@ -854,7 +927,7 @@ private:
         }
         const float x = r.x + 1;
         float y = r.y + 1 - it.elementHeight;
-        for (int i = 0; i < count; i++) {
+        for (int i = startPos; i < count; i++) {
             const FeederEintrag& e = z[static_cast<std::size_t>(i)];
             if (!it.columns.empty()) {
                 for (std::size_t j = 0; j < it.columns.size(); j++) {
@@ -1210,6 +1283,138 @@ float textScrollDaumen(const Item& it, int zeilen, int startPos) {   // Item_Tex
     return static_cast<float>(static_cast<int>(it.window.rect.y + 1 + kScrollbar + pos * static_cast<float>(startPos)));
 }
 
+ItemZustand zustandAus(const Item& it) {
+    ItemZustand z;
+    z.flags = it.window.flags;
+    z.gueltig = true;
+    z.disabled = it.disabled;
+    z.disabledHidden = it.disabledHidden;
+    return z;
+}
+
+bool mdRaster(const Item& it, Spiel spiel) {   // item->special == FEEDER_MD_MODELS (0x55) || FEEDER_MD_VARIANTS (0x56)
+    return spiel == Spiel::MD && (it.special == 85.0F || it.special == 86.0F);
+}
+
+int listenMaxScroll(const Item& it, int flags, int anzahl, Spiel spiel) {   // Item_ListBox_MaxScroll
+    const Rechteck& r = it.window.rect;
+    float m = 0;
+    if (spiel == Spiel::MD && it.special == 85.0F) {
+        // "the character portrait grid scrolls by portraits" (md9 code/ui/ui_shared.cpp NEW_FEEDER_V3, codemp/ui/ui_shared.c:2753-2757)
+        m = static_cast<float>(anzahl) - r.w / it.elementWidth;
+    } else if ((flags & WINDOW_HORIZONTAL) != 0) {
+        m = static_cast<float>(anzahl) - (r.w / it.elementWidth) + 1;
+    } else {
+        m = static_cast<float>(anzahl) - (r.h / it.elementHeight) + 1;
+    }
+    const int mi = static_cast<int>(m);
+    return mi < 0 ? 0 : mi;
+}
+
+int listenDaumen(const Item& it, int flags, int anzahl, int startPos, Spiel spiel) {   // Item_ListBox_ThumbPosition
+    const Rechteck& r = it.window.rect;
+    const float max = static_cast<float>(listenMaxScroll(it, flags, anzahl, spiel));
+    const bool waagrecht = (flags & WINDOW_HORIZONTAL) != 0;
+    const float size = (waagrecht ? r.w : r.h) - kScrollbar * 2 - 2;
+    float pos = max > 0 ? (size - kScrollbar) / max : 0.0F;
+    pos *= static_cast<float>(startPos);
+    return static_cast<int>((waagrecht ? r.x : r.y) + 1 + kScrollbar + pos);
+}
+
+// endPos und drawPadding, wie Item_ListBox_Paint sie setzt (OpenJK code/ui/ui_shared.cpp:6622-6869, codemp/ui/ui_shared.c
+// :5525-5900; das Raster der Figurenwahl von Movie Duels md9 codemp/ui/ui_shared.c:6358-6490)
+ListenMass listenMass(const Item& it, int flags, int anzahl, int startPos, Dialekt d, Spiel spiel) {
+    ListenMass m;
+    const Rechteck& r = it.window.rect;
+    const bool waagrecht = (flags & WINDOW_HORIZONTAL) != 0;
+    const float ew = it.elementWidth, eh = it.elementHeight;
+    if (startPos > (anzahl != 0 ? anzahl - 1 : anzahl)) { startPos = 0; }
+    m.startPos = startPos;
+    m.endPos = startPos;
+    if (mdRaster(it, spiel)) {
+        float availW = r.w - 2, availH = r.h - 2;
+        if (!waagrecht) {
+            availW -= kScrollbar;
+        } else {
+            availH -= kScrollbar;
+        }
+        int cols = 1, rows = 1;
+        if (it.elementStyle == 1 && ew > 0 && eh > 0) {
+            cols = std::max(1, static_cast<int>(availW / ew));
+            rows = std::max(1, static_cast<int>(availH / eh));
+        }
+        const int uebrig = std::max(0, anzahl - startPos);
+        m.endPos = startPos + std::min(uebrig, cols * rows);
+        if (it.elementStyle == 1) {
+            m.drawPadding = waagrecht ? availW - static_cast<float>(std::min(cols, anzahl - startPos)) * ew
+                                      : availH - static_cast<float>(std::min(rows, anzahl - startPos)) * eh;
+        }
+        return m;
+    }
+    if (waagrecht) {
+        if (!it.scrollhidden && listenMaxScroll(it, flags, anzahl, spiel) <= 0 && startPos > 0) {
+            startPos = 0;
+            m.startPos = 0;
+            m.endPos = 0;
+        }
+        float size = r.w - 2;
+        if (it.elementStyle == 1) {
+            for (int i = startPos; i < anzahl; ++i) {
+                size -= ew;
+                if (size < ew) {
+                    m.drawPadding = size;
+                    break;
+                }
+                ++m.endPos;
+            }
+        }
+        return m;
+    }
+    float sizeW = r.w - 2, sizeH = r.h - 2;
+    if (it.elementStyle == 1 && d == Dialekt::MP && r.w > ew * 2) {   // "Multiple rows and columns" (nur codemp)
+        int start = startPos;
+        for (int i2 = start; i2 < anzahl; ++i2) {
+            sizeW = r.w - 2;
+            for (int i = start; i < anzahl; ++i) {
+                sizeW -= ew;
+                if (sizeW < ew) {
+                    m.drawPadding = sizeW;
+                    break;
+                }
+                ++m.endPos;
+            }
+            sizeH -= eh;
+            if (sizeH < eh) {
+                m.drawPadding = sizeH;
+                break;
+            }
+            ++m.endPos;
+            start = m.endPos;
+        }
+        return m;
+    }
+    if (it.elementStyle == 1) {   // eine Spalte Bilder: endPos zaehlt vor der Pruefung
+        for (int i = startPos; i < anzahl; ++i) {
+            ++m.endPos;
+            sizeH -= eh;
+            if (sizeH < eh) {
+                m.drawPadding = eh - sizeH;
+                break;
+            }
+        }
+        return m;
+    }
+    for (int i = startPos; i < anzahl; ++i) {   // Textzeilen
+        sizeH -= eh;
+        if (sizeH < eh) {
+            m.drawPadding = eh - sizeH;
+            break;
+        }
+        ++m.endPos;
+    }
+    return m;
+}
+
 void zeichneMenu(const Datei& d, int menu, const Umgebung& u, std::vector<Prim>& out) {
     if (menu < 0 || static_cast<std::size_t>(menu) >= d.menus.size()) { return; }
     const Menu& m = d.menus[static_cast<std::size_t>(menu)];
@@ -1237,10 +1442,7 @@ void zeichneMenu(const Datei& d, int menu, const Umgebung& u, std::vector<Prim>&
     Umgebung u2 = u;
     u2.zustand.resize(m.items.size());
     for (std::size_t i = 0; i < m.items.size(); ++i) {
-        if (!u2.zustand[i].gueltig) {
-            u2.zustand[i].flags = m.items[i].window.flags;
-            u2.zustand[i].gueltig = true;
-        }
+        if (!u2.zustand[i].gueltig) { u2.zustand[i] = zustandAus(m.items[i]); }
     }
     for (const OdErgebnis::Zeigen& e : zeigen) {
         for (std::size_t i = 0; i < m.items.size(); ++i) {
