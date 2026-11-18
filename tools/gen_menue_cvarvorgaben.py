@@ -7,12 +7,60 @@ keine Mehrspieler-Quellen veroeffentlicht - MD-MP nimmt dieselben Vorgaben).
 Aufruf: python tools/gen_menue_cvarvorgaben.py <OpenJK-Quellen> <MovieDuels-Quellen>"""
 import os, re, sys
 
+# NEBEL2: Zweige des Praeprozessors wie im gebauten Spiel. Vorher las der Erzeuger beide Zweige und nahm
+# den ersten Treffer - bei "#ifdef JK2_MODE ... #else ..." also den Wert von Jedi Outcast (OpenJK
+# code/rd-vanilla/tr_init.cpp:1603-1607 r_drawfog "1" statt "2", code/client/cl_main.cpp:1287-1302 name
+# "Kyle" statt "Jaden"). Jedi Academy (SP und MP) und Movie Duels: JK2_MODE fehlt (OpenJK
+# code/CMakeLists.txt:451 setzt es nur fuer das JK2-Ziel); Windows-Client in der Release-Fassung:
+# _WIN32 gesetzt, MACOS_X/__APPLE__, DEDICATED, _DEBUG und G2_PERFORMANCE_ANALYSIS nicht. Unbekannte
+# Bedingungen (USE_OPENAL, FINAL_BUILD, NEW_FEEDER ..., "#if" mit Ausdruck) bleiben wie bisher: beide Zweige.
+GESETZT = {"_WIN32"}
+NICHT_GESETZT = {"JK2_MODE", "MACOS_X", "__APPLE__", "DEDICATED", "_DEBUG", "G2_PERFORMANCE_ANALYSIS"}
+
+def ohne_tote_zweige(t):
+    """Leert die Zeilen der Zweige, die der Compiler mit GESETZT/NICHT_GESETZT verwirft."""
+    aus = []
+    stapel = []   # je Ebene: [Eltern aktiv, Zweig aktiv, bekannt, schon ein Zweig genommen]
+    def aktiv():
+        return all(e[0] and e[1] for e in stapel)
+    for zeile in t.split("\n"):
+        m = re.match(r"\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b\s*(.*)", zeile)
+        if m:
+            art, rest = m.group(1), re.sub(r"//.*|/\*.*", "", m.group(2)).strip()
+            if art in ("ifdef", "ifndef", "if"):
+                eltern = aktiv()
+                bekannt, wahr = False, True
+                if art in ("ifdef", "ifndef") and (rest in GESETZT or rest in NICHT_GESETZT):
+                    bekannt, wahr = True, (rest in GESETZT) == (art == "ifdef")
+                elif art == "if" and rest in ("0", "1"):
+                    bekannt, wahr = True, rest == "1"
+                stapel.append([eltern, wahr, bekannt, wahr])
+            elif art == "elif" and stapel:
+                e = stapel[-1]
+                if e[2] and e[3]:
+                    e[1] = False
+                else:   # Ausdruck unbekannt: wie bisher mitlesen
+                    e[1], e[2] = True, False
+            elif art == "else" and stapel:
+                e = stapel[-1]
+                e[1] = (not e[3]) if e[2] else True
+                e[3] = True
+            elif art == "endif" and stapel:
+                stapel.pop()
+            aus.append("")
+            continue
+        aus.append(zeile if aktiv() else "")
+    return "\n".join(aus)
+
+def quelle(pfad):
+    return ohne_tote_zweige(open(pfad, encoding="latin-1").read())
+
 def lies(wurzel):
     werte = {}
-    t = open(os.path.join(wurzel, "code", "ui", "ui_main.cpp"), encoding="latin-1").read()
+    t = quelle(os.path.join(wurzel, "code", "ui", "ui_main.cpp"))
     for name, wert in re.findall(r'\{\s*&\w+\s*,\s*"(\w+)"\s*,\s*"([^"]*)"', t):
         werte.setdefault(name.lower(), wert)
-    t = open(os.path.join(wurzel, "code", "ui", "ui_atoms.cpp"), encoding="latin-1").read()
+    t = quelle(os.path.join(wurzel, "code", "ui", "ui_atoms.cpp"))
     for name, wert in re.findall(r'ui\.Cvar_Create\s*\(\s*"(\w+)"\s*,\s*"([^"]*)"', t):
         werte[name.lower()] = wert   # UI_Init nach der Tabelle: gewinnt
     return werte
@@ -27,10 +75,10 @@ def lies_mp(wurzel):
     werte = {}
     # Com_Init: SV_Init (sv_init.cpp, darin SV_BotInitCvars aus sv_bot.cpp) vor CL_Init
     for datei in (("server", "sv_init.cpp"), ("server", "sv_bot.cpp"), ("client", "cl_main.cpp")):
-        t = open(os.path.join(wurzel, "codemp", *datei), encoding="latin-1").read()
+        t = quelle(os.path.join(wurzel, "codemp", *datei))
         for name, makro, wert in re.findall(r'Cvar_Get\s*\(\s*"(\w+)"\s*,\s*(\w*)\s*"([^"]*)"', t):
             werte.setdefault(name.lower(), makros.get(makro, "") + wert)
-    t = open(os.path.join(wurzel, "codemp", "ui", "ui_xcvar.h"), encoding="latin-1").read()
+    t = quelle(os.path.join(wurzel, "codemp", "ui", "ui_xcvar.h"))
     for name, wert in re.findall(r'XCVAR_DEF\(\s*(\w+)\s*,\s*"([^"]*)"', t):
         werte.setdefault(name.lower(), wert)
     return werte
@@ -48,7 +96,7 @@ def lies_engine(wurzel, teil, sdl):
         pfad = os.path.join(wurzel, d)
         if not os.path.isfile(pfad):
             continue
-        t = re.sub(r"//[^\n]*", "", open(pfad, encoding="latin-1").read())
+        t = re.sub(r"//[^\n]*", "", quelle(pfad))
         for name, wert in re.findall(r'Cvar_Get\s*\(\s*"(\w+)"\s*,\s*"([^"]*)"', t):
             werte.setdefault(name.lower(), wert)
     return werte
