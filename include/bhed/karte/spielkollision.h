@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -224,6 +225,39 @@ struct MarkenEingabe {
 void markenSchalterAusBefehl(const std::string& bspBefehl, MarkenEingabe& e);
 [[nodiscard]] MarkenEingabe markenEingabe(const Karte& k, const Q3ShaderInfoFn& info, bool ja, bool meta = true);
 [[nodiscard]] SpurWelt markenWeltBauen(const MarkenEingabe& e, MarkenWeltBericht* bericht = nullptr, const std::atomic<bool>* abbrechen = nullptr);
+
+// NEBEL613: FogDrawSurfaces/ChopFaceSurfaceByBrush (q3map2 fog.cpp) fuer die Echtzeit-Ansicht des Editors - derselbe Kern wie im
+// Bau der Marken-Welt (metaflaechen.inc, nebelWicklungTeilen): die Ebenen stehen wie in q3map2 in einer Tabelle
+// (FindFloatPlane), "coplanar outfacing (don't fog)" und "coplanar infacing (keep inside)" vergleichen ihre Nummern, sonst
+// ClipWindingEpsilonStrict mit ON_EPSILON. So entstehen dieselben Stuecke wie in der gebauten Karte (die Wicklung des Editors
+// ist dabei nicht auf 1/8 eingerastet).
+struct NebelPinsel {
+    std::vector<std::array<float, 4>> seiten;   // Normale nach aussen und Abstand (n.p = d), in der Reihenfolge der Seiten
+    std::array<float, 3> mins{};                // Kasten des Pinsels (MinMax::test in FogDrawSurfaces)
+    std::array<float, 3> maxs{};
+};
+class NebelTeiler {
+public:
+    explicit NebelTeiler(const std::vector<NebelPinsel>& nebel);
+    ~NebelTeiler();
+    NebelTeiler(const NebelTeiler&) = delete;
+    NebelTeiler& operator=(const NebelTeiler&) = delete;
+    [[nodiscard]] std::size_t zahl() const;
+    [[nodiscard]] const NebelPinsel& pinsel(std::size_t n) const;
+    // Die Wicklung einer Flaeche (ebene: ihre Normale und ihr Abstand) am Nebel n teilen: true - sie liegt (zum Teil) darin,
+    // drinnen ist das Stueck im Nebel, draussen die Stuecke ausserhalb; false - der Nebel betrifft sie nicht.
+    bool teilen(std::size_t n, const std::vector<std::array<float, 3>>& wicklung, const std::array<float, 4>& ebene,
+                std::vector<std::array<float, 3>>& drinnen, std::vector<std::vector<std::array<float, 3>>>& draussen);
+    // Die Dreiecke einer Flaeche im Nebel wie q3map2 -meta (StripFaceSurface, surface_meta.cpp, derselbe Port wie metaflaechen.inc):
+    // je drei Indizes in ecken. Faellt q3map2 auf FanFaceSurface zurueck, ist mitMitte gesetzt: Index 0 ist dann der Mittelpunkt
+    // (mitte), die Ecken folgen ab 1.
+    std::vector<int> streifen(const std::vector<std::array<float, 3>>& ecken, const std::array<float, 3>& normale, bool& mitMitte,
+                              std::array<float, 3>& mitte);
+
+private:
+    struct Innen;
+    std::unique_ptr<Innen> innen_;
+};
 
 }  // namespace bhed::karte
 

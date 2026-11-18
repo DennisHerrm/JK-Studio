@@ -292,6 +292,9 @@ struct NebelEcht {
 };
 // vorn: xyz Blickrichtung, w dot(Auge, vorn); ebenen je vier (Normale nach aussen, Abstand)
 void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& ebenen, int global, const float* vorn);
+// NEBEL613: die Karte hat Nebel - die Echtzeit-Ansicht zeichnet mit der Fassung der Shader mit s und t je Ecke (NEBEL_ECKE); ohne
+// Nebel mit der ohne (dasselbe Bild, ohne das Interpolat)
+[[nodiscard]] bool nebelJeEcke();
 
 // Schnell-Backen (Stufe 7 Punkt 5b): die gebauten Flaechen einer .bsp mit ihren
 // echten Lightmaps. Ecke wie bhed::BspVertex (xyz, st, Lightmap-st, Normale, Farbe).

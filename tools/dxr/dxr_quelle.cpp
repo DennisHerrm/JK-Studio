@@ -4,7 +4,7 @@
 // ihn das Programm zur Laufzeit (D3DCompile, DXBC). Fuer die Raytracing-Schatten braucht es DXIL (RayQuery, Shader Model 6.5),
 // und das kann nur dxc - zur Bauzeit. Dieses Werkzeug schreibt dafuer denselben Text in eine Datei:
 //   #define DXR_SCHATTEN 1, #define LM_FAKTOR (gpu::kSpielLightmapFaktor), #include "karte_dxr.hlsl",
-//   gpu::tcModHlsl() und kShader4 (aus der Quelldatei gelesen: alle Roh-Literale der Definition, wie der Uebersetzer sie
+//   gpu::tcModHlsl(), gpu::nebelBildHlsl() (NEBEL613) und kShader4 (aus der Quelldatei gelesen: alle Roh-Literale der Definition, wie der Uebersetzer sie
 //   aneinanderhaengt).
 // Findet es die Definition nicht mehr, scheitert der Bau - laut, statt mit einem veralteten Shader.
 //
@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     text += faktor;
     text += "\n#include \"karte_dxr.hlsl\"\n";
     text += bhed::gpu::tcModHlsl();
+    text += bhed::gpu::nebelBildHlsl();   // NEBEL613: tr.fogImage (nebelBild)
     text += shader;
     std::ofstream aus(argv[2], std::ios::binary);
     aus << text;

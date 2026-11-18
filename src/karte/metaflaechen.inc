@@ -1317,20 +1317,29 @@ bool patchImNebel(std::vector<Zeichenflaeche>& zf, std::size_t i, const SichtPin
 // ChopFaceSurfaceByBrush: die Wicklung aus den Ecken der Flaeche (WindingFromDrawSurf, auf 1/8 eingerastet) an jeder Seite
 // des Nebels (auch den Fasen) teilen. Die Stuecke draussen werden neue Flaechen (DrawSurfaceForSide, hinten), das Stueck
 // drinnen ersetzt die Flaeche - mit der Nummer, die es beim Anlegen hatte (die Stelle wird gleich wieder frei).
+// NEBEL613: der Kern (die Schleife ueber b->sides) steht in nebelWicklungTeilen - auch fuer die Echtzeit-Ansicht (NebelTeiler).
+bool nebelWicklungTeilen(Wk& w, int seitenEbene, const std::vector<int>& nebelEbenen, const Ebenen& ebenen, std::vector<Wk>& aussen) {
+    for (const int pe : nebelEbenen) {
+        if (seitenEbene == pe) { return false; }        // "coplanar outfacing (don't fog)"
+        if ((seitenEbene ^ 1) == pe) { continue; }      // "coplanar infacing (keep inside)"
+        auto [vorn, hinten] = teileStreng(w, ebenen.ebene(pe), static_cast<float>(kOnEpsilon));
+        if (hinten.empty()) { return false; }           // "nothing actually contained inside"
+        if (!vorn.empty()) { aussen.push_back(std::move(vorn)); }
+        w.swap(hinten);
+    }
+    return true;
+}
+
 bool seiteImNebel(std::vector<Zeichenflaeche>& zf, std::size_t i, const SichtPinsel& b, const Ebenen& ebenen,
                   const std::function<bool(const Q3ShaderFlags&)>& ausgenommen) {
     const int seitenEbene = zf[i].planeNum;   // sideRef.planenum (die Rueckseite eines Nebels: die umgedrehte)
     Wk w;
     for (const V3f& p : zf[i].w) { w.push_back(eingerastet(p)); }
     std::vector<Wk> aussen;
-    for (const SichtSeite& s : b.seiten) {
-        if (seitenEbene == s.planenum) { return false; }        // "coplanar outfacing (don't fog)"
-        if ((seitenEbene ^ 1) == s.planenum) { continue; }      // "coplanar infacing (keep inside)"
-        auto [vorn, hinten] = teileStreng(w, ebenen.ebene(s.planenum), static_cast<float>(kOnEpsilon));
-        if (hinten.empty()) { return false; }
-        if (!vorn.empty()) { aussen.push_back(std::move(vorn)); }
-        w.swap(hinten);
-    }
+    std::vector<int> nebelEbenen;
+    nebelEbenen.reserve(b.seiten.size());
+    for (const SichtSeite& s : b.seiten) { nebelEbenen.push_back(s.planenum); }
+    if (!nebelWicklungTeilen(w, seitenEbene, nebelEbenen, ebenen, aussen)) { return false; }
     const Zeichenflaeche vorlage = zf[i];
     const auto stueck = [&](const Wk& wi) {
         Zeichenflaeche z = vorlage;

@@ -18,10 +18,21 @@
 #include <string>
 #include <vector>
 
+namespace bhed::karte {
+class NebelTeiler;
+class Flaeche;
+}
+
 namespace bhed::gui::karteneditor {
 
 // Die Vorschau gilt in diesem Bild (an, Textur-Modus, Direct3D 11 mit Shader-Modell 4.1)
 [[nodiscard]] bool echtLichtAktiv();
+// NEBEL613: die Nebelpinsel der Karte fuer die Geometrie der Kamera (FogDrawSurfaces/ChopFaceSurfaceByBrush wie q3map2) -
+// nullptr ohne Nebelpinsel; stand aendert sich nur, wenn sich die Pinsel der Nebel aendern (0 ohne). shaderOhneNebel: q3map_noFog.
+[[nodiscard]] karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand);
+[[nodiscard]] bool shaderOhneNebel(const std::string& shader);
+// NEBEL613: eine Seite eines Nebelpinsels ohne sichtbaren Teil (q3map2 legt sie und ihre Rueckseite im Nebel nicht an)
+[[nodiscard]] bool nebelSeiteVerdeckt(const karte::Flaeche& fl);
 // Vor beginnen() der Kamera: Lichter der Karte (bei Aenderung neu), Auswahl der
 // Lichter fuer dieses Bild, Schattenwuerfel (rc610 LICHT1: je Licht einer, behalten), lichtSetzen.
 // teile: die Dreiecke, die Schatten werfen (ohne Himmel und Durchsichtiges).

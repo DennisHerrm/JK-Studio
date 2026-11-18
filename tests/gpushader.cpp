@@ -69,8 +69,11 @@ int main() {
     erwarte("Figur: Normale nur vom ersten Knochen (G2_SkinSurface)",
             figurVertexShaderHlsl(kNichts).find("int b0 = (int)(ein.bones[0] + 0.5) * 3;") != std::string::npos &&
                 figurVertexShaderHlsl(kNichts).find("nrm += n * w;") == std::string::npos);
-    erwarte("Nebel: 256 x 32 linear gefiltert, je Texel R_FogFactor", nebelPixelShaderHlsl().find("ein.st * float2(256.0, 32.0) - 0.5") != std::string::npos &&
-                                                                         nebelPixelShaderHlsl().find("floor(255.0 * sqrt(floor(s * 255.0) / 255.0)) / 255.0") != std::string::npos);
+    // NEBEL613: das Bild steht in nebelBildHlsl (auch fuer das Echtzeit-Licht des Karten-Editors), der Nebel-Pixel-Shader liest es
+    erwarte("Nebel: 256 x 32 linear gefiltert, je Texel R_FogFactor", nebelBildHlsl().find("st * float2(256.0, 32.0) - 0.5") != std::string::npos &&
+                                                                         nebelBildHlsl().find("floor(255.0 * sqrt(floor(s * 255.0) / 255.0)) / 255.0") != std::string::npos &&
+                                                                         nebelPixelShaderHlsl().find(nebelBildHlsl()) != std::string::npos &&
+                                                                         nebelPixelShaderHlsl().find("nebelBild(ein.st)") != std::string::npos);
 
     // --- Jedes Merkmal, in beide Richtungen ------------------------------
     // FIX5: alle deformVertexes ueber verformeEcke (RB_DeformTessGeometry je Ecke, Tafeln des Spiels)

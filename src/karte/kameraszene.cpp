@@ -19,6 +19,7 @@
 #include "bhed/karte/karte.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/karte/spielkollision.h"
 #include "bhed/regelwerk.h"
 
 #include <algorithm>
@@ -341,6 +342,189 @@ void workzone3d(const Kasten& b, float raster, std::vector<KameraKante>& rot, st
     }
 }
 
+// --- NEBEL613: Pinselflaechen an den Nebelpinseln teilen ----------------------------------------
+namespace {
+
+struct NebelStueck {
+    std::vector<KameraPunkt> ecken;
+    bool imNebel = false;   // FogDrawSurfaces gibt ihm einen Nebel (fogNum)
+};
+
+// FogDrawSurfaces (fog.cpp): je Nebel die Stuecke, die es vor ihm gab - liegt eines (zum Teil) darin, ersetzt es das Stueck
+// drinnen, die Stuecke draussen kommen hinten dazu. Die Ecken der Stuecke bekommen Normale und Farbe der Flaeche und st aus
+// derselben ebenen Abbildung wie die Flaeche (st ist auf der Ebene affin: aus drei Ecken der Flaeche).
+std::vector<NebelStueck> nebelStuecke(const std::vector<KameraPunkt>& ecken, const std::array<float, 4>& ebene, NebelTeiler& teiler) {
+    using P3 = std::array<float, 3>;
+    std::vector<std::vector<P3>> teile(1);
+    std::vector<bool> imNebel(1, false);
+    for (const KameraPunkt& e : ecken) { teile[0].push_back({e.pos[0], e.pos[1], e.pos[2]}); }
+    bool geteilt = false;
+    std::vector<P3> drinnen;
+    std::vector<std::vector<P3>> draussen;
+    for (std::size_t n = 0; n < teiler.zahl(); ++n) {
+        const NebelPinsel& np = teiler.pinsel(n);
+        const std::size_t basis = teile.size();
+        for (std::size_t i = 0; i < basis; ++i) {
+            P3 mn = teile[i][0];
+            P3 mx = teile[i][0];
+            for (const P3& p : teile[i]) {
+                for (std::size_t a = 0; a < 3; ++a) {
+                    mn[a] = std::min(mn[a], p[a]);
+                    mx[a] = std::max(mx[a], p[a]);
+                }
+            }
+            bool beruehrt = true;   // MinMax::test
+            for (std::size_t a = 0; a < 3; ++a) { beruehrt = beruehrt && np.maxs[a] >= mn[a] && np.mins[a] <= mx[a]; }
+            if (!beruehrt || !teiler.teilen(n, teile[i], ebene, drinnen, draussen)) { continue; }
+            const bool vorher = imNebel[i];
+            imNebel[i] = true;
+            if (draussen.empty()) { continue; }   // ganz im Nebel: das Stueck bleibt, wie es ist
+            geteilt = true;
+            teile[i] = drinnen;
+            for (auto& d : draussen) {
+                teile.push_back(std::move(d));
+                imNebel.push_back(vorher);   // newds->fogNum = ds.fogNum (der Nebel davor)
+            }
+        }
+    }
+    std::vector<NebelStueck> aus;
+    if (!geteilt) {
+        aus.push_back({ecken, imNebel[0]});
+        return aus;
+    }
+    // st = st0 + a (st1 - st0) + b (st2 - st0) mit p - p0 = a (p1 - p0) + b (p2 - p0): die drei Ecken mit der groessten Flaeche
+    const auto minus = [](const Vektor3f& a, const Vektor3f& b) { return Vektor3f(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+    const auto skalar = [](const Vektor3f& a, const Vektor3f& b) {
+        return static_cast<double>(a[0]) * b[0] + static_cast<double>(a[1]) * b[1] + static_cast<double>(a[2]) * b[2];
+    };
+    std::size_t i1 = 1;
+    std::size_t i2 = 2;
+    double besteFlaeche = -1;
+    for (std::size_t a = 1; a + 1 < ecken.size(); ++a) {
+        for (std::size_t b = a + 1; b < ecken.size(); ++b) {
+            const Vektor3f u = minus(ecken[a].pos, ecken[0].pos);
+            const Vektor3f v = minus(ecken[b].pos, ecken[0].pos);
+            const double f = skalar(u, u) * skalar(v, v) - skalar(u, v) * skalar(u, v);
+            if (f > besteFlaeche) {
+                besteFlaeche = f;
+                i1 = a;
+                i2 = b;
+            }
+        }
+    }
+    const Vektor3f u = minus(ecken[i1].pos, ecken[0].pos);
+    const Vektor3f v = minus(ecken[i2].pos, ecken[0].pos);
+    const double uu = skalar(u, u);
+    const double uv = skalar(u, v);
+    const double vv = skalar(v, v);
+    const double det = uu * vv - uv * uv;
+    for (std::size_t s = 0; s < teile.size(); ++s) {
+        NebelStueck stueck;
+        stueck.imNebel = imNebel[s];
+        stueck.ecken.reserve(teile[s].size());
+        for (const P3& p : teile[s]) {
+            KameraPunkt q = ecken[0];
+            q.pos = Vektor3f(p[0], p[1], p[2]);
+            const Vektor3f w = minus(q.pos, ecken[0].pos);
+            const double wu = skalar(w, u);
+            const double wv = skalar(w, v);
+            const double a = det != 0 ? (wu * vv - wv * uv) / det : 0.0;
+            const double b = det != 0 ? (wv * uu - wu * uv) / det : 0.0;
+            for (std::size_t c = 0; c < 2; ++c) {
+                q.st[c] = static_cast<float>(ecken[0].st[c] + a * (ecken[i1].st[c] - ecken[0].st[c]) + b * (ecken[i2].st[c] - ecken[0].st[c]));
+            }
+            stueck.ecken.push_back(q);
+        }
+        aus.push_back(std::move(stueck));
+    }
+    return aus;
+}
+
+// Ein Stueck im Nebel in Dreiecke wie q3map2 -meta (StripFaceSurface, FanFaceSurface als Rueckfall): RB_CalcFogTexCoords rechnet
+// t je Ecke, GL mischt es im Dreieck linear - an einer schraegen Flaeche haengt das Bild also an der Diagonale. Jedes Dreieck im
+// Umlauf der Flaeche (wie der Faecher); der Mittelpunkt von FanFaceSurface mit dem Mittel der st.
+void streifenFuellung(const std::vector<KameraPunkt>& ecken, NebelTeiler& teiler, std::vector<KameraPunkt>& dreiecke) {
+    std::vector<std::array<float, 3>> p;
+    p.reserve(ecken.size());
+    for (const KameraPunkt& e : ecken) { p.push_back({e.pos[0], e.pos[1], e.pos[2]}); }
+    bool mitMitte = false;
+    std::array<float, 3> m{};
+    const std::vector<int> idx = teiler.streifen(p, {ecken[0].normale[0], ecken[0].normale[1], ecken[0].normale[2]}, mitMitte, m);
+    std::vector<KameraPunkt> punkte;
+    if (mitMitte) {
+        KameraPunkt mitte = ecken[0];
+        mitte.pos = Vektor3f(m[0], m[1], m[2]);
+        double s0 = 0;
+        double s1 = 0;
+        for (const KameraPunkt& e : ecken) {
+            s0 += static_cast<double>(e.st[0]);
+            s1 += static_cast<double>(e.st[1]);
+        }
+        mitte.st = Vektor2f(static_cast<float>(s0 / static_cast<double>(ecken.size())), static_cast<float>(s1 / static_cast<double>(ecken.size())));
+        punkte.push_back(mitte);
+    }
+    punkte.insert(punkte.end(), ecken.begin(), ecken.end());
+    bool gut = idx.size() >= 3 && idx.size() % 3 == 0;
+    for (const int i : idx) { gut = gut && i >= 0 && static_cast<std::size_t>(i) < punkte.size(); }
+    if (!gut) {   // nichts Brauchbares: der Faecher des Editors
+        polygonFuellung(ecken, dreiecke, nullptr);
+        return;
+    }
+    const auto kreuz = [](const Vektor3f& a, const Vektor3f& b, const Vektor3f& c) {
+        const Vektor3f x(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        const Vektor3f y(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+        return Vektor3f(x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]);
+    };
+    const Vektor3f soll = kreuz(ecken[0].pos, ecken[1].pos, ecken[2].pos);   // der Umlauf der Flaeche
+    for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
+        const KameraPunkt& a = punkte[static_cast<std::size_t>(idx[i])];
+        KameraPunkt b = punkte[static_cast<std::size_t>(idx[i + 1])];
+        KameraPunkt c = punkte[static_cast<std::size_t>(idx[i + 2])];
+        const Vektor3f k = kreuz(a.pos, b.pos, c.pos);
+        if (k[0] * soll[0] + k[1] * soll[1] + k[2] * soll[2] < 0) { std::swap(b, c); }
+        dreiecke.push_back(a);
+        dreiecke.push_back(b);
+        dreiecke.push_back(c);
+    }
+}
+
+// Eine Pinselflaeche fuellen: ohne Nebel wie immer (Faecher), sonst die Stuecke - die im Nebel wie q3map2 - und der Umriss der
+// ganzen Flaeche
+void flaecheFuellen(const std::vector<KameraPunkt>& ecken, const Flaeche& fl, const KameraSzenenOptionen& o, std::vector<KameraPunkt>& dreiecke,
+                    std::vector<KameraKante>* kanten) {
+    if (o.nebelSeiteVerdeckt && o.nebelSeiteVerdeckt(fl)) {   // eine Seite eines Nebels, die q3map2 nicht anlegt: nur der Umriss
+        if (kanten != nullptr) {
+            std::vector<KameraPunkt> leer;
+            polygonFuellung(ecken, leer, kanten);
+        }
+        return;
+    }
+    if (o.nebel == nullptr || o.nebel->zahl() == 0 || ecken.size() < 3 || (o.keinNebel && o.keinNebel(fl.shader()))) {
+        polygonFuellung(ecken, dreiecke, kanten);
+        return;
+    }
+    const Vektor3d& n = fl.ebene().normal();
+    const std::array<float, 4> ebene{static_cast<float>(n[0]), static_cast<float>(n[1]), static_cast<float>(n[2]), static_cast<float>(fl.ebene().dist())};
+    const std::vector<NebelStueck> stuecke = nebelStuecke(ecken, ebene, *o.nebel);
+    if (stuecke.size() == 1 && !stuecke[0].imNebel) {
+        polygonFuellung(stuecke[0].ecken, dreiecke, kanten);
+        return;
+    }
+    for (const NebelStueck& st : stuecke) {
+        if (st.imNebel && st.ecken.size() > 3) {
+            streifenFuellung(st.ecken, *o.nebel, dreiecke);
+        } else {
+            polygonFuellung(st.ecken, dreiecke, nullptr);
+        }
+    }
+    if (kanten != nullptr) {
+        std::vector<KameraPunkt> leer;
+        polygonFuellung(ecken, leer, kanten);
+    }
+}
+
+}  // namespace
+
 // --- Die Szene ----------------------------------------------------------------
 
 KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) {
@@ -454,7 +638,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     if (!rest) {
                         // Nur Geometrie: alle Umrisse in kanten (die Auswahl zeichnet der Rest)
                         KameraStapel& st = stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU);
-                        polygonFuellung(ecken, st.dreiecke, o.kanten ? &st.kanten : nullptr);
+                        flaecheFuellen(ecken, *fl, o, st.dreiecke, o.kanten ? &st.kanten : nullptr);   // NEBEL613
                         objekt(st, nullptr);
                         continue;
                     }
@@ -462,7 +646,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU) : nullptr;
                     std::vector<KameraPunkt>& dreieckZiel = stp != nullptr ? stp->dreiecke : nurWahl;
                     const std::size_t vorher = dreieckZiel.size();
-                    polygonFuellung(ecken, dreieckZiel, (o.kanten && stp != nullptr) ? (gew ? &stp->kantenGewaehlt : &stp->kanten) : nullptr);
+                    flaecheFuellen(ecken, *fl, o, dreieckZiel, (o.kanten && stp != nullptr) ? (gew ? &stp->kantenGewaehlt : &stp->kanten) : nullptr);
                     if (stp != nullptr) { objekt(*stp, nullptr); }
                     if (gew) {
                         tintObjekt(nullptr);

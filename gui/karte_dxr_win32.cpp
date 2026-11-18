@@ -39,6 +39,9 @@ namespace r12 = ::bhed::render::d3d12;
 #include "g_karte_dxr_vs4.h"
 #include "g_karte_dxr_ps4.h"
 #include "g_karte_dxr_ps4nebel.h"
+#include "g_karte_dxr_vs4ecke.h"   // NEBEL613: mit NEBEL_ECKE (s und t je Ecke, Karten mit Nebel)
+#include "g_karte_dxr_ps4ecke.h"
+#include "g_karte_dxr_ps4nebelecke.h"
 
 template <class T>
 void los(T*& p) {
@@ -104,6 +107,9 @@ struct Zustand {
     ID3D11VertexShader* vs = nullptr;
     ID3D11PixelShader* ps = nullptr;
     ID3D11PixelShader* psNebel = nullptr;
+    ID3D11VertexShader* vsEcke = nullptr;   // NEBEL613: mit NEBEL_ECKE
+    ID3D11PixelShader* psEcke = nullptr;
+    ID3D11PixelShader* psNebelEcke = nullptr;
     std::vector<Seite> seiten;
     int offeneSeite = -1;              // in dieser wird vergeben
     std::unordered_map<std::uint64_t, Blas> blas;
@@ -176,7 +182,10 @@ Grund pruefen() {
     auto* d11 = static_cast<ID3D11Device*>(render::d3dDevice());
     if (d11 == nullptr || FAILED(d11->CreateVertexShader(g_karte_dxr_vs4, sizeof(g_karte_dxr_vs4), nullptr, &g.vs)) ||
         FAILED(d11->CreatePixelShader(g_karte_dxr_ps4, sizeof(g_karte_dxr_ps4), nullptr, &g.ps)) ||
-        FAILED(d11->CreatePixelShader(g_karte_dxr_ps4nebel, sizeof(g_karte_dxr_ps4nebel), nullptr, &g.psNebel))) {
+        FAILED(d11->CreatePixelShader(g_karte_dxr_ps4nebel, sizeof(g_karte_dxr_ps4nebel), nullptr, &g.psNebel)) ||
+        FAILED(d11->CreateVertexShader(g_karte_dxr_vs4ecke, sizeof(g_karte_dxr_vs4ecke), nullptr, &g.vsEcke)) ||
+        FAILED(d11->CreatePixelShader(g_karte_dxr_ps4ecke, sizeof(g_karte_dxr_ps4ecke), nullptr, &g.psEcke)) ||
+        FAILED(d11->CreatePixelShader(g_karte_dxr_ps4nebelecke, sizeof(g_karte_dxr_ps4nebelecke), nullptr, &g.psNebelEcke))) {
         diag::error("Karten-Editor: Raytracing-Schatten: die DXIL-Shader lassen sich nicht anlegen");
         return Grund::Fehler;
     }
@@ -579,6 +588,9 @@ void allesFrei(bool lebt) {
         los(g.vs);
         los(g.ps);
         los(g.psNebel);
+        los(g.vsEcke);
+        los(g.psEcke);
+        los(g.psNebelEcke);
         for (Seite& s : g.seiten) { spaeterLos(s.res); }
         spaeterLos(g.kratz);
         spaeterLos(g.tlas);
@@ -615,6 +627,9 @@ Grund grund() {
             los(g.vs);
             los(g.ps);
             los(g.psNebel);
+            los(g.vsEcke);
+            los(g.psEcke);
+            los(g.psNebelEcke);
             los(g.geraet5);
         }
     }
@@ -761,8 +776,9 @@ bool nachziehenFaellig() {
 void lichtBinden(void* kontext, bool nebelNur) {
     if (!g.an || kontext == nullptr) { return; }
     auto* c = static_cast<ID3D11DeviceContext*>(kontext);
-    c->VSSetShader(g.vs, nullptr, 0);
-    c->PSSetShader(nebelNur ? g.psNebel : g.ps, nullptr, 0);
+    const bool ecke = kartegpu::nebelJeEcke();   // NEBEL613: mit Nebel die Fassung mit s und t je Ecke
+    c->VSSetShader(ecke ? g.vsEcke : g.vs, nullptr, 0);
+    c->PSSetShader(nebelNur ? (ecke ? g.psNebelEcke : g.psNebel) : (ecke ? g.psEcke : g.ps), nullptr, 0);
     ID3D11ShaderResourceView* srv[3] = {g.tlasSicht, g.bilderSrv, g.datenSrv};
     c->PSSetShaderResources(11, 3, srv);
     ++g.stand.gebunden;

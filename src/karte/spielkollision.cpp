@@ -689,4 +689,69 @@ SpurWelt markenWeltAusKarte(const Karte& k, const Q3ShaderInfoFn& info, bool ja,
     return markenWeltBauen(markenEingabe(k, info, ja, meta), bericht);
 }
 
+// --- NEBEL613: ChopFaceSurfaceByBrush fuer die Echtzeit-Ansicht --------------------------------
+struct NebelTeiler::Innen {
+    sicht::Ebenen ebenen;
+    std::vector<std::vector<int>> seiten;   // je Nebel die Nummern seiner Seiten in der Tabelle
+    std::vector<NebelPinsel> pinsel;
+};
+
+NebelTeiler::NebelTeiler(const std::vector<NebelPinsel>& nebel) : innen_(std::make_unique<Innen>()) {
+    innen_->pinsel = nebel;
+    for (const NebelPinsel& p : nebel) {
+        std::vector<int> nummern;
+        for (const std::array<float, 4>& s : p.seiten) {
+            Ebene e;
+            e.n[0] = s[0];
+            e.n[1] = s[1];
+            e.n[2] = s[2];
+            e.d = s[3];
+            nummern.push_back(innen_->ebenen.finde(e, static_cast<const V3f*>(nullptr), 0));
+        }
+        innen_->seiten.push_back(std::move(nummern));
+    }
+}
+
+NebelTeiler::~NebelTeiler() = default;
+
+std::size_t NebelTeiler::zahl() const { return innen_->pinsel.size(); }
+
+const NebelPinsel& NebelTeiler::pinsel(std::size_t n) const { return innen_->pinsel[n]; }
+
+bool NebelTeiler::teilen(std::size_t n, const std::vector<std::array<float, 3>>& wicklung, const std::array<float, 4>& ebene,
+                         std::vector<std::array<float, 3>>& drinnen, std::vector<std::vector<std::array<float, 3>>>& draussen) {
+    if (n >= innen_->seiten.size() || wicklung.size() < 3) { return false; }
+    Ebene e;
+    e.n[0] = ebene[0];
+    e.n[1] = ebene[1];
+    e.n[2] = ebene[2];
+    e.d = ebene[3];
+    const int seitenEbene = innen_->ebenen.finde(e, static_cast<const V3f*>(nullptr), 0);
+    sicht::Wk w(wicklung.begin(), wicklung.end());
+    std::vector<sicht::Wk> aussen;
+    if (!sicht::nebelWicklungTeilen(w, seitenEbene, innen_->seiten[n], innen_->ebenen, aussen)) { return false; }
+    drinnen.assign(w.begin(), w.end());
+    draussen.clear();
+    for (const sicht::Wk& a : aussen) { draussen.emplace_back(a.begin(), a.end()); }
+    return true;
+}
+
+std::vector<int> NebelTeiler::streifen(const std::vector<std::array<float, 3>>& ecken, const std::array<float, 3>& normale, bool& mitMitte,
+                                       std::array<float, 3>& mitte) {
+    static const sicht::ShaderDaten si;   // ohne autosprite: StripFaceSurface sucht die kleinste Ecke
+    sicht::MetaDs ds;
+    ds.typ = sicht::MetaDs::Typ::Seite;
+    ds.si = &si;
+    for (const std::array<float, 3>& p : ecken) {
+        sicht::MetaEcke e;
+        e.xyz = p;
+        e.normal = normale;
+        ds.ecken.push_back(e);
+    }
+    sicht::streifen(ds, innen_->ebenen);
+    mitMitte = ds.ecken.size() == ecken.size() + 1;   // FanFaceSurface: der Mittelpunkt vorn
+    mitte = mitMitte ? ds.ecken[0].xyz : std::array<float, 3>{0, 0, 0};
+    return ds.indizes;
+}
+
 }  // namespace bhed::karte

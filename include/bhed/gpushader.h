@@ -128,6 +128,9 @@ inline constexpr float kSpielLightmapFaktor = 1.0F;
 [[nodiscard]] std::string nebelVertexShaderHlsl();
 [[nodiscard]] std::string nebelFigurVertexShaderHlsl();
 [[nodiscard]] std::string nebelPixelShaderHlsl();
+// NEBEL613: tr.fogImage als HLSL - nebelTexel(x, y) und nebelBild(st) (GL_LINEAR, GL_CLAMP); steht im Nebel-Pixel-Shader der
+// Vorschau und vor dem Echtzeit-Licht des Karten-Editors (kShader4, auch in der DXR-Fassung).
+[[nodiscard]] std::string nebelBildHlsl();
 // Der Verlauf hinter dem Modellfenster (zu vollbildVertexShaderHlsl).
 [[nodiscard]] std::string modellHintergrundPixelShaderHlsl();
 // MBRASTER: das Bodenraster des Model-Tabs (Konstanten in JeRaster, b8): ein Viereck aus 8 x 8 Teilen ohne Eckpuffer

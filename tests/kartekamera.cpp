@@ -12,15 +12,20 @@
 #include "bhed/karte/kamera.h"
 #include "bhed/karte/kameraszene.h"
 #include "bhed/karte/karte.h"
+#include "bhed/karte/kartenformat.h"
 #include "bhed/karte/modell.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/karte/spielkollision.h"
 #include "bhed/karte/texdef.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace bhed::karte;
 
@@ -402,9 +407,130 @@ void modellShader() {
     pruefe(richtig == 6, "misc_model: jedes Modell in seinem eigenen Shader-Stapel (" + std::to_string(richtig) + " von 6)");
 }
 
+// NEBEL613: mit Nebelpinseln (KameraSzenenOptionen::nebel) teilt kameraSzeneBauen die Pinselflaechen wie q3map2
+// (FogDrawSurfaces/ChopFaceSurfaceByBrush): die Innenseite einer Wand an der Oberseite des Nebels (z 128), die anderen Seiten
+// nicht (draussen, "coplanar outfacing"); st der neuen Ecken auf derselben Abbildung; der Umriss bleibt die ganze Flaeche.
+void nebelTeilen() {
+    Karte karte;
+    TexturProjektion proj;
+    texdefStandard(TexdefArt::Quake, proj);
+    auto welt = karte.weltHolenOderAnlegen();
+    auto wand = std::make_shared<Pinsel>();
+    wand->quaderBauen(Kasten(Vektor3f(-520, 0, 256), Vektor3f(8, 512, 256)), "textures/a/wand", proj, karte.kontext);
+    welt->kindEinfuegen(wand);
+    auto nebel = std::make_shared<Pinsel>();
+    nebel->quaderBauen(Kasten(Vektor3f(0, 0, 64), Vektor3f(512, 512, 64)), "textures/a/nebel", proj, karte.kontext);
+    welt->kindEinfuegen(nebel);
+    nebel->bRep(karte.kontext);
+    NebelPinsel np;
+    np.mins = {-512, -512, 0};
+    np.maxs = {512, 512, 128};
+    for (const auto& fl : nebel->flaechen()) {
+        const Vektor3d& n = fl->ebene().normal();
+        np.seiten.push_back({static_cast<float>(n[0]), static_cast<float>(n[1]), static_cast<float>(n[2]), static_cast<float>(fl->ebene().dist())});
+    }
+    NebelTeiler teiler({np});
+    KameraSzenenOptionen o;
+    o.teil = KameraTeil::Geometrie;
+    o.kanten = true;
+    const KameraSzene ohne = kameraSzeneBauen(karte, o);
+    o.nebel = &teiler;
+    const KameraSzene mit = kameraSzeneBauen(karte, o);
+    const auto stapelVon = [](const KameraSzene& s, const std::string& name) -> const KameraStapel* {
+        for (const KameraStapel& st : s.stapel) {
+            if (st.shader == name) { return &st; }
+        }
+        return nullptr;
+    };
+    const KameraStapel* w0 = stapelVon(ohne, "textures/a/wand");
+    const KameraStapel* w1 = stapelVon(mit, "textures/a/wand");
+    const KameraStapel* n1 = stapelVon(mit, "textures/a/nebel");
+    pruefe(w0 != nullptr && w1 != nullptr && n1 != nullptr && w0->dreiecke.size() == 36 && w1->dreiecke.size() == 42 && n1->dreiecke.size() == 36,
+           "Nebel: nur die Innenseite der Wand geteilt (2 Vierecke, 14 statt 12 Dreiecke), der Nebelpinsel selbst nicht");
+    pruefe(w1 != nullptr && w1->kanten.size() == 24, "Nebel: der Umriss bleibt die ganze Flaeche (24 Kanten)");
+    bool getrennt = w1 != nullptr;
+    int anDerGrenze = 0;
+    bool stGut = true;
+    if (w1 != nullptr) {
+        for (std::size_t i = 0; i + 2 < w1->dreiecke.size(); i += 3) {
+            bool unten = true;
+            bool oben = true;
+            if (w1->dreiecke[i].normale[0] < 0.5F) { continue; }   // nur die Innenseite (Normale +x)
+            for (std::size_t j = 0; j < 3; ++j) {
+                const KameraPunkt& q = w1->dreiecke[i + j];
+                unten = unten && q.pos[2] <= 128.01F;
+                oben = oben && q.pos[2] >= 127.99F;
+                if (nah(q.pos[2], 128)) { ++anDerGrenze; }
+            }
+            getrennt = getrennt && (unten || oben);
+        }
+        // st an der Grenze (z 128, ein Viertel von z 0 bis z 512): wie die Abbildung der Flaeche ohne Nebel an dieser Stelle
+        for (const KameraPunkt& q : w1->dreiecke) {
+            if (q.normale[0] < 0.5F || !nah(q.pos[2], 128)) { continue; }
+            const KameraPunkt* a = nullptr;
+            const KameraPunkt* b = nullptr;
+            for (const KameraPunkt& r : w0->dreiecke) {
+                if (r.normale[0] < 0.5F || !nah(r.pos[1], q.pos[1])) { continue; }
+                if (nah(r.pos[2], 0)) { a = &r; }
+                if (nah(r.pos[2], 512)) { b = &r; }
+            }
+            stGut = stGut && a != nullptr && b != nullptr && nah(q.st[0], a->st[0] + (b->st[0] - a->st[0]) * 0.25F, 1e-4F) &&
+                    nah(q.st[1], a->st[1] + (b->st[1] - a->st[1]) * 0.25F, 1e-4F);
+        }
+    }
+    pruefe(getrennt && anDerGrenze >= 4, "Nebel: jedes Dreieck der Innenseite liegt ganz unter oder ganz ueber z 128 (" + std::to_string(anDerGrenze) + " Ecken an der Grenze)");
+    pruefe(stGut, "Nebel: st der neuen Ecken auf der Abbildung der Flaeche");
+    // Die schraege Rampe der Messung (selbsttest_karte9d.inc, nebelSchraeg): im Nebel teilt der Editor sie wie q3map2 -meta
+    // (StripFaceSurface: ab der Ecke mit dem kleinsten x, dann y) - an der Diagonale 8-98 wie rampe.bsp aus bhed_q3map2
+    // (NOTIZEN_nebel613_1711.md); ohne Nebel bleibt der Faecher des Editors (Diagonale 38-68)
+    Karte rampe;
+    (void)karteLesen("{\n\"classname\" \"worldspawn\"\n{\n"
+                     "( -150 100 98 ) ( -150 -100 38 ) ( -350 100 68 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n"
+                     "( -150 100 128 ) ( -350 100 128 ) ( -150 100 0 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n"
+                     "( -150 100 128 ) ( -150 100 0 ) ( -150 -100 128 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n"
+                     "( -350 -100 0 ) ( -150 -100 0 ) ( -350 100 0 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n"
+                     "( -350 -100 0 ) ( -350 -100 128 ) ( -150 -100 0 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n"
+                     "( -350 -100 0 ) ( -350 100 0 ) ( -350 -100 128 ) yavin/temple_stone2 0 0 0 0.5 0.5 0 0 0\n}\n}\n",
+                     rampe);
+    // die Diagonale der Oberseite: die beiden Hoehen, die in beiden Dreiecken vorkommen
+    const auto diagonaleVon = [&rampe](NebelTeiler* t) {
+        KameraSzenenOptionen ro;
+        ro.teil = KameraTeil::Geometrie;
+        ro.nebel = t;
+        const KameraSzene rs = kameraSzeneBauen(rampe, ro);
+        std::vector<std::vector<int>> dreiecke;
+        for (const KameraStapel& st : rs.stapel) {
+            for (std::size_t i = 0; i + 2 < st.dreiecke.size(); i += 3) {
+                bool oben = true;
+                for (std::size_t j = 0; j < 3; ++j) { oben = oben && st.dreiecke[i + j].pos[2] > 1.0F && st.dreiecke[i + j].normale[2] > 0.5F; }
+                if (!oben) { continue; }
+                std::vector<int> h;
+                for (std::size_t j = 0; j < 3; ++j) { h.push_back(static_cast<int>(std::lround(st.dreiecke[i + j].pos[2]))); }
+                std::sort(h.begin(), h.end());
+                dreiecke.push_back(h);
+            }
+        }
+        std::vector<int> gemeinsam;
+        if (dreiecke.size() == 2) {
+            std::set_intersection(dreiecke[0].begin(), dreiecke[0].end(), dreiecke[1].begin(), dreiecke[1].end(), std::back_inserter(gemeinsam));
+        }
+        return gemeinsam;
+    };
+    NebelPinsel rn;
+    rn.mins = {-512, -512, 0};
+    rn.maxs = {512, 512, 128};
+    rn.seiten = {{0, 0, 1, 128}, {0, 0, -1, 0}, {1, 0, 0, 512}, {-1, 0, 0, 512}, {0, 1, 0, 512}, {0, -1, 0, 512}};
+    NebelTeiler rampenNebel({rn});
+    const std::vector<int> mitNebel = diagonaleVon(&rampenNebel);
+    const std::vector<int> ohneNebel = diagonaleVon(nullptr);
+    pruefe(mitNebel == std::vector<int>{8, 98}, "Rampe im Nebel: Diagonale 8-98 wie q3map2 -meta (StripFaceSurface, rampe.bsp)");
+    pruefe(ohneNebel == std::vector<int>{38, 68}, "Rampe ohne Nebel: der Faecher des Editors wie bisher (Diagonale 38-68)");
+}
+
 }  // namespace
 
 int main() {
+    nebelTeilen();
     modellShader();
     projektion();
     achsen();

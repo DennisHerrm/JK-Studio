@@ -580,6 +580,7 @@ struct Stapel3 {
 struct Szene3 {
     std::size_t stand = static_cast<std::size_t>(-1);
     bool mitKanten = false;
+    std::size_t nebelStand = 0;   // NEBEL613: nebelTeilerFuer (0: Pinselflaechen nicht an Nebeln geteilt)
     std::vector<Stapel3> stapel;
     std::vector<kartegpu::Punkt3> dreieckDaten;
     std::vector<kartegpu::LinienPunkt> linienDaten;
@@ -637,7 +638,7 @@ void kanteDazu(const karte::KameraKante& k, bool weiss, std::vector<kartegpu::Li
     aus.push_back(b);
 }
 
-void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten) {
+void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr) {
     Editor& ed = e();
     karte::KameraSzenenOptionen o;
     o.teil = teil;
@@ -646,6 +647,12 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten) {
     o.namen = ed.anzeige.namen;
     o.lichtRadien = ed.anzeige.lichtRadien;
     o.zielnamen = ed.ent.zielnamen;
+    // NEBEL613: mit Echtzeit-Licht und Nebelpinseln die Pinselflaechen wie q3map2 an den Nebeln teilen (s und t je Ecke)
+    o.nebel = nebel;
+    if (nebel != nullptr) {
+        o.keinNebel = [](const std::string& sh) { return shaderOhneNebel(sh); };
+        o.nebelSeiteVerdeckt = [](const karte::Flaeche& fl) { return nebelSeiteVerdeckt(fl); };
+    }
     karte::KameraSzene roh = karte::kameraSzeneBauen(ed.karte, o);
     s.stapel.clear();
     s.dreieckDaten.clear();
@@ -1305,9 +1312,14 @@ void kameraZeichnen() {
     const std::size_t geoStand = geometrieStand();
     const auto t0 = std::chrono::steady_clock::now();
     bool neu = false;
-    if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten) {
-        szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten);
+    // NEBEL613: mit Echtzeit-Licht teilt die Geometrie die Pinselflaechen an den Nebelpinseln (ChopFaceSurfaceByBrush); ohne
+    // Nebelpinsel oder ohne Echtzeit-Licht bleibt sie, wie sie war
+    std::size_t nebelStand = 0;
+    karte::NebelTeiler* nebelTeiler = echtLichtAktiv() ? nebelTeilerFuer(geoStand, nebelStand) : nullptr;
+    if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten || g_geo.nebelStand != nebelStand) {
+        szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler);
         g_geo.stand = geoStand;
+        g_geo.nebelStand = nebelStand;
         ++ed.geoNeubauten;
         neu = true;
     }
@@ -1478,6 +1490,11 @@ void kameraZeichnen() {
                 z.tiefe = kartegpu::TiefenTest::KleinerGleich;
                 z.tiefeSchreiben = false;
                 z.wegschneiden = (flags & karte::QER_CULL) == 0U || se->cull == 1;
+                // NEBEL613: q3map2 legt zu jeder Seite eines Nebels eine umgedrehte an ("make a back side for fog",
+                // ClipSidesIntoTree, surface.cpp:1421-1430); nur sie liegt im Nebel ("coplanar infacing", FogDrawSurfaces) und
+                // bekommt RB_FogPass - die Seite nach aussen hat keinen Nebel und keine Stufe, das Spiel zeichnet sie nicht.
+                // Also die Flaeche von innen: umgekehrter Umlauf.
+                z.wicklungUmkehren = !z.wicklungUmkehren;
                 zaehlen(st.objekte, st.transforms);
                 kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, z);
                 return;

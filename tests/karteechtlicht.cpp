@@ -434,7 +434,11 @@ void modelle() {
 // Nebel: R_LoadFogs, EmitFogs (sichtbare Seite), RB_CalcFogTexCoords + R_FogFactor. Sollwert von Hand:
 // Nebel z 0..128 (Flaeche oben, ebene 0 0 -1 128), Tiefe 256 -> tcScale 1/2048, Auge 0 0 300, Blick nach
 // unten, Stelle 0 0 0: eye_t = -172 (draussen), t = 128 -> 1/32 + 30/32 * 128 / 300 = 0.43125;
-// s = 300 / 2048 = 0.146484 -> * (0.43125 - 1/32) / (30/32) = 0.0625 -> * 8 = 0.5 -> sqrt = 0.70711
+// s = 300 / 2048 = 0.146484 -> * (0.43125 - 1/32) / (30/32) = 0.0625 -> * 8 = 0.5 -> sqrt = 0.70711 ohne tr.fogImage.
+// NEBEL613: RB_FogPass liest tr.fogImage (256 x 32 Bytes, GL_LINEAR) - die Sollwerte unten sind die Texel aus
+// R_InitFogTable/R_FogFactor/R_CreateFogImage (OpenJK tr_image.cpp:1187-1265, MD9 gleich), unabhaengig nachgerechnet
+// (in Python, docs/intern/NOTIZEN_nebel613_1711.md): Zeile 31 beginnt 0 42 61 76 88, hat bei x 30..32 246 250 255; am Boden aus 300
+// (s 0.148438 -> u 37.5, t 0.43125 -> v 13.3) 179.6 / 255 = 0.704314; Auge im Nebel 100 vor der Stelle 157.75 / 255.
 void nebel() {
     Karte k;
     auto welt = k.weltHolenOderAnlegen();
@@ -462,10 +466,24 @@ void nebel() {
     pruefe(n.size() == 1 && n[0].hatFlaeche && n[0].ebene[2] == -1.0F && n[0].ebene[3] == 128.0F && nah(n[0].tcScale, 1.0F / 2048.0F, 1e-9F),
            "Nebelpinsel: sichtbare Seite +Z (EmitFogs: achsparallel von +Z rueckwaerts), tcScale 1 / (256 * 8)");
     const float d = n.empty() ? 0.0F : echtNebelDichte(n[0], Vektor3f(0, 0, 0), Vektor3f(0, 0, 300), Vektor3f(0, 0, -1));
-    pruefe(nah(d, 0.70711F, 1e-4F), "RB_CalcFogTexCoords + R_FogFactor: Boden aus 300 von oben 0.70711 (ist " + std::to_string(d) + ")");
+    pruefe(nah(d, 179.6F / 255.0F, 1e-4F), "RB_CalcFogTexCoords + tr.fogImage: Boden aus 300 von oben 0.704314 (ohne Bild 0.70711; ist " + std::to_string(d) + ")");
     const float innen = n.empty() ? 0.0F : echtNebelDichte(n[0], Vektor3f(0, 0, 0), Vektor3f(0, 0, 100), Vektor3f(0, 0, -1));
-    pruefe(nah(innen, std::sqrt(100.0F / 2048.0F * 8.0F), 1e-4F), "Auge im Nebel: t = 31/32, nur der Abstand (ist " + std::to_string(innen) + ")");
-    pruefe(n.empty() || echtNebelDichte(n[0], Vektor3f(0, 0, 200), Vektor3f(0, 0, 300), Vektor3f(0, 0, -1)) == 0.0F, "ueber der Nebelflaeche: kein Nebel");
+    pruefe(nah(innen, 157.75F / 255.0F, 1e-4F), "Auge im Nebel: t = 31/32, nur der Abstand: 0.618627 (ohne Bild 0.625; ist " + std::to_string(innen) + ")");
+    // NEBEL613: die Texel von tr.fogImage an ihren Mitten (t = 31.5/32: Zeile 31, ohne Tiefe) und nahe am Auge, wo die Wurzel steil
+    // ist: Auge im Nebel, Tiefe 4096, 48 vor der Stelle - Bild 15.75 / 255 = 0.061765, die Wurzel ohne Bild gaebe 0.1083
+    const int zeile31[] = {0, 42, 61, 76, 88};
+    bool texelGut = true;
+    for (int x = 0; x < 5; ++x) { texelGut = texelGut && nah(echtNebelBild((static_cast<float>(x) + 0.5F) / 256.0F, 31.5F / 32.0F), static_cast<float>(zeile31[x]) / 255.0F, 1e-6F); }
+    texelGut = texelGut && nah(echtNebelBild(30.5F / 256.0F, 31.5F / 32.0F), 246.0F / 255.0F, 1e-6F) &&
+               nah(echtNebelBild(31.5F / 256.0F, 31.5F / 32.0F), 250.0F / 255.0F, 1e-6F) && echtNebelBild(32.5F / 256.0F, 31.5F / 32.0F) == 1.0F &&
+               echtNebelBild(0.9F, 0.99F) == 1.0F && echtNebelBild(0.0F, 0.0F) == 0.0F;
+    pruefe(texelGut, "tr.fogImage: Texel der Zeile 31 (0 42 61 76 88 ... 246 250 255), Rand geklemmt");
+    const float dick = echtNebelBild(48.0F / 32768.0F + 1.0F / 512.0F, 31.0F / 32.0F);
+    pruefe(nah(dick, 15.75F / 255.0F, 1e-5F), "tr.fogImage nahe am Auge (Tiefe 4096, 48 Einheiten): 0.061765, nicht die Wurzel 0.1083 (ist " + std::to_string(dick) + ")");
+    // ueber der Nebelflaeche: t = 1/32 ("point is outside, so no fogging") - R_FogFactor gibt dort 0; tr.fogImage liest bei t = 1/32
+    // genau zwischen Zeile 0 (0) und Zeile 1 und gibt einen Hauch. Im Spiel liegt dort keine Flaeche dieses Nebels (fogNum).
+    const EchtNebelSt ueber = n.empty() ? EchtNebelSt{} : echtNebelSt(n[0], Vektor3f(0, 0, 200), Vektor3f(0, 0, 300), Vektor3f(0, 0, -1));
+    pruefe(ueber.t == 1.0F / 32.0F, "ueber der Nebelflaeche: t = 1/32 (ausserhalb)");
     // q3map_fogDir erzwingt die Seite, deren Normale am meisten entgegen zeigt
     const auto mitRichtung = [&shader](const std::string& sh) {
         EchtNebelShader r = shader(sh);

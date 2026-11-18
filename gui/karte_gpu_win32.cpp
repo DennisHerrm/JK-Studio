@@ -171,6 +171,11 @@ struct Zustand {
     ID3D11PixelShader* psUnterA = nullptr;       // dasselbe mit Alpha-Test
     ID3D11Buffer* cb4 = nullptr;          // Umgebung, Kaskaden, Himmelskarten
     ID3D11PixelShader* ps4Nebel = nullptr;   // Stufe 9d: nur der Nebel (Nebelflaeche)
+    // NEBEL613: dieselben mit NEBEL_ECKE (s und t je Ecke) - nur, wenn die Karte Nebel hat (nebelEcke)
+    ID3D11VertexShader* vs4Ecke = nullptr;
+    ID3D11PixelShader* ps4Ecke = nullptr;
+    ID3D11PixelShader* ps4NebelEcke = nullptr;
+    bool nebelEcke = false;
     ID3D11Buffer* cbNebel = nullptr;         // Stufe 9d: die Nebel (B5)
     ID3D11Buffer* cbSchatten = nullptr;   // eine Seite bzw. eine Sonnenkarte
     ID3D11Buffer* lichtBuf = nullptr;     // Buffer<float4>: 7 je Licht
@@ -300,6 +305,9 @@ void echtLichtLoesen() {
     los(g.psUnterA);
     los(g.cb4);
     los(g.ps4Nebel);
+    los(g.vs4Ecke);
+    los(g.ps4Ecke);
+    los(g.ps4NebelEcke);
     los(g.cbNebel);
     los(g.cbSchatten);
     los(g.lichtBuf);
@@ -1194,13 +1202,15 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
         // Stufe 7: Echtzeit-Licht
         c->IASetInputLayout(g.layout3);
         c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        c->VSSetShader(g.vs4, nullptr, 0);
+        // NEBEL613: mit Nebel die Fassung mit s und t je Ecke
+        c->VSSetShader(g.nebelEcke ? g.vs4Ecke : g.vs4, nullptr, 0);
         c->GSSetShader(nullptr, nullptr, 0);
-        c->PSSetShader(z.nebelNur ? g.ps4Nebel : g.ps4, nullptr, 0);
+        c->PSSetShader(z.nebelNur ? (g.nebelEcke ? g.ps4NebelEcke : g.ps4Nebel) : (g.nebelEcke ? g.ps4Ecke : g.ps4), nullptr, 0);
         ID3D11Buffer* cbs[2] = {g.cb3, g.cb4};
         c->VSSetConstantBuffers(0, 2, cbs);
         c->PSSetConstantBuffers(0, 2, cbs);
         c->PSSetConstantBuffers(3, 1, &g.cbNebel);   // Stufe 9d: B5, die Nebel (b2 gehoert den Schattenkarten)
+        c->VSSetConstantBuffers(3, 1, &g.cbNebel);   // NEBEL613: vs4 rechnet s und t je Ecke
         ID3D11ShaderResourceView* srv[11] = {static_cast<ID3D11ShaderResourceView*>(z.bild),
                                              nullptr,
                                              g.atlas.srv,
@@ -1433,19 +1443,13 @@ SamplerState punktAbtaster : register(s2);
     R"(
 float4 clip3(float3 p) { float4 c = mul(mvp, float4(p, 1.0)); c.z = (c.z + c.w) * 0.5; return c; }
 struct VI3 { float3 pos : POSITION; float3 n : NORMAL; float2 st : TEXCOORD0; float4 farbe : COLOR; };
+// NEBEL613: nebelSt - s, t (RB_CalcFogTexCoords je Ecke), z Nummer des Nebels der Ecke (-1: keiner), w ihr Quadrat. Nur in der
+// Fassung fuer Karten mit Nebel (NEBEL_ECKE): ohne Nebel kostete das Interpolat 1 bis 2 % Bildzeit fuer nichts.
 struct VO4 { float4 pos : SV_Position; float4 farbe : COLOR; float2 st : TEXCOORD0; float3 welt : TEXCOORD1; float3 n : TEXCOORD2; float tiefe : TEXCOORD3;
+#ifdef NEBEL_ECKE
+             float4 nebelSt : TEXCOORD4;
+#endif
              float schnitt : SV_ClipDistance0; };
-VO4 vs4(VI3 i) {
-    VO4 o;
-    o.pos = clip3(i.pos);
-    o.farbe = i.farbe * farbe;
-    o.st = stufeSt(i.pos, i.n, i.st);
-    o.welt = i.pos;
-    o.n = i.n;
-    o.tiefe = o.pos.w;
-    o.schnitt = dot(float4(i.pos, 1.0), schnitt);   // rc609 P: portalPlane der Spiegel-/Portalsicht
-    return o;
-}
 bool alphaGut(float a) {
     int f = (int)alpha.x;
     float r = alpha.y;
@@ -1471,24 +1475,54 @@ int nebelFuer(float3 p, float eps) {
     }
     return nebelZahl.y;
 }
-// RB_CalcFogTexCoords (tr_shade_calc.cpp) und R_FogFactor (tr_image.cpp, fogTable = Wurzel)
-float nebelDichte(int n, float3 p) {
+// RB_CalcFogTexCoords (tr_shade_calc.cpp:818, MD9 gleich): s und t an der Stelle p fuer den Nebel n
+float2 nebelSt(int n, float3 p) {
     float s = nebelFarbe[n].w * (dot(p, nebelVorn.xyz) - nebelVorn.w) + 1.0 / 512.0;
     float t = 1.0;
-    float augeT = 1.0;
+    float augeT = 1.0;   // "non-surface fog always has eye inside"
     if (nebelInfo[n].z > 0.5) {
         t = dot(p, nebelFlaeche[n].xyz) + nebelFlaeche[n].w;
         augeT = nebelInfo[n].w;
     }
     if (augeT < 0.0) {
-        t = (t < 1.0) ? 1.0 / 32.0 : 1.0 / 32.0 + 30.0 / 32.0 * t / (t - augeT);
+        t = (t < 1.0) ? 1.0 / 32.0 : 1.0 / 32.0 + 30.0 / 32.0 * t / (t - augeT);   // "cut the distance at the fog plane"
     } else {
         t = (t < 0.0) ? 1.0 / 32.0 : 31.0 / 32.0;
     }
-    float sv = s - 1.0 / 512.0;
-    if (sv < 0.0 || t < 1.0 / 32.0) { return 0.0; }
-    if (t < 31.0 / 32.0) { sv *= (t - 1.0 / 32.0) / (30.0 / 32.0); }
-    return sqrt(min(sv * 8.0, 1.0));
+    return float2(s, t);
+}
+// NEBEL613: RB_FogPass liest tr.fogImage (nebelBild aus gpu::nebelBildHlsl: R_FogFactor je Texel, Byte, GL_LINEAR) - die
+// Wurzel ohne das Bild war nahe am Auge und an der Nebelgrenze zu dicht (wie die Vorschau vor rc608 Teil 7)
+float nebelDichte(int n, float3 p) { return nebelBild(nebelSt(n, p)); }
+)"  // NEBEL613: ein drittes Literal (MSVC C2026: hoechstens 16380 Zeichen je Literal)
+    R"(
+VO4 vs4(VI3 i) {
+    VO4 o;
+    o.pos = clip3(i.pos);
+    o.farbe = i.farbe * farbe;
+    o.st = stufeSt(i.pos, i.n, i.st);
+    o.welt = i.pos;
+    o.n = i.n;
+    o.tiefe = o.pos.w;
+    o.schnitt = dot(float4(i.pos, 1.0), schnitt);   // rc609 P: portalPlane der Spiegel-/Portalsicht
+#ifdef NEBEL_ECKE
+    // NEBEL613: RB_CalcFogTexCoords rechnet s und t je Ecke, GL mischt sie im Dreieck linear - hier fuer den Nebel, in dem die
+    // Ecke liegt (die Pinselflaechen teilt kameraSzeneBauen dafuer wie q3map2 an den Nebelpinseln). Ohne Nebel: -1.
+    o.nebelSt = float4(0.0, 0.0, -1.0, 1.0);
+    int nb = nebelFuer(i.pos, 1.0);
+    if (nb >= 0) { o.nebelSt = float4(nebelSt(nb, i.pos), (float)nb, (float)(nb * nb)); }
+#endif
+    return o;
+}
+// NEBEL613: das Alpha von RB_FogPass an einem Bildpunkt im Nebel nb. Liegen alle drei Ecken des Dreiecks in diesem Nebel (die
+// Nummer streut nicht: Mittel der Quadrate = Quadrat des Mittels), gilt das gemischte st der Ecken wie im Spiel; sonst (ein Patch
+// oder Modell, das aus dem Nebel ragt) st an diesem Punkt.
+float nebelAlpha(int nb, VO4 i) {
+#ifdef NEBEL_ECKE
+    float streu = i.nebelSt.w - i.nebelSt.z * i.nebelSt.z;
+    if (abs(i.nebelSt.z - (float)nb) < 0.01 && streu < 0.001) { return nebelBild(i.nebelSt.xy); }
+#endif
+    return nebelDichte(nb, i.welt);
 }
 float3 genebelt(float3 c, float abstand) {
     if (nebel.w <= 0.0) { return c; }
@@ -1747,14 +1781,14 @@ float4 ps4(VO4 i) : SV_Target {
     if (!alphaGut(c.a)) { discard; }
     // Stufe 9d: RB_FogPass (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA mit der Nebelfarbe)
     int nb = nebelFuer(i.welt, 0.1);
-    if (nb >= 0) { c.rgb = lerp(c.rgb, nebelFarbe[nb].rgb, nebelDichte(nb, i.welt)); }
+    if (nb >= 0) { c.rgb = lerp(c.rgb, nebelFarbe[nb].rgb, nebelAlpha(nb, i)); }
     return c;
 }
 // Stufe 9d: eine Nebelflaeche - nur der Nebel (FP_LE), gemischt mit Alpha
 float4 ps4Nebel(VO4 i) : SV_Target {
     int nb = nebelFuer(i.welt, 1.0);
     if (nb < 0 || nebelInfo[nb].y < 0.5) { discard; }
-    return float4(nebelFarbe[nb].rgb, nebelDichte(nb, i.welt));
+    return float4(nebelFarbe[nb].rgb, nebelAlpha(nb, i));
 }
 cbuffer BS : register(b2) { row_major float4x4 seiteVp; float4 lichtPos; float4 zurSonne; float4 werteS; };
 Texture2DArray hS : register(t1);
@@ -1898,25 +1932,31 @@ bool bereit4() {
     const std::string faktor = lightmapFaktorText();
     const D3D_SHADER_MACRO ohne[] = {{"OHNE_FBL", "1"}, {"LM_FAKTOR", faktor.c_str()}, {nullptr, nullptr}};
     const D3D_SHADER_MACRO mit[] = {{"LM_FAKTOR", faktor.c_str()}, {nullptr, nullptr}};
+    // NEBEL613: die Fassung fuer Karten mit Nebel (s und t je Ecke)
+    const D3D_SHADER_MACRO ohneEcke[] = {{"OHNE_FBL", "1"}, {"LM_FAKTOR", faktor.c_str()}, {"NEBEL_ECKE", "1"}, {nullptr, nullptr}};
+    const D3D_SHADER_MACRO mitEcke[] = {{"LM_FAKTOR", faktor.c_str()}, {"NEBEL_ECKE", "1"}, {nullptr, nullptr}};
     const char* const psZiel = sm5 ? "ps_5_0" : "ps_4_1";
     const char* const vsZiel = sm5 ? "vs_5_0" : "vs_4_1";
     // rc608 Teil 12: die neun Einstiege nebenlaeufig uebersetzen (D3DCompile ist dafuer gebaut; jeder Faden schreibt
     // nur seinen Platz). Nacheinander kostete das beim ersten Echtzeit-Licht rund 1 s auf dem Hauptfaden. Dieselben
     // Aufrufe, dieselben Ergebnisse; Meldungen erst danach in der alten Reihenfolge.
-    const char* const einstiege[9][2] = {{"vs4", vsZiel},  {"ps4", psZiel},     {"vss", vsZiel},      {"pss", psZiel},     {"pssA", psZiel},
-                                         {"psHimmel", psZiel}, {"psUnter", psZiel}, {"psUnterA", psZiel}, {"ps4Nebel", psZiel}};
-    ID3DBlob* b[9] = {};
-    HRESULT ergebnis[9] = {};
-    std::string meldung[9];
-    const std::string quelle4 = bhed::gpu::tcModHlsl() + kShader4;   // FIX3 / FIX4 P33: tcKette
-    arbeiter::verteilt(9, [&](std::size_t i) {
+    const char* const einstiege[12][2] = {{"vs4", vsZiel},  {"ps4", psZiel},     {"vss", vsZiel},      {"pss", psZiel},     {"pssA", psZiel},
+                                          {"psHimmel", psZiel}, {"psUnter", psZiel}, {"psUnterA", psZiel}, {"ps4Nebel", psZiel},
+                                          {"vs4", vsZiel},  {"ps4", psZiel},     {"ps4Nebel", psZiel}};   // NEBEL613: 9..11 mit NEBEL_ECKE
+    ID3DBlob* b[12] = {};
+    HRESULT ergebnis[12] = {};
+    std::string meldung[12];
+    // FIX3 / FIX4 P33: tcKette; NEBEL613: tr.fogImage (nebelBild)
+    const std::string quelle4 = bhed::gpu::tcModHlsl() + bhed::gpu::nebelBildHlsl() + kShader4;
+    arbeiter::verteilt(12, [&](std::size_t i) {
         ID3DBlob* fehler = nullptr;
-        ergebnis[i] = D3DCompile(quelle4.data(), quelle4.size(), "karte4", sm5 ? mit : ohne, nullptr, einstiege[i][0], einstiege[i][1],
+        const D3D_SHADER_MACRO* makros = i >= 9 ? (sm5 ? mitEcke : ohneEcke) : (sm5 ? mit : ohne);
+        ergebnis[i] = D3DCompile(quelle4.data(), quelle4.size(), "karte4", makros, nullptr, einstiege[i][0], einstiege[i][1],
                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b[i], &fehler);
         if (fehler != nullptr && FAILED(ergebnis[i])) { meldung[i] = static_cast<const char*>(fehler->GetBufferPointer()); }
         los(fehler);
     }, 2);
-    for (std::size_t i = 0; i < 9; ++i) {
+    for (std::size_t i = 0; i < 12; ++i) {
         if (FAILED(ergebnis[i])) {
             if (!meldung[i].empty()) { diag::detail("Karten-Editor: Echtzeit-Licht-Shader: " + meldung[i]); }
             for (auto*& x : b) { los(x); }
@@ -1932,6 +1972,9 @@ bool bereit4() {
     d->CreatePixelShader(b[6]->GetBufferPointer(), b[6]->GetBufferSize(), nullptr, &g.psUnter);
     d->CreatePixelShader(b[7]->GetBufferPointer(), b[7]->GetBufferSize(), nullptr, &g.psUnterA);
     d->CreatePixelShader(b[8]->GetBufferPointer(), b[8]->GetBufferSize(), nullptr, &g.ps4Nebel);
+    d->CreateVertexShader(b[9]->GetBufferPointer(), b[9]->GetBufferSize(), nullptr, &g.vs4Ecke);
+    d->CreatePixelShader(b[10]->GetBufferPointer(), b[10]->GetBufferSize(), nullptr, &g.ps4Ecke);
+    d->CreatePixelShader(b[11]->GetBufferPointer(), b[11]->GetBufferSize(), nullptr, &g.ps4NebelEcke);
     for (auto*& x : b) { los(x); }
     D3D11_BUFFER_DESC cb{};
     cb.ByteWidth = (sizeof(Konstanten4) + 15U) & ~15U;
@@ -1961,7 +2004,7 @@ bool bereit4() {
     g.gescheitert4 = g.vs4 == nullptr || g.ps4 == nullptr || g.vsSchatten == nullptr || g.psSchatten == nullptr || g.psSchattenA == nullptr ||
                      g.psHimmel == nullptr || g.psUnter == nullptr || g.psUnterA == nullptr || g.cb4 == nullptr || g.cbSchatten == nullptr ||
                      g.lichtSrv == nullptr || !pools || !kask || g.punktAbtaster == nullptr || g.rsSchatten == nullptr || g.ps4Nebel == nullptr ||
-                     g.cbNebel == nullptr;
+                     g.cbNebel == nullptr || g.vs4Ecke == nullptr || g.ps4Ecke == nullptr || g.ps4NebelEcke == nullptr;
     if (!g.gescheitert4) { nebelSetzen({}, {}, -1, nullptr); }   // Stufe 9d: ohne Nebel
     return !g.gescheitert4;
 }
@@ -2138,6 +2181,8 @@ bool sonnenKarte(Zustand::Karten& k, int schicht, const float* richtung, const f
 
 bool echtLichtVerfuegbar() { return verfuegbar() && bereit4(); }
 
+bool nebelJeEcke() { return g.nebelEcke; }
+
 void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& ebenen, int global, const float* vorn) {
     if (g.cbNebel == nullptr) { return; }
     ID3D11DeviceContext* c = kontext();
@@ -2148,6 +2193,7 @@ void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& 
     const std::size_t n = std::min<std::size_t>(nebel.size(), kNebelMax);
     k->zahl[0] = static_cast<int>(n);
     k->zahl[1] = global >= 0 && static_cast<std::size_t>(global) < n ? global : -1;
+    g.nebelEcke = n > 0;   // NEBEL613: die Fassung mit s und t je Ecke
     if (vorn != nullptr) { std::memcpy(k->vorn, vorn, sizeof(k->vorn)); }
     for (std::size_t i = 0; i < n; ++i) {
         std::memcpy(k->farbe[i], nebel[i].farbe, sizeof(k->farbe[i]));

@@ -37,10 +37,14 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace bhed::karte {
+
+class NebelTeiler;
+class Flaeche;
 
 class Karte;
 class Entitaet;
@@ -107,6 +111,14 @@ struct KameraSzenenOptionen {
     bool namen = true;          // g_showNames
     bool lichtRadien = true;    // g_lightRadii
     bool zielnamen = false;     // g_showTargetNames (KeyIsName::m_nameKey "targetname" statt "classname")
+    // NEBEL613: die Nebelpinsel (FogDrawSurfaces). Pinselflaechen werden an ihren Seiten geteilt wie in q3map2
+    // (ChopFaceSurfaceByBrush, NebelTeiler in spielkollision.h), damit die Echtzeit-Ansicht s und t je Ecke rechnen kann wie
+    // RB_CalcFogTexCoords; der Umriss bleibt die ganze Flaeche. nullptr: nicht teilen (dieselben Dreiecke wie ohne Nebel).
+    NebelTeiler* nebel = nullptr;
+    std::function<bool(const std::string&)> keinNebel;   // q3map_noFog des Shaders (FogDrawSurfaces: "no fog?")
+    // NEBEL613: Seiten eines Nebelpinsels ohne sichtbaren Teil - q3map2 legt sie nicht an (auch nicht ihre Rueckseite im Nebel):
+    // nur ihr Umriss, keine Dreiecke
+    std::function<bool(const Flaeche&)> nebelSeiteVerdeckt;
 };
 
 struct KameraSzene {

@@ -24,6 +24,7 @@
 #include <cctype>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <sstream>
 
@@ -1101,6 +1102,15 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
                 n.ebenen.push_back(static_cast<float>(nn[2]));
                 n.ebenen.push_back(static_cast<float>(fl->ebene().dist()));
                 seiten.push_back(fl.get());
+                const Wicklung& wk = fl->wicklung();   // NEBEL613: der Kasten des Pinsels (FogDrawSurfaces: MinMax::test)
+                for (std::size_t i = 0; i < wk.numpoints; ++i) {
+                    for (std::size_t a = 0; a < 3; ++a) {
+                        const float v = static_cast<float>(wk[i].vertex[a]);
+                        n.mins[a] = n.kasten ? std::min(n.mins[a], v) : v;
+                        n.maxs[a] = n.kasten ? std::max(n.maxs[a], v) : v;
+                    }
+                    n.kasten = true;
+                }
             }
             if (seiten.size() < 4) { continue; }
             // sichtbar (visibleHull nicht leer): ein Teil der Seite liegt nicht in einem deckenden Pinsel -
@@ -1160,6 +1170,11 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
                     if (!achsig[s] && sichtbar(*seiten[s])) { sicht = static_cast<int>(s); }
                 }
             }
+            // NEBEL613: Seiten ohne sichtbaren Teil (visibleHull leer: ganz in deckenden Pinseln) legt q3map2 nicht an - auch nicht
+            // ihre umgedrehte Seite im Nebel (ClipSidesIntoTree, "make a back side for fog")
+            for (const Flaeche* fl : seiten) {
+                if (!sichtbar(*fl)) { n.verdeckt.push_back(fl); }
+            }
             if (sicht >= 0) {
                 const Vektor3d& nn = seiten[static_cast<std::size_t>(sicht)]->ebene().normal();
                 n.hatFlaeche = true;
@@ -1194,26 +1209,78 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
     return aus;
 }
 
-float echtNebelDichte(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f& auge, const Vektor3f& vorn) {
+EchtNebelSt echtNebelSt(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f& auge, const Vektor3f& vorn) {
     // RB_CalcFogTexCoords: s = (Abstand entlang der Blickrichtung) * tcScale + 1/512
-    float s = (punkt3(punkt, vorn) - punkt3(auge, vorn)) * n.tcScale + 1.0F / 512.0F;
+    EchtNebelSt st;
+    st.s = (punkt3(punkt, vorn) - punkt3(auge, vorn)) * n.tcScale + 1.0F / 512.0F;
     float t = 1.0F;
-    float augeT = 1.0F;
+    float augeT = 1.0F;   // "non-surface fog always has eye inside"
     if (n.hatFlaeche) {
         t = punkt[0] * n.ebene[0] + punkt[1] * n.ebene[1] + punkt[2] * n.ebene[2] + n.ebene[3];
         augeT = auge[0] * n.ebene[0] + auge[1] * n.ebene[1] + auge[2] * n.ebene[2] + n.ebene[3];
     }
-    if (augeT < 0) {   // eye_outside
-        t = t < 1.0F ? 1.0F / 32.0F : 1.0F / 32.0F + 30.0F / 32.0F * t / (t - augeT);
+    if (augeT < 0) {   // eyeOutside
+        st.t = t < 1.0F ? 1.0F / 32.0F : 1.0F / 32.0F + 30.0F / 32.0F * t / (t - augeT);   // "cut the distance at the fog plane"
     } else {
-        t = t < 0 ? 1.0F / 32.0F : 31.0F / 32.0F;
+        st.t = t < 0 ? 1.0F / 32.0F : 31.0F / 32.0F;
     }
-    // R_FogFactor mit tr.fogTable (sqrt)
-    s -= 1.0F / 512.0F;
-    if (s < 0 || t < 1.0F / 32.0F) { return 0; }
-    if (t < 31.0F / 32.0F) { s *= (t - 1.0F / 32.0F) / (30.0F / 32.0F); }
-    s = std::min(s * 8.0F, 1.0F);
-    return std::sqrt(s);   // tr.fogTable: pow( i / 255, 0.5 ) - wie die Kartenvorschau ohne Tabellenstufen
+    return st;
+}
+
+namespace {
+
+// R_FogFactor (tr_image.cpp:1210) mit tr.fogTable (R_InitFogTable :1187: pow( (float)i / 255, 0.5 ), Index abgeschnitten)
+float nebelFaktor(float s, float t) {
+    static const std::array<float, 256> tabelle = [] {
+        std::array<float, 256> a{};
+        for (std::size_t i = 0; i < a.size(); ++i) { a[i] = std::pow(static_cast<float>(i) / 255.0F, 0.5F); }
+        return a;
+    }();
+    s = static_cast<float>(static_cast<double>(s) - 1.0 / 512);
+    if (s < 0) { return 0; }
+    if (t < 1.0F / 32) { return 0; }
+    if (t < 31.0F / 32) { s *= (t - 1.0F / 32.0F) / (30.0F / 32.0F); }
+    s *= 8;   // "we need to leave a lot of clamp range"
+    if (s > 1.0F) { s = 1.0F; }
+    return tabelle[static_cast<std::size_t>(static_cast<int>(s * 255.0F))];
+}
+
+}  // namespace
+
+float echtNebelBild(float s, float t) {
+    // R_CreateFogImage: S ist der Abstand (256), T die Tiefe (32); je Texel R_FogFactor an seiner Mitte, Alpha 255 * d als Byte
+    constexpr int kS = 256;
+    constexpr int kT = 32;
+    static const std::array<std::uint8_t, kS * kT> bild = [] {
+        std::array<std::uint8_t, kS * kT> a{};
+        for (int x = 0; x < kS; ++x) {
+            for (int y = 0; y < kT; ++y) {
+                const float d = nebelFaktor((static_cast<float>(x) + 0.5F) / kS, (static_cast<float>(y) + 0.5F) / kT);
+                a[static_cast<std::size_t>(y * kS + x)] = static_cast<std::uint8_t>(255 * d);
+            }
+        }
+        return a;
+    }();
+    const auto texel = [](int x, int y) {   // GL_CLAMP_TO_EDGE
+        x = std::clamp(x, 0, kS - 1);
+        y = std::clamp(y, 0, kT - 1);
+        return static_cast<double>(bild[static_cast<std::size_t>(y * kS + x)]);
+    };
+    // GL_LINEAR: die vier Texel um st, gewichtet nach dem Abstand zu ihren Mitten
+    const double u = static_cast<double>(s) * kS - 0.5;
+    const double v = static_cast<double>(t) * kT - 0.5;
+    const int x0 = static_cast<int>(std::floor(u));
+    const int y0 = static_cast<int>(std::floor(v));
+    const double fx = u - x0;
+    const double fy = v - y0;
+    const double unten = texel(x0, y0) * (1 - fx) + texel(x0 + 1, y0) * fx;
+    const double oben = texel(x0, y0 + 1) * (1 - fx) + texel(x0 + 1, y0 + 1) * fx;
+    return static_cast<float>((unten * (1 - fy) + oben * fy) / 255.0);
+}
+
+float echtNebelDichte(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f& auge, const Vektor3f& vorn) {
+    const EchtNebelSt st = echtNebelSt(n, punkt, auge, vorn);
+    return echtNebelBild(st.s, st.t);
 }
 
 EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,

@@ -42,6 +42,7 @@ namespace bhed::karte {
 
 class Karte;
 class Entitaet;
+class Flaeche;
 
 // q3map2.h: pointScale, spotScale, areaScale, linearScale, falloffTolerance
 inline constexpr float kEchtPunktSkala = 7500.0F;
@@ -202,6 +203,10 @@ struct EchtNebel {
     float ebene[4]{0, 0, 0, 0};       // t = dot(p, ebene.xyz) + ebene.w: Tiefe unter der Flaeche
     std::vector<float> ebenen;        // je vier: Normale (nach aussen), Abstand
     const Entitaet* quelle = nullptr;
+    std::vector<const Flaeche*> verdeckt;   // NEBEL613: Seiten ohne sichtbaren Teil (q3map2 legt sie und ihre Rueckseite nicht an)
+    bool kasten = false;              // NEBEL613: der Kasten des Pinsels (aus den Ecken seiner Seiten), nicht beim globalen
+    float mins[3]{0, 0, 0};
+    float maxs[3]{0, 0, 0};
 };
 struct EchtNebelShader {
     bool nebel = false;               // fogParms
@@ -212,8 +217,19 @@ struct EchtNebelShader {
     bool deckend = true;              // Pinsel mit dieser Seite fuellen Blaetter (sichtbar ist, was davor frei ist)
 };
 [[nodiscard]] std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader);
-// R_FogFactor (tr_image.cpp) mit den Koordinaten von RB_CalcFogTexCoords (tr_shade_calc.cpp) an einer
-// Stelle: Deckkraft des Nebels 0..1 (RB_FogPass mischt GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA).
+// NEBEL613: RB_CalcFogTexCoords (tr_shade_calc.cpp:818, MD9 gleich) an einer Ecke: s = Abstand entlang der Blickrichtung mal
+// tcScale plus 1/512, t aus der Tiefe unter der Nebelflaeche (Auge draussen: an der Flaeche geschnitten, sonst 31/32).
+struct EchtNebelSt {
+    float s = 0;
+    float t = 0;
+};
+[[nodiscard]] EchtNebelSt echtNebelSt(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f& auge, const Vektor3f& vorn);
+// NEBEL613: das Alpha von tr.fogImage an (s, t), wie RB_FogPass es liest: R_InitFogTable (tr_image.cpp:1187, Wurzel in 256
+// Stufen), R_FogFactor (:1210) an jeder Texelmitte, R_CreateFogImage (:1243, 256 x 32, (byte)(255 * d)), GL_LINEAR und
+// GL_CLAMP_TO_EDGE (:992). 0..1
+[[nodiscard]] float echtNebelBild(float s, float t);
+// Deckkraft des Nebels 0..1 an einer Stelle (RB_FogPass mischt GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA): echtNebelBild mit
+// echtNebelSt der Stelle. Das Spiel rechnet s und t je Ecke und mischt dazwischen linear - an einer Ecke ist das dasselbe.
 [[nodiscard]] float echtNebelDichte(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f& auge, const Vektor3f& vorn);
 
 struct EchtLichtWelt {

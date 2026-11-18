@@ -2342,11 +2342,12 @@ if(TARGET behaved)
       VERBATIM)
     set(BHED_DXR_HEADER "")
     # bhed_dxr_dxc(<Name> <Einstieg> <Ziel>): ${BHED_DXR_AUS}/<Name>.h mit const unsigned char <Name>[]
+    # NEBEL613: weitere Argumente gehen an dxc (-D NEBEL_ECKE=1: die Fassung mit s und t je Ecke fuer Karten mit Nebel)
     function(bhed_dxr_dxc name einstieg ziel)
       set(aus ${BHED_DXR_AUS}/${name}.h)
       add_custom_command(OUTPUT ${aus}
         COMMAND ${BHED_DXR_DXC} -nologo -T ${ziel} -E ${einstieg} -O3 -I ${CMAKE_CURRENT_SOURCE_DIR}/gui -Qstrip_reflect -Qstrip_debug
-                -Vn ${name} -Fh ${aus} ${BHED_DXR_HLSL}
+                ${ARGN} -Vn ${name} -Fh ${aus} ${BHED_DXR_HLSL}
         DEPENDS ${BHED_DXR_HLSL} ${CMAKE_CURRENT_SOURCE_DIR}/gui/karte_dxr.hlsl
         COMMENT "dxc ${name}"
         VERBATIM)
@@ -2355,6 +2356,9 @@ if(TARGET behaved)
     bhed_dxr_dxc(g_karte_dxr_vs4 vs4 vs_6_5)
     bhed_dxr_dxc(g_karte_dxr_ps4 ps4 ps_6_5)
     bhed_dxr_dxc(g_karte_dxr_ps4nebel ps4Nebel ps_6_5)
+    bhed_dxr_dxc(g_karte_dxr_vs4ecke vs4 vs_6_5 -D NEBEL_ECKE=1)
+    bhed_dxr_dxc(g_karte_dxr_ps4ecke ps4 ps_6_5 -D NEBEL_ECKE=1)
+    bhed_dxr_dxc(g_karte_dxr_ps4nebelecke ps4Nebel ps_6_5 -D NEBEL_ECKE=1)
     target_sources(behaved PRIVATE ${BHED_DXR_HEADER})
     target_include_directories(behaved PRIVATE ${BHED_DXR_AUS})
     target_compile_definitions(behaved PRIVATE BHED_DXR_SHADER)

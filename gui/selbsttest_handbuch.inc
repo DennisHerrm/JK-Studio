@@ -314,6 +314,8 @@ std::vector<Schritt> einrichten();   // in den Karten-Editor, Spieldaten bereit
 }  // namespace stufe9c
 namespace stufe9d {
 std::vector<Schritt> schritte();   // selbsttest_karte9d.inc: Stufe 9d (Nebel, Effekte, Skyportal, Shader live, Patch-Bruecke)
+std::vector<Schritt> nebel();         // ... nur der Nebel (BHED_KARTE_NUR=nebel613)
+std::vector<Schritt> nebelSchraeg();  // ... NEBEL613: schraege Flaeche im Nebel gegen die gebaute Karte
 }  // namespace stufe9d
 namespace licht1 {
 std::vector<Schritt> schritte();   // selbsttest_kartelicht1.inc: rc610 LICHT1, das Echtzeit-Licht zeigt die ganze Karte
@@ -688,6 +690,18 @@ std::vector<Schritt> karteneditorSchritte() {
     if (const char* nur = std::getenv("BHED_KARTE_NUR"); nur != nullptr && std::strcmp(nur, "stufe9d") == 0) {
         for (Schritt& x : stufe9c::einrichten()) { add(std::move(x)); }
         for (Schritt& x : stufe9d::schritte()) { add(std::move(x)); }
+        add(tu("Karten-Editor: zurueck zu Events", [] { g_app->leftMode = 0; }));
+        return s;
+    }
+    // =nebel613: nur der Nebel der Stufe 9d - Nebelbild, s und t je Ecke, schraege Flaeche gegen die gebaute Karte (NEBEL613)
+    if (const char* nur = std::getenv("BHED_KARTE_NUR"); nur != nullptr && std::strcmp(nur, "nebel613") == 0) {
+        for (Schritt& x : stufe9c::einrichten()) { add(std::move(x)); }
+        for (Schritt& x : stufe9d::nebel()) { add(std::move(x)); }
+        for (Schritt& x : stufe9d::nebelSchraeg()) { add(std::move(x)); }
+        add(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {
+            ke::editor().echtLicht.an = false;
+            ke::neueKarte();
+        }));
         add(tu("Karten-Editor: zurueck zu Events", [] { g_app->leftMode = 0; }));
         return s;
     }

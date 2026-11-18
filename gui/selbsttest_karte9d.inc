@@ -11,21 +11,22 @@ namespace ke = karteneditor;
 // JA liest die Shader aus shaders/ (shaderpath in ja.game)
 std::string importShaderPfad() { return platform::settingsDirectory() + "\\import\\shaders\\bhed9d_test.shader"; }
 
-std::string nebelShaderText(float r, float g, float b) {
+// tiefe: distanceToOpaque (NEBEL613: 4096 fuer den Nebel nahe am Auge)
+std::string nebelShaderText(float r, float g, float b, int tiefe = 256) {
     char z[600];
     std::snprintf(z, sizeof(z),
                   "// Stufe 9d, Selbsttest: Nebel wie im Spiel\n"
                   "textures/bhed9d/nebel\n{\n\tqer_editorimage textures/system/caulk\n\tsurfaceparm nolightmap\n\tsurfaceparm nonsolid\n"
-                  "\tsurfaceparm trans\n\tsurfaceparm fog\n\tfogparms ( %.2f %.2f %.2f ) 256\n}\n",
-                  static_cast<double>(r), static_cast<double>(g), static_cast<double>(b));
+                  "\tsurfaceparm trans\n\tsurfaceparm fog\n\tfogparms ( %.2f %.2f %.2f ) %d\n}\n",
+                  static_cast<double>(r), static_cast<double>(g), static_cast<double>(b), tiefe);
     return z;
 }
 
-void nebelShaderSchreiben(float r, float g, float b) {
+void nebelShaderSchreiben(float r, float g, float b, int tiefe = 256) {
     std::error_code ec;
     std::filesystem::create_directories(bhed::utf8Pfad(platform::settingsDirectory() + "\\import\\shaders"), ec);
     std::ofstream f(bhed::utf8Pfad(importShaderPfad()), std::ios::binary | std::ios::trunc);
-    f << nebelShaderText(r, g, b);
+    f << nebelShaderText(r, g, b, tiefe);
 }
 
 std::string raumKarte() { return karteTestPfad("s9d_raum.map"); }
@@ -109,6 +110,47 @@ Schritt raumOeffnen(const std::string& was, bool nebel, bool global, const std::
     });
 }
 
+// NEBEL613: derselbe Raum mit eigener Kamera (winkel: Neigung, Drehung, Rollen)
+Schritt raumOeffnenBei(const std::string& was, bool nebel, const karte::Vektor3f& ursprung, const karte::Vektor3f& winkel,
+                       const std::string& extra = std::string()) {
+    return tu("Stufe 9d: " + was, [nebel, ursprung, winkel, extra] {
+        karteDialogeZu();
+        raumSchreiben(nebel, false, extra);
+        (void)ke::karteOeffnen(raumKarte());
+        ke::Editor& e = ke::editor();
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.echtLicht.an = true;
+        e.echtLicht.backen = false;
+        e.kamera.ursprung = ursprung;
+        e.kamera.winkel = winkel;
+    });
+}
+
+// NEBEL613: die Nebel des Raums mit dem Testshader (fogParms 0.1 0.9 0.1, Tiefe tiefe)
+std::vector<karte::EchtNebel> raumNebel(float tiefe) {
+    return karte::echtNebelSammeln(ke::editor().karte, [tiefe](const std::string& sh) {
+        karte::EchtNebelShader r;
+        if (sh == "textures/bhed9d/nebel") {
+            r.nebel = true;
+            r.farbe = karte::Vektor3f(0.1F, 0.9F, 0.1F);
+            r.tiefe = tiefe;
+        }
+        return r;
+    });
+}
+
+// NEBEL613: die Farbe, die RB_FogPass aus der Farbe ohne Nebel macht (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA, fogParms 0.1 0.9 0.1),
+// und die groesste Abweichung der gemessenen davon
+double nebelAbweichung(const std::array<double, 3>& ohne, const std::array<double, 3>& mit, float alpha, std::array<double, 3>& soll) {
+    const double farbe[3] = {25.5, 229.5, 25.5};
+    double abw = 0;
+    for (std::size_t c = 0; c < 3; ++c) {
+        soll[c] = ohne[c] + (farbe[c] - ohne[c]) * static_cast<double>(alpha);
+        abw = std::max(abw, std::fabs(mit[c] - soll[c]));
+    }
+    return abw;
+}
+
 // --- Punkt 3: Nebel ------------------------------------------------------------------------
 std::vector<Schritt> nebel() {
     std::vector<Schritt> s;
@@ -179,6 +221,92 @@ std::vector<Schritt> nebel() {
         diag::detail("Knopftest: Stufe 9d/3 - globaler Nebel: Dichte " + std::to_string(d) + ", Boden " + farbText(b) + ", Abweichung " + std::to_string(abw));
         return !nb.empty() && nb.back().global && abw <= 12.0 && b[1] > a[1] + 10.0;
     }));
+    // --- NEBEL613: der Nebel gegen OpenJK nachgerechnet (Sollwerte aus karte::echtNebelSt und echtNebelBild, einer Abschrift von
+    // RB_CalcFogTexCoords, R_InitFogTable, R_FogFactor und R_CreateFogImage in C++ - nicht dem Shader). Je zwei Bilder mit
+    // derselben Kamera, ohne und mit Nebelpinsel; die Farbe mit Nebel muss bis auf 2 Stufen die sein, die RB_FogPass mischt.
+    auto g = std::make_shared<std::array<std::array<double, 3>, 4>>();   // Wand ohne/mit (Auge im Nebel), Wand ohne/mit (Auge draussen)
+    // (a) tr.fogImage: nahe am Auge ist die Wurzel steil, RB_FogPass liest dort die Texel 0 und 1 (0 und 42 von 255) linear
+    // gemischt. Auge im Nebel (z 64), 48 vor der Wand x -512, Blick -x, Nebel mit Tiefe 4096: s = 48 / 32768 + 1/512,
+    // t = 31/32 -> Alpha 15.75 / 255 = 0.0618 (die Wurzel ohne das Bild: 0.1083).
+    add(tu("Stufe 9d/3 (NEBEL613): Nebelshader mit Tiefe 4096, Suchpfad neu", [] {
+        nebelShaderSchreiben(0.1F, 0.9F, 0.1F, 4096);
+        ke::editor().spielKennung.clear();
+    }));
+    add(warteBis("Stufe 9d/3: Spieldaten neu geladen (Tiefe 4096)", [] {
+        ke::spielPruefen();
+        return ke::spielBereit() && !ke::editor().spielKennung.empty();
+    }, 20000));
+    const karte::Vektor3f nahAuge(-464, 0, 64);
+    const karte::Vektor3f nahWinkel(0, 180, 0);
+    add(raumOeffnenBei("Raum ohne Nebel, Auge 48 vor der Wand x -512", false, nahAuge, nahWinkel));
+    add(warteBis("Stufe 9d/3: Texturen (Wand)", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(1.0));
+    add(tu("Stufe 9d/3: Wandfarbe ohne Nebel", [g] { (*g)[0] = mittelFarbe(); }));
+    add(raumOeffnenBei("derselbe Raum mit Nebelpinsel (Tiefe 4096), das Auge im Nebel", true, nahAuge, nahWinkel));
+    add(warteBis("Stufe 9d/3: Texturen (Wand im Nebel)", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(1.0));
+    add(tu("Stufe 9d/3: Wandfarbe im Nebel", [g] { (*g)[1] = mittelFarbe(); }));
+    add(foto("karteneditor_s9d_nebelbild"));
+    add(pruefe("Stufe 9d/3: Nebel nahe am Auge wie tr.fogImage (R_CreateFogImage, GL_LINEAR) - nicht die Wurzel ohne das Bild", [g, nahAuge] {
+        const std::vector<karte::EchtNebel> nb = raumNebel(4096);
+        const karte::Vektor3f wand(-512, 0, 64);
+        const karte::Vektor3f vorn(-1, 0, 0);
+        const float alpha = nb.empty() ? -1.0F : karte::echtNebelDichte(nb[0], wand, nahAuge, vorn);
+        const karte::EchtNebelSt st = nb.empty() ? karte::EchtNebelSt{} : karte::echtNebelSt(nb[0], wand, nahAuge, vorn);
+        const float wurzel = std::sqrt(std::min((st.s - 1.0F / 512.0F) * 8.0F, 1.0F));
+        std::array<double, 3> soll{};
+        const double abw = nebelAbweichung((*g)[0], (*g)[1], alpha, soll);
+        diag::detail("Knopftest: Stufe 9d/3 - Nebelbild: s " + std::to_string(st.s) + ", t " + std::to_string(st.t) + ", Alpha " + std::to_string(alpha) +
+                     " (Wurzel ohne Bild " + std::to_string(wurzel) + "), Wand ohne " + farbText((*g)[0]) + ", mit " + farbText((*g)[1]) + ", erwartet " +
+                     farbText(soll) + ", Abweichung " + std::to_string(abw));
+        return !nb.empty() && nb[0].hatFlaeche && std::fabs(alpha - 15.75F / 255.0F) < 1e-4F && abw <= 2.0;
+    }));
+    add(tu("Stufe 9d/3 (NEBEL613): Nebelshader wieder mit Tiefe 256, Suchpfad neu", [] {
+        nebelShaderSchreiben(0.1F, 0.9F, 0.1F);
+        ke::editor().spielKennung.clear();
+    }));
+    add(warteBis("Stufe 9d/3: Spieldaten neu geladen (Tiefe 256)", [] {
+        ke::spielPruefen();
+        return ke::spielBereit() && !ke::editor().spielKennung.empty();
+    }, 20000));
+    // (b) s und t je Ecke: RB_CalcFogTexCoords rechnet an den Ecken der Flaeche, wie q3map2 sie an den Seiten des Nebelpinsels
+    // schneidet (ChopFaceSurfaceByBrush), und GL mischt dazwischen linear. Auge draussen (z 200, ueber der Nebelflaeche z 128),
+    // Blick auf die Wand x -512 bei z 64: das Stueck der Wand im Nebel hat seine Ecken bei z 0 (t = 1/32 + 30/32 * 128 / 200) und
+    // z 128 (t < 1: 1/32) - in der Mitte t = 0.33125. Je Bildpunkt gerechnet waere t = 0.4724, der Nebel dort deutlich dichter.
+    const karte::Vektor3f fernAuge(-200, 0, 200);
+    const float fernNeigung = -std::atan2(136.0F, 312.0F) * 180.0F / 3.14159265F;
+    const karte::Vektor3f fernWinkel(fernNeigung, 180, 0);
+    add(raumOeffnenBei("Raum ohne Nebel, Auge ueber dem Nebel, Blick auf die Wand bei z 64", false, fernAuge, fernWinkel));
+    add(warteBis("Stufe 9d/3: Texturen (Wand von oben)", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(1.0));
+    add(tu("Stufe 9d/3: Wandfarbe ohne Nebel (Auge draussen)", [g] { (*g)[2] = mittelFarbe(); }));
+    add(raumOeffnenBei("derselbe Raum mit Nebelpinsel, das Auge draussen", true, fernAuge, fernWinkel));
+    add(warteBis("Stufe 9d/3: Texturen (Wand im Nebel, Auge draussen)", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(1.0));
+    add(tu("Stufe 9d/3: Wandfarbe im Nebel (Auge draussen)", [g] { (*g)[3] = mittelFarbe(); }));
+    add(foto("karteneditor_s9d_nebelecken"));
+    add(pruefe("Stufe 9d/3: Nebel an der Wand wie im Spiel - t je Ecke des Stuecks im Nebel (z 0 und z 128), dazwischen linear", [g, fernAuge, fernNeigung] {
+        const std::vector<karte::EchtNebel> nb = raumNebel(256);
+        const float n = fernNeigung * 3.14159265F / 180.0F;
+        const karte::Vektor3f vorn(-std::cos(n), 0, std::sin(n));
+        const karte::Vektor3f mitte(-512, 0, 64);
+        float alpha = -1;
+        float proPunkt = -1;
+        karte::EchtNebelSt st{};
+        if (!nb.empty()) {
+            st = karte::echtNebelSt(nb[0], mitte, fernAuge, vorn);
+            const float t0 = karte::echtNebelSt(nb[0], karte::Vektor3f(-512, 0, 0), fernAuge, vorn).t;
+            const float t1 = karte::echtNebelSt(nb[0], karte::Vektor3f(-512, 0, 128), fernAuge, vorn).t;
+            alpha = karte::echtNebelBild(st.s, (t0 + t1) * 0.5F);
+            proPunkt = karte::echtNebelBild(st.s, st.t);
+        }
+        std::array<double, 3> soll{};
+        const double abw = nebelAbweichung((*g)[2], (*g)[3], alpha, soll);
+        diag::detail("Knopftest: Stufe 9d/3 - Nebel je Ecke: s " + std::to_string(st.s) + ", Alpha " + std::to_string(alpha) + " (je Bildpunkt " +
+                     std::to_string(proPunkt) + "), Wand ohne " + farbText((*g)[2]) + ", mit " + farbText((*g)[3]) + ", erwartet " + farbText(soll) +
+                     ", Abweichung " + std::to_string(abw));
+        return !nb.empty() && nb[0].hatFlaeche && alpha > 0.3F && abw <= 2.0;
+    }));
     // --- Punkt 4: Shader live bearbeiten (am Nebelshader) ---
     add(raumOeffnen("Raum mit Nebelpinsel fuer den Shader-Editor", true, false));
     add(warteBis("Stufe 9d/4: Texturen", [] { return ke::kameraBilderFertig(); }, 3000));
@@ -239,6 +367,137 @@ std::vector<Schritt> nebel() {
         ke::shaderEditorSchliessen();
     }));
     add(pause(1.5));
+    return s;
+}
+
+// --- NEBEL613: eine schraege Flaeche im Nebel gegen die gebaute Karte -----------------------------------
+// Eine Rampe (func_group, x -350..-150, y -100..100), oben in x und y geneigt: z = 8 + 0.15 (x + 350) + 0.3 (y + 100), die vier
+// Ecken in vier Tiefen unter der Nebelflaeche (120, 90, 60, 30). Das Spiel mischt t je Ecke ueber die Dreiecke, die q3map2 aus
+// der Flaeche macht (-meta), die Echtzeit-Ansicht seit NEBEL613 ueber dieselben (kameraSzeneBauen, StripFaceSurface). Gemessen
+// wird je ein Bild ohne und mit Nebelpinsel an Punkten der Rampe; die Farbe mit Nebel muss die sein, die RB_FogPass aus der Farbe
+// ohne mischt - mit t je Ecke ueber die Dreiecke der gebauten Karte (rampe.bsp aus bhed_q3map2). Das Spielbild ("Built map as
+// in the game") taugt dafuer nicht: es zeichnet die Aussenseite des Nebelpinsels als Gitterbild (NOTIZEN_nebel613, Offen fuer NEBEL2).
+
+// Ein Pinsel als func_group in der .map (sechs Ebenen aus je drei Punkten, Quake-Texturangaben)
+std::string pinselText(const int (&p)[6][9], const char* shader) {
+    std::string t = "{\n\"classname\" \"func_group\"\n{\n";
+    for (const auto& e : p) {
+        char z[256];
+        std::snprintf(z, sizeof(z), "( %d %d %d ) ( %d %d %d ) ( %d %d %d ) %s 0 0 0 0.5 0.5 0 0 0\n", e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7],
+                      e[8], shader);
+        t += z;
+    }
+    return t + "}\n}\n";
+}
+
+std::string rampeText() {
+    const int x0 = -350;
+    const int x1 = -150;
+    const int y0 = -100;
+    const int y1 = 100;
+    const auto h = [](int x, int y) { return static_cast<int>(8 + 0.15 * (x + 350) + 0.3 * (y + 100)); };
+    const int z1 = 128;
+    const int z0 = 0;
+    const int p[6][9] = {{x1, y1, h(x1, y1), x1, y0, h(x1, y0), x0, y1, h(x0, y1)}, {x1, y1, z1, x0, y1, z1, x1, y1, z0},
+                         {x1, y1, z1, x1, y1, z0, x1, y0, z1}, {x0, y0, z0, x1, y0, z0, x0, y1, z0},
+                         {x0, y0, z0, x0, y0, z1, x1, y0, z0}, {x0, y0, z0, x0, y1, z0, x0, y0, z1}};
+    return pinselText(p, "yavin/temple_stone2");
+}
+
+// Ein Nebelpinsel ueber dem ganzen Boden (z 0..128) mit einem Nebel aus den Spieldaten: textures/fogs/bespin (shaders/fogs.shader
+// in assets1.pk3, fogparms ( 0.984314 0.576471 0.4 ) 768). Den kennt auch die gebaute Karte im Zeichner der Vorschau - den
+// Testshader im Import-Ordner kennt das Spiel nicht (dort waere der Pinsel ein Bild ohne Nebel, wie im Spiel).
+std::string nebelKastenText() {
+    const int p[6][9] = {{512, 512, 128, 512, -512, 128, -512, 512, 128}, {512, 512, 128, -512, 512, 128, 512, 512, 0},
+                         {512, 512, 128, 512, 512, 0, 512, -512, 128},   {-512, -512, 0, 512, -512, 0, -512, 512, 0},
+                         {-512, -512, 0, -512, -512, 128, 512, -512, 0}, {-512, -512, 0, -512, 512, 0, -512, -512, 128}};
+    return pinselText(p, "fogs/bespin");
+}
+
+std::vector<Schritt> nebelSchraeg() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    // Die Ecken der Rampe oben und die Dreiecke, die bhed_q3map2 -meta daraus macht (rampe.bsp, Flaeche 14: Ecken 8 98 38 68,
+    // Indizes 0 1 2 und 3 1 0 - StripFaceSurface beginnt an der Ecke mit dem kleinsten x, dann y): a c b und d c a.
+    static const float kEcke[4][3] = {{-350, -100, 8}, {-150, -100, 38}, {-150, 100, 98}, {-350, 100, 68}};   // a b c d
+    static const int kDreieck[2][3] = {{0, 2, 1}, {3, 2, 0}};
+    // Messpunkte auf der Rampe (x, y): die Mitte, je zwei auf beiden Diagonalen; dazu der Boden davor (t ueberall gleich)
+    static const float kPunkt[6][3] = {{-250, 0, 53}, {-300, -50, 30.5F}, {-200, 50, 75.5F}, {-300, 50, 60.5F}, {-200, -50, 45.5F}, {-250, -150, 0}};
+    static const char* const kName[6] = {"Mitte", "Diagonale a-c unten", "Diagonale a-c oben", "Diagonale b-d links", "Diagonale b-d rechts",
+                                         "Boden"};
+    using Messung = std::array<std::array<double, 3>, 6>;
+    auto m = std::make_shared<std::array<Messung, 2>>();          // ohne, mit Nebel
+    auto px = std::make_shared<std::array<std::array<int, 2>, 6>>();   // Versatz der Messpunkte zur Bildmitte
+    const karte::Vektor3f auge(-250, -330, 250);
+    const karte::Vektor3f winkel(-std::atan2(197.0F, 330.0F) * 180.0F / 3.14159265F, 90, 0);
+    const auto messen = [m, px](int nr) {
+        return tu("Stufe 9d/3 (NEBEL613): Rampe messen (" + std::string(nr != 0 ? "mit" : "ohne") + " Nebel)", [m, px, nr] {
+            // die Punkte mit der Kameramatrix ins Bild (Camera_updateModelview ist mit dem Bild gelaufen)
+            std::vector<unsigned char> b;
+            int w = 0;
+            int h = 0;
+            const karte::Matrix4 vp = ke::editor().kamera.sicht();
+            if (ke::kameraBild(b, w, h)) {
+                for (std::size_t f = 0; f < 6; ++f) {
+                    const karte::Vektor3f q = karte::projiziert(karte::transformierterVektor4(vp, karte::Vektor4f(kPunkt[f][0], kPunkt[f][1], kPunkt[f][2], 1)));
+                    (*px)[f] = {static_cast<int>(std::lround((q[0] * 0.5F + 0.5F) * static_cast<float>(w))) - w / 2,
+                                static_cast<int>(std::lround((0.5F - q[1] * 0.5F) * static_cast<float>(h))) - h / 2};
+                }
+            }
+            for (std::size_t f = 0; f < 6; ++f) { (*m)[static_cast<std::size_t>(nr)][f] = mittelFarbe(2, (*px)[f][0], (*px)[f][1]); }
+        });
+    };
+    for (int mitNebel = 0; mitNebel < 2; ++mitNebel) {
+        const std::string wie = mitNebel != 0 ? "mit Nebelpinsel (textures/fogs/bespin)" : "ohne Nebel";
+        add(raumOeffnenBei("Raum mit schraeger Rampe, " + wie, false, auge, winkel, rampeText() + (mitNebel != 0 ? nebelKastenText() : std::string())));
+        add(warteBis("Stufe 9d/3: Texturen (Rampe, " + wie + ")", [] { return ke::kameraBilderFertig(); }, 3000));
+        add(pause(1.0));
+        add(messen(mitNebel));
+        add(foto(mitNebel != 0 ? "karteneditor_s9d_rampe" : "karteneditor_s9d_rampe_ohne"));
+    }
+    add(pruefe("Stufe 9d/3: schraege Flaeche im Nebel wie die gebaute Karte - t je Ecke ueber die Dreiecke von q3map2 -meta (StripFaceSurface)", [m, px, auge, winkel] {
+        // der Nebel wie R_LoadFogs: fogs/bespin, Tiefe 768, Flaeche oben z 128
+        karte::EchtNebel n;
+        n.tcScale = 1.0F / (768.0F * 8.0F);
+        n.hatFlaeche = true;
+        n.ebene[2] = -1.0F;
+        n.ebene[3] = 128.0F;
+        const float nr = winkel[0] * 3.14159265F / 180.0F;
+        const karte::Vektor3f vorn(0, std::cos(nr), std::sin(nr));
+        const auto tEcke = [&](int e) { return karte::echtNebelSt(n, karte::Vektor3f(kEcke[e][0], kEcke[e][1], kEcke[e][2]), auge, vorn).t; };
+        double groesste = 0;
+        for (std::size_t f = 0; f < 6; ++f) {
+            const karte::Vektor3f p(kPunkt[f][0], kPunkt[f][1], kPunkt[f][2]);
+            const karte::EchtNebelSt st = karte::echtNebelSt(n, p, auge, vorn);
+            float t = st.t;   // Boden: alle Ecken gleich tief
+            if (f < 5) {
+                for (const auto& d : kDreieck) {   // GL: t der Ecken baryzentrisch im Dreieck (x, y)
+                    const float* A = kEcke[d[0]];
+                    const float* B = kEcke[d[1]];
+                    const float* C = kEcke[d[2]];
+                    const float det = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+                    const float l1 = ((B[1] - C[1]) * (p[0] - C[0]) + (C[0] - B[0]) * (p[1] - C[1])) / det;
+                    const float l2 = ((C[1] - A[1]) * (p[0] - C[0]) + (A[0] - C[0]) * (p[1] - C[1])) / det;
+                    const float l3 = 1.0F - l1 - l2;
+                    if (l1 >= -1e-4F && l2 >= -1e-4F && l3 >= -1e-4F) {
+                        t = l1 * tEcke(d[0]) + l2 * tEcke(d[1]) + l3 * tEcke(d[2]);
+                        break;
+                    }
+                }
+            }
+            const float alpha = karte::echtNebelBild(st.s, t);
+            const float jePunkt = karte::echtNebelBild(st.s, st.t);
+            const double r0 = (*m)[0][f][0];
+            const double soll = r0 + (251.0 - r0) * static_cast<double>(alpha);
+            const double abw = std::fabs((*m)[1][f][0] - soll);
+            groesste = std::max(groesste, abw);
+            diag::detail("Knopftest: Stufe 9d/3 - Rampe " + std::string(kName[f]) + " (Bildpunkt " + std::to_string((*px)[f][0]) + " " +
+                         std::to_string((*px)[f][1]) + "): R ohne " + std::to_string(r0) + ", mit " + std::to_string((*m)[1][f][0]) + ", erwartet " +
+                         std::to_string(soll) + " (Alpha " + std::to_string(alpha) + ", je Bildpunkt " + std::to_string(jePunkt) + "), Abweichung " +
+                         std::to_string(abw));
+        }
+        return groesste <= 2.0;
+    }));
     return s;
 }
 

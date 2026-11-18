@@ -932,12 +932,9 @@ VSNebel main(VSIn ein) {
     return s;
 }
 
-std::string nebelPixelShaderHlsl() {
-    std::string s = kKonstanten;
-    s += kNebelKonstanten;
-    s += R"(
-Texture2D    gBild    : register(t0);
-SamplerState gSampler : register(s0);
+// tr.fogImage, wie RB_FogPass es liest - gemeinsam fuer die Vorschau und das Echtzeit-Licht des Karten-Editors (NEBEL613).
+std::string nebelBildHlsl() {
+    return R"(
 // Ein Texel von tr.fogImage (R_CreateFogImage): 256 x 32, R_FogFactor an seiner Mitte mit tr.fogTable
 // (256 Stufen, Wurzel, abgeschnitten), mal 255 in ein Byte.
 float nebelTexel(float x, float y) {
@@ -953,16 +950,30 @@ float nebelTexel(float x, float y) {
     s = min(s * 8.0, 1.0);
     return floor(255.0 * sqrt(floor(s * 255.0) / 255.0)) / 255.0;
 }
+// Das Alpha von tr.fogImage an st (RB_CalcFogTexCoords): GL_LINEAR, GL_CLAMP - nahe am Auge ist die Wurzel steil, die
+// Rechnung ohne das Bild war dort zu stark.
+float nebelBild(float2 st) {
+    float2 stelle = st * float2(256.0, 32.0) - 0.5;
+    float2 g = floor(stelle);
+    float2 f = stelle - g;
+    return lerp(lerp(nebelTexel(g.x, g.y), nebelTexel(g.x + 1.0, g.y), f.x),
+                lerp(nebelTexel(g.x, g.y + 1.0), nebelTexel(g.x + 1.0, g.y + 1.0), f.x), f.y);
+}
+)";
+}
+
+std::string nebelPixelShaderHlsl() {
+    std::string s = kKonstanten;
+    s += kNebelKonstanten;
+    s += nebelBildHlsl();
+    s += R"(
+Texture2D    gBild    : register(t0);
+SamplerState gSampler : register(s0);
 float4 main(VSNebel ein) : SV_TARGET {
     if (gNebelInfo.z > 0.0) {
         clip(gBild.Sample(gSampler, ein.uv).a - gNebelInfo.z);
     }
-    // GL_LINEAR, GL_CLAMP: nahe am Auge ist die Wurzel steil, die Rechnung ohne das Bild war dort zu stark.
-    float2 stelle = ein.st * float2(256.0, 32.0) - 0.5;
-    float2 g = floor(stelle);
-    float2 f = stelle - g;
-    float a = lerp(lerp(nebelTexel(g.x, g.y), nebelTexel(g.x + 1.0, g.y), f.x),
-                   lerp(nebelTexel(g.x, g.y + 1.0), nebelTexel(g.x + 1.0, g.y + 1.0), f.x), f.y);
+    float a = nebelBild(ein.st);
     if (a <= 0.0) {
         discard;
     }

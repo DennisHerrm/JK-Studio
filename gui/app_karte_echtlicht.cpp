@@ -30,6 +30,7 @@
 #include "bhed/karte/optimierer.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/karte/spielkollision.h"
 #include "bhed/mapview.h"
 #include "bhed/schattenatlas.h"
 #include "bhed/stabilsort.h"
@@ -179,14 +180,23 @@ std::size_t g_neuGeladenStand = 0;   // Stufe 9d: ed.neuGeladen beim letzten Lee
 // FIX2 P11: spielDarstellung je Shader (haengt an skript() und echtShaderInfo, also an denselben Ereignissen wie deren Speicher)
 std::map<std::string, SpielDarstellung> g_darstellungen;
 
+// Stufe 9d: Flush & Reload Shaders - die Skripte neu lesen. NEBEL613: eigene Funktion, weil schon die Geometrie der Kamera (vor
+// weltAktualisieren) ueber nebelListe die Skripte fragt - sonst laege dort ein Bild lang der alte Nebel.
+void shaderSpeicherPruefen() {
+    if (g_neuGeladenStand == ed().neuGeladen) { return; }
+    g_neuGeladenStand = ed().neuGeladen;
+    g_skripte.clear();
+    g_darstellungen.clear();
+    g_lichtBildFarben.clear();
+    g_himmelsProben.clear();
+}
+
 void weltAktualisieren(std::size_t geoStand) {
     LichtWelt& w = g_welt;
-    if (g_neuGeladenStand != ed().neuGeladen) {   // Stufe 9d: Flush & Reload Shaders - die Skripte neu lesen
-        g_neuGeladenStand = ed().neuGeladen;
-        g_skripte.clear();
-        g_darstellungen.clear();
-        g_lichtBildFarben.clear();
-        g_himmelsProben.clear();
+    static std::size_t weltNeuGeladen = 0;
+    shaderSpeicherPruefen();
+    if (weltNeuGeladen != ed().neuGeladen) {
+        weltNeuGeladen = ed().neuGeladen;
         w.geoStand = static_cast<std::size_t>(-1);
         w.entStand = static_cast<std::size_t>(-1);
     }
@@ -1405,8 +1415,11 @@ struct NebelWelt {
 };
 NebelWelt g_nebel;
 
-void nebelBildSetzen(const Vektor3f& auge, const float* vp, std::size_t geoStand) {
+// NEBEL613: die Nebel der Karte - fuer das Bild (nebelBildSetzen) und fuer die Geometrie der Kamera (nebelTeilerFuer), die vor
+// dem Bild gebaut wird
+const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
     NebelWelt& w = g_nebel;
+    shaderSpeicherPruefen();
     static std::size_t nebelNeuGeladen = 0;   // nach Flush & Reload Shaders (fogParms geaendert)
     if (nebelNeuGeladen != ed().neuGeladen) {
         nebelNeuGeladen = ed().neuGeladen;
@@ -1431,10 +1444,63 @@ void nebelBildSetzen(const Vektor3f& auge, const float* vp, std::size_t geoStand
         });
         ed().echtLicht.nebel = w.nebel.size();
     }
+    return w.nebel;
+}
+
+// NEBEL613: die Nebelpinsel fuer kameraSzeneBauen (FogDrawSurfaces/ChopFaceSurfaceByBrush wie q3map2). stand aendert sich nur,
+// wenn sich die Pinsel der Nebel aendern (Ebenen, Kasten) - dann baut die Kamera ihre Geometrie neu; 0 und nullptr ohne Nebelpinsel.
+struct NebelTeilerStand {
+    std::vector<float> schluessel;
+    std::size_t stand = 0;
+    std::unique_ptr<karte::NebelTeiler> teiler;
+};
+NebelTeilerStand g_nebelTeiler;
+
+karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand) {
+    const std::vector<karte::EchtNebel>& liste = nebelListe(geoStand);
+    std::vector<float> schluessel;
+    std::vector<karte::NebelPinsel> pinsel;
+    for (const karte::EchtNebel& n : liste) {
+        if (n.global || !n.kasten || n.ebenen.size() < 16) { continue; }
+        karte::NebelPinsel p;
+        for (std::size_t i = 0; i + 3 < n.ebenen.size(); i += 4) { p.seiten.push_back({n.ebenen[i], n.ebenen[i + 1], n.ebenen[i + 2], n.ebenen[i + 3]}); }
+        for (std::size_t a = 0; a < 3; ++a) {
+            p.mins[a] = n.mins[a];
+            p.maxs[a] = n.maxs[a];
+        }
+        schluessel.insert(schluessel.end(), n.ebenen.begin(), n.ebenen.end());
+        schluessel.insert(schluessel.end(), std::begin(n.mins), std::end(n.mins));
+        schluessel.insert(schluessel.end(), std::begin(n.maxs), std::end(n.maxs));
+        pinsel.push_back(std::move(p));
+    }
+    NebelTeilerStand& t = g_nebelTeiler;
+    if (schluessel != t.schluessel || (t.teiler == nullptr) != pinsel.empty()) {
+        t.schluessel = std::move(schluessel);
+        ++t.stand;
+        t.teiler = pinsel.empty() ? nullptr : std::make_unique<karte::NebelTeiler>(pinsel);
+    }
+    stand = t.teiler != nullptr ? t.stand : 0;
+    return t.teiler.get();
+}
+
+bool nebelSeiteVerdeckt(const karte::Flaeche& fl) {
+    for (const karte::EchtNebel& n : g_nebel.nebel) {
+        if (std::find(n.verdeckt.begin(), n.verdeckt.end(), &fl) != n.verdeckt.end()) { return true; }
+    }
+    return false;
+}
+
+bool shaderOhneNebel(const std::string& shader) {
+    const karte::ShaderEintrag* se = ed().karteSpiel ? ed().karteSpiel->inventar.shaderFinden(shader) : nullptr;
+    return se != nullptr && se->q3KeinNebel;
+}
+
+void nebelBildSetzen(const Vektor3f& auge, const float* vp, std::size_t geoStand) {
+    const std::vector<karte::EchtNebel>& liste = nebelListe(geoStand);
     std::vector<kartegpu::NebelEcht> gpu;
     std::vector<float> ebenen;
     int global = -1;
-    for (const karte::EchtNebel& n : w.nebel) {
+    for (const karte::EchtNebel& n : liste) {
         if (gpu.size() >= static_cast<std::size_t>(kartegpu::kNebelMax)) { break; }
         kartegpu::NebelEcht x{};
         x.farbe[0] = n.farbe[0];
