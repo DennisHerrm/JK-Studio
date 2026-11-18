@@ -1338,6 +1338,37 @@ struct ModellZeitProbe {
     float bildfeld[4]{};      // das Bildfeld der Statuszeile
     std::string auswahlText;  // links in der Statuszeile: Auswahl und Hinweis
     std::string koordText;    // TEST1411e: X/Y/Z in der Mitte der Statuszeile (leer: nicht gezeichnet)
+    // MODELLTAB (18.11.): das aktive Zeitsegment und die eine Wahrheit der Leiste - alle Bilder als GLA-Frames (absolut), -1: keins
+    int segErstes = -1;       // das aktive Zeitsegment, mit dem die Leiste zeichnet
+    int segLetztes = -1;
+    int schieberBild = -1;    // das Bild, das der Zeitschieber nennt
+    int schieberLetztes = -1; // die zweite Zahl des Zeitschiebers ("Bild / Laenge"), wie gezeigt
+    bool schieberGesperrt = true;
+    std::string schieberTip;  // sein Tooltip (sagt, warum er grau ist)
+    int bildfeldBild = -1;    // das Bild im Bildfeld der Statuszeile (wie 3ds Max) bzw. im Feld Bild (wie Blender)
+    bool bildfeldGesperrt = true;
+    int kopfBild = -1;        // das Bild des Zeigers in der Spurleiste
+    bool transportGesperrt = true;   // die Abspielknoepfe
+    int gebacken = 0;         // Bilder der GLA, die die Spurleiste als Schluessel der gewaehlten Knochen zeigt (einer je Bild)
+    int gebackenMarken = 0;   // davon einzeln gezeichnete Marken
+    int gebackenBaender = 0;  // dicht gezeichnete Baender (viele Bilder auf wenig Platz)
+    float gebackenX0 = 0.0F;  // Lage des ersten und letzten gezeigten gebackenen Bilds in der Skala
+    float gebackenX1 = 0.0F;
+};
+// MODELLTAB (18.11., shank: "warum kann ich oben nicht den regler benutzen um die timeline nach links und rechts zu schieben wie in 3ds
+// max?"): das aktive Zeitsegment wie 3ds Max (Autodesk-Hilfe "Time Configuration": Start Time / End Time; Zeitschieber, Spurleiste und
+// Abspielknoepfe laufen darueber). Es ist immer definiert, sobald die Animation mehr als ein Bild hat: ab Werk die gewaehlte Sequenz,
+// ohne Sequenz die ganze Datei; umstellbar in der Zeitkonfiguration und mit Strg+Alt+Ziehen an der Spurleiste.
+struct ModellSegment {
+    int erstes = 0;         // erstes Bild (GLA-Frame, absolut)
+    int anzahl = 1;         // Bilder im Segment (>= 1)
+    int ursprung = 0;       // das Bild, das die Zeitleiste als 0 (wie Max) bzw. 1 (wie Blender) zaehlt: Anfang der Sequenz, ohne Sequenz 0
+    int fps = 20;           // Bildrate (Sequenz: aus der animation.cfg; ohne Sequenz 20 - die Rate der meisten Sequenzen des Spiels)
+    int loopFrame = -1;     // Schleifenbild der Sequenz (-1: keins)
+    bool sequenz = false;   // eine Sequenz ist gewaehlt
+    bool eigen = false;     // vom Anwender umgestellt
+    bool animiert = false;  // es gibt mehr als ein Bild zu fahren
+    [[nodiscard]] int letztes() const noexcept { return erstes + anzahl - 1; }
 };
 struct ModellZeit {
     // Auto Key (Max: N) / Auto-Keying (Blender): an = jeder Zug an einem Griff setzt einen Schluessel. ENTSCHEID1: ab Werk aus wie
@@ -1371,8 +1402,45 @@ struct ModellZeit {
     bool einstellungenGelesen = false;
     float breite = 0.0F;       // Breite der Leiste im letzten Bild (Umbruch der Knopfreihe)
     int veralteteSequenz = 0;  // Selbsttest: Bilder, in denen die Leiste mit einer Sequenz aus einer schon ersetzten animList zeichnen wollte
+    // MODELLTAB (18.11.): das aktive Zeitsegment
+    int segVon = -1;           // vom Anwender umgestellt: erstes und letztes Bild (GLA-Frames, absolut); -1: die Vorgabe
+    int segBis = -1;
+    std::string segFuer;       // wofuer die Umstellung gilt (GLA und Sequenz) - wechselt eines davon, gilt wieder die Vorgabe
+    int segLetztErstes = -1;   // das Segment des letzten Bilds: aendert es sich, kommt das Bild ins Segment und die Spurleiste passt ein
+    int segLetztAnzahl = -1;
+    bool segLetztSequenz = false;
+    int segZieht = 0;          // Strg+Alt+Ziehen an der Spurleiste wie 3ds Max: 1 Anfang (linke Taste), 2 beide (mittlere), 3 Ende (rechte)
+    float segZugMaus = 0.0F;
+    int segZugVon = 0;
+    int segZugBis = 0;
+    int segGeaendert = 0;      // Selbsttest: Umstellungen des Segments
+    // Create Key wie 3ds Max (Rechtsklick bzw. Rechtsziehen am Zeitschieber): Quellzeit, Zielzeit, Position, Drehung
+    bool keyDialogOeffnen = false;
+    int keyQuelle = 0;         // GLA-Frames, absolut
+    int keyZiel = 0;
+    bool keyOrt = true;
+    bool keyDrehung = true;
+    bool schieberRechts = false;   // die rechte Taste zieht am Zeitschieber
+    int schieberRechtsStart = 0;
+    int keysErzeugt = 0;       // Selbsttest: mit Create Key gesetzte Schluessel
+    int zuSchluesseln = 0;     // Selbsttest: Umwandlungen "Bilder zu Schluesseln" (erster Eingriff an gebackenen Bildern)
     ModellZeitProbe probe;
 };
+[[nodiscard]] ModellSegment modellZeitSegment();          // das aktive Zeitsegment (ohne Animation: ein Bild, animiert = false)
+void modellZeitSegmentSetzen(int erstes, int letztes);    // umstellen (GLA-Frames, absolut; geklemmt auf die Datei, mindestens 2 Bilder)
+void modellZeitSegmentVorgabe();                          // zurueck zur Vorgabe: die gewaehlte Sequenz, ohne Sequenz die ganze Datei
+void modellZeitBildSetzen(int bild);                      // das Bild (GLA-Frame, absolut), geklemmt auf das Segment; haelt das Abspielen an
+void modellZeitBildSchritt(int d);                        // d Bilder vor/zurueck im Segment
+void modellZeitBildRand(bool ende);                       // zum ersten/letzten Bild des Segments
+void modellZeitSpielen();                                 // Abspielen an/aus (am Ende des Segments beginnt es vorn)
+void modellZeitUhr();                                     // die Uhr des Abspielens: ein Schritt je Bild ueber das Segment (drawModelPanel)
+[[nodiscard]] bool modellZeitSpielt();                    // laeuft die Animation ueber das Segment (modellBrauchtBilder)?
+[[nodiscard]] std::string modellZeitBilderText();         // "Bilder" der Gruppe "Vorhandene Animation bearbeiten": Bereich und Zahl
+// Ein Eingriff ohne gewaehlte Sequenz (Entscheidung Hauptchat 18.11.): liegen die Bilder [bildVon, bildBis] in genau einer Sequenz der
+// animation.cfg, waehlt das Programm sie selbst (das Bild bleibt, die Statuszeile nennt sie). true: eine Sequenz ist gewaehlt.
+// In keiner oder in mehreren: false, mit `meldung` sagt die Statuszeile warum und was zu tun ist.
+bool modellZeitSequenzFuerEingriff(int bildVon, int bildBis, bool meldung = true);
+[[nodiscard]] int modellZeitSequenzenAm(int bild, std::string* name = nullptr);   // in wie vielen Sequenzen das Bild liegt; der Name der ersten
 [[nodiscard]] ModellZeit& modellZeit();
 void modellZeitMiniKurve(bool an);   // TEST1411 G: wie 3ds Max der Mini Curve Editor (Dope Sheet/Kurveneditor ueber der Spurleiste)
 [[nodiscard]] ZeitFassung modellZeitFassung();
@@ -1391,16 +1459,25 @@ bool modellZeitSchluesselSprung(int richtung);   // zum vorigen (-1) / naechsten
 [[nodiscard]] float modellZeitSpurAbstand();         // Abstand zwischen zwei Spuren
 [[nodiscard]] float modellZeitSchluesselY(float skalaOben);     // Mitte der Schluessel in der Skala
 [[nodiscard]] float modellZeitSchluesselZone(float skalaOben);  // darunter stehen die Zahlen (dort setzt die Maus das Bild)
-void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int fps);
+// erstes/anzahl: das aktive Zeitsegment (ausserhalb gedaempft); ursprung: das Bild, das als 0 bzw. 1 zaehlt (MODELLTAB)
+void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int fps, int ursprung);
 void modellZeitNamenText(ImDrawList* dl, ImVec2 skalaLinksOben, const char* text);   // der Name neben der Skala
-void modellZeitSpurGrund(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl);
+void modellZeitSpurGrund(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int ursprung);
 // art: Bit 0 Bewegung (rot), Bit 1 Drehung (gruen); hoehe = Hoehe des Strichs bzw. Durchmesser der Raute
 void modellZeitSchluessel(ImDrawList* dl, float x, float yMitte, float hoehe, unsigned art, bool gewaehlt, bool inSkala);
-void modellZeitZeiger(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int bild, float spurenUnten);
+// ursprung: das Bild, das als 0 bzw. 1 zaehlt (die Zahl im Kaestchen ist bild - ursprung)
+void modellZeitZeiger(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int ursprung, int bild, float spurenUnten);
+// MODELLTAB: die gebackenen Bilder der GLA als Schluessel einer Zeile (einer je Bild, bei wenig Platz ein dichtes Band); [b0, b1]
+// die Bilder (absolut). Zaehlt in der Probe (gebacken, gebackenMarken, gebackenBaender).
+void modellZeitGebacken(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int b0, int b1, float yMitte, float hoehe, bool inSkala);
 // app_modelltab_kurven.cpp: Skala mit den Schluesseln der Auswahl und darunter die Spuren (Dopesheet) oder der Kurveneditor
 void drawModellSpurbereich(ImVec2 groesse);
 void modellCfgAbgleich();   // app_modelltab_mb3.cpp: die animation.cfg im Dokument zur geladenen GLA (je Bild, aus der Leiste)
 [[nodiscard]] std::vector<int> modellKvSchluesselBilder();   // Bilder mit Schluesseln der gezeigten Knochen (aufsteigend)
+// MODELLTAB: Create Key wie 3ds Max (Rechtsklick am Zeitschieber) - Schluessel der gewaehlten Knochen am Bild `ziel` mit der Pose
+// des Bilds `quelle` (GLA-Frames, absolut); ort/drehung: was uebernommen wird. Gibt die Zahl der gesetzten Schluessel.
+int modellKvCreateKey(int quelle, int ziel, bool ort, bool drehung);
+[[nodiscard]] std::vector<int> modellKvAuswahlKnochen();   // die Knochen der Auswahl (Griff mit seinen Knochen oder der gewaehlte Knochen)
 
 // --- AP3 (MBENTWURF Teil B, 11.11.): das rechte Feld als Befehlsfeld (wie 3ds Max) bzw. Eigenschaften-Editor (wie Blender)
 // mit Reitern, die Kopfzeile des Tabs mit den Bereichen (gui/app_modelltab_feld.cpp). Der Baustein fuer Rahmen und Gruppen

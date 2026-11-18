@@ -177,6 +177,13 @@ void posieren() {
     if (t.interpolieren && primaer) {
         fB = std::clamp(naechstesBild(g_app->animList[static_cast<std::size_t>(g_app->animIndex)], fA), 0, bilder - 1);
         anteil = std::clamp(g_app->animTime, 0.0F, 1.0F);
+    } else if (t.interpolieren && g_app->animPlaying) {
+        // MODELLTAB: ohne Sequenz laeuft das Abspielen ueber das aktive Zeitsegment (ab Werk die ganze Datei)
+        const ModellSegment g = modellZeitSegment();
+        if (g.animiert) {
+            fB = std::clamp(fA < g.letztes() ? fA + 1 : (g_app->loopMode == 1 ? g.erstes : fA), 0, bilder - 1);
+            anteil = std::clamp(g_app->animTime, 0.0F, 1.0F);
+        }
     }
     std::vector<BoneFrameOverride> ueber;
     if (t.sekundaer >= 0 && static_cast<std::size_t>(t.sekundaer) < g_app->animList.size()) {

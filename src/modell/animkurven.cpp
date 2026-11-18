@@ -1689,7 +1689,14 @@ bool rigReduzieren(const GlaAnimation& g, const RigSchicht& quelle, int erstes, 
         auto& ziele = aus.knochen[static_cast<std::size_t>(b)];
         if (!gewaehlt) {
             // nicht gewaehlt: bleibt (ohne Schluessel die GLA; Bindebasis: die Schluessel der Quelle; sonst je Bild einer)
-            if (wieGla) {
+            // MODELLTAB: Knochen aus jedesBild bekommen einen Schluessel je Bild (rigBilderZuSchluesseln)
+            const bool jedes = auswahl != nullptr && std::find(auswahl->jedesBild.begin(), auswahl->jedesBild.end(), b) != auswahl->jedesBild.end();
+            if (jedes) {
+                ziele = wert;
+                for (RigSchluessel& k : ziele) { k.interp = Interp::Linear; }
+                henkelNeu(ziele);
+                br.dicht += anzahl;
+            } else if (wieGla) {
                 ziele.clear();
             } else if (quelle.bindeBasis) {
                 ziele = qk;
@@ -1818,6 +1825,17 @@ bool rigReduzieren(const GlaAnimation& g, const RigSchicht& quelle, int erstes, 
     br.ueberGrenze += pr.ueberGrenze;
     br.schlimmster = pr.schlimmster;
     return true;
+}
+
+bool rigBilderZuSchluesseln(const GlaAnimation& g, const RigSchicht& quelle, int erstes, int anzahl, const std::vector<int>& knochen, RigSchicht& aus,
+                            std::string* fehler) {
+    ReduzierAuswahl aw;
+    aw.knochen = {-1};   // kein Knochen wird reduziert
+    aw.jedesBild = knochen;
+    ReduzierBericht br;
+    const bool ok = rigReduzieren(g, quelle, erstes, anzahl, aus, &br, &aw);
+    if (!ok && fehler != nullptr) { *fehler = br.fehler; }
+    return ok;
 }
 
 bool reduziertPruefen(const GlaAnimation& g, const RigSchicht& quelle, const RigSchicht& reduziert, int erstes, int anzahl, ReduzierBericht& br) {

@@ -704,6 +704,9 @@ namespace {
 void zugBeginnen(int gizmoArt) {
     ModellTab& t = mt();
     if (!t.rigZieht) {
+        // MODELLTAB: ohne gewaehlte Sequenz gehen die Schluessel in die Sequenz des Bilds, wenn sie eindeutig ist (das Programm waehlt
+        // sie selbst); sonst wie bisher in die Schicht ohne Sequenz
+        (void)modellZeitSequenzFuerEingriff(bildJetzt(), bildJetzt(), false);
         const modell::RigSchicht* s = modellRigSchichtJetzt();
         t.rigSchichtStart = s != nullptr ? *s : modell::RigSchicht{};
         t.rigWeltStart = g_app->modellWelt;

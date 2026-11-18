@@ -91,18 +91,118 @@ const modell::RigSchicht& schicht() {
 // (ipo_new BEZT_IPO_BEZ, keyhandles_new HD_AUTO_ANIM; animrig/intern/fcurve.cc get_keyframe_settings).
 constexpr modell::Interp kNeuInterp = modell::Interp::Bezier;
 
+// MODELLTAB (18.11.): was Spurleiste, Dope Sheet und Kurveneditor zeigen und worin die Zeit faehrt, ist das aktive Zeitsegment
+// (modellZeitSegment: ab Werk die Sequenz, ohne Sequenz die ganze Datei). bereich() bleibt der Bereich der Werkzeuge (Reduzieren,
+// Spiegeln, Marker, Backen): die Sequenz.
+void sichtBereich(int& erstes, int& anzahl, int* ursprung = nullptr) {
+    const ModellSegment g = modellZeitSegment();
+    erstes = g.erstes;
+    anzahl = std::max(g.anzahl, 1);
+    if (ursprung != nullptr) { *ursprung = g.ursprung; }
+}
+
+// --- MODELLTAB: die gebackenen Bilder der .gla als Schluessel (shank 18.11.: "ich sehe auch keine frames? beim animation wenn ich einen
+// bone auswaehle") ---------------------------------------------------------------------------------------------------------
+// Eine .gla speichert je Knochen und Bild eine Pose. Wie 3ds Max eine eingelesene, gebackene Animation zeigt die Spurleiste sie als
+// einen Schluessel je Bild (modellZeitGebacken). Waehlen aendert nichts; der erste Eingriff (ziehen, kopieren, loeschen) macht die
+// Bilder des Knochens in der Sequenz zu Schluesseln der Schicht (modell::rigBilderZuSchluesseln), im selben Rueckgaengig-Schritt.
+
+// Ein Knochen zeigt seine gebackenen Bilder, solange er keine eigenen Schluessel hat. Mit Schluesseln (ueber der GLA oder mit
+// Bindebasis) zeigt die Spurleiste wie bisher genau diese - Waehlen, Rahmen und Ziehen gelten dann nur ihnen.
+bool gebacken(const modell::RigSchicht& s, int b) {
+    if (b < 0 || static_cast<std::size_t>(b) >= g_app->anim.bones.size() || g_app->anim.bildZahl() <= 0) { return false; }
+    return static_cast<std::size_t>(b) >= s.knochen.size() || s.knochen[static_cast<std::size_t>(b)].empty();
+}
+
+// Die gezeigten gebackenen Bilder: das aktive Zeitsegment, soweit die Datei reicht (false: keine)
+bool gebackenBereich(int& b0, int& b1) {
+    const ModellSegment g = modellZeitSegment();
+    if (!g.animiert) { return false; }
+    b0 = std::max(g.erstes, 0);
+    b1 = std::min(g.letztes(), g_app->anim.bildZahl() - 1);
+    return b1 >= b0;
+}
+
+bool gebackenAm(const modell::RigSchicht& s, int b, int bild) {
+    int b0 = 0;
+    int b1 = -1;
+    return gebacken(s, b) && gebackenBereich(b0, b1) && bild >= b0 && bild <= b1 && !s.hatSchluessel(b, bild);
+}
+
+// Die Knochen einer Wahl, deren gewaehlte Bilder (noch) gebacken sind
+std::vector<int> gebackeneKnochenIn(const modell::RigSchicht& s, const modell::Wahl& w) {
+    std::vector<int> k;
+    for (const modell::SchluesselWahl& x : w) {
+        if (gebackenAm(s, x.knochen, x.bild) && std::find(k.begin(), k.end(), x.knochen) == k.end()) { k.push_back(x.knochen); }
+    }
+    return k;
+}
+
+// Der erste Eingriff braucht eine Sequenz: liegen die Bilder der Wahl in genau einer, waehlt das Programm sie selbst
+bool sequenzFuerWahl(const modell::Wahl& w) {
+    if (sequenz() != nullptr) { return true; }
+    int lo = bildJetzt();
+    int hi = lo;
+    if (!w.empty()) {
+        lo = hi = w.front().bild;
+        for (const modell::SchluesselWahl& x : w) {
+            lo = std::min(lo, x.bild);
+            hi = std::max(hi, x.bild);
+        }
+    }
+    return modellZeitSequenzFuerEingriff(lo, hi);
+}
+
+// Die Bilder der Knochen `k` in der Sequenz als Schluessel, einer je Bild (aus `s`, das Ergebnis in `aus`)
+bool zuSchluesseln(const modell::RigSchicht& s, const std::vector<int>& k, modell::RigSchicht& aus) {
+    int erstes = 0;
+    int anzahl = 0;
+    bereich(erstes, anzahl);
+    std::string fehler;
+    if (sequenz() == nullptr || !modell::rigBilderZuSchluesseln(g_app->anim, s, erstes, anzahl, k, aus, &fehler)) {
+        melden(format(Str::MbSpFehler, modellFehlerText(fehler).c_str()));
+        return false;
+    }
+    return true;
+}
+
+void zuSchluesselnMelden(const std::vector<int>& k) {
+    ++modellZeit().zuSchluesseln;
+    const modell::RigSchicht& s = schicht();
+    std::string namen;
+    int zahl = 0;
+    for (const int b : k) {
+        if (b < 0 || static_cast<std::size_t>(b) >= g_app->anim.bones.size()) { continue; }
+        namen += (namen.empty() ? "" : ", ") + g_app->anim.bones[static_cast<std::size_t>(b)].name;
+        if (static_cast<std::size_t>(b) < s.knochen.size()) { zahl += static_cast<int>(s.knochen[static_cast<std::size_t>(b)].size()); }
+    }
+    melden(format(Str::MtZuSchluesselnMeldung, namen.c_str(), sequenzName().c_str(), zahl));
+}
+
 // Eine Aenderung der Schicht als ein Rueckgaengig-Schritt (nur Rig, das Netz bleibt).
-void aendern(const std::string& was, const std::function<void(modell::RigSchicht&)>& f) {
-    if (modellAnimSchluesselGesperrt()) { return; }   // TEST1411 N
+// MODELLTAB, wahlEingriff: die Aenderung gilt den gewaehlten Schluesseln (kvWahl) - sie braucht eine Sequenz (das Programm waehlt sie
+// selbst, wenn sie eindeutig ist), und gebackene Bilder in der Wahl werden zuerst zu Schluesseln, im selben Schritt. false: nichts geschah.
+bool aendern(const std::string& was, const std::function<void(modell::RigSchicht&)>& f, bool wahlEingriff = false) {
+    if (modellAnimSchluesselGesperrt()) { return false; }   // TEST1411 N
     ModellTab& t = mt();
+    modell::RigSchicht basis;
+    std::vector<int> um;
+    if (wahlEingriff) {
+        if (!sequenzFuerWahl(t.kvWahl)) { return false; }
+        um = gebackeneKnochenIn(schicht(), t.kvWahl);
+        if (!um.empty() && !zuSchluesseln(schicht(), um, basis)) { return false; }
+    }
     const std::string name = sequenzName();
     t.dok.aendern(was, [&](modell::Inhalt& in) {
         modell::RigSchicht& s = in.rig.schichten[name];
+        if (!um.empty()) { s = basis; }
         s.neuInterp = kNeuInterp;
         f(s);
     }, false);
+    if (!um.empty()) { zuSchluesselnMelden(um); }
     ++t.kvAenderungen;
     g_app->modelDirty = true;
+    return true;
 }
 
 // Die Knochen des gewaehlten Griffs (mit den mitgedrehten und dem Drehknochen) oder der gewaehlte Knochen.
@@ -300,7 +400,8 @@ void wahlAusSchicht() {
     // Auswahl auf vorhandene Schluessel beschraenken (nach Loeschen, Rueckgaengig)
     ModellTab& t = mt();
     const modell::RigSchicht& s = schicht();
-    t.kvWahl.erase(std::remove_if(t.kvWahl.begin(), t.kvWahl.end(), [&](const modell::SchluesselWahl& w) { return !s.hatSchluessel(w.knochen, w.bild); }),
+    // MODELLTAB: gewaehlte gebackene Bilder bleiben gewaehlt (sie sind die Schluessel, die die Spurleiste zeigt)
+    t.kvWahl.erase(std::remove_if(t.kvWahl.begin(), t.kvWahl.end(), [&](const modell::SchluesselWahl& w) { return !s.hatSchluessel(w.knochen, w.bild) && !gebackenAm(s, w.knochen, w.bild); }),
                    t.kvWahl.end());
 }
 
@@ -313,6 +414,7 @@ bool schluesselSetzen() {
         return false;
     }
     const int bild = bildJetzt();
+    (void)modellZeitSequenzFuerEingriff(bild, bild, false);   // MODELLTAB: eindeutig - die Schluessel gehen in die Sequenz des Bilds
     aendern(tr(Str::MbKvSetzen), [&](modell::RigSchicht& s) {
         for (const int b : k) {
             BoneMatrix m = BoneMatrix::identity();
@@ -379,9 +481,11 @@ bool loeschen() {
     ModellTab& t = mt();
     if (!wahlNoetig()) { return false; }
     const modell::Wahl w = t.kvWahl;
-    aendern(tr(Str::MbKvLoeschen), [&](modell::RigSchicht& s) {
-        for (const modell::SchluesselWahl& x : w) { modell::rigSchluesselLoeschen(s, x.knochen, x.bild); }
-    });
+    if (!aendern(tr(Str::MbKvLoeschen), [&](modell::RigSchicht& s) {
+            for (const modell::SchluesselWahl& x : w) { modell::rigSchluesselLoeschen(s, x.knochen, x.bild); }
+        }, true)) {
+        return false;
+    }
     t.kvWahl.clear();
     melden(format(Str::MbKvGeaendert, tr(Str::MbKvLoeschen), static_cast<int>(w.size())));
     return true;
@@ -411,7 +515,7 @@ void interpSetzen(modell::Interp ip) {
         }
         modell::henkelNeu(s);
         ikHenkelDerWahl(s, w);
-    });
+    }, true);
 }
 
 void henkelSetzen(modell::Henkel h) {
@@ -430,7 +534,7 @@ void henkelSetzen(modell::Henkel h) {
         }
         modell::henkelNeu(s);
         ikHenkelDerWahl(s, w);
-    });
+    }, true);
 }
 
 // --- Regler (Schieber mit Vorschau) ------------------------------------------------------------------------------------
@@ -550,7 +654,7 @@ void wahlWerkzeug(Str text, const std::function<modell::Wahl(modell::RigSchicht&
     if (!wahlNoetig()) { return; }
     const modell::Wahl w = t.kvWahl;
     modell::Wahl neu;
-    aendern(tr(text), [&](modell::RigSchicht& s) { neu = f(s, w); });
+    aendern(tr(text), [&](modell::RigSchicht& s) { neu = f(s, w); }, true);
     t.kvWahl = neu;
     melden(format(Str::MbKvGeaendert, tr(text), static_cast<int>(neu.size())));
 }
@@ -1109,18 +1213,14 @@ std::vector<float> g_zeileY;   // Mitte je Zeile (Dopesheet)
 // AP1: das Lineal ist die Skala der Zeitleiste (ein Lineal fuer Zeitleiste und Spuren, Bild 0 ueberall an derselben
 // Stelle; Zaehlung wie Max ab 0 in der Sequenz, wie Blender ab 1) - gezeichnet in app_modelltab_zeit.cpp.
 void zeitLineal(ImDrawList* dl, const Feld& f, float oben, float hoehe) {
-    int erstes = 0;
-    int anzahl = 0;
-    bereich(erstes, anzahl);
-    const AnimEntry* e = sequenz();
-    modellZeitSkala(dl, ImVec2{f.lo.x, oben}, ImVec2{f.hi.x, oben + hoehe}, f.von, f.bis, erstes, e != nullptr ? anzahl : 0, e != nullptr ? e->fps : 20);
+    // MODELLTAB: Teilstriche und Bildnummern ueber das aktive Zeitsegment - auch ohne gewaehlte Sequenz (bis dahin leer)
+    const ModellSegment g = modellZeitSegment();
+    modellZeitSkala(dl, ImVec2{f.lo.x, oben}, ImVec2{f.hi.x, oben + hoehe}, f.von, f.bis, g.erstes, g.animiert ? g.anzahl : 0, g.fps, g.ursprung);
 }
 
 void zeitZeiger(ImDrawList* dl, const Feld& f, float oben) {
-    int erstes = 0;
-    int anzahl = 0;
-    bereich(erstes, anzahl);
-    modellZeitZeiger(dl, ImVec2{f.lo.x, oben}, ImVec2{f.hi.x, oben + modellZeitSkalaHoehe()}, f.von, f.bis, erstes, bildJetzt(), f.hi.y);
+    const ModellSegment g = modellZeitSegment();
+    modellZeitZeiger(dl, ImVec2{f.lo.x, oben}, ImVec2{f.hi.x, oben + modellZeitSkalaHoehe()}, f.von, f.bis, g.ursprung, bildJetzt(), f.hi.y);
 }
 
 // AP1: was ein Schluessel bewegt - Bit 0 Bewegung (Verschiebung im Rahmen des Knochens, IK-Ziele), Bit 1 Drehung.
@@ -1133,19 +1233,44 @@ unsigned schluesselArt(const modell::RigSchluessel& k) {
     return art;
 }
 
-void bildSetzen(int b) {
-    int erstes = 0;
-    int anzahl = 0;
-    bereich(erstes, anzahl);
-    g_app->animFrame = std::clamp(b, erstes, erstes + anzahl - 1);
-    g_app->animTime = 0.0F;
-    g_app->animPlaying = false;
-    g_app->modelDirty = true;
-}
+void bildSetzen(int b) { modellZeitBildSetzen(b); }   // MODELLTAB: geklemmt auf das aktive Zeitsegment
+
+bool g_zugGebacken = false;   // MODELLTAB: die Wahl des laufenden Zugs enthaelt gebackene Bilder (oder es ist keine Sequenz gewaehlt)
+bool g_zugKlemmen = false;    // ... der Zug klemmt dann an den Grenzen der Sequenz
+std::vector<int> g_zugUm;     // ... die Knochen, deren Bilder der erste Schritt zu Schluesseln gemacht hat (fuer die Meldung)
 
 // Die Schicht waehrend eines Ziehens: aus dem Anfangsstand, mit den Schluesseln um d Frames verschoben.
 void zeitZiehen(int d, float faktor, bool skalieren) {
     ModellTab& t = mt();
+    if (g_zugGebacken && !t.kvZugAngelegt) {
+        // MODELLTAB, der erste Eingriff: eine Sequenz (selbst gewaehlt, wenn eindeutig), dann die Bilder der Knochen zu Schluesseln
+        g_zugGebacken = false;
+        if (!sequenzFuerWahl(t.kvZugWahl)) {
+            t.kvZiehArt = 0;
+            return;
+        }
+        const std::vector<int> um = gebackeneKnochenIn(schicht(), t.kvZugWahl);
+        modell::RigSchicht basis = schicht();
+        if (!um.empty() && !zuSchluesseln(schicht(), um, basis)) {
+            t.kvZiehArt = 0;
+            return;
+        }
+        t.kvZugStart = basis;
+        g_zugUm = um;
+        g_zugKlemmen = true;
+    }
+    if (g_zugKlemmen && !skalieren && !t.kvZugWahl.empty()) {   // ueber die Grenze der Sequenz hinaus klemmt der Zug an der Grenze
+        int erstes = 0;
+        int anzahl = 0;
+        bereich(erstes, anzahl);
+        int lo = t.kvZugWahl.front().bild;
+        int hi = lo;
+        for (const modell::SchluesselWahl& x : t.kvZugWahl) {
+            lo = std::min(lo, x.bild);
+            hi = std::max(hi, x.bild);
+        }
+        d = std::clamp(d, std::min(erstes - lo, 0), std::max(erstes + anzahl - 1 - hi, 0));
+    }
     modell::RigSchicht s = t.kvZugStart;
     modell::Wahl w = skalieren ? modell::schluesselSkalieren(s, t.kvZugWahl, faktor, static_cast<float>(bildJetzt())) : modell::schluesselVerschieben(s, t.kvZugWahl, d);
     // TEST1411 G (3ds Max Track Bar: "Shift+drag to copy keys"): die Schluessel am alten Ort wieder dazu - ein Schluessel, der dort neu
@@ -1166,6 +1291,10 @@ void zeitZiehen(int d, float faktor, bool skalieren) {
     if (!t.kvZugAngelegt) {
         t.kvZugSchritt = t.dok.aendern(tr(skalieren ? Str::MbKvSkalieren : Str::MbKvVerschieben), [&](modell::Inhalt& in) { in.rig.schichten[name] = s; }, false);
         t.kvZugAngelegt = true;
+        if (!g_zugUm.empty()) {   // MODELLTAB: Umwandeln und Verschieben sind ein Rueckgaengig-Schritt
+            zuSchluesselnMelden(g_zugUm);
+            g_zugUm.clear();
+        }
     } else {
         t.dok.vorschau([&](modell::Inhalt& in) { in.rig.schichten[name] = s; }, false);
     }
@@ -1179,12 +1308,55 @@ void zugBeginnen(float mausX) {
     t.kvZugStart = schicht();
     t.kvZugWahl = t.kvWahl;
     t.kvZugAngelegt = false;
+    g_zugGebacken = !t.kvWahl.empty() && (sequenz() == nullptr || !gebackeneKnochenIn(schicht(), t.kvWahl).empty());   // MODELLTAB
+    g_zugKlemmen = false;
+    g_zugUm.clear();
     t.kvZugKopie = !modellBlender() && ImGui::GetIO().KeyShift;   // TEST1411 G
     t.kvZugMaus[0] = mausX;
     t.kvZugMaus[1] = ImGui::GetIO().MousePos.y;
 }
 
 // --- Dopesheet ----------------------------------------------------------------------------------------------------------
+
+int g_menueBild = 0;   // MODELLTAB: das Bild unter der Maus beim Oeffnen des Rechtsklickmenues
+
+// MODELLTAB: die Knochen einer Zeile, deren gebackene Bilder sie zeigt - die Zeile der Auswahl (Spurleiste) die gewaehlten Knochen
+// (wie 3ds Max: die Keys der gewaehlten Objekte), eine Knochenzeile ihren Knochen
+std::vector<int> gebackeneDer(const Zeile& z, const modell::RigSchicht& s) {
+    std::vector<int> k;
+    if (z.art == 0) {
+        // nur wenn kein gewaehlter Knochen eigene Schluessel hat: sonst zeigt die Zeile wie bisher genau die Schluessel der Auswahl
+        // (ein Griff mit Schluesseln und einem Drehknochen ohne zeigt kein Band)
+        for (const int b : auswahlKnochen()) {
+            if (!gebacken(s, b)) { return {}; }
+            k.push_back(b);
+        }
+    } else if (z.art == 2 && gebacken(s, z.knochen)) {
+        k.push_back(z.knochen);
+    }
+    return k;
+}
+
+// MODELLTAB: die Eintraege des Rechtsklickmenues der Spurleiste von 3ds Max, die es hier gibt (Autodesk-Hilfe "Track Bar": Delete Key
+// loescht die Keys an dieser Stelle ohne Auswahl, Delete Selected Keys die gewaehlten, Go To Time setzt den Zeitschieber auf die Stelle)
+void spurleistenMenue(int bild) {
+    ModellTab& t = mt();
+    const modell::RigSchicht& s = schicht();
+    modell::Wahl hier;
+    const std::vector<int> wahl = auswahlKnochen();
+    const bool nurGebacken = std::all_of(wahl.begin(), wahl.end(), [&](int b) { return gebacken(s, b); });   // wie die Zeile der Auswahl
+    for (const int b : wahl) {
+        if (s.hatSchluessel(b, bild) || (nurGebacken && gebackenAm(s, b, bild))) { hier.push_back({b, bild}); }
+    }
+    if (ImGui::MenuItem(tr(Str::MtKeyLoeschenHier), nullptr, false, !hier.empty())) {
+        t.kvWahl = hier;
+        (void)loeschen();
+    }
+    ImGui::SetItemTooltip("%s", tr(Str::MtKeyLoeschenHint));
+    if (ImGui::MenuItem(tr(Str::MtGewaehlteLoeschen), "Del", false, !t.kvWahl.empty())) { (void)loeschen(); }
+    if (ImGui::MenuItem(tr(Str::MtGeheZuBild))) { bildSetzen(bild); }
+    ImGui::SetItemTooltip("%s", tr(Str::MtGeheZuBildHint));
+}
 
 // Der Name einer Zeile links im Dopesheet
 std::string dsZeilenName(const Zeile& z, const std::string& figur, const modell::RigSchicht& s) {
@@ -1219,7 +1391,8 @@ void drawDopesheet(const ImVec2 groesse) {
     const modell::RigSchicht& s = schicht();
     int erstes = 0;
     int anzahl = 0;
-    bereich(erstes, anzahl);
+    int ursprung = 0;
+    sichtBereich(erstes, anzahl, &ursprung);   // MODELLTAB: das aktive Zeitsegment
     if (t.kvEinpassen) {
         t.kvVon = static_cast<float>(erstes) - 1.0F;
         t.kvBis = static_cast<float>(erstes + anzahl);
@@ -1302,8 +1475,18 @@ void drawDopesheet(const ImVec2 groesse) {
         const float ym = g_zeileY[i];
         if (!inSkala && (ym + zeileH * 0.5F < spurenOben || ym - zeileH * 0.5F > f.hi.y)) { continue; }
         dl->PushClipRect(ImVec2{f.lo.x, inSkala ? lo.y : spurenOben}, ImVec2{f.hi.x, inSkala ? f.lo.y : f.hi.y}, true);
-        if (!inSkala) { modellZeitSpurGrund(dl, ImVec2{f.lo.x, ym - zeileH * 0.5F}, ImVec2{f.hi.x, ym + zeileH * 0.5F}, f.von, f.bis, erstes, anzahl); }
+        if (!inSkala) { modellZeitSpurGrund(dl, ImVec2{f.lo.x, ym - zeileH * 0.5F}, ImVec2{f.hi.x, ym + zeileH * 0.5F}, f.von, f.bis, erstes, anzahl, ursprung); }
         const std::vector<int> ks = knochenDer(g_zeilen[i]);
+        // MODELLTAB: darunter die gebackenen Bilder der .gla, ein Schluessel je Bild (bei wenig Platz ein Band)
+        const std::vector<int> gk = gebackeneDer(g_zeilen[i], s);
+        if (!gk.empty()) {
+            int gb0 = 0;
+            int gb1 = -1;
+            if (gebackenBereich(gb0, gb1)) {
+                const float gh = inSkala ? std::floor(fs * 0.92F) : zeileH - 2.0F;
+                modellZeitGebacken(dl, ImVec2{f.lo.x, lo.y}, f.hi, f.von, f.bis, gb0, gb1, ym, modellBlender() && !inSkala ? gh * 0.72F : gh, inSkala);
+            }
+        }
         std::map<int, unsigned> bilder;   // Bild -> was die Schluessel dort bewegen (schluesselArt)
         std::set<int> gew;
         for (const int b : ks) {
@@ -1322,6 +1505,15 @@ void drawDopesheet(const ImVec2 groesse) {
             modellZeitSchluessel(dl, x, ym, modellBlender() && !inSkala ? hoehe * 0.72F : hoehe, art, gew.count(b) != 0U, inSkala);
             ++t.kvRauten;
         }
+        if (!gk.empty()) {   // MODELLTAB: gewaehlte gebackene Bilder sehen aus wie gewaehlte Schluessel
+            std::set<int> gezeigt;
+            for (const modell::SchluesselWahl& w : t.kvWahl) {
+                if (std::find(gk.begin(), gk.end(), w.knochen) == gk.end() || !gebackenAm(s, w.knochen, w.bild) || !gezeigt.insert(w.bild).second) { continue; }
+                const float x = f.x(static_cast<float>(w.bild));
+                if (x < f.lo.x - r || x > f.hi.x + r) { continue; }
+                modellZeitSchluessel(dl, x, ym, modellBlender() && !inSkala ? hoehe * 0.72F : hoehe, 3U, true, inSkala);
+            }
+        }
         dl->PopClipRect();
     }
     if (g_zeilen.size() <= 1U && f.hi.y - spurenOben > fs) {
@@ -1331,6 +1523,8 @@ void drawDopesheet(const ImVec2 groesse) {
     zeitZeiger(dl, f, lo.y);
     // Rahmen
     const ImGuiIO& io = ImGui::GetIO();
+    // MODELLTAB: Strg+Alt+Ziehen stellt das aktive Zeitsegment um (modellZeitSkala) - dabei waehlt, zieht und oeffnet die Maus hier nichts
+    const bool segmentGriff = modellZeit().segZieht != 0 || (io.KeyCtrl && io.KeyAlt);
     if (t.kvZiehArt == 1 && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         dl->AddRect(ImVec2{t.kvZugMaus[0], t.kvZugMaus[1]}, io.MousePos, IM_COL32(255, 255, 255, 200));
         dl->AddRectFilled(ImVec2{t.kvZugMaus[0], t.kvZugMaus[1]}, io.MousePos, IM_COL32(255, 255, 255, 30));
@@ -1348,6 +1542,9 @@ void drawDopesheet(const ImVec2 groesse) {
         for (const int b : knochenDer(g_zeilen[static_cast<std::size_t>(zeile)])) {
             if (s.hatSchluessel(b, bild)) { return true; }
         }
+        for (const int b : gebackeneDer(g_zeilen[static_cast<std::size_t>(zeile)], s)) {   // MODELLTAB: ein gebackenes Bild
+            if (gebackenAm(s, b, bild)) { return true; }
+        }
         return false;
     };
     if (ueber && io.MouseWheel != 0.0F) {
@@ -1360,24 +1557,29 @@ void drawDopesheet(const ImVec2 groesse) {
             t.kvBis = um + (t.kvBis - um) * k;
         }
     }
-    if (ueber && ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+    if (ueber && !segmentGriff && ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
         const float d = io.MouseDelta.x / std::max(f.hi.x - f.lo.x, 1.0F) * (t.kvBis - t.kvVon);
         t.kvVon -= d;
         t.kvBis -= d;
         t.kvScrollY = std::clamp(t.kvScrollY - io.MouseDelta.y, 0.0F, std::max(inhaltH - (f.hi.y - spurenOben), 0.0F));
     }
     t.kvScrollY = std::clamp(t.kvScrollY, 0.0F, std::max(inhaltH - (f.hi.y - spurenOben), 0.0F));
-    if (ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !segmentGriff) {
         int zeile = -1;
         int bild = 0;
         if (rauteUnter(io.MousePos, zeile, bild)) {
             const std::vector<int> ks = knochenDer(g_zeilen[static_cast<std::size_t>(zeile)]);
+            const std::vector<int> gks = gebackeneDer(g_zeilen[static_cast<std::size_t>(zeile)], s);   // MODELLTAB
             bool schonGewaehlt = false;
             for (const int b : ks) { schonGewaehlt = schonGewaehlt || gewaehlt(b, bild); }
+            for (const int b : gks) { schonGewaehlt = schonGewaehlt || gewaehlt(b, bild); }
             if (!schonGewaehlt || io.KeyShift) {
                 if (!io.KeyShift) { t.kvWahl.clear(); }
                 for (const int b : ks) {
                     if (s.hatSchluessel(b, bild)) { waehlen(b, bild, true); }
+                }
+                for (const int b : gks) {   // gebackene Bilder waehlen aendert nichts am Dokument
+                    if (gebackenAm(s, b, bild)) { waehlen(b, bild, true); }
                 }
             }
             zugBeginnen(io.MousePos.x);
@@ -1427,18 +1629,61 @@ void drawDopesheet(const ImVec2 groesse) {
                     if (x >= x0 - r && x <= x1 + r && x1 - x0 >= 3.0F) { waehlen(b, k.bild, true); }
                 }
             }
+            // MODELLTAB: der Rahmen nimmt auch gebackene Bilder (mit gewaehlter Sequenz - ohne waeren es die der ganzen Datei)
+            int gb0 = 0;
+            int gb1 = -1;
+            if (sequenz() != nullptr && x1 - x0 >= 3.0F && gebackenBereich(gb0, gb1)) {
+                const int von = std::max(gb0, static_cast<int>(std::ceil(f.bildAus(x0 - r))));
+                const int bis = std::min(gb1, static_cast<int>(std::floor(f.bildAus(x1 + r))));
+                for (const int b : gebackeneDer(g_zeilen[i], s)) {
+                    for (int bild = von; bild <= bis; ++bild) {
+                        if (gebackenAm(s, b, bild)) { waehlen(b, bild, true); }
+                    }
+                }
+            }
         }
         t.kvZiehArt = 0;
     }
-    if (ueber && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).x == 0.0F) { ImGui::OpenPopup("##kvkontext"); }
+    if (ueber && !segmentGriff && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).x == 0.0F) {
+        g_menueBild = static_cast<int>(std::lround(f.bildAus(io.MousePos.x)));
+        ImGui::OpenPopup("##kvkontext");
+    }
     if (ui::popup("##kvkontext")) {
+        if (!modellBlender()) {   // MODELLTAB: wie 3ds Max zuerst Delete Key, Delete Selected Keys, Go To Time
+            spurleistenMenue(g_menueBild);
+            ImGui::Separator();
+        }
         alleAlsUntermenues();
         ImGui::EndPopup();
     }
-    if (ueber && t.kvZiehArt == 0 && !ImGui::IsPopupOpen("##kvkontext")) {
+    // MODELLTAB: wie 3ds Max loescht Entf die gewaehlten Schluessel (die Maus steht ueber der Spurleiste)
+    if (ueber && !modellBlender() && !t.kvWahl.empty() && t.kvZiehArt == 0 && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) { (void)loeschen(); }
+    if (ueber && t.kvZiehArt == 0 && !segmentGriff && !ImGui::IsPopupOpen("##kvkontext")) {
         int zeile = -1;
         int bild = 0;
-        if (rauteUnter(io.MousePos, zeile, bild)) { ImGui::SetTooltip("%s", tr(Str::MbKvDsHint)); }
+        if (rauteUnter(io.MousePos, zeile, bild)) {
+            bool echt = false;
+            for (const int b : knochenDer(g_zeilen[static_cast<std::size_t>(zeile)])) { echt = echt || s.hatSchluessel(b, bild); }
+            if (echt) {
+                ImGui::SetTooltip("%s", tr(Str::MbKvDsHint));
+            } else {
+                // ein gebackenes Bild: was es ist und was der erste Eingriff tut
+                std::string tip = tr(Str::MtGebackenHint);
+                if (sequenz() != nullptr) {
+                    tip += std::string("\n") + tr(Str::MtGebackenKlick);
+                } else {
+                    std::string name;
+                    const int zahl = modellZeitSequenzenAm(bild, &name);
+                    tip += "\n" + (zahl == 1 ? format(Str::MtGebackenOhneSequenz, name.c_str()) : (zahl == 0 ? format(Str::MtKeineSequenzAmBild, bild) : format(Str::MtMehrereSequenzen, bild, zahl)));
+                }
+                if (ImGui::BeginTooltip()) {
+                    ImGui::PushTextWrapPos(fs * 26.0F);
+                    cjkTextUnformatted(tip.c_str());
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+            }
+        }
     }
     t.kvHover = t.kvHover || ueber;
     ImGui::EndChild();
@@ -1514,7 +1759,7 @@ void drawKurven(const ImVec2 groesse) {
     const modell::RigSchicht& s = schicht();
     int erstes = 0;
     int anzahl = 0;
-    bereich(erstes, anzahl);
+    sichtBereich(erstes, anzahl);   // MODELLTAB: das aktive Zeitsegment
     kurvenAbtasten();
     if (t.kvEinpassen) {
         t.kvVon = static_cast<float>(erstes) - 1.0F;
@@ -1879,6 +2124,53 @@ void modellKurvenMenue() {
 
 void modellKurvenKontextMenue() { modellKurvenMenue(); }
 
+std::vector<int> modellKvAuswahlKnochen() { return auswahlKnochen(); }
+
+// MODELLTAB: Create Key wie 3ds Max (Autodesk-Hilfe "Time Slider": "creates transform keys without using Auto Key", Source Time,
+// Destination Time, Position, Rotation) - die gewaehlten Knochen bekommen am Bild `ziel` Schluessel mit der Pose, die sie am Bild
+// `quelle` haben (mit der Schicht). Was nicht uebernommen wird (ort bzw. drehung aus), behaelt den Wert, der am Ziel galt.
+int modellKvCreateKey(int quelle, int ziel, bool ort, bool drehung) {
+    if (modellAnimSchluesselGesperrt() || (!ort && !drehung)) { return 0; }
+    const std::vector<int> k = auswahlKnochen();
+    if (k.empty() || g_app->anim.bones.empty()) {
+        melden(tr(Str::MbRgKeineAuswahl));
+        return 0;
+    }
+    const int letztes = std::max(g_app->anim.bildZahl() - 1, 0);
+    quelle = std::clamp(quelle, 0, letztes);
+    ziel = std::clamp(ziel, 0, letztes);
+    if (!modellZeitSequenzFuerEingriff(ziel, ziel)) { return 0; }   // ohne Sequenz: die des Zielbilds, wenn sie eindeutig ist
+    std::vector<BoneMatrix> welt;
+    modell::rigWelt(g_app->anim, schicht(), quelle, quelle, 0.0F, welt);
+    const modell::RigPose pose = modell::poseAus(g_app->anim, welt);
+    int n = 0;
+    aendern(tr(Str::MtCreateKey), [&](modell::RigSchicht& s) {
+        std::vector<modell::RigSchluessel> vorher(k.size());   // was am Ziel galt
+        for (std::size_t i = 0; i < k.size(); ++i) {
+            BoneMatrix m = BoneMatrix::identity();
+            (void)modell::rigWert(s, k[i], static_cast<float>(ziel), m);
+            modell::quatAusMatrix(m, vorher[i].q);
+            for (int c = 0; c < 3; ++c) { vorher[i].t[c] = m.m[c][3]; }
+        }
+        n = modell::poseEinfuegen(g_app->anim, mt().rig, pose, false, ziel, k, s);
+        if (!ort || !drehung) {
+            for (std::size_t i = 0; i < k.size(); ++i) {
+                if (static_cast<std::size_t>(k[i]) >= s.knochen.size()) { continue; }
+                for (modell::RigSchluessel& x : s.knochen[static_cast<std::size_t>(k[i])]) {
+                    if (x.bild != ziel) { continue; }
+                    if (!ort) { std::copy(vorher[i].t, vorher[i].t + 3, x.t); }
+                    if (!drehung) { std::copy(vorher[i].q, vorher[i].q + 4, x.q); }
+                }
+            }
+        }
+        modell::henkelNeu(s);
+    });
+    if (n > 0) {
+        for (const int b : k) { waehlen(b, ziel, b != k.front()); }
+    }
+    return n;
+}
+
 bool modellKurvenAktionenSuche(const std::string& such) {
     if (modellZeitAktionenSuche(such)) { return true; }   // AP1: die Aktionen der Zeitleiste (Auto Key, Spuren, Zeitkonfiguration ...)
     for (const KvAktion& a : kvAktionen()) {
@@ -1949,7 +2241,7 @@ void drawModellSpurbereich(ImVec2 groesse) {
 std::vector<int> modellKvSchluesselBilder() {
     int erstes = 0;
     int anzahl = 0;
-    bereich(erstes, anzahl);
+    sichtBereich(erstes, anzahl);   // MODELLTAB: im aktiven Zeitsegment
     std::set<int> bilder;
     const modell::RigSchicht& s = schicht();
     const auto dazu = [&](const std::vector<modell::RigSchluessel>& liste) {
@@ -1961,6 +2253,16 @@ std::vector<int> modellKvSchluesselBilder() {
         if (static_cast<std::size_t>(b) < s.knochen.size()) { dazu(s.knochen[static_cast<std::size_t>(b)]); }
     }
     for (const modell::IkSpur& sp : s.ik) { dazu(sp.ziel); }
+    // MODELLTAB: gebackene Bilder der gewaehlten Knochen sind Schluessel auf jedem Bild - der Sprung geht dann zum Nachbarbild
+    int gb0 = 0;
+    int gb1 = -1;
+    if (gebackenBereich(gb0, gb1)) {
+        const std::vector<int> wahl = auswahlKnochen();
+        const bool einer = !wahl.empty() && std::all_of(wahl.begin(), wahl.end(), [&](int b) { return gebacken(s, b); });   // wie die Zeile der Auswahl
+        for (const int b : {bildJetzt() - 1, bildJetzt() + 1}) {
+            if (einer && b >= gb0 && b <= gb1) { bilder.insert(b); }
+        }
+    }
     return {bilder.begin(), bilder.end()};
 }
 
@@ -2043,10 +2345,9 @@ void modellAnimGruppeBearbeiten() {
     if (!ui::rolloutBeginn(tr(Str::AzRBearbeiten), {.reiter = modellAnimReiter(false, ui::kReiterStandard)})) { return; }
     const modell::RigSchicht* s = modellRigSchichtJetzt();
     const std::string gla = fileName(g_app->anim.skeletonName) + ".gla";
-    char bilder[64] = "-";
-    if (e != nullptr) { std::snprintf(bilder, sizeof bilder, "%d \xe2\x80\x93 %d (%d)", e->firstFrame, e->firstFrame + std::max(e->numFrames, 1) - 1, std::max(e->numFrames, 1)); }
+    const std::string bilder = modellZeitBilderText();   // MODELLTAB: ohne Sequenz die Bilder der Datei (bis dahin "-")
     ui::wertTabelle({{tr(Str::AzQuelle), e != nullptr ? e->name + " \xc2\xb7 " + gla : gla, ui::Ton::Normal, g_app->anim.skeletonName + ".gla"},
-                     {tr(Str::AzBilder), bilder, e != nullptr ? ui::Ton::Normal : ui::Ton::Leise, {}},
+                     {tr(Str::AzBilder), bilder, bilder != "-" ? ui::Ton::Normal : ui::Ton::Leise, {}},
                      {tr(Str::AzSchluessel), std::to_string(s != nullptr ? s->schluesselZahl() : 0), ui::Ton::Normal, {}}});
     ui::rasterBeginn(2);
     if (ui::werkzeugKnopf(tr(Str::MbKvReduzieren), {.icon = UiIcon::Ruhig, .hinweis = tr(Str::MbKvReduzierenHint), .aktiv = e != nullptr})) { (void)reduzieren(); }

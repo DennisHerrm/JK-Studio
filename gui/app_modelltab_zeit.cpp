@@ -123,17 +123,159 @@ int schrittFuer(float pxProBild, float mind) {
     return zehner;
 }
 
-void bildSetzen(const AnimEntry& e, int rel) {
-    g_app->animFrame = e.firstFrame + std::clamp(rel, 0, std::max(e.numFrames - 1, 0));
+// --- MODELLTAB (18.11.): das aktive Zeitsegment wie 3ds Max ---------------------------------------------------------------
+//
+// shank 18.11.: "warum kann ich oben nicht den regler benutzen um die timeline nach links und rechts zu schieben wie in 3ds max?" -
+// nach jedem Laden ist keine Sequenz gewaehlt, und bis dahin hing die ganze Zeitsteuerung an der Sequenz (Zeitschieber "0 / 0" und grau,
+// waehrend die Spurleiste das Bild 6380 der Datei zeigte). In 3ds Max gibt es immer ein aktives Zeitsegment (Autodesk-Hilfe "Time
+// Configuration": Start Time / End Time, "the time slider and the animation playback buttons are limited to this range"; 3ds Max 2027
+// ohne Fenster befragt: sliderTime klemmt auf animationRange, ein Segment der Laenge 0 gibt es nicht). Hier: mit gewaehlter Sequenz die
+// Sequenz (wie bisher), ohne Sequenz die ganze Datei; umgestellt in der Zeitkonfiguration oder mit Strg+Alt+Ziehen an der Spurleiste.
+// Die Zaehlung bleibt: Bild 0 (wie Blender 1) ist der Anfang der Sequenz, ohne Sequenz das Bild 0 der Datei.
+int dateiBilder() { return g_app->model.empty() || g_app->anim.empty() ? 0 : std::max(g_app->anim.bildZahl(), 0); }
+
+// Wofuer eine Umstellung des Segments gilt: wechselt die GLA oder die Sequenz, gilt wieder die Vorgabe
+std::string segmentFuer(const AnimEntry* e) {
+    return g_app->anim.skeletonName + "|" + std::to_string(dateiBilder()) + "|" + (e != nullptr ? e->name : std::string());
+}
+
+ModellSegment segmentVon(const AnimEntry* e) {
+    ModellSegment g;
+    const int bilder = dateiBilder();
+    if (bilder <= 0) { return g; }   // keine Animation: ein Bild, animiert = false
+    if (e != nullptr) {
+        g.erstes = e->firstFrame;
+        g.anzahl = std::max(e->numFrames, 1);
+        g.ursprung = e->firstFrame;
+        g.fps = e->fps;
+        g.loopFrame = e->loopFrame;
+        g.sequenz = true;
+    } else {
+        g.anzahl = bilder;
+    }
+    const ModellZeit& z = g_zeit;
+    if (z.segVon >= 0 && z.segBis > z.segVon && z.segFuer == segmentFuer(e)) {
+        g.erstes = std::clamp(z.segVon, 0, std::max(bilder - 2, 0));
+        g.anzahl = std::clamp(z.segBis, g.erstes + 1, std::max(bilder - 1, g.erstes + 1)) - g.erstes + 1;
+        g.eigen = true;
+    }
+    g.animiert = bilder > 1;
+    return g;
+}
+
+// Das Segment, mit dem die Leiste in diesem Bild zeichnet (vom Bildanfang wie g_sequenzBild)
+ModellSegment g_seg;
+
+// Das Bild (GLA-Frame, absolut), geklemmt auf das Segment; haelt das Abspielen an
+void bildSetzen(const ModellSegment& g, int bild) {
+    if (!g.animiert) { return; }
+    g_app->animFrame = std::clamp(bild, g.erstes, g.letztes());
     g_app->animTime = 0.0F;
     g_app->animPlaying = false;
     g_app->modelDirty = true;
 }
 
-void spielenUmschalten(const AnimEntry* e) {
-    if (e == nullptr) { return; }
-    if (!g_app->animPlaying && g_app->animFrame >= e->firstFrame + e->numFrames - 1) { g_app->animFrame = e->firstFrame; }
+// Die Zahl eines Bilds, wie die Leiste sie ueberall nennt (Schieber, Zeiger, Bildfeld): ab dem Ursprung, wie Max ab 0
+int bildNummer(const ModellSegment& g, int bild) { return bild - g.ursprung; }
+
+void spielenUmschalten() {
+    const ModellSegment g = segmentVon(sequenz());
+    if (!g.animiert) { return; }
+    if (!g_app->animPlaying && g_app->animFrame >= g.letztes()) { g_app->animFrame = g.erstes; }
     g_app->animPlaying = !g_app->animPlaying;
+}
+
+// Das Segment hat sich geaendert (andere Sequenz, andere GLA, umgestellt): das Bild kommt hinein (wie sliderTime in 3ds Max), die
+// Spurleiste zeigt wieder genau das Segment. Faellt die Sequenz weg (ein Modell wurde geladen), haelt das Abspielen an - es liefe
+// sonst ueber die ganze Datei los.
+void segmentAbgleich(const ModellSegment& g) {
+    ModellZeit& z = g_zeit;
+    if (g.erstes == z.segLetztErstes && g.anzahl == z.segLetztAnzahl && g.sequenz == z.segLetztSequenz) { return; }
+    const bool erstesMal = z.segLetztErstes < 0;
+    if (g.animiert && (g_app->animFrame < g.erstes || g_app->animFrame > g.letztes())) {
+        g_app->animFrame = std::clamp(g_app->animFrame, g.erstes, g.letztes());
+        g_app->animTime = 0.0F;
+        g_app->modelDirty = true;
+    }
+    if (!erstesMal && !g.sequenz && z.segLetztSequenz) { g_app->animPlaying = false; }
+    mt().kvEinpassen = true;
+    z.segLetztErstes = g.erstes;
+    z.segLetztAnzahl = g.anzahl;
+    z.segLetztSequenz = g.sequenz;
+}
+
+// Strg+Alt+Ziehen an der Spurleiste stellt das aktive Zeitsegment um, wie 3ds Max (Autodesk-Hilfe "Track Bar": "hold Ctrl+Alt and drag
+// the track bar" - linke Taste den Anfang, mittlere Anfang und Ende gemeinsam, rechte das Ende; ein Tooltip und die Statuszeile nennen
+// den Bereich). Das Bild unter der Maus folgt der Maus: mit der linken Taste bleibt das Ende stehen und die Zeitlinie dehnt sich (nach
+// rechts gezogen kommen fruehere Bilder herein, nach links faellt der Anfang weg), mit der rechten bleibt der Anfang stehen, mit der
+// mittleren wandert das Segment. Die Zugrichtung ist gegen ein sichtbares 3ds Max zu pruefen (docs/intern/NOTIZEN_modelltab_1811.md).
+// Aufruf aus modellZeitSkala: [lo, hi] ist die Skala, von/bis ihr Ausschnitt in Bildern.
+void segmentZug(ImVec2 lo, ImVec2 hi, float von, float bis) {
+    ModellZeit& z = g_zeit;
+    const ImGuiIO& io = ImGui::GetIO();
+    const ModellSegment g = segmentVon(sequenz());
+    if (!g.animiert) {
+        z.segZieht = 0;
+        return;
+    }
+    static float bildStart = 0.0F;   // das Bild unter der Maus beim Druecken
+    static float xAnfang = 0.0F;     // Lage von Anfang und Ende des Segments beim Druecken
+    static float xEnde = 0.0F;
+    const float px = (hi.x - lo.x) / std::max(bis - von, 1e-3F);
+    if (z.segZieht == 0) {
+        // (die Flaeche der Spurleiste ist selbst ein Knopf: ein Klick macht ihn aktiv - das Fenster gilt trotzdem als unter der Maus)
+        if (!(io.KeyCtrl && io.KeyAlt) || !ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || !ImGui::IsMouseHoveringRect(lo, hi) || !(px > 1e-6F)) { return; }
+        int taste = -1;
+        for (int t = 0; t < 3 && taste < 0; ++t) {
+            if (ImGui::IsMouseClicked(t)) { taste = t; }
+        }
+        if (taste < 0) { return; }
+        z.segZieht = taste == 0 ? 1 : (taste == 2 ? 2 : 3);   // ImGui: 0 links, 1 rechts, 2 Mitte
+        z.segZugMaus = io.MousePos.x;
+        z.segZugVon = g.erstes;
+        z.segZugBis = g.letztes();
+        bildStart = von + (io.MousePos.x - lo.x) / px;
+        xAnfang = lo.x + (static_cast<float>(g.erstes) - von) * px;
+        xEnde = lo.x + (static_cast<float>(g.letztes()) - von) * px;
+        return;
+    }
+    const int taste = z.segZieht == 1 ? 0 : (z.segZieht == 2 ? 2 : 1);
+    const int datei = dateiBilder();
+    if (!ImGui::IsMouseDown(taste)) {
+        z.segZieht = 0;
+        melden(format(Str::MtSegMeldung, bildNummer(g, g.erstes) + versatz(), bildNummer(g, g.letztes()) + versatz(), g.anzahl));
+        return;
+    }
+    const float breite = std::max(xEnde - xAnfang, 1.0F);
+    float a = static_cast<float>(z.segZugVon);
+    float b = static_cast<float>(z.segZugBis);
+    if (z.segZieht == 1) {
+        a = b - (b - bildStart) * breite / std::max(xEnde - io.MousePos.x, breite * 0.02F);
+    } else if (z.segZieht == 3) {
+        b = a + (bildStart - a) * breite / std::max(io.MousePos.x - xAnfang, breite * 0.02F);
+    } else {
+        const float d = std::clamp(-(io.MousePos.x - z.segZugMaus) / breite * (b - a), -a, static_cast<float>(datei - 1) - b);
+        a += d;
+        b += d;
+    }
+    const int ia = std::clamp(static_cast<int>(std::lround(std::clamp(a, -1.0F, static_cast<float>(datei)))), 0, std::max(datei - 2, 0));
+    const int ib = std::clamp(static_cast<int>(std::lround(std::clamp(b, -1.0F, static_cast<float>(datei)))), ia + 1, std::max(datei - 1, ia + 1));
+    if (ia != g.erstes || ib != g.letztes()) { modellZeitSegmentSetzen(ia, ib); }
+    ImGui::SetTooltip("%s", format(Str::MtSegMeldung, ia - g.ursprung + versatz(), ib - g.ursprung + versatz(), ib - ia + 1).c_str());
+}
+
+// Die Sequenzen der animation.cfg, in denen alle Bilder [von, bis] liegen: ihre Zahl und der Index der ersten
+int sequenzenMit(int von, int bis, int& treffer) {
+    int zahl = 0;
+    treffer = -1;
+    for (std::size_t i = 0; i < g_app->animList.size(); ++i) {
+        const AnimEntry& a = g_app->animList[i];
+        if (von >= a.firstFrame && bis < a.firstFrame + std::max(a.numFrames, 1)) {
+            if (zahl == 0) { treffer = static_cast<int>(i); }
+            ++zahl;
+        }
+    }
+    return zahl;
 }
 
 bool cfgDa(const AnimEntry* e) {
@@ -390,11 +532,14 @@ void transport(const AnimEntry* e, Reihe& r) {
     const bool blender = modellBlender();
     const ZeitFassung fassung = modellZeitFassung();
     const float kb = symKnopfBreite();
-    if (r.zeichnen) { ImGui::BeginDisabled(e == nullptr); }
+    // MODELLTAB: die Knoepfe gelten dem aktiven Zeitsegment - benutzbar, sobald die Animation mehr als ein Bild hat (auch ohne Sequenz)
+    const ModellSegment& g = g_seg;
+    const bool aus = !g.animiert;
+    if (r.zeichnen) { ImGui::BeginDisabled(aus); }
     // 1. Transport
     if (r.teil(kb, 0.0F)) {
         probeTeil("anfang");
-        if (knopf(tr(Str::TlRewind), Sym::Anfang, nullptr, tr(blender ? Str::MzTipAnfangBl : Str::MzTipAnfangMax), kb) && e != nullptr) { bildSetzen(*e, 0); }
+        if (knopf(tr(Str::TlRewind), Sym::Anfang, nullptr, tr(blender ? Str::MzTipAnfangBl : Str::MzTipAnfangMax), kb)) { bildSetzen(g, g.erstes); }
     }
     if (r.teil(kb, eng)) {
         if (blender) {
@@ -403,11 +548,11 @@ void transport(const AnimEntry* e, Reihe& r) {
         } else {
             probeTeil("bildzurueck");
             const std::string tip = std::string(tr(Str::MzTipZurueckMax)) + (z.keyModus ? std::string("\n") + tr(Str::MzTipKeyModus) : std::string());
-            if (knopf(tr(Str::ModelPrevFrame), Sym::BildZurueck, nullptr, tip.c_str(), kb) && e != nullptr) {
+            if (knopf(tr(Str::ModelPrevFrame), Sym::BildZurueck, nullptr, tip.c_str(), kb)) {
                 if (z.keyModus) {
                     (void)modellZeitSchluesselSprung(-1);
                 } else {
-                    bildSetzen(*e, g_app->animFrame - e->firstFrame - 1);
+                    bildSetzen(g, g_app->animFrame - 1);
                 }
             }
         }
@@ -416,7 +561,7 @@ void transport(const AnimEntry* e, Reihe& r) {
         probeTeil("abspielen");
         if (knopf(tr(g_app->animPlaying ? Str::ModelStop : Str::ModelPlay), g_app->animPlaying ? Sym::Pause : Sym::Abspielen, nullptr,
                   tr(blender ? Str::MzTipSpielenBl : Str::MzTipSpielenMax), kb, g_app->animPlaying)) {
-            spielenUmschalten(e);
+            spielenUmschalten();
         }
     }
     if (r.teil(kb, eng)) {
@@ -426,34 +571,34 @@ void transport(const AnimEntry* e, Reihe& r) {
         } else {
             probeTeil("bildvor");
             const std::string tip = std::string(tr(Str::MzTipVorMax)) + (z.keyModus ? std::string("\n") + tr(Str::MzTipKeyModus) : std::string());
-            if (knopf(tr(Str::ModelNextFrame), Sym::BildVor, nullptr, tip.c_str(), kb) && e != nullptr) {
+            if (knopf(tr(Str::ModelNextFrame), Sym::BildVor, nullptr, tip.c_str(), kb)) {
                 if (z.keyModus) {
                     (void)modellZeitSchluesselSprung(1);
                 } else {
-                    bildSetzen(*e, g_app->animFrame - e->firstFrame + 1);
+                    bildSetzen(g, g_app->animFrame + 1);
                 }
             }
         }
     }
     if (r.teil(kb, eng)) {
         probeTeil("ende");
-        if (knopf(tr(Str::MzEnde), Sym::Ende, nullptr, tr(blender ? Str::MzTipEndeBl : Str::MzTipEndeMax), kb) && e != nullptr) { bildSetzen(*e, e->numFrames - 1); }
+        if (knopf(tr(Str::MzEnde), Sym::Ende, nullptr, tr(blender ? Str::MzTipEndeBl : Str::MzTipEndeMax), kb)) { bildSetzen(g, g.letztes()); }
     }
     // 2. Bild und Zeit. Wie Max ab 0: 12 / 39 heisst Bild 12 von 0..39; wie Blender ab 1: 1 / 40 (der GLA-Frame im Tooltip).
-    const int rel = e != nullptr ? g_app->animFrame - e->firstFrame : 0;
+    const int rel = aus ? 0 : bildNummer(g, g_app->animFrame);
     const int ab = versatz();
-    const int fps = e != nullptr ? e->fps : 20;
+    const int fps = g.fps;
+    const int letzteNummer = aus ? 0 : bildNummer(g, g.letztes());   // die Zahl des letzten Bilds des Segments (Sequenz: Anzahl - 1)
     char jetzt[32];
     char gesamt[64];
     std::snprintf(jetzt, sizeof jetzt, "%d", rel + ab);
-    std::snprintf(gesamt, sizeof gesamt, " / %d   %.2f s", e != nullptr ? std::max(e->numFrames - 1 + ab, 0) : 0,
-                  static_cast<double>(rel) / static_cast<double>(std::max(std::abs(fps), 1)));
+    std::snprintf(gesamt, sizeof gesamt, " / %d   %.2f s", std::max(letzteNummer + ab, 0), static_cast<double>(rel) / static_cast<double>(std::max(std::abs(fps), 1)));
     t.zaehlungText = std::string(jetzt) + gesamt;   // Selbsttest
     if (!blender) {
         // TEST1411 F (shank 14.11.: "Verschieben sich immer die buttons rechts von dem Aktiven FRame count. das sollte still sitzen"):
         // die Anzeige so breit wie bei ihrem groessten Wert (letztes Bild, dessen Zeit), Ziffern in festen Zellen (ziffern.h); das
         // aktuelle Bild und die Zeit rechtsbuendig in ihrem Feld - beim Abspielen bewegt sich nur die Zahl, kein Knopf daneben
-        const int letztes = e != nullptr ? std::max(e->numFrames - 1 + ab, 0) : 0;
+        const int letztes = std::max(letzteNummer + ab, 0);
         char jetztMax[32];
         char kopf[32];
         char zeit[32];
@@ -479,7 +624,7 @@ void transport(const AnimEntry* e, Reihe& r) {
             zifferText(dl, ImVec2{x0 + b1 - zifferBreite(jetzt), y}, ImGui::GetColorU32(ImGuiCol_Text), jetzt);
             zifferText(dl, ImVec2{x0 + b1, y}, ImGui::GetColorU32(ImGuiCol_TextDisabled), kopf);
             zifferText(dl, ImVec2{x0 + b1 + bk + bz - zifferBreite(zeit), y}, ImGui::GetColorU32(ImGuiCol_TextDisabled), zeit);
-            if (e != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) { ImGui::SetTooltip(tr(Str::MbGlaBild), g_app->animFrame, rel); }
+            if (!aus && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) { ImGui::SetTooltip(tr(Str::MbGlaBild), g_app->animFrame, rel); }
         }
         // 3. Auto Key (N), Set Key (K), Zeitkonfiguration
         const std::string autoText = std::string(tr(Str::MzAutoKey)) + " (N)";
@@ -500,7 +645,7 @@ void transport(const AnimEntry* e, Reihe& r) {
             probeTeil("zeitkonfig");
             if (r.zeichnen) { ImGui::EndDisabled(); }
             if (knopf(tr(Str::MzZeitKonfig), Sym::Uhr, konfText.c_str(), (std::string(tr(Str::MzZeitKonfig)) + "\n" + tr(Str::MzZeitKonfigHint)).c_str(), konfB)) { konfigOeffnen(); }
-            if (r.zeichnen) { ImGui::BeginDisabled(e == nullptr); }
+            if (r.zeichnen) { ImGui::BeginDisabled(aus); }
         }
     } else {
         // wie Blender: Aufnahme (Auto-Keying), Start / Ende / Bild, Bildrate
@@ -535,20 +680,38 @@ void transport(const AnimEntry* e, Reihe& r) {
         const bool da = cfgDa(e);
         const int n = e != nullptr ? std::max(e->numFrames, 1) : 1;
         int neu = 0;
-        // Start und Ende sind Anfang und Anzahl der Sequenz in der animation.cfg (wie der Bildbereich der Szene in Blender)
-        if (feld("##mzstart", Str::MzStart, ab, ab, n - 1 + ab, da, tr(Str::MzStartEndeHint), "start", weit, neu) && e != nullptr) {
-            AnimEntry w = *e;
-            w.firstFrame = e->firstFrame + (neu - ab);
-            w.numFrames = n - (neu - ab);
-            (void)modellMarkerAendern(w);
+        if (e != nullptr) {
+            // Start und Ende sind Anfang und Anzahl der Sequenz in der animation.cfg (wie der Bildbereich der Szene in Blender)
+            if (feld("##mzstart", Str::MzStart, ab, ab, n - 1 + ab, da, tr(Str::MzStartEndeHint), "start", weit, neu)) {
+                AnimEntry w = *e;
+                w.firstFrame = e->firstFrame + (neu - ab);
+                w.numFrames = n - (neu - ab);
+                (void)modellMarkerAendern(w);
+            }
+            if (feld("##mzende", Str::MzEndeFeld, n - 1 + ab, ab, 65535, da, tr(Str::MzStartEndeHint), "ende", eng, neu)) {
+                AnimEntry w = *e;
+                w.numFrames = std::max(neu - ab + 1, 1);
+                (void)modellMarkerAendern(w);
+            }
+        } else {
+            // MODELLTAB: ohne Sequenz sind Start und Ende der Bildbereich der Timeline und des Abspielens (das aktive Zeitsegment, ab
+            // Werk die ganze Datei) - wie Start/End der Szene in Blender; kein Bild und kein Schluessel aendert sich
+            const int startNr = bildNummer(g, g.erstes) + ab;
+            const int endeNr = letzteNummer + ab;
+            if (feld("##mzstart", Str::MzStart, startNr, ab, std::max(endeNr - 1, ab), !aus, tr(Str::MtBlStartEndeHint), "start", weit, neu)) {
+                modellZeitSegmentSetzen(g.ursprung + neu - ab, g.letztes());
+            }
+            if (feld("##mzende", Str::MzEndeFeld, endeNr, startNr + 1, std::max(dateiBilder() - 1 + ab, startNr + 1), !aus, tr(Str::MtBlStartEndeHint), "ende", eng, neu)) {
+                modellZeitSegmentSetzen(g.erstes, g.ursprung + neu - ab);
+            }
         }
-        if (feld("##mzende", Str::MzEndeFeld, n - 1 + ab, ab, 65535, da, tr(Str::MzStartEndeHint), "ende", eng, neu) && e != nullptr) {
-            AnimEntry w = *e;
-            w.numFrames = std::max(neu - ab + 1, 1);
-            (void)modellMarkerAendern(w);
+        if (feld("##mzbild", Str::MzBild, rel + ab, bildNummer(g, g.erstes) + ab, letzteNummer + ab, !aus, format(Str::MzBildHint, g_app->animFrame), "bild", weit, neu)) {
+            bildSetzen(g, g.ursprung + neu - ab);
         }
-        if (feld("##mzbild", Str::MzBild, rel + ab, ab, n - 1 + ab, e != nullptr, format(Str::MzBildHint, g_app->animFrame), "bild", weit, neu) && e != nullptr) {
-            bildSetzen(*e, neu - ab);
+        if (r.zeichnen) {
+            g_probe.bildfeldBild = aus ? -1 : g.ursprung + rel;
+            g_probe.bildfeldGesperrt = aus;
+            g_probe.transportGesperrt = aus;
         }
         const std::string konfText = format(Str::MzFpsCfg, fps);
         const float konfB = textKnopfBreite(konfText.c_str(), false);
@@ -556,7 +719,7 @@ void transport(const AnimEntry* e, Reihe& r) {
             probeTeil("zeitkonfig");
             if (r.zeichnen) { ImGui::EndDisabled(); }
             if (knopf(tr(Str::MzZeitKonfig), Sym::Keins, konfText.c_str(), (std::string(tr(Str::MzZeitKonfig)) + "\n" + tr(Str::MzZeitKonfigHint)).c_str(), konfB)) { konfigOeffnen(); }
-            if (r.zeichnen) { ImGui::BeginDisabled(e == nullptr); }
+            if (r.zeichnen) { ImGui::BeginDisabled(aus); }
         }
     }
     // 4. Ansehen/Pruefen: Tempo, Interpolation, Schleife erzwingen (in den anderen Fassungen im Menue der Zeitleiste)
@@ -695,6 +858,7 @@ struct Masse {
 
 Masse masse(const AnimEntry* e, float breite) {
     const float fs = ImGui::GetFontSize();
+    g_seg = segmentVon(e);   // MODELLTAB: die Breiten der Knopfreihe haengen an den Zahlen des Segments
     Masse m;
     m.luft = std::floor(ImGui::GetStyle().ItemSpacing.y);
     m.griff = std::max(7.0F, std::floor(fs * 0.5F));
@@ -794,23 +958,25 @@ void griffZeichnen(ImVec2 lo, float breite, const Masse& m) {
 }
 
 // Skala ohne Spuren (kurz, Sequenz): Namensspalte leer, Klick und Ziehen setzen das Bild.
+// MODELLTAB: ueber das aktive Zeitsegment - auch ohne gewaehlte Sequenz (dann die ganze Datei).
 void skalaAllein(const AnimEntry* e, ImVec2 lo, float breite, const Masse& m) {
     ModellZeit& z = g_zeit;
+    const ModellSegment& g = g_seg;
     const float nb = modellZeitNamenBreite();
     const ImVec2 a{lo.x + nb, lo.y};
     const ImVec2 b{lo.x + breite, lo.y + m.skala};
     merke(g_probe.namen, lo, ImVec2{a.x, b.y});
     ImGui::SetCursorScreenPos(a);
-    ImGui::BeginDisabled(e == nullptr);
+    ImGui::BeginDisabled(!g.animiert);
     ImGui::InvisibleButton("##mzskala", ImVec2{std::max(b.x - a.x, 1.0F), m.skala}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     ImGui::EndDisabled();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const int erstes = e != nullptr ? e->firstFrame : 0;
-    const int anzahl = e != nullptr ? std::max(e->numFrames, 1) : 0;
+    const int erstes = g.erstes;
+    const int anzahl = g.animiert ? std::max(g.anzahl, 1) : 0;
     // derselbe Ausschnitt wie das eingepasste Dopesheet: ein Bild Rand links und rechts
     const float von = static_cast<float>(erstes) - 1.0F;
     const float bis = static_cast<float>(erstes + std::max(anzahl, 1));
-    modellZeitSkala(dl, a, b, von, bis, erstes, anzahl, e != nullptr ? e->fps : 20);
+    modellZeitSkala(dl, a, b, von, bis, erstes, anzahl, g.fps, g.ursprung);
     // TEST1411 G: wie 3ds Max stehen die Bewegungsdaten nicht als Text unter der Leiste - Primaer und Sekundaer kurz links an der Spurleiste
     if (!modellBlender() && modellZeitFassung() == ZeitFassung::Sequenz) {
         const ModellTab& t = mt();
@@ -827,18 +993,19 @@ void skalaAllein(const AnimEntry* e, ImVec2 lo, float breite, const Masse& m) {
         g_probe.namenText = p + " | " + s2;
         ImGui::SetCursorScreenPos(a);
     }
-    if (e == nullptr) { return; }
-    if (ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) { z.skalaZieht = true; }
+    if (!g.animiert) { return; }
+    const bool segmentGriff = z.segZieht != 0 || (ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyAlt);   // Strg+Alt+Ziehen: das Segment
+    if (ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !segmentGriff) { z.skalaZieht = true; }
     if (z.skalaZieht) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             const float bild = von + (ImGui::GetIO().MousePos.x - a.x) / std::max(b.x - a.x, 1.0F) * (bis - von);
-            bildSetzen(*e, static_cast<int>(std::lround(bild)) - erstes);
+            bildSetzen(g, static_cast<int>(std::lround(bild)));
         } else {
             z.skalaZieht = false;
         }
     }
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { z.menueOeffnen = true; }
-    modellZeitZeiger(dl, a, b, von, bis, erstes, g_app->animFrame, b.y);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !segmentGriff) { z.menueOeffnen = true; }
+    modellZeitZeiger(dl, a, b, von, bis, g.ursprung, g_app->animFrame, b.y);
 }
 
 // Ansehen/Pruefen: zwei Zeilen wie ModView - Primaer (ganzer Koerper/Beine) und Sekundaer ab dem Sekundaer-Start.
@@ -955,73 +1122,135 @@ std::string primaerSekundaer(const AnimEntry* e) {
            (hatSek ? g_app->animList[static_cast<std::size_t>(t.sekundaer)].name : std::string(tr(Str::MzSekundaerLeer)));
 }
 
+// MODELLTAB (18.11.): der Schieber laeuft ueber das aktive Zeitsegment und ist immer benutzbar, sobald die Animation mehr als ein Bild
+// hat - bis dahin war er ohne gewaehlte Sequenz grau und zeigte "0 / 0", waehrend die Spurleiste darunter das Bild 6380 der Datei
+// nannte. Wie 3ds Max (Autodesk-Hilfe "Time Slider"): ziehen spult, ein Klick in die leere Bahn springt dorthin, < > gehen ein Bild
+// (im Key-Modus zum vorigen/naechsten Schluessel), die Anzeige ist "aktuelles Bild / Bilder des Segments"; Rechtsklick oeffnet
+// Create Key, Rechtsziehen nimmt die Pose von der Stelle des Drueckens zur Stelle des Loslassens mit (die Ansicht bleibt dabei stehen).
 void zeitSchieber(const AnimEntry* e, ImVec2 lo, float breite, float h) {
     ModellZeit& z = g_zeit;
+    const ModellSegment& g = g_seg;
+    const bool aus = !g.animiert;
     const float fs = ImGui::GetFontSize();
-    const int n = e != nullptr ? std::max(e->numFrames, 1) : 1;
-    const int rel = e != nullptr ? std::clamp(g_app->animFrame - e->firstFrame, 0, n - 1) : 0;
-    char text[48];
+    const int n = std::max(g.anzahl, 1);
+    // waehrend des Rechtsziehens steht der Griff am Ziel, die Ansicht bleibt am Bild der Quelle
+    const auto bildDesGriffs = [&] { return aus ? 0 : (z.schieberRechts ? z.keyZiel : g_app->animFrame); };
+    const int laenge = aus ? 0 : n - 1;                      // wie 3ds Max: die Bilder des Segments (Segment ab 0: das letzte Bild)
     char textMax[48];
-    std::snprintf(text, sizeof text, "%d / %d", rel, n - 1);
-    std::snprintf(textMax, sizeof textMax, "%d / %d", n - 1, n - 1);
+    std::snprintf(textMax, sizeof textMax, "%d / %d",
+                  aus ? 0 : (std::abs(bildNummer(g, g.erstes)) > std::abs(bildNummer(g, g.letztes())) ? bildNummer(g, g.erstes) : bildNummer(g, g.letztes())), laenge);
     const float pfeil = std::floor(h * 1.2F);
-    const float kurve = std::floor(h * 1.4F);
-    const std::string tip = std::string(tr(Str::T1SchieberHint)) + "\n" + format(Str::MbGlaBild, g_app->animFrame, rel) + "\n\n" + primaerSekundaer(e);
-    ImGui::BeginDisabled(e == nullptr);
-    // links wie 3ds Max der Knopf des Mini Curve Editors (Dope Sheet / Kurveneditor ueber der Spurleiste)
-    ImGui::SetCursorScreenPos(lo);
-    if (modellZeitFassung() == ZeitFassung::Voll) {
-        if (knopf(tr(Str::T1MiniKurve), Sym::Auf, nullptr, (std::string(tr(Str::T1MiniKurve)) + "\n" + tr(Str::T1MiniKurveHint)).c_str(), kurve, g_zeit.miniKurve)) {
-            spurenUmschalten();
-        }
-        probeTeil("minikurve");
+    std::string tip;
+    if (aus) {
+        tip = tr(Str::MtKeineAnimation);
     } else {
-        ImGui::Dummy(ImVec2{kurve, h});
+        tip = std::string(tr(Str::T1SchieberHint)) + "\n" + format(Str::MbGlaBild, g_app->animFrame, bildNummer(g, g_app->animFrame));
+        if (e == nullptr && !g.eigen) { tip += "\n" + format(Str::MtOhneSequenzHint, g.erstes, g.letztes()); }
+        if (g.eigen) { tip += "\n" + format(Str::MtSegMeldung, bildNummer(g, g.erstes), bildNummer(g, g.letztes()), g.anzahl); }
+        tip += "\n\n" + primaerSekundaer(e);
     }
-    ImGui::SetCursorScreenPos(ImVec2{lo.x + kurve + 2.0F, lo.y});
-    if (knopf("<##mzschieber", Sym::Keins, "<", tr(Str::MzTipZurueckMax), pfeil) && e != nullptr) { bildSetzen(*e, rel - 1); }
-    const ImVec2 a{lo.x + kurve + 2.0F + pfeil, lo.y};
-    const float bahn = std::max(breite - kurve - 2.0F - 2.0F * pfeil, fs);
-    const float griffB = std::min(std::max(std::floor(zifferBreite(textMax) + fs * 2.0F), std::floor(fs * 6.0F)), bahn);
-    const float spiel = std::max(bahn - griffB, 1.0F);
-    const float gx = std::floor(a.x + (n > 1 ? spiel * static_cast<float>(rel) / static_cast<float>(n - 1) : 0.0F));
+    const auto schritt = [&](int d) {
+        if (z.keyModus) {
+            (void)modellZeitSchluesselSprung(d);
+        } else {
+            bildSetzen(g, g_app->animFrame + d);
+        }
+    };
+    // Wie das laufende 3ds Max 2027 (Foto max_zeitleisten.png): die Bahn geht ueber die ganze Breite, < und > sitzen links und rechts
+    // direkt am Griff und wandern mit ihm. Der Knopf des Mini Curve Editors steht links vor der Spurleiste (modellZeitNamenText).
+    const ImVec2 a = lo;
+    const float bahn = std::max(breite, fs);
+    const float griffB = std::min(std::max(std::floor(zifferBreite(textMax) + fs * 2.0F), std::floor(fs * 6.0F)), std::max(bahn - 2.0F * pfeil, fs));
+    const float einheit = griffB + 2.0F * pfeil;   // < Griff >
+    const float spiel = std::max(bahn - einheit, 1.0F);
+    // die linke Kante der Einheit zum Bild b
+    const auto kanteVon = [&](int b) {
+        const int pos = std::clamp(b - g.erstes, 0, n - 1);
+        return std::floor(a.x + (n > 1 ? spiel * static_cast<float>(pos) / static_cast<float>(n - 1) : 0.0F));
+    };
+    const float gxVorher = kanteVon(bildDesGriffs()) + pfeil;   // wo der Griff im letzten Bild stand: dort trifft ihn die Maus
+    ImGui::BeginDisabled(aus);
     ImGui::SetCursorScreenPos(a);
-    ImGui::InvisibleButton("##mzschieber", ImVec2{bahn, h});
+    ImGui::SetNextItemAllowOverlap();   // < und > liegen ueber der Bahn und bekommen die Maus
+    ImGui::InvisibleButton("##mzschieber", ImVec2{bahn, h}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     const bool ueber = ImGui::IsItemHovered();
     const bool aktiv = ImGui::IsItemActive();
     const float mx = ImGui::GetIO().MousePos.x;
-    if (ImGui::IsItemActivated()) {
-        z.schieberZieht = true;
+    const auto bildUnterMaus = [&] {
+        const float t = std::clamp((mx - z.schieberVersatz - pfeil - a.x) / spiel, 0.0F, 1.0F);
+        return g.erstes + static_cast<int>(std::lround(t * static_cast<float>(n - 1)));
+    };
+    if (ImGui::IsItemActivated() && !aus) {
         // auf dem Griff: er bleibt unter der Maus; daneben springt er mit seiner Mitte zur Maus (Max)
-        z.schieberVersatz = mx >= gx && mx <= gx + griffB ? mx - gx : griffB * 0.5F;
+        z.schieberVersatz = mx >= gxVorher && mx <= gxVorher + griffB ? mx - gxVorher : griffB * 0.5F;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            z.schieberRechts = true;
+            z.schieberRechtsStart = g_app->animFrame;
+            z.keyZiel = g_app->animFrame;
+        } else {
+            z.schieberZieht = true;
+        }
     }
-    if (z.schieberZieht && aktiv && e != nullptr && n > 1) {
-        const float t = std::clamp((mx - z.schieberVersatz - a.x) / spiel, 0.0F, 1.0F);
-        const int neu = static_cast<int>(std::lround(t * static_cast<float>(n - 1)));
-        if (neu != rel || g_app->animPlaying) { bildSetzen(*e, neu); }
+    if (z.schieberZieht && aktiv && !aus && n > 1) {
+        const int neu = bildUnterMaus();
+        if (neu != g_app->animFrame || g_app->animPlaying) { bildSetzen(g, neu); }
+    }
+    if (z.schieberRechts) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !aus) {
+            if (n > 1) { z.keyZiel = bildUnterMaus(); }
+            g_app->animPlaying = false;
+        } else {
+            z.schieberRechts = false;
+            if (!aus) {
+                z.keyQuelle = z.schieberRechtsStart;
+                z.keyDialogOeffnen = true;
+            }
+        }
     }
     if (!aktiv) { z.schieberZieht = false; }
     tooltip(tip.c_str());
+    // nach der Eingabe: Griff, Zahl und < > zeigen im selben Bild schon das neue Bild - wie der Zeiger der Spurleiste und das Bildfeld,
+    // die danach gezeichnet werden (eine Wahrheit, auch waehrend des Ziehens)
+    const int bild = bildDesGriffs();
+    const int nummer = aus ? 0 : bildNummer(g, bild);   // die Zahl wie im Zeiger der Spurleiste und im Bildfeld
+    char text[48];
+    std::snprintf(text, sizeof text, "%d / %d", nummer, laenge);
+    const float ux = kanteVon(bild);
+    const float gx = ux + pfeil;   // der Griff selbst
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float r = ImGui::GetStyle().FrameRounding;
     dl->AddRectFilled(a, ImVec2{a.x + bahn, a.y + h}, ImGui::GetColorU32(ImGuiCol_FrameBg), r);
     const ImVec2 g0{gx, a.y};
     const ImVec2 g1{gx + griffB, a.y + h};
-    dl->AddRectFilled(g0, g1, aktiv ? akzent() : ImGui::GetColorU32(ueber ? ImGuiCol_ButtonHovered : ImGuiCol_Button), r);
-    dl->AddRect(g0, g1, ImGui::GetColorU32(ImGuiCol_Border), r);
+    if (aus) {
+        // nichts zu fahren: der Griff gedaempft, die Zahlen in der Farbe gesperrter Texte
+        dl->AddRectFilled(g0, g1, ImGui::GetColorU32(ImGuiCol_Button, 0.45F), r);
+        dl->AddRect(g0, g1, ImGui::GetColorU32(ImGuiCol_Border, 0.6F), r);
+    } else {
+        dl->AddRectFilled(g0, g1, aktiv ? akzent() : ImGui::GetColorU32(ueber ? ImGuiCol_ButtonHovered : ImGuiCol_Button), r);
+        dl->AddRect(g0, g1, ImGui::GetColorU32(ImGuiCol_Border), r);
+    }
     const float tb = zifferBreite(text);
-    zifferText(dl, ImVec2{std::floor(gx + (griffB - tb) * 0.5F), std::floor(a.y + (h - fs) * 0.5F)}, aktiv ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text), text);
-    ImGui::SetCursorScreenPos(ImVec2{a.x + bahn, lo.y});
-    if (knopf(">##mzschieber", Sym::Keins, ">", tr(Str::MzTipVorMax), pfeil) && e != nullptr) { bildSetzen(*e, rel + 1); }
+    zifferText(dl, ImVec2{std::floor(gx + (griffB - tb) * 0.5F), std::floor(a.y + (h - fs) * 0.5F)},
+               aus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : (aktiv ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text)), text);
+    // < und > am Griff (waehrend des Ziehens wandern sie mit; ein Klick geht ein Bild, im Key-Modus zum naechsten Schluessel)
+    ImGui::SetCursorScreenPos(ImVec2{ux, lo.y});
+    if (knopf("<##mzschieber", Sym::Keins, "<", aus ? tip.c_str() : tr(Str::MzTipZurueckMax), pfeil - 1.0F) && !z.schieberZieht) { schritt(-1); }
+    ImGui::SetCursorScreenPos(ImVec2{gx + griffB + 1.0F, lo.y});
+    if (knopf(">##mzschieber", Sym::Keins, ">", aus ? tip.c_str() : tr(Str::MzTipVorMax), pfeil - 1.0F) && !z.schieberZieht) { schritt(1); }
     ImGui::EndDisabled();
     merke(g_probe.schieber, a, ImVec2{a.x + bahn, a.y + h});
     merke(g_probe.schieberGriff, g0, g1);
     g_probe.schieberText = text;
+    g_probe.schieberBild = aus ? -1 : bild;
+    g_probe.schieberLetztes = laenge;
+    g_probe.schieberGesperrt = aus;
+    g_probe.schieberTip = tip;
     probeTeil("schieber");
     // die Zaehlung wie bisher fuer den Selbsttest ("Bild / letztes   Zeit s")
     char zeitText[48];
-    std::snprintf(zeitText, sizeof zeitText, " / %d   %.2f s", n - 1, static_cast<double>(rel) / static_cast<double>(std::max(std::abs(e != nullptr ? e->fps : 20), 1)));
-    mt().zaehlungText = std::to_string(rel) + zeitText;
+    std::snprintf(zeitText, sizeof zeitText, " / %d   %.2f s", laenge, static_cast<double>(nummer) / static_cast<double>(std::max(std::abs(g.fps), 1)));
+    mt().zaehlungText = std::to_string(nummer) + zeitText;
 }
 
 bool knochenGewaehlt() { return mt().knochenWahl >= 0 && static_cast<std::size_t>(mt().knochenWahl) < g_app->anim.bones.size(); }
@@ -1050,7 +1279,7 @@ std::string auswahlUndHinweis() {
     return a + "\t" + tr(kHinweis[std::clamp(t.gizmo, 0, 3)]);
 }
 
-void maxStatusZeile(const AnimEntry* e, ImVec2 lo, float breite, const Masse& m) {
+void maxStatusZeile(ImVec2 lo, float breite, const Masse& m) {
     ModellZeit& z = g_zeit;
     const float fs = ImGui::GetFontSize();
     const float fh = ImGui::GetFrameHeight();
@@ -1062,15 +1291,22 @@ void maxStatusZeile(const AnimEntry* e, ImVec2 lo, float breite, const Masse& m)
     merke(g_probe.status, lo, ImVec2{lo.x + breite, lo.y + m.status});
     const float y = std::floor(lo.y + (m.status - fh) * 0.5F + 1.0F);
     const float ty = std::floor(lo.y + (m.status - fs) * 0.5F + 1.0F);
-    const int n = e != nullptr ? std::max(e->numFrames, 1) : 1;
-    const int rel = e != nullptr ? std::clamp(g_app->animFrame - e->firstFrame, 0, n - 1) : 0;
+    // MODELLTAB: Abspielknoepfe und Bildfeld gelten dem aktiven Zeitsegment - benutzbar, sobald die Animation mehr als ein Bild hat;
+    // das Bildfeld nennt dieselbe Zahl wie der Zeitschieber und der Zeiger der Spurleiste
+    const ModellSegment& g = g_seg;
+    const bool aus = !g.animiert;
+    const int rel = aus ? 0 : bildNummer(g, g_app->animFrame);
     // rechts, von rechts nach links: Zeitkonfiguration, Set Key, Auto Key, Bildfeld, Abspielknoepfe
     const std::string autoText = std::string(tr(Str::MzAutoKey)) + " (N)";
     const std::string setText = std::string(tr(Str::MzSetKey)) + " (K)";
     const float autoB = textKnopfBreite(autoText.c_str(), false);
     const float setB = textKnopfBreite(setText.c_str(), false);
     char letztes[24];
-    std::snprintf(letztes, sizeof letztes, "%d", std::max(n - 1, 99));
+    {
+        const int v0 = aus ? 0 : bildNummer(g, g.erstes);
+        const int v1 = aus ? 0 : bildNummer(g, g.letztes());
+        std::snprintf(letztes, sizeof letztes, "%d", v0 < 0 && -v0 * 10 > v1 ? std::min(v0, -99) : std::max(v1, 99));
+    }
     const float feldB = std::floor(zifferBreite(letztes) + ImGui::GetStyle().FramePadding.x * 2.0F + fs * 0.4F);
     const float rechts = 5.0F * kb + 4.0F * eng + weit + feldB + weit + autoB + eng + setB + weit + kb;
     float x = lo.x + breite - rechts;
@@ -1079,45 +1315,52 @@ void maxStatusZeile(const AnimEntry* e, ImVec2 lo, float breite, const Masse& m)
         ImGui::SetCursorScreenPos(ImVec2{x, y});
         x += b;
     };
-    ImGui::BeginDisabled(e == nullptr);
+    ImGui::BeginDisabled(aus);
     setze(kb, 0.0F);
-    if (knopf(tr(Str::TlRewind), Sym::Anfang, nullptr, tr(Str::MzTipAnfangMax), kb) && e != nullptr) { bildSetzen(*e, 0); }
+    if (knopf(tr(Str::TlRewind), Sym::Anfang, nullptr, tr(Str::MzTipAnfangMax), kb)) { bildSetzen(g, g.erstes); }
     setze(kb, eng);
     {
         const std::string tip = std::string(tr(Str::MzTipZurueckMax)) + (z.keyModus ? std::string("\n") + tr(Str::MzTipKeyModus) : std::string());
-        if (knopf(tr(Str::ModelPrevFrame), Sym::BildZurueck, nullptr, tip.c_str(), kb) && e != nullptr) {
+        if (knopf(tr(Str::ModelPrevFrame), Sym::BildZurueck, nullptr, tip.c_str(), kb)) {
             if (z.keyModus) {
                 (void)modellZeitSchluesselSprung(-1);
             } else {
-                bildSetzen(*e, rel - 1);
+                bildSetzen(g, g_app->animFrame - 1);
             }
         }
     }
     setze(kb, eng);
     if (knopf(tr(g_app->animPlaying ? Str::ModelStop : Str::ModelPlay), g_app->animPlaying ? Sym::Pause : Sym::Abspielen, nullptr, tr(Str::MzTipSpielenMax), kb,
               g_app->animPlaying)) {
-        spielenUmschalten(e);
+        spielenUmschalten();
     }
     setze(kb, eng);
     {
         const std::string tip = std::string(tr(Str::MzTipVorMax)) + (z.keyModus ? std::string("\n") + tr(Str::MzTipKeyModus) : std::string());
-        if (knopf(tr(Str::ModelNextFrame), Sym::BildVor, nullptr, tip.c_str(), kb) && e != nullptr) {
+        if (knopf(tr(Str::ModelNextFrame), Sym::BildVor, nullptr, tip.c_str(), kb)) {
             if (z.keyModus) {
                 (void)modellZeitSchluesselSprung(1);
             } else {
-                bildSetzen(*e, rel + 1);
+                bildSetzen(g, g_app->animFrame + 1);
             }
         }
     }
     setze(kb, eng);
-    if (knopf(tr(Str::MzEnde), Sym::Ende, nullptr, tr(Str::MzTipEndeMax), kb) && e != nullptr) { bildSetzen(*e, e->numFrames - 1); }
+    if (knopf(tr(Str::MzEnde), Sym::Ende, nullptr, tr(Str::MzTipEndeMax), kb)) { bildSetzen(g, g.letztes()); }
     // das Bildfeld: eintippen und Enter springt (Max: Current Frame / Go To Frame)
     setze(feldB, weit);
     ImGui::SetNextItemWidth(feldB);
     int v = rel;
-    if ((ImGui::InputInt("##mzbildfeld", &v, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) && e != nullptr) { bildSetzen(*e, v); }
+    if (ImGui::InputInt("##mzbildfeld", &v, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) { bildSetzen(g, g.ursprung + v); }
     merke(g_probe.bildfeld, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    ImGui::SetItemTooltip("%s\n%s", tr(Str::T1BildfeldHint), format(Str::MbGlaBild, g_app->animFrame, rel).c_str());
+    g_probe.bildfeldBild = aus ? -1 : g.ursprung + rel;
+    g_probe.bildfeldGesperrt = aus;
+    g_probe.transportGesperrt = aus;
+    if (aus) {
+        tooltip(tr(Str::MtKeineAnimation));
+    } else {
+        ImGui::SetItemTooltip("%s\n%s", tr(Str::T1BildfeldHint), format(Str::MbGlaBild, g_app->animFrame, rel).c_str());
+    }
     setze(autoB, weit);
     if (knopf(tr(Str::MzAutoKey), Sym::Keins, autoText.c_str(), tr(Str::MzAutoKeyHint), autoB, z.autoKey, kAufnahme)) { modellZeitAutoKey(!z.autoKey); }
     setze(setB, eng);
@@ -1191,7 +1434,8 @@ struct ZeitAktion {
 const std::vector<ZeitAktion>& zeitAktionen() {
     static const std::vector<ZeitAktion> kListe = {
         {Str::MzEnde, Str::MzEnde, "End", "Shift+Right", [] {
-             if (const AnimEntry* e = sequenz()) { bildSetzen(*e, e->numFrames - 1); }
+             const ModellSegment g = segmentVon(sequenz());
+             bildSetzen(g, g.letztes());
          },
          nullptr, 0, -1},
         {Str::MzSchleife, Str::ModelLoopHint, "", "", [] { g_app->loopMode = g_app->loopMode == 1 ? 0 : 1; }, [] { return g_app->loopMode == 1; }, 0, -1},
@@ -1290,7 +1534,7 @@ void menueZeichnen() {
     }
     if (!ui::popup("##mzmenue")) { return; }
     const auto wiedergabe = [] {
-        if (ImGui::MenuItem(tr(g_app->animPlaying ? Str::ModelStop : Str::ModelPlay), modellBlender() ? "Space" : "/")) { spielenUmschalten(sequenz()); }
+        if (ImGui::MenuItem(tr(g_app->animPlaying ? Str::ModelStop : Str::ModelPlay), modellBlender() ? "Space" : "/")) { spielenUmschalten(); }
         tempoMenue();
         aktionenAlsMenue(0);
     };
@@ -1368,8 +1612,14 @@ void konfigFenster(const AnimEntry* e) {
         return;
     }
     modellKlickPruefen();
+    const ModellSegment g = segmentVon(e);
     ImGui::SeparatorText(tr(Str::MzKonfBildrate));
-    cjkTextUnformatted(format(Str::MzKonfBildrateText, e != nullptr ? e->fps : 0).c_str());
+    cjkTextUnformatted(format(Str::MzKonfBildrateText, e != nullptr ? e->fps : (g.animiert ? g.fps : 0)).c_str());
+    if (e == nullptr && g.animiert) {   // MODELLTAB: ohne Sequenz laeuft das Abspielen mit 20 Bildern je Sekunde
+        ImGui::PushTextWrapPos(0.0F);
+        cjkTextDisabled("%s", tr(Str::MtKonfOhneSequenz));
+        ImGui::PopTextWrapPos();
+    }
     ImGui::SeparatorText(tr(Str::MzKonfAnzeige));
     if (ImGui::RadioButton(tr(Str::MzFrames), g_app->settings.modellZeitAnzeige == 0)) { g_app->settings.modellZeitAnzeige = 0; }
     ImGui::SameLine();
@@ -1397,6 +1647,52 @@ void konfigFenster(const AnimEntry* e) {
     bool autoKey = z.autoKey;
     if (ImGui::Checkbox((std::string(tr(modellBlender() ? Str::MzAutoKeying : Str::MzAutoKey)) + "##mzk").c_str(), &autoKey)) { modellZeitAutoKey(autoKey); }
     ImGui::SetItemTooltip("%s", tr(Str::MzAutoKeyHint));
+    // MODELLTAB: wie 3ds Max "Time Configuration", Gruppe Animation - Start Time, End Time, Length, Frame Count, Current Time. Die
+    // Zahlen zaehlen wie die Leiste (Bild 0 bzw. 1 = Anfang der Sequenz, ohne Sequenz der Datei); umstellen aendert kein Bild und
+    // keinen Schluessel.
+    ImGui::SeparatorText(tr(Str::MtSegment));
+    {
+        const bool aus = !g.animiert;
+        const int ab = versatz();
+        const int letzteDatei = std::max(dateiBilder() - 1, 0);
+        const float feldB = std::floor(fs * 5.0F);
+        ImGui::BeginDisabled(aus);
+        const auto feld = [&](const char* id, Str text, int wert, bool tippbar, int& neu) {
+            ImGui::AlignTextToFramePadding();
+            cjkTextUnformatted(tr(text));
+            ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::SetNextItemWidth(feldB);
+            ImGui::BeginDisabled(!tippbar);
+            int v = wert;
+            bool fertig = false;
+            if (ImGui::InputInt(id, &v, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) {
+                neu = v;
+                fertig = v != wert;
+            }
+            ImGui::EndDisabled();
+            return fertig;
+        };
+        const int start = aus ? 0 : bildNummer(g, g.erstes) + ab;
+        const int ende = aus ? 0 : bildNummer(g, g.letztes()) + ab;
+        int neu = 0;
+        if (feld("##mtsegstart", Str::MtSegStart, start, true, neu)) { modellZeitSegmentSetzen(std::clamp(g.ursprung + neu - ab, 0, std::max(g.letztes() - 1, 0)), g.letztes()); }
+        ImGui::SameLine(0.0F, fs);
+        if (feld("##mtsegende", Str::MtSegEnde, ende, true, neu)) { modellZeitSegmentSetzen(g.erstes, std::clamp(g.ursprung + neu - ab, g.erstes + 1, std::max(letzteDatei, g.erstes + 1))); }
+        ImGui::SameLine(0.0F, fs);
+        if (feld("##mtseglaenge", Str::MtSegLaenge, aus ? 0 : g.anzahl - 1, true, neu)) { modellZeitSegmentSetzen(g.erstes, std::clamp(g.erstes + std::max(neu, 1), g.erstes + 1, std::max(letzteDatei, g.erstes + 1))); }
+        (void)feld("##mtsegbildzahl", Str::MtSegBildzahl, aus ? 0 : g.anzahl, false, neu);
+        ImGui::SameLine(0.0F, fs);
+        if (feld("##mtsegaktuell", Str::MtSegAktuell, aus ? 0 : bildNummer(g, g_app->animFrame) + ab, true, neu)) { bildSetzen(g, g.ursprung + neu - ab); }
+        ImGui::SameLine(0.0F, fs);
+        ImGui::BeginDisabled(!g.eigen);
+        if (ImGui::Button(tr(Str::MtSegVorgabe))) { modellZeitSegmentVorgabe(); }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) { ImGui::SetTooltip("%s", tr(Str::MtSegVorgabeHint)); }
+        ImGui::EndDisabled();
+        ImGui::PushTextWrapPos(0.0F);
+        cjkTextDisabled("%s", aus ? tr(Str::MtKeineAnimation) : tr(Str::MtSegHint));
+        ImGui::PopTextWrapPos();
+    }
     ImGui::SeparatorText(tr(Str::MzKonfCfg));
     if (e == nullptr) {
         cjkTextDisabled("%s", tr(Str::MzKonfKeineSequenz));
@@ -1421,11 +1717,202 @@ void konfigFenster(const AnimEntry* e) {
     ImGui::End();
 }
 
+// MODELLTAB: Create Key wie 3ds Max (Autodesk-Hilfe "Time Slider": Rechtsklick auf den Zeitschieber oeffnet den Dialog Create Key -
+// Source Time, Destination Time, Position, Rotation, Scale; Rechtsziehen traegt Quelle und Ziel ein). Skalierung speichert JKA nicht.
+// Die Schluessel bekommen die gewaehlten Knochen (modellKvCreateKey, gui/app_modelltab_kurven.cpp), ohne Auto Key.
+void createKeyFenster() {
+    ModellZeit& z = g_zeit;
+    static bool offen = false;
+    if (z.keyDialogOeffnen) {
+        offen = true;
+        z.keyDialogOeffnen = false;
+        ImGui::SetNextWindowFocus();
+    }
+    if (!offen) { return; }
+    const ModellSegment g = segmentVon(sequenz());
+    if (!g.animiert) {
+        offen = false;
+        return;
+    }
+    const float fs = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2{fs * 24.0F, 0.0F}, ImGuiCond_Always);
+    const ImVec2 d = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2{d.x * 0.5F, d.y * 0.62F}, ImGuiCond_Appearing, ImVec2{0.5F, 0.5F});
+    if (!ui::fensterBegin((std::string(tr(Str::MtCreateKey)) + "###mtcreatekey").c_str(), &offen,
+                          ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize)) {
+        ImGui::End();
+        return;
+    }
+    modellKlickPruefen();
+    const int ab = versatz();
+    const float feldB = std::floor(fs * 5.0F);
+    const auto feld = [&](const char* id, Str text, int& bild) {
+        ImGui::AlignTextToFramePadding();
+        cjkTextUnformatted(tr(text));
+        ImGui::SameLine(fs * 12.0F);
+        ImGui::SetNextItemWidth(feldB);
+        int v = bildNummer(g, bild) + ab;
+        if (ImGui::InputInt(id, &v, 0, 0)) { bild = std::clamp(g.ursprung + v - ab, 0, std::max(dateiBilder() - 1, 0)); }
+    };
+    feld("##mtkeyquelle", Str::MtQuellzeit, z.keyQuelle);
+    feld("##mtkeyziel", Str::MtZielzeit, z.keyZiel);
+    ImGui::Checkbox((std::string(tr(Str::MtKeyOrt)) + "##mtkey").c_str(), &z.keyOrt);
+    ImGui::SameLine(0.0F, fs);
+    ImGui::Checkbox((std::string(tr(Str::MtKeyDrehung)) + "##mtkey").c_str(), &z.keyDrehung);
+    ImGui::PushTextWrapPos(0.0F);
+    cjkTextDisabled("%s", tr(Str::MtCreateKeyHint));
+    ImGui::PopTextWrapPos();
+    ImGui::BeginDisabled(!z.keyOrt && !z.keyDrehung);
+    if (ImGui::Button("OK##mtkey", ImVec2{fs * 6.0F, 0.0F})) {
+        const int n = modellKvCreateKey(z.keyQuelle, z.keyZiel, z.keyOrt, z.keyDrehung);
+        if (n > 0) {
+            z.keysErzeugt += n;
+            bildSetzen(g, z.keyZiel);   // wie 3ds Max steht der Schieber danach am Ziel
+            melden(format(Str::MtCreateKeyMeldung, bildNummer(g, z.keyQuelle) + ab, bildNummer(g, z.keyZiel) + ab, n));
+            offen = false;
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(tr(Str::EditorCancel)) + "##mtkey").c_str(), ImVec2{fs * 6.0F, 0.0F})) { offen = false; }
+    ImGui::End();
+}
+
 }  // namespace
 
 // --- oeffentlich -------------------------------------------------------------------------------------------------------
 
 ModellZeit& modellZeit() { return g_zeit; }
+
+// MODELLTAB (18.11.): das aktive Zeitsegment
+ModellSegment modellZeitSegment() { return segmentVon(sequenz()); }
+
+void modellZeitSegmentSetzen(int erstes, int letztes) {
+    ModellZeit& z = g_zeit;
+    const int bilder = dateiBilder();
+    if (bilder < 2) { return; }
+    // wie 3ds Max gibt es kein Segment der Laenge 0 ("animationRange cannot be set to a zero-length interval"): mindestens zwei Bilder
+    const int a = std::clamp(std::min(erstes, letztes), 0, bilder - 2);
+    const int b = std::clamp(std::max(erstes, letztes), a + 1, bilder - 1);
+    const AnimEntry* e = sequenz();
+    z.segVon = a;
+    z.segBis = b;
+    z.segFuer = segmentFuer(e);
+    ++z.segGeaendert;
+}
+
+void modellZeitSegmentVorgabe() {
+    ModellZeit& z = g_zeit;
+    z.segVon = -1;
+    z.segBis = -1;
+    z.segFuer.clear();
+    ++z.segGeaendert;
+}
+
+void modellZeitBildSetzen(int bild) { bildSetzen(segmentVon(sequenz()), bild); }
+
+int modellZeitSequenzenAm(int bild, std::string* name) {
+    int treffer = -1;
+    const int zahl = sequenzenMit(bild, bild, treffer);
+    if (name != nullptr) { *name = treffer >= 0 ? g_app->animList[static_cast<std::size_t>(treffer)].name : std::string(); }
+    return zahl;
+}
+
+// MODELLTAB (Entscheidung Hauptchat 18.11.): ein Eingriff ohne gewaehlte Sequenz scheitert nicht an "erst Sequenz waehlen" - liegen
+// die Bilder in genau einer Sequenz der animation.cfg, waehlt das Programm sie selbst (die Liste zeigt sie, die Statuszeile nennt
+// sie); das Bild bleibt, wo es ist. In keiner oder in mehreren Sequenzen: kein Eingriff, die Meldung sagt warum und was zu tun ist.
+bool modellZeitSequenzFuerEingriff(int bildVon, int bildBis, bool meldung) {
+    if (sequenz() != nullptr) { return true; }
+    if (dateiBilder() <= 0) { return false; }
+    int treffer = -1;
+    const int zahl = sequenzenMit(std::min(bildVon, bildBis), std::max(bildVon, bildBis), treffer);
+    if (zahl != 1) {
+        if (meldung) { melden(zahl == 0 ? format(Str::MtKeineSequenzAmBild, bildVon) : format(Str::MtMehrereSequenzen, bildVon, zahl)); }
+        return false;
+    }
+    const int bild = g_app->animFrame;
+    animWaehlen(treffer, false);
+    const AnimEntry& a = g_app->animList[static_cast<std::size_t>(treffer)];
+    g_app->animFrame = std::clamp(bild, a.firstFrame, a.firstFrame + std::max(a.numFrames, 1) - 1);
+    ++g_zeit.segGeaendert;
+    melden(format(Str::MtSequenzGewaehlt, a.name.c_str()));
+    return true;
+}
+
+void modellZeitBildSchritt(int d) {
+    const ModellSegment g = segmentVon(sequenz());
+    bildSetzen(g, g_app->animFrame + d);
+}
+
+// Zum ersten/letzten Bild des Segments (wie bisher haelt das ein laufendes Abspielen nicht an)
+void modellZeitBildRand(bool ende) {
+    const ModellSegment g = segmentVon(sequenz());
+    if (!g.animiert) { return; }
+    g_app->animFrame = ende ? g.letztes() : g.erstes;
+    g_app->animTime = 0.0F;
+    g_app->modelDirty = true;
+}
+
+void modellZeitSpielen() { spielenUmschalten(); }
+
+bool modellZeitSpielt() { return g_app->animPlaying && segmentVon(sequenz()).animiert; }
+
+// Die Uhr des Abspielens (bis MODELLTAB in drawModelPanel, nur mit gewaehlter Sequenz): ueber das aktive Zeitsegment. Mit der
+// Sequenz als Segment laeuft sie wie bisher (Schleife ab loopFrame); ohne Sequenz mit 20 Bildern je Sekunde, Schleife nur erzwungen.
+void modellZeitUhr() {
+    const ModellSegment g = segmentVon(sequenz());
+    segmentAbgleich(g);
+    if (!g_app->animPlaying || !g.animiert) { return; }
+    const bool wantLoop = (g_app->loopMode == 1) || (g_app->loopMode == 0 && g.loopFrame >= 0);
+    g_app->animTime += ImGui::GetIO().DeltaTime * g_app->animSpeed * static_cast<float>(std::max(g.fps, 1));
+    while (g_app->animTime >= 1.0F) {
+        g_app->animTime -= 1.0F;
+        ++g_app->animFrame;
+        if (g_app->animFrame > g.letztes()) {
+            if (wantLoop) {
+                // Ab loopFrame, nicht ab dem Anfang: manche Animationen
+                // haben einen Vorlauf, der nur einmal laufen soll.
+                const int from = (g_app->loopMode == 1 && g.loopFrame < 0) ? 0 : std::max(g.loopFrame, 0);
+                g_app->animFrame = g.eigen ? std::clamp(g.ursprung + from, g.erstes, g.letztes()) : g.erstes + from;
+            } else {
+                g_app->animFrame = g.letztes();
+                g_app->animPlaying = false;
+            }
+        }
+        g_app->modelDirty = true;
+    }
+    // Modell-Block 1a-1: gemischt zwischen zwei Bildern (Interpolation)
+    // aendert sich die Pose in jedem Bild, nicht nur beim Bildwechsel.
+    if (g_app->mtab.interpolieren) { g_app->modelDirty = true; }
+    // Die Sekundaeranimation im eigenen Takt (ab dem Sekundaer-Start).
+    ModellTab& t = g_app->mtab;
+    if (t.sekundaer >= 0 && static_cast<std::size_t>(t.sekundaer) < g_app->animList.size()) {
+        const AnimEntry& s2 = g_app->animList[static_cast<std::size_t>(t.sekundaer)];
+        const bool schleife = (g_app->loopMode == 1) || (g_app->loopMode == 0 && s2.loopFrame >= 0);
+        t.sekZeit += ImGui::GetIO().DeltaTime * g_app->animSpeed * static_cast<float>(std::max(s2.fps, 1));
+        while (t.sekZeit >= 1.0F) {
+            t.sekZeit -= 1.0F;
+            ++t.sekFrame;
+            if (t.sekFrame >= s2.firstFrame + s2.numFrames) {
+                t.sekFrame = schleife ? s2.firstFrame + std::max(s2.loopFrame, 0) : s2.firstFrame + s2.numFrames - 1;
+            }
+            g_app->modelDirty = true;
+        }
+    }
+}
+
+// "Bilder" der Gruppe "Vorhandene Animation bearbeiten": der Bereich in GLA-Frames und die Zahl - mit Sequenz die Sequenz, ohne
+// Sequenz die ganze Datei (bis MODELLTAB "-")
+std::string modellZeitBilderText() {
+    const AnimEntry* e = sequenz();
+    char bilder[96] = "-";
+    if (e != nullptr) {
+        std::snprintf(bilder, sizeof bilder, "%d \xe2\x80\x93 %d (%d)", e->firstFrame, e->firstFrame + std::max(e->numFrames, 1) - 1, std::max(e->numFrames, 1));
+    } else if (const int n = dateiBilder(); n > 0) {
+        std::snprintf(bilder, sizeof bilder, "0 \xe2\x80\x93 %d (%d) \xc2\xb7 %s", n - 1, n, tr(Str::MtGanzeDatei));
+    }
+    return bilder;
+}
 
 void modellZeitMiniKurve(bool an) {
     if (g_zeit.miniKurve != an) { spurenUmschalten(); }
@@ -1448,7 +1935,7 @@ float modellZeitSchluesselZone(float skalaOben) { return std::floor(skalaOben + 
 
 // Die Skala (Entwurf .skala): Teilstriche mit Zahlen, wie 3ds Max dazu ein feiner Strich je Frame; ausserhalb der Sequenz
 // gedaempft. Die Schluessel und den Abspielkopf zeichnet der Aufrufer darueber.
-void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int fps) {
+void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int fps, int ursprung) {
     const float fs = ImGui::GetFontSize();
     dl->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0F);
     merke(g_probe.skala, lo, hi);
@@ -1460,12 +1947,17 @@ void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis,
         dl->PushClipRect(lo, hi, true);
         const int b0 = std::max(erstes, static_cast<int>(std::ceil(von)));
         const int b1 = std::min(erstes + anzahl - 1, static_cast<int>(std::floor(bis)));
+        // MODELLTAB: das erste Bild ab b0, das auf dem Schritt n liegt (gezaehlt ab dem Ursprung) - die Schleifen gehen in Schritten,
+        // nicht ueber jedes Bild (ohne Sequenz ist das Segment die ganze Datei: zehntausende Bilder)
+        const auto erster = [&](int n) {
+            const int r = ((b0 - ursprung) % n + n) % n;
+            return r == 0 ? b0 : b0 + (n - r);
+        };
         if (!modellBlender()) {
             // shank 04.11. Bild 3: "striche ... als frames wie in 3ds max" - je Frame einer, bei wenig Platz je n-tem
             const int n = schrittFuer(px, 4.0F);
             const ImU32 fein = mischen(ImGuiCol_FrameBg, ImGuiCol_Text, 0.13F);
-            for (int b = b0; b <= b1; ++b) {
-                if ((b - erstes) % n != 0) { continue; }
+            for (int b = erster(n); b <= b1; b += n) {
                 const float x = std::floor(xVon(static_cast<float>(b))) + 0.5F;
                 dl->AddLine(ImVec2{x, lo.y}, ImVec2{x, hi.y}, fein);
                 ++g_probe.frameStriche;
@@ -1481,35 +1973,53 @@ void modellZeitSkala(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis,
         const auto teil = [&](int b) {
             const float x = std::floor(xVon(static_cast<float>(b))) + 0.5F;
             dl->AddLine(ImVec2{x, lo.y}, ImVec2{x, hi.y}, strich);
-            const std::string z = zeitZahl(b - erstes, fps);
+            const std::string z = zeitZahl(b - ursprung, fps);
             const float w = font->CalcTextSizeA(klein, FLT_MAX, 0.0F, z.c_str()).x;
             const float tx = std::clamp(std::floor(x - w * 0.5F), lo.x + 2.0F, std::max(hi.x - w - 2.0F, lo.x + 2.0F));
             dl->AddText(font, klein, ImVec2{tx, zy}, zahlFarbe, z.c_str());
             letzteZahl = x;
             ++g_probe.teilstriche;
         };
-        for (int b = b0; b <= b1; ++b) {
-            if ((b - erstes) % schritt == 0) { teil(b); }
-        }
+        for (int b = erster(schritt); b <= b1; b += schritt) { teil(b); }
         // das letzte Bild der Sequenz traegt seine Zahl, wenn sie neben die vorige passt (Entwurf: 0 ... 119)
         const int letztes = erstes + anzahl - 1;
-        if (letztes <= b1 && (letztes - erstes) % schritt != 0 && xVon(static_cast<float>(letztes)) - letzteZahl >= fs * 2.4F) { teil(letztes); }
+        if (letztes <= b1 && (letztes - ursprung) % schritt != 0 && xVon(static_cast<float>(letztes)) - letzteZahl >= fs * 2.4F) { teil(letztes); }
         const ImU32 daempfen = ImGui::GetColorU32(ImGuiCol_WindowBg, 0.4F);
         if (const float x = xVon(static_cast<float>(erstes) - 0.5F); x > lo.x) { dl->AddRectFilled(lo, ImVec2{std::min(x, hi.x), hi.y}, daempfen); }
         if (const float x = xVon(static_cast<float>(erstes + anzahl) - 0.5F); x < hi.x) { dl->AddRectFilled(ImVec2{std::max(x, lo.x), lo.y}, hi, daempfen); }
         dl->PopClipRect();
     }
     dl->AddRect(lo, hi, ImGui::GetColorU32(ImGuiCol_Border), 3.0F);
+    segmentZug(lo, hi, von, bis);   // MODELLTAB: Strg+Alt+Ziehen stellt das aktive Zeitsegment um (wie 3ds Max)
 }
 
 void modellZeitNamenText(ImDrawList* dl, ImVec2 skalaLinksOben, const char* text) {
     const float fs = ImGui::GetFontSize();
-    dl->AddText(ImVec2{skalaLinksOben.x, std::floor(skalaLinksOben.y + (modellZeitSkalaHoehe() - fs) * 0.5F)}, ImGui::GetColorU32(ImGuiCol_TextDisabled), text);
+    float x = skalaLinksOben.x;
+    std::string zeigen = text;
+    // MODELLTAB: wie das laufende 3ds Max 2027 sitzt der Knopf des Mini Curve Editors links vor der Spurleiste (bis dahin vor dem
+    // Zeitschieber, dessen Bahn in 3ds Max ueber die ganze Breite geht)
+    if (!modellBlender() && modellZeitFassung() == ZeitFassung::Voll) {
+        const float h = ImGui::GetFrameHeight();
+        const float b = std::floor(h * 1.4F);
+        const ImVec2 zurueck = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(ImVec2{x, std::floor(skalaLinksOben.y + (modellZeitSkalaHoehe() - h) * 0.5F)});
+        if (knopf(tr(Str::T1MiniKurve), Sym::Auf, nullptr, (std::string(tr(Str::T1MiniKurve)) + "\n" + tr(Str::T1MiniKurveHint)).c_str(), b, g_zeit.miniKurve)) { spurenUmschalten(); }
+        probeTeil("minikurve");
+        ImGui::SetCursorScreenPos(zurueck);
+        x += b + std::floor(fs * 0.4F);
+        // der Name daneben, soweit der Platz der Spalte reicht - sonst ohne den Zusatz in Klammern (nichts abgeschnitten)
+        if (ImGui::CalcTextSize(zeigen.c_str()).x > skalaLinksOben.x + modellZeitNamenBreite() - x - fs * 0.3F) {
+            const std::size_t k = zeigen.find(" (");
+            if (k != std::string::npos) { zeigen = zeigen.substr(0, k); }
+        }
+    }
+    dl->AddText(ImVec2{x, std::floor(skalaLinksOben.y + (modellZeitSkalaHoehe() - fs) * 0.5F)}, ImGui::GetColorU32(ImGuiCol_TextDisabled), zeigen.c_str());
     g_probe.namenText = text;
 }
 
 // Der Grund einer Spur (Entwurf .spuren .sp): eine Flaeche, wie 3ds Max dahinter ein feiner Strich je Frame.
-void modellZeitSpurGrund(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl) {
+void modellZeitSpurGrund(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int anzahl, int ursprung) {
     dl->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0F);
     ++g_probe.spurZeilen;
     const float px = (hi.x - lo.x) / std::max(bis - von, 1e-3F);
@@ -1520,8 +2030,8 @@ void modellZeitSpurGrund(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float 
         const ImU32 fein = mischen(ImGuiCol_FrameBg, ImGuiCol_Text, 0.13F);
         const int b0 = std::max(erstes, static_cast<int>(std::ceil(von)));
         const int b1 = std::min(erstes + anzahl - 1, static_cast<int>(std::floor(bis)));
-        for (int b = b0; b <= b1; ++b) {
-            if ((b - erstes) % n != 0) { continue; }
+        const int rest = ((b0 - ursprung) % n + n) % n;   // MODELLTAB: in Schritten statt ueber jedes Bild
+        for (int b = rest == 0 ? b0 : b0 + (n - rest); b <= b1; b += n) {
             const float x = std::floor(xVon(static_cast<float>(b))) + 0.5F;
             dl->AddLine(ImVec2{x, lo.y}, ImVec2{x, hi.y}, fein);
             ++g_probe.spurStriche;
@@ -1565,9 +2075,71 @@ void modellZeitSchluessel(ImDrawList* dl, float x, float yMitte, float hoehe, un
     ++g_probe.striche;
 }
 
-// Der Abspielkopf (Entwurf .kopfz): eine Linie in der Akzentfarbe durch Skala und Spuren, oben das Kaestchen mit der Zahl.
-void modellZeitZeiger(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int erstes, int bild, float spurenUnten) {
+// MODELLTAB (18.11., shank: "ich sehe auch keine frames? beim animation wenn ich einen bone auswaehle"): die gebackenen Bilder der .gla
+// als Schluessel - einer je Bild, wie 3ds Max eine eingelesene, gebackene Animation zeigt (3ds Max 2027 ohne Fenster befragt: eine
+// Drehung ueber 21 Bilder, als FBX mit Bake Animation aus- und wieder eingelesen, hat 21 Positions- und 21 Drehschluessel, einen je
+// Bild). Eine .gla speichert je Knochen und Bild Drehung und Ort: die Marke ist wie ein Schluessel der Spurleiste zweifarbig (oben
+// rot = Position, unten gruen = Drehung; wie Blender eine Raute), gedaempft gegen die Schluessel der Schicht, die darueber stehen.
+// Stehen die Bilder dichter, als eine Marke breit ist, wird daraus ein Band. [b0, b1]: die Bilder (GLA-Frames, absolut).
+void modellZeitGebacken(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int b0, int b1, float yMitte, float hoehe, bool inSkala) {
+    if (b1 < b0) { return; }
     const float fs = ImGui::GetFontSize();
+    const float px = (hi.x - lo.x) / std::max(bis - von, 1e-3F);
+    if (!(px > 1e-6F) || !std::isfinite(px)) { return; }
+    const auto xVon = [&](float b) { return lo.x + (b - von) * px; };
+    const int s0 = std::max(b0, static_cast<int>(std::floor(von)) - 1);   // was im Ausschnitt liegt
+    const int s1 = std::min(b1, static_cast<int>(std::ceil(bis)) + 1);
+    if (inSkala) {
+        g_probe.gebacken += b1 - b0 + 1;
+        g_probe.gebackenX0 = xVon(static_cast<float>(b0));
+        g_probe.gebackenX1 = xVon(static_cast<float>(b1));
+    }
+    if (s1 < s0) { return; }
+    const bool blender = modellBlender();
+    const float breite = std::max(3.0F, std::floor(fs * 0.38F));   // eine Marke wie modellZeitSchluessel
+    const float y0 = std::floor(yMitte - hoehe * 0.5F);
+    const float y1 = y0 + std::floor(hoehe);
+    const float ym = std::floor((y0 + y1) * 0.5F);
+    // Wie das laufende 3ds Max 2027 (Fotos max_zeitleisten.png, max_zeitleiste_lang.png): je Bild ein Kaestchen mit dunklem Rand in der
+    // Reihe ueber den Zahlen; sind es mehr Bilder als Bildpunkte, laufen die Raender zu einem durchgehend dunklen Band zusammen.
+    constexpr ImU32 rot = IM_COL32(204, 66, 66, 255);
+    constexpr ImU32 gruen = IM_COL32(62, 170, 62, 255);
+    constexpr ImU32 rand = IM_COL32(18, 18, 20, 255);
+    const ImU32 raute = inSkala ? IM_COL32(236, 168, 62, 150) : IM_COL32(122, 172, 255, 150);
+    const float r = std::floor(hoehe * 0.5F);
+    if (px >= (blender ? r * 1.4F : 4.0F)) {
+        const float kb = blender ? 0.0F : std::clamp(std::floor(px) - 1.0F, 3.0F, std::max(std::floor(fs * 1.2F), 3.0F));   // ein Kaestchen je Bild, lueckenlos (so breit wie ein Bild)
+        for (int f = s0; f <= s1; ++f) {
+            const float x = xVon(static_cast<float>(f));
+            if (x < lo.x - breite || x > hi.x + breite) { continue; }
+            if (blender) {
+                const ImVec2 m{std::floor(x) + 0.5F, std::floor(yMitte) + 0.5F};
+                dl->AddQuadFilled(ImVec2{m.x, m.y - r}, ImVec2{m.x + r, m.y}, ImVec2{m.x, m.y + r}, ImVec2{m.x - r, m.y}, raute);
+            } else {
+                const float x0 = std::floor(x - kb * 0.5F);
+                dl->AddRectFilled(ImVec2{x0, y0}, ImVec2{x0 + kb, ym}, rot);
+                dl->AddRectFilled(ImVec2{x0, ym}, ImVec2{x0 + kb, y1}, gruen);
+                dl->AddRect(ImVec2{x0, y0}, ImVec2{x0 + kb, y1}, rand);
+            }
+            if (inSkala) { ++g_probe.gebackenMarken; }
+        }
+        return;
+    }
+    const float x0 = std::max(std::floor(xVon(static_cast<float>(s0)) - 2.0F), lo.x);
+    const float x1 = std::min(std::floor(xVon(static_cast<float>(s1)) + 2.0F), hi.x);
+    if (x1 <= x0) { return; }
+    if (blender) {
+        dl->AddRectFilled(ImVec2{x0, std::floor(yMitte - r * 0.5F)}, ImVec2{x1, std::floor(yMitte + r * 0.5F) + 1.0F}, raute, 2.0F);
+    } else {
+        dl->AddRectFilled(ImVec2{x0, y0}, ImVec2{x1, y1}, rand);
+    }
+    if (inSkala) { ++g_probe.gebackenBaender; }
+}
+
+// Der Abspielkopf (Entwurf .kopfz): eine Linie in der Akzentfarbe durch Skala und Spuren, oben das Kaestchen mit der Zahl.
+void modellZeitZeiger(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis, int ursprung, int bild, float spurenUnten) {
+    const float fs = ImGui::GetFontSize();
+    g_probe.kopfBild = bild;
     const float px = (hi.x - lo.x) / std::max(bis - von, 1e-3F);
     const float x = std::floor(lo.x + (static_cast<float>(bild) - von) * px) + 0.5F;
     if (x < lo.x - 1.0F || x > hi.x + 1.0F) { return; }
@@ -1579,7 +2151,7 @@ void modellZeitZeiger(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float von, float bis
         ++g_probe.kopfLinien;
     }
     const AnimEntry* e = sequenz();
-    const std::string z = zeitZahl(bild - erstes, e != nullptr ? e->fps : 20);
+    const std::string z = zeitZahl(bild - ursprung, e != nullptr ? e->fps : 20);
     ImFont* font = ImGui::GetFont();
     const float klein = std::floor(fs * 0.85F);
     const ImVec2 tg = font->CalcTextSizeA(klein, FLT_MAX, 0.0F, z.c_str());
@@ -1644,8 +2216,8 @@ bool modellZeitOffenUebernehmen() {
 }
 
 bool modellZeitSchluesselSprung(int richtung) {
-    const AnimEntry* e = sequenz();
-    if (e == nullptr) { return false; }
+    const ModellSegment g = segmentVon(sequenz());
+    if (!g.animiert) { return false; }
     const std::vector<int> bilder = modellKvSchluesselBilder();
     int ziel = -1;
     if (richtung > 0) {
@@ -1667,7 +2239,7 @@ bool modellZeitSchluesselSprung(int richtung) {
         melden(tr(Str::MzKeinSchluessel));
         return false;
     }
-    bildSetzen(*e, ziel - e->firstFrame);
+    bildSetzen(g, ziel);
     ++g_zeit.spruenge;
     return true;
 }
@@ -1753,6 +2325,9 @@ void drawModellZeitleiste() {
     // auch Klicks in der Leiste selbst (FIX612 R2; davor der Absturz in transport, Lauf ap6k_mb_ap7): die Leiste zeichnet deshalb
     // mit einer Kopie der Sequenz, nie mit einem Zeiger in die Liste.
     const AnimEntry* e = sequenzDesBilds();
+    // MODELLTAB: das aktive Zeitsegment dieses Bilds - Zeitschieber, Spurleiste, Bildfeld und Abspielknoepfe zeichnen alle damit
+    g_seg = segmentVon(e);
+    segmentAbgleich(g_seg);
     offenPruefen();
     // TEST1411 G: der Spurbereich je Bedienmodus - wie 3ds Max ueber den Mini Curve Editor (ab Werk zu), wie Blender die Einstellung
     const bool max = !modellBlender();
@@ -1765,9 +2340,14 @@ void drawModellZeitleiste() {
     g_probe.bild = ImGui::GetFrameCount();
     g_probe.fassung = static_cast<int>(modellZeitFassung());
     g_probe.blender = modellBlender();
+    if (g_seg.animiert) {
+        g_probe.segErstes = g_seg.erstes;
+        g_probe.segLetztes = g_seg.letztes();
+    }
     const ImVec2 lo = ImGui::GetCursorScreenPos();
     const float breite = std::max(ImGui::GetContentRegionAvail().x, 64.0F);
     const Masse m = masse(e, breite);
+    g_seg = segmentVon(e);
     z.breite = breite;
     merke(g_probe.band, lo, ImVec2{lo.x + breite, lo.y + m.gesamt});
     float y = lo.y;
@@ -1806,7 +2386,7 @@ void drawModellZeitleiste() {
     y += m.luft;
     merke(g_probe.hinweis, ImVec2{lo.x, y}, ImVec2{lo.x + breite, y + m.hinweis});   // TEST1411 G: keine Zeile mehr (Hoehe 0)
     if (max) {
-        maxStatusZeile(e, ImVec2{lo.x, y}, breite, m);
+        maxStatusZeile(ImVec2{lo.x, y}, breite, m);
         y += m.status;
         if (g_app->settings.modellTastenzeile) {   // die Tastenzeile auf Wunsch (Menue der Zeitleiste), so hoch wie bis rc612
             y += m.luft;
@@ -1827,6 +2407,7 @@ void drawModellZeitleiste() {
     keyingMenue();
     sequenzPruefen(e);
     konfigFenster(e);
+    createKeyFenster();
     if (!max && t.kvOffen != g_app->settings.modellZeitSpuren && modellZeitFassung() == ZeitFassung::Voll) { g_app->settings.modellZeitSpuren = t.kvOffen; }
     z.probe = g_probe;
 }

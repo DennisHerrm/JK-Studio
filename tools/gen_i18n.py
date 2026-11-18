@@ -2400,6 +2400,8 @@ from i18n_cwmodell import zeilen_vier as _cwmodell  # noqa: E402  (CW-MODELL: De
 S += _cwmodell()
 from i18n_e2 import zeilen_vier as _e2  # noqa: E402  (E2: Werkzeugleiste wie Blender breiter ziehen, Einrasten, Werkzeugnamen)
 S += _e2()
+from i18n_modelltab import zeilen_vier as _modelltab  # noqa: E402  (MODELLTAB: Zeitleiste wie 3ds Max ohne Sequenz, aktives Zeitsegment, Skin und LODs)
+S += _modelltab()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

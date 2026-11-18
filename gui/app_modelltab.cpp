@@ -947,22 +947,10 @@ struct MaxTaste {
     std::function<void()> tun;
 };
 
-void bildSchritt(int d) {
-    if (g_app->animIndex < 0 || static_cast<std::size_t>(g_app->animIndex) >= g_app->animList.size()) { return; }
-    const AnimEntry& e = g_app->animList[static_cast<std::size_t>(g_app->animIndex)];
-    g_app->animFrame = std::clamp(g_app->animFrame + d, e.firstFrame, e.firstFrame + std::max(e.numFrames - 1, 0));
-    g_app->animTime = 0.0F;
-    g_app->animPlaying = false;
-    g_app->modelDirty = true;
-}
+// MODELLTAB: Bild vor/zurueck, Anfang/Ende und Abspielen gelten dem aktiven Zeitsegment (bis dahin nur mit gewaehlter Sequenz)
+void bildSchritt(int d) { modellZeitBildSchritt(d); }
 
-void bildRand(bool ende) {
-    if (g_app->animIndex < 0 || static_cast<std::size_t>(g_app->animIndex) >= g_app->animList.size()) { return; }
-    const AnimEntry& e = g_app->animList[static_cast<std::size_t>(g_app->animIndex)];
-    g_app->animFrame = ende ? e.firstFrame + std::max(e.numFrames - 1, 0) : e.firstFrame;
-    g_app->animTime = 0.0F;
-    g_app->modelDirty = true;
-}
+void bildRand(bool ende) { modellZeitBildRand(ende); }
 
 void ansichtArt(AnsichtArt a) {
     ModellTab& t = mt();
@@ -1023,9 +1011,7 @@ const std::vector<MaxTaste>& maxTasten() {
         {ImGuiMod_Ctrl | ImGuiKey_I, Str::MbAktUmkehren, [] { blenderUmkehren(); }},
         {ImGuiKey_Comma, Str::MbAktZurueck, [] { bildSchritt(-1); }},
         {ImGuiKey_Period, Str::MbAktVor, [] { bildSchritt(1); }},
-        {ImGuiKey_Slash, Str::MbAktAbspielen, [] {
-             if (g_app->animIndex >= 0) { g_app->animPlaying = !g_app->animPlaying; }
-         }},
+        {ImGuiKey_Slash, Str::MbAktAbspielen, [] { modellZeitSpielen(); }},
         {ImGuiKey_Home, Str::MbAktAnfang, [] { bildRand(false); }},
         {ImGuiKey_End, Str::MbAktEnde, [] { bildRand(true); }},
         {ImGuiKey_G, Str::MbAnRaster, [] { modellSch().raster = !modellSch().raster; }},
@@ -1131,9 +1117,7 @@ void blenderUmkehren() {
     t.eckenWahl = neu;
 }
 
-void spielenUmschalten() {
-    if (g_app->animIndex >= 0) { g_app->animPlaying = !g_app->animPlaying; }
-}
+void spielenUmschalten() { modellZeitSpielen(); }   // MODELLTAB: ueber das aktive Zeitsegment
 
 const std::vector<BlenderTaste>& blenderTasten() {
     static const std::vector<BlenderTaste> kListe = {

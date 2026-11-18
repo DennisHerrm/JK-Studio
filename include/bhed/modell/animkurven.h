@@ -176,6 +176,8 @@ struct ReduzierAuswahl {
     std::vector<int> knochen;   // leer = alle
     int von = -1;               // erstes Bild der Spanne (absolut), -1 = Anfang der Sequenz
     int bis = -1;               // letztes Bild, -1 = Ende
+    // MODELLTAB (18.11.): nicht gewaehlte Knochen, die einen Schluessel je Bild bekommen (auch wenn die GLA sie unveraendert traegt)
+    std::vector<int> jedesBild;
 };
 // Die Bilder [erstes, erstes + anzahl) wie rigBacken sie mit der Schicht `quelle` schreiben wuerde, als neue Schicht mit
 // Bindebasis und wenigen Schluesseln: je Knochen gierig (Schluessel an das Bild mit dem groessten Anteil an der Grenze),
@@ -185,6 +187,12 @@ struct ReduzierAuswahl {
 // Stufe 4: die IK-Spuren der Quelle gehen mit (sie wirken auf den reduzierten Schluesseln wie vorher).
 [[nodiscard]] bool rigReduzieren(const GlaAnimation& g, const RigSchicht& quelle, int erstes, int anzahl, RigSchicht& aus, ReduzierBericht* bericht = nullptr,
                                  const ReduzierAuswahl* auswahl = nullptr);
+// MODELLTAB (18.11.): die Bilder [erstes, erstes + anzahl) der Knochen `knochen` als Schluessel - einer je Bild, wie 3ds Max eine
+// eingelesene, gebackene Animation fuehrt (der erste Eingriff an einem gebackenen Bild in der Spurleiste). Das Ergebnis hat die
+// Bindebasis; die anderen Knochen bleiben wie bei rigReduzieren mit Auswahl (ohne Schluessel die GLA, mit Bindebasis ihre Schluessel,
+// sonst je Bild einer). Gebacken ergibt die neue Schicht dieselben Bilder wie die Quelle (innerhalb der Grenze der Kompression).
+[[nodiscard]] bool rigBilderZuSchluesseln(const GlaAnimation& g, const RigSchicht& quelle, int erstes, int anzahl, const std::vector<int>& knochen, RigSchicht& aus,
+                                          std::string* fehler = nullptr);
 // Nachpruefen: die Schicht `reduziert` gebacken gegen `quelle` gebacken (dieselben Bilder), Anteil und Abweichungen.
 [[nodiscard]] bool reduziertPruefen(const GlaAnimation& g, const RigSchicht& quelle, const RigSchicht& reduziert, int erstes, int anzahl,
                                     ReduzierBericht& bericht);

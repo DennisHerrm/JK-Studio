@@ -236,8 +236,7 @@ void modellDrehteller() {
 // solange die Ansicht gezeichnet wird.
 bool modellBrauchtBilder() {
     if (g_app->modellAnsichtBild != ImGui::GetFrameCount() || g_app->model.empty()) { return false; }
-    const bool spielt = g_app->animPlaying && !g_app->anim.empty() && g_app->animIndex >= 0 &&
-                        static_cast<std::size_t>(g_app->animIndex) < g_app->animList.size();
+    const bool spielt = modellZeitSpielt();   // MODELLTAB: ueber das aktive Zeitsegment, auch ohne gewaehlte Sequenz
     // Stufe 5: die Vorschau des Retargetings / Presets spielt ebenso aus sich heraus (sonst blieb sie im Leerlauf stehen, rt_zeit1)
     const bool rtSpielt = g_app->mtab.rt.vorschau && g_app->mtab.rt.spielt && !g_app->mtab.rt.welt.empty();
     return spielt || rtSpielt || g_app->modellDrehteller;
@@ -246,51 +245,9 @@ bool modellBrauchtBilder() {
 // --- Die Leiste unter allen drei Spalten -------------------------------------------------
 void drawModelPanel() {
     modellKlickPruefen();   // Modell-Block 1a-1: die Leiste gehoert zum Model-Tab (Tasten wie 3ds Max)
-    const bool have = !g_app->model.empty();
-    const bool animDa = have && !g_app->anim.empty() && g_app->animIndex >= 0 &&
-                        static_cast<std::size_t>(g_app->animIndex) < g_app->animList.size();
-    const AnimEntry* e = animDa ? &g_app->animList[static_cast<std::size_t>(g_app->animIndex)] : nullptr;
-
     // --- Abspielen (die Uhr) -----------------------------------------------------
     modellRtUhr();   // Stufe 5: die Vorschau des Retargetings / Presets
-    if (e != nullptr && g_app->animPlaying) {
-        const bool wantLoop = (g_app->loopMode == 1) || (g_app->loopMode == 0 && e->loopFrame >= 0);
-        g_app->animTime += ImGui::GetIO().DeltaTime * g_app->animSpeed * static_cast<float>(std::max(e->fps, 1));
-        while (g_app->animTime >= 1.0F) {
-            g_app->animTime -= 1.0F;
-            ++g_app->animFrame;
-            if (g_app->animFrame >= e->firstFrame + e->numFrames) {
-                if (wantLoop) {
-                    // Ab loopFrame, nicht ab dem Anfang: manche Animationen
-                    // haben einen Vorlauf, der nur einmal laufen soll.
-                    const int from = (g_app->loopMode == 1 && e->loopFrame < 0) ? 0 : std::max(e->loopFrame, 0);
-                    g_app->animFrame = e->firstFrame + from;
-                } else {
-                    g_app->animFrame = e->firstFrame + e->numFrames - 1;
-                    g_app->animPlaying = false;
-                }
-            }
-            g_app->modelDirty = true;
-        }
-        // Modell-Block 1a-1: gemischt zwischen zwei Bildern (Interpolation)
-        // aendert sich die Pose in jedem Bild, nicht nur beim Bildwechsel.
-        if (g_app->mtab.interpolieren) { g_app->modelDirty = true; }
-        // Die Sekundaeranimation im eigenen Takt (ab dem Sekundaer-Start).
-        ModellTab& t = g_app->mtab;
-        if (t.sekundaer >= 0 && static_cast<std::size_t>(t.sekundaer) < g_app->animList.size()) {
-            const AnimEntry& s2 = g_app->animList[static_cast<std::size_t>(t.sekundaer)];
-            const bool schleife = (g_app->loopMode == 1) || (g_app->loopMode == 0 && s2.loopFrame >= 0);
-            t.sekZeit += ImGui::GetIO().DeltaTime * g_app->animSpeed * static_cast<float>(std::max(s2.fps, 1));
-            while (t.sekZeit >= 1.0F) {
-                t.sekZeit -= 1.0F;
-                ++t.sekFrame;
-                if (t.sekFrame >= s2.firstFrame + s2.numFrames) {
-                    t.sekFrame = schleife ? s2.firstFrame + std::max(s2.loopFrame, 0) : s2.firstFrame + s2.numFrames - 1;
-                }
-                g_app->modelDirty = true;
-            }
-        }
-    }
+    modellZeitUhr();   // MODELLTAB: ueber das aktive Zeitsegment (gui/app_modelltab_zeit.cpp) - mit der Sequenz wie bisher, ohne die Datei
 
     // AP1: die Leiste selbst - nach dem freigegebenen Entwurf, je Bedienmodus wie 3ds Max bzw. wie Blender
     drawModellZeitleiste();
