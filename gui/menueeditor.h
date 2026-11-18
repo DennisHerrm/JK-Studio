@@ -25,6 +25,16 @@ void dockFenster();
 bool oeffneAusSpiel(const std::string& spielPfad);
 // M7 Punkt 14: ownerdraws/Feeder der Original-Menues, die noch einen Platzhalter bekommen ("SP ownerdraw 249 (ui/x.menu)")
 [[nodiscard]] std::vector<std::string> platzhalterImSpiel();
+// MD9OD (Selbsttest): die Zeichenbefehle eines Menues der Spieldaten, wie die Vorschau es zeichnet - wie gelesen oder nach
+// Menus_OpenByName (offen: onOpen ist gelaufen). art: 0 Fuellen, 1 Bild, 2 Platzhalter; was: Shader bzw. Beschriftung
+struct VorschauBefehl {
+    std::string item, was;
+    int art = 0;
+    float r = 0, g = 0, b = 0, a = 0;
+};
+[[nodiscard]] std::vector<VorschauBefehl> vorschauBefehle(const std::string& spielPfad, const std::string& menuName, bool offen);
+// MD9OD (Selbsttest): das Regelwerk der Spieldaten, auch ohne offenes Dokument - 0 Jedi Academy, 1 Jedi Outcast, 2 Movie Duels
+[[nodiscard]] int spielDerDaten();
 bool oeffneText(const std::string& name, const std::string& text);
 // Eine .menu/.txt von der Platte (abgelegt oder ueber den Dialog).
 bool oeffneDatei(const std::string& platte);

@@ -2784,22 +2784,147 @@ std::vector<Schritt> schritteM7() {
     // Punkt 14: kein ownerdraw/Feeder der Original-Menues bleibt ohne Darstellung
     add(pruefe("M7 Punkt 14: alle ownerdraws und Feeder der Original-Menues haben eine Darstellung (0 Platzhalter)", [] {
         const std::vector<std::string> offen = me::platzhalterImSpiel();
-        // Movie Duels MP 340-350 (UI_FORCE_RANK_STASIS ..): ohne Quellcode der MD-MP-Oberflaeche nicht nachbildbar
-        // (NOTIZEN_menue6.md, Punkt 14) - gezaehlt, aber nicht als Fehler.
-        // REL613: dazu 351 - die Spieldaten MD/Update9.pk3 (auf dieser Platte seit 15.11., Menues vom 09.11.) nutzen in
-        // ui/MD_MP/ingame_charforce.menu und ingame_playerforce.menu eine zwoelfte Kraft; die Quelle von Update 9 hier
-        // (BEHAVED_MD_QUELLEN, Stand 03.11.) kennt nur 340-350 (codemp/ui/menudef.h bis UI_FORCE_RANK_DARK_STASIS)
-        int ohneQuelle = 0;
-        for (const std::string& o : offen) {
-            diag::info("Menue-Editor M7 Platzhalter: " + o);
-            const bool mdMp = o.rfind("MP ownerdraw 3", 0) == 0 && o.find("(ui/MD_MP/") != std::string::npos &&
-                              std::atoi(o.c_str() + 13) >= 340 && std::atoi(o.c_str() + 13) <= 351;
-            ohneQuelle += mdMp ? 1 : 0;
-        }
-        diag::info("Menue-Editor M7 Platzhalter gesamt: " + std::to_string(offen.size()) + ", davon ohne Quelle (MD-MP 340-351): " +
-                   std::to_string(ohneQuelle));
-        return static_cast<int>(offen.size()) == ohneQuelle;
+        // MD9OD: Movie Duels MP 340-351 (UI_FORCE_RANK_STASIS .. UI_FORCE_RANK_PROJECTION) sind nachgebaut (Quelle Update 9,
+        // Jacesolaris/MovieDuels-SJE-SP-MP-master 03e8c88: codemp/ui/menudef.h:349-361, ui_main.c UI_OwnerDraw) und zaehlen
+        // nicht mehr als "ohne Quelle" - jeder Platzhalter ist jetzt ein Fehler (vorher 18, in ui/MD_MP/ingame_charforce.menu
+        // und ingame_playerforce.menu)
+        for (const std::string& o : offen) { diag::info("Menue-Editor M7 Platzhalter: " + o); }
+        diag::info("Menue-Editor M7 Platzhalter gesamt: " + std::to_string(offen.size()));
+        return offen.empty();
     }));
+    // MD9OD: die Vorschau mit den echten Menues von Movie Duels 9 (uebersprungen, wenn die Daten fehlen)
+    {
+        // was die ownerdraws 340-351 eines Kraftmenues zeichnen: je sichtbarem Element drei Bilder forcestar/forcecircle
+        const auto kraefte = [](const char* pfad, const char* menu) {
+            const std::vector<me::VorschauBefehl> v = me::vorschauBefehle(pfad, menu, false);
+            // helle Seite (forcepowers 7-1-...): die hellen Kraefte gezeichnet, die dunklen verborgen (UI_DrawForceSide,
+            // UI_ForceMenusShowItem); ohne Rang drei Kreise mit den Kosten aus bgForcePowerCost von Movie Duels
+            const char* const hell[] = {"setfp_grasp", "setfp_repulse", "setfp_lightningstrike", "setfp_blast", "setfp_blinding", "setfp_projection"};
+            const char* const hellKosten[] = {"forcecircle1 forcecircle3 forcecircle6", "forcecircle1 forcecircle3 forcecircle6", "forcecircle2 forcecircle5 forcecircle8",
+                                             "forcecircle1 forcecircle3 forcecircle6", "forcecircle2 forcecircle4 forcecircle6", "forcecircle2 forcecircle4 forcecircle6"};
+            const char* const dunkel[] = {"setfp_destruction", "setfp_stasis", "setfp_fear", "setfp_deadlysight", "setfp_insanity", "setfp_darkstasis"};
+            bool ok = !v.empty();
+            std::string was;
+            for (std::size_t i = 0; i < std::size(hell); ++i) {
+                std::string bilder;
+                for (const me::VorschauBefehl& x : v) {
+                    if (x.item == hell[i] && x.art == 1 && x.was.rfind("force", 0) == 0) { bilder += (bilder.empty() ? "" : " ") + x.was; }
+                }
+                if (bilder != hellKosten[i]) {
+                    ok = false;
+                    was += std::string(" ") + hell[i] + "=[" + bilder + "]";
+                }
+            }
+            for (const char* n : dunkel) {
+                for (const me::VorschauBefehl& x : v) {
+                    if (x.item == n) {
+                        ok = false;
+                        was += std::string(" ") + n + " gezeichnet";
+                        break;
+                    }
+                }
+            }
+            int platzhalter = 0;
+            for (const me::VorschauBefehl& x : v) { platzhalter += x.art == 2 && !x.was.empty() ? 1 : 0; }
+            diag::info(std::string("Menue-Editor MD9OD ") + pfad + ": " + std::to_string(v.size()) + " Zeichenbefehle, " + std::to_string(platzhalter) +
+                       " Platzhalter" + (was.empty() ? std::string() : ", falsch:" + was));
+            return ok && platzhalter == 0;
+        };
+        const auto istMd = [] { return me::spielDerDaten() == 2; };   // stand().spiel gilt erst mit offenem Dokument
+        const auto mdMpDa = [istMd] { return istMd() && !me::mdMpSatzFehlt(); };
+        add(tu("MD9OD: Menue-Editor mit den Spieldaten", [] {
+            if (g_app->gamePaths.empty()) { rescanGamePaths(); }
+            g_app->leftMode = 4;
+            tourSchliessen();
+        }));
+        add(pause(0.3));
+        add(pruefe("MD9OD: ui/MD_MP/ingame_playerforce.menu - die Kraefte 340-351 als Sterne und Kreise mit den Kosten von Movie Duels, die dunkle Seite verborgen", [kraefte, mdMpDa] {
+            if (!mdMpDa()) {
+                meldeUebersprungen("MD9OD Kraefte 340-351 in ingame_playerforce.menu", "Movie Duels MP nicht in den Spieldaten (ui/MD_MP fehlt)");
+                return true;
+            }
+            return kraefte("ui/MD_MP/ingame_playerforce.menu", "ingame_playerforce");
+        }));
+        add(pruefe("MD9OD: ui/MD_MP/ingame_charforce.menu - dasselbe im Kraftmenue der Figurenwahl (UI_ForceMenusShowItem)", [kraefte, mdMpDa] {
+            if (!mdMpDa()) {
+                meldeUebersprungen("MD9OD Kraefte 340-351 in ingame_charforce.menu", "Movie Duels MP nicht in den Spieldaten (ui/MD_MP fehlt)");
+                return true;
+            }
+            return kraefte("ui/MD_MP/ingame_charforce.menu", "ingame_charforce");
+        }));
+        add(pruefe("MD9OD: ui/MD_MP/ingameweaponwheel.menu geoeffnet - ohne Waffen aus dem Spiel jedes Symbol gesperrt und auf Deckung 0,4 (UI_ViewWeaponWheel)", [mdMpDa] {
+            if (!mdMpDa()) {
+                meldeUebersprungen("MD9OD Waffenrad", "Movie Duels MP nicht in den Spieldaten (ui/MD_MP fehlt)");
+                return true;
+            }
+            int symbole = 0, blass = 0;
+            for (const me::VorschauBefehl& x : me::vorschauBefehle("ui/MD_MP/ingameweaponwheel.menu", "ingameWeaponWheelMenu", true)) {
+                if (x.art != 1 || x.item.size() < 6 || x.item.compare(x.item.size() - 5, 5, "_icon") != 0) { continue; }
+                ++symbole;
+                blass += std::fabs(x.a - 0.4F) < 0.01F ? 1 : 0;
+            }
+            diag::info("Menue-Editor MD9OD Waffenrad: " + std::to_string(symbole) + " Symbolbilder, davon " + std::to_string(blass) + " mit Deckung 0,4");
+            return symbole >= 1 && blass == symbole;
+        }));
+        add(pruefe("MD9OD: ui/setup.menu und ui/ingamesetup.menu von Movie Duels geoeffnet - das eax_icon bleibt verborgen (Item_ApplyHacks, 64 Bit)", [istMd] {
+            if (!istMd()) {
+                meldeUebersprungen("MD9OD eax_icon in ui/setup.menu", "die Spieldaten sind nicht Movie Duels");
+                return true;
+            }
+            int befehle = 0, eax = 0;
+            for (const char* pfad : {"ui/setup.menu", "ui/ingamesetup.menu"}) {
+                for (const me::VorschauBefehl& x : me::vorschauBefehle(pfad, "", true)) {
+                    ++befehle;
+                    eax += x.item == "eax_icon" ? 1 : 0;
+                }
+            }
+            diag::info("Menue-Editor MD9OD Setup: " + std::to_string(befehle) + " Zeichenbefehle, davon " + std::to_string(eax) + " fuer eax_icon");
+            return befehle > 100 && eax == 0;
+        }));
+        add(pruefe("MD9OD: ui/ingamecharacter.menu von Movie Duels - die Figurenwahl als Raster auf icon_background mit icon_border, das gewaehlte icon_border_gold", [istMd] {
+            if (!istMd()) {
+                meldeUebersprungen("MD9OD Raster der Figurenwahl", "die Spieldaten sind nicht Movie Duels");
+                return true;
+            }
+            int hintergrund = 0, rahmen = 0, gold = 0;
+            for (const me::VorschauBefehl& x : me::vorschauBefehle("ui/ingamecharacter.menu", "", false)) {
+                hintergrund += x.was == "gfx/menus/charactermenuicons/icon_background.tga" ? 1 : 0;
+                rahmen += x.was == "gfx/menus/charactermenuicons/icon_border.tga" ? 1 : 0;
+                gold += x.was == "gfx/menus/charactermenuicons/icon_border_gold.tga" ? 1 : 0;
+            }
+            diag::info("Menue-Editor MD9OD Figurenwahl: " + std::to_string(hintergrund) + " x icon_background, " + std::to_string(rahmen) + " x icon_border, " +
+                       std::to_string(gold) + " x icon_border_gold");
+            return hintergrund >= 8 && gold >= 1 && gold <= 2 && hintergrund == rahmen + gold;
+        }));
+        add(pruefe("MD9OD: ui/MD_MP/ingamecharacter.menu - die Figurenwahl des Mehrspielers zeigt die spielbaren Figuren der ersten Epoche (charMDAll, MD_BG_FilterCharacters) und die Varianten der ersten", [mdMpDa] {
+            if (!mdMpDa()) {
+                meldeUebersprungen("MD9OD Figurenwahl des Mehrspielers", "Movie Duels MP nicht in den Spieldaten (ui/MD_MP fehlt)");
+                return true;
+            }
+            // je Liste: Felder (icon_background), Koepfe (ein anderes Bild aus charactermenuicons), das gewaehlte Feld (icon_border_gold)
+            int felder[2] = {0, 0}, koepfe[2] = {0, 0}, gold[2] = {0, 0};
+            std::string erster;
+            const std::string ordner = "gfx/menus/charactermenuicons/";
+            for (const me::VorschauBefehl& x : me::vorschauBefehle("ui/MD_MP/ingamecharacter.menu", "", false)) {
+                const int l = x.item == "modellist" ? 0 : x.item == "variantlist" ? 1 : -1;
+                if (l < 0 || x.art != 1 || x.was.compare(0, ordner.size(), ordner) != 0) { continue; }
+                const std::string bild = x.was.substr(ordner.size());
+                if (bild == "icon_background.tga") {
+                    ++felder[l];
+                } else if (bild == "icon_border_gold.tga") {
+                    ++gold[l];
+                } else if (bild != "icon_border.tga") {
+                    ++koepfe[l];
+                    if (l == 0 && erster.empty()) { erster = bild; }
+                }
+            }
+            diag::info("Menue-Editor MD9OD Figurenwahl MP: Figuren " + std::to_string(koepfe[0]) + " Koepfe auf " + std::to_string(felder[0]) + " Feldern (der erste " +
+                       erster + "), Varianten " + std::to_string(koepfe[1]) + " auf " + std::to_string(felder[1]));
+            // die Daten haben die Modelle der Figuren: eine volle Seite (2 Zeilen zu 7) in der Liste, mindestens die Figur selbst
+            // bei den Varianten; in jeder Liste ist das erste Feld gewaehlt
+            return koepfe[0] >= 8 && koepfe[0] == felder[0] && gold[0] == 1 && koepfe[1] >= 1 && koepfe[1] == felder[1] && gold[1] == 1;
+        }));
+    }
     // Punkt 3: Komponenten per Klick - Original anlegen, verknuepfte Kopie, Aenderung am Original wirkt auf die Kopie
     add(tu("M7 Komponenten: Probe oeffnen, Knopf waehlen, Eigenschaften", [] {
         me::schliesseAlleOhneSpeichern();

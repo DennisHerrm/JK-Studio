@@ -469,3 +469,53 @@ std::vector<std::string> platzhalterImSpiel() {
     }
     return {offen.begin(), offen.end()};
 }
+
+int spielDerDaten() {
+    datenPruefen();
+    return static_cast<int>(Z().spiel);
+}
+
+// MD9OD: ein Menue der Spieldaten zeichnen wie die Vorschau und die Zeichenbefehle mit dem Namen ihres Elements liefern
+std::vector<VorschauBefehl> vorschauBefehle(const std::string& spielPfad, const std::string& menuName, bool offen) {
+    datenPruefen();
+    Zustand& z = Z();
+    std::vector<VorschauBefehl> r;
+    std::string t;
+    if (!z.daten.lies(spielPfad, t)) { return r; }
+    Dokument d;
+    d.name = spielPfad;
+    d.datei = lies(spielPfad, t, leseOptionen(spielPfad));
+    const Umgebung u = umgebung(d);
+    for (std::size_t m = 0; m < d.datei.menus.size(); ++m) {
+        const Menu& menu = d.datei.menus[m];
+        if (!menuName.empty() && !gleichOhneFallStr(menu.window.name, menuName)) { continue; }
+        std::vector<Prim> p;
+        if (offen) {
+            Laufzeit l;
+            l.basis = u;
+            l.start(d.datei);
+            l.oeffne(menu.window.name);
+            Umgebung u2;
+            l.fuelle(static_cast<int>(m), u2);
+            Datei kopie = d.datei;
+            l.anwenden(kopie);
+            zeichneMenu(kopie, static_cast<int>(m), u2, p);
+        } else {
+            zeichneMenu(d.datei, static_cast<int>(m), u, p);
+        }
+        for (const Prim& x : p) {
+            if (x.art != PrimArt::Fuellen && x.art != PrimArt::Bild && x.art != PrimArt::Platzhalter) { continue; }
+            VorschauBefehl b;
+            b.art = x.art == PrimArt::Fuellen ? 0 : x.art == PrimArt::Bild ? 1 : 2;
+            if (x.item >= 0 && static_cast<std::size_t>(x.item) < menu.items.size()) { b.item = menu.items[static_cast<std::size_t>(x.item)].window.name; }
+            b.was = x.shader;
+            b.r = x.farbe.r;
+            b.g = x.farbe.g;
+            b.b = x.farbe.b;
+            b.a = x.farbe.a;
+            r.push_back(std::move(b));
+        }
+        break;
+    }
+    return r;
+}
