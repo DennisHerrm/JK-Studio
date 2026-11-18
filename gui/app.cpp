@@ -6486,6 +6486,8 @@ void draw() {
     karteneditor::bauSchritt();
     // AP11 (Modelle in Tabs): angeforderte Wechsel, Schliessen und Laden in einem neuen Reiter - vor allem, was im Bild zeichnet
     modellReiterSchritt();
+    // ZUSTAND Punkt 0: die behaved.cfg auf die Platte, sobald sich etwas geaendert hat (hoechstens alle 2 s, nur in Ruhe)
+    einstellungenZwischensichern();
 
     // --- Den Klangstrom nachfuellen ------------------------------------
     //

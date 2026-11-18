@@ -766,6 +766,19 @@ void beimBeenden() {
     portalEinstellungenSchreiben();   // PrtView_destroy: SaveConfig
 }
 
+// ZUSTAND Punkt 0: Windows meldet ab oder faehrt herunter (WM_ENDSESSION, gui::sitzungsEndeSichern) - der Prozess endet danach
+// ohne beimBeenden. Gesichert wird, was beimBeenden sichert: die letzte Karte, das Build-Menue, die Portal-Einstellungen. Die
+// Sitzungsdatei bleibt liegen (das Ende war nicht sauber: der naechste Start bietet das Autosave einer ungespeicherten Karte an),
+// und ein laufender Bau wird nicht angehalten (Windows beendet ihn mit).
+void beiSitzungsEnde() {
+    Editor& e = g();
+    if (!e.belegungGeladen) { return; }
+    if (e.name != "unnamed.map") { e.letzteKarte = e.name; }
+    g_app->settings.karte["LastMap"] = e.letzteKarte;
+    bauMenueSpeichern();
+    portalEinstellungenSchreiben();
+}
+
 void karteOeffnenDialog() {
     mitRueckfrage("Open Map", [] {
         const std::string pfad = kartenDateiDialog(true, "Open Map", kKartenFilter, startOrdner());

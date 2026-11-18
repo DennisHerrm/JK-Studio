@@ -816,6 +816,28 @@ int main(int argc, char** argv) {
     pruefe(bauMenueLesen(ist4, zurueck) && namen(zurueck) == namen(klein) && zurueck.eintraege[0].befehle == klein.eintraege[0].befehle &&
                bauMenueSchreiben(zurueck) == ist4,
            "geschrieben und gelesen: gleich");
+    // ZUSTAND Punkt 0 (Testermeldung 18.11.: ein gespeichertes Befehlspaket war weg): Name, Befehl und Werkzeug mit
+    // Anfuehrungszeichen, Apostroph, &, <, >, Umlauten (UTF-8) und einem Pfad mit Leerzeichen ueberstehen Schreiben -> Lesen Zeichen
+    // fuer Zeichen. Eine abgeschnittene Datei (halb geschrieben) ist kein Menue: bis ZUSTAND las der Leser sie als "passt"
+    // (die Wurzel <project version> stand ja da) und lieferte, was bis zum Abbruch kam - das naechste Speichern haette den Rest
+    // der Datei des Nutzers still verworfen.
+    BauProjekt sz;
+    const std::string szName = "Mein \"Paket\" <\xc3\xa4 & \xc3\xb6> 'x'";
+    const std::string szBefehl = "[q3map2] -meta \"C:/Meine Karten/gro\xc3\x9f & klein/a b.map\" <-v> && echo 'fertig'";
+    sz.werkzeuge["wz \xc3\xbc"].teile = {BauTeil{false, {}, "\"[RadiantPath]tool.exe\" -x '\xc3\xa4' <&>"}};
+    sz.eintraege = {BauEintrag{szName, {szBefehl, "zweiter \"Befehl\""}}, BauEintrag{"danach", {"x"}}};
+    const std::string szXml = bauMenueSchreiben(sz);
+    BauProjekt sz2;
+    pruefe(bauMenueLesen(szXml, sz2) && sz2.eintraege.size() == 2 && sz2.eintraege[0].name == szName &&
+               sz2.eintraege[0].befehle == sz.eintraege[0].befehle && sz2.werkzeuge.count("wz \xc3\xbc") == 1 && bauMenueSchreiben(sz2) == szXml,
+           "Sonderzeichen in Name, Befehl und Werkzeug: geschrieben und gelesen gleich:\n" + szXml);
+    for (const std::size_t rest : {std::size_t{12}, std::size_t{40}, szXml.size() / 2}) {
+        BauProjekt halb;
+        std::vector<std::string> mh;
+        const bool gelesen = bauMenueLesen(szXml.substr(0, szXml.size() - rest), halb, &mh);
+        pruefe(!gelesen, "abgeschnittene Datei (" + std::to_string(rest) + " Bytes fehlen): failed to parse, nicht still ein halbes Menue (" +
+                             std::to_string(halb.eintraege.size()) + " von 2 Eintraegen gelesen)");
+    }
     BauProjekt ja2;
     pruefe(bauMenueLesen(bauMenueSchreiben(ja), ja2) && bauMenueSchreiben(ja2) == bauMenueSchreiben(ja) && namen(ja2) == soll,
            "ja: schreiben/lesen stabil, Kniff nicht doppelt");

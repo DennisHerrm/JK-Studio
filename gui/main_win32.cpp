@@ -106,6 +106,8 @@ void defaultWindowSize(int* w, int* h);
 // Kopf mitsamt imgui_internal.h nur fuer zwei Zeichenketten waere zu viel.
 std::string gemerkteFensterlage();
 void merkeFensterlage(const std::string& wert);
+// ZUSTAND Punkt 0: Windows meldet ab oder faehrt herunter - sichern, was sonst erst destroyApp schreibt (gui/app_ablage.inc)
+void sitzungsEndeSichern();
 bool grafikD3d12Gewuenscht();
 void grafikRueckfallMelden();
 bool grafikNachUpdateVersuchen();
@@ -342,7 +344,12 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_ENDSESSION:
             // Windows meldet ab oder faehrt herunter und beendet den Prozess danach ohne Aufraeumen: kein abgestuerzter
             // Start mit Direct3D 12 (Codepruefung seit rc611, R5).
-            if (wParam != 0) { startmarkeBeiAbmeldenLoeschen(); }
+            // ZUSTAND Punkt 0 (Testermeldung 18.11.): und was der Nutzer in der Sitzung eingestellt und angelegt hat, kommt auf
+            // die Platte - destroyApp laeuft auf diesem Weg nie (behaved.cfg, Build-Menue, Portal-Einstellungen).
+            if (wParam != 0) {
+                startmarkeBeiAbmeldenLoeschen();
+                bhed::gui::sitzungsEndeSichern();
+            }
             break;
         case WM_CLOSE:
             // Das Kreuz oben rechts. Vorher schloss es sofort - auch mit

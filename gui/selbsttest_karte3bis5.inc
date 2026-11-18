@@ -1792,7 +1792,8 @@ std::vector<Schritt> baumenue() {
     add(pruefe("Cancel: zu, und alles wie vorher (17 Eintraege, kein Mein Bau, kein zzwz, Reihenfolge)", [] {
         return !ke::bauDialogStand().offen && bauNamen() == kJa && ke::editor().bauProjekt.werkzeuge.count("zzwz") == 0;
     }));
-    // OK: der neue Eintrag bleibt und wird beim Beenden gespeichert
+    // OK: der neue Eintrag bleibt und steht sofort in der Datei (ZUSTAND Punkt 0, Testermeldung 18.11.: bis dahin schrieb erst das
+    // Beenden wie NRCs BuildMenu_Destroy - endete das Programm nicht sauber, war der Eintrag weg; Selbsttest sofortsichern)
     add(tu("Customize... (BuildMenuCustomize)", [] { (void)ke::ausfuehren("BuildMenuCustomize"); }));
     add(pause(0.4));
     add(radAn("Liste nach unten rollen", bauZeile(1, 8), -5.0F));
@@ -1803,8 +1804,9 @@ std::vector<Schritt> baumenue() {
     add(pause(0.2));
     add(klick(ke::trK(Str::KePrefOk), "###kartebaumenue"));
     add(pause(0.3));
-    add(pruefe("OK: zu, \"Test OK\" bleibt, g_build_changed", [] {
-        return !ke::bauDialogStand().offen && bauNamen().size() == 18 && bauNamen().back() == "Test OK" && ke::editor().bauGeaendert;
+    add(pruefe("OK: zu, \"Test OK\" bleibt und ist gespeichert (die Datei kennt ihn sofort, g_build_changed ist wieder aus)", [] {
+        return !ke::bauDialogStand().offen && bauNamen().size() == 18 && bauNamen().back() == "Test OK" && !ke::editor().bauGeaendert &&
+               dateiInhalt(ke::bauMenueDateiPfad()).find("<build name=\"Test OK\">") != std::string::npos;
     }));
     add(klick(ke::trK(Str::KeLBuild), "###main"));
     add(pause(0.25));

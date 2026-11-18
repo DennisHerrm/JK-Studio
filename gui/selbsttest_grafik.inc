@@ -356,6 +356,28 @@ std::vector<Schritt> grafikSchritte() {
                          g_app->settings.grafikRueckfallFassung + ", in der Datei " + (inDatei ? "ja" : "nein"));
             return grafikRueckfallOffen() && g_app->settings.grafikRueckfallFassung == kFassung && inDatei;
         }));
+        // ZUSTAND Punkt 0: seitdem schreibt das Programm die behaved.cfg auch waehrend der Sitzung (bei Aenderung, alle 2 s geprueft).
+        // Das hebelt den Rueckfall nicht aus: nach den ersten Bildern und mehreren Pruefungen sagt die Datei weiter Direct3D 11 mit
+        // der Fassung des Rueckfalls, und behaved.cfg.vorher daneben haelt den Stand vom Start (vor dem Rueckfall).
+        auto ab = std::make_shared<std::chrono::steady_clock::time_point>();
+        add(tu("ZUSTAND: Zeit merken", [ab] { *ab = std::chrono::steady_clock::now(); }));
+        add(warteBis("ZUSTAND: fuenf Sekunden (das Zwischensichern der Einstellungen hat geprueft)",
+                     [ab] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - *ab).count() >= 5.0; }, 20000));
+        add(pruefe("ZUSTAND: nach dem Zwischensichern sagt die Einstellungsdatei weiter Direct3D 11 mit der Fassung des Rueckfalls; behaved.cfg.vorher ist der Stand davor", [] {
+            const auto lies = [](const std::string& pfad) {
+                std::ifstream f(::bhed::utf8Pfad(pfad), std::ios::binary);
+                std::stringstream inhalt;
+                inhalt << f.rdbuf();
+                return inhalt.str();
+            };
+            const std::string cfg = lies(g_app->settingsFile);
+            const std::string vorher = lies(g_app->settingsFile + ".vorher");
+            const std::string fassung = std::string("grafikRueckfallFassung=") + kFassung;
+            diag::detail("Knopftest: ZUSTAND Rueckfall - Datei " + std::to_string(cfg.size()) + " Bytes, grafikD3d12=0 " +
+                         (cfg.find("\ngrafikD3d12=0") != std::string::npos ? "ja" : "nein") + ", vorher " + std::to_string(vorher.size()) + " Bytes");
+            return cfg.find("\ngrafikD3d12=0") != std::string::npos && cfg.find(fassung) != std::string::npos && !g_app->settings.grafikD3d12 &&
+                   vorher.size() > 100U && vorher.find(fassung) == std::string::npos && vorher.find("\ngrafikD3d12=0") == std::string::npos;
+        }));
     }
     if (grafikNur != nullptr && std::strcmp(grafikNur, "kurz") == 0) { return s; }   // nur: was laeuft, Startmarke (zweiter Start von R5)
     add(warteBis("Grafikschnittstelle: mehr als 60 Bilder gezeigt (dann loescht der Start die Marke)", [] { return ImGui::GetFrameCount() > 60; }, 600));

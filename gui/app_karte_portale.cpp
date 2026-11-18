@@ -33,6 +33,8 @@
 #include "karte_gpu.h"
 #include "platform.h"
 
+#include "bhed/sicherschreiben.h"   // ZUSTAND Punkt 0: karte_prtview.ini ueber eine Nachbardatei
+
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -476,6 +478,20 @@ void ladenZeichnen() {
 
 std::string portalIniPfad() { return platform::settingsDirectory() + "\\karte_prtview.ini"; }   // <Einstellungen>/prtview.ini
 
+namespace {
+// Die Einstellungen als Text der Datei (TextFileOutputStream: fopen( name, "wt" ) - CR LF)
+std::string portalIniText() {
+    const std::string text = karte::portalEinstellungenIni(e().portalE).schreiben();
+    std::string crlf;
+    for (const char c : text) {
+        if (c == '\n') { crlf += '\r'; }
+        crlf += c;
+    }
+    return crlf;
+}
+std::string g_portalIniStand;   // was gelesen bzw. zuletzt geschrieben wurde - portalEinstellungenZwischensichern vergleicht damit
+}  // namespace
+
 void portalEinstellungenLesen() {   // LoadConfig
     Editor& ed = e();
     if (ed.portalEinstellungenGelesen) { return; }
@@ -484,18 +500,26 @@ void portalEinstellungenLesen() {   // LoadConfig
     std::string text;
     if (dateiLesen(portalIniPfad(), text)) { ini.lesen(text); }
     ed.portalE = karte::portalEinstellungenAus(ini);
+    g_portalIniStand = portalIniText();
 }
 
 void portalEinstellungenSchreiben() {   // SaveConfig (PrtView_destroy)
     portalEinstellungenLesen();
-    const std::string text = karte::portalEinstellungenIni(e().portalE).schreiben();
-    std::string crlf;   // TextFileOutputStream: fopen( name, "wt" )
-    for (const char c : text) {
-        if (c == '\n') { crlf += '\r'; }
-        crlf += c;
+    const std::string crlf = portalIniText();
+    // ZUSTAND Punkt 0: ueber eine Nachbardatei (sicherSchreiben) - bis hier ofstream mit trunc, ein Abbruch liess eine halbe Datei
+    std::string grund;
+    if (sicherSchreiben(portalIniPfad(), crlf, &grund)) {
+        g_portalIniStand = crlf;
+    } else {
+        diag::warn("Portal-Einstellungen nicht geschrieben: " + grund);
     }
-    std::ofstream f(pfadVon(portalIniPfad()), std::ios::binary | std::ios::trunc);
-    f.write(crlf.data(), static_cast<std::streamsize>(crlf.size()));
+}
+
+// ZUSTAND Punkt 0: die Portal-Einstellungen (Farben, Breiten, 2D/3D) schrieb nur das Beenden (PrtView_destroy). Jetzt auch, sobald
+// sie sich geaendert haben - gerufen im Takt des Zwischensicherns der behaved.cfg (gui/app_ablage.inc). Ohne Aenderung kein Schreiben.
+void portalEinstellungenZwischensichern() {
+    if (!e().portalEinstellungenGelesen) { return; }
+    if (portalIniText() != g_portalIniStand) { portalEinstellungenSchreiben(); }
 }
 
 // QERPlug_Dispatch (prtview.cpp:185-245)

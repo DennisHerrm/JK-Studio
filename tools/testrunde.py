@@ -340,6 +340,13 @@ lauf("grafik_d3d11", "grafik", 900, ["BHED_D3D12=0"], bereich="programm")
 for f_ in ("dll", "geraet", "swap", "abgeber", "imgui", "neuaufbau"):
     lauf("grafik_f_" + f_, "grafik", 900, ["BHED_D3D12=1", "BHED_D3D12_FEHLER=" + f_], bereich="programm")
 lauf("grafik_f_absturz", "grafik", 900, ["BHED_D3D12_FEHLER=absturz"], bereich="programm")
+# ZUSTAND Punkt 0 (Testermeldung 18.11.: ein neues Befehlspaket des Build-Menues war am naechsten Tag weg): was der Nutzer im
+# Karten-Editor bestaetigt, steht sofort auf der Platte. Drei Starts mit einem Einstellungsordner: sofort1 legt einen Eintrag an und
+# endet HART (kein destroyApp), sofort2 findet ihn, prueft die Fehlerwege (unlesbare Datei bleibt als Kopie, Schreibfehler wird
+# gemeldet) und endet wie beim Abmelden von Windows (WM_ENDSESSION), sofort3 findet Build-Menue und behaved.cfg (LastMap) vor
+lauf("sofort1", "sofortsichern", 900, ["BHED_SOFORT=1"], bereich="karteneditor")
+lauf("sofort2", "sofortsichern", 900, ["BHED_SOFORT=2"], behalten="sofort1", bereich="karteneditor")
+lauf("sofort3", "sofortsichern", 900, ["BHED_SOFORT=3"], behalten="sofort2", bereich="karteneditor")
 
 # Nicht im Pool: eigene Vorbereitung, Messungen (allein und mit BHED_D3D_DEBUG=0), Bildlaeufe fuer das Handbuch
 lauf("update", "update", 1500, allein="braucht den lokalen Update-Server (tools/karte/updater_uebergang.py, ctest updater_uebergang)", bereich="update")

@@ -140,13 +140,53 @@ bool menueParsen(const std::string& pfad) {
     return ok;
 }
 
+// ZUSTAND Punkt 0 (Testermeldung 18.11.2026: "i saved a new compile command pack ... now its not there"): die Datei des Nutzers,
+// die sich nicht lesen laesst (abgeschnitten, kein XML, andere Fassung), bleibt erhalten. NRC faellt in LoadBuildMenu still auf die
+// Vorgabe zurueck, und das naechste SaveBuildMenu ueberschreibt die Datei. Hier wird sie beiseitegelegt (build_menu.xml.bak, bei
+// mehreren .bak2 ... .bak9) und gemeldet. Rueckgabe: der neue Pfad, leer: es ging nicht.
+std::string beiseiteLegen(const std::string& pfad) {
+    std::error_code ec;
+    for (int i = 1; i <= 9; ++i) {
+        const std::string kopie = pfad + (i == 1 ? std::string(".bak") : ".bak" + std::to_string(i));
+        if (fs::exists(pfadAus(kopie), ec)) { continue; }
+        fs::rename(pfadAus(pfad), pfadAus(kopie), ec);
+        return ec ? std::string() : kopie;
+    }
+    const std::string kopie = pfad + ".bak";   // neun Kopien liegen schon da: die erste ersetzen
+    return dateiErsetzen(pfad, kopie) ? kopie : std::string();
+}
+
+// Eine unlesbare Datei, die sich nicht beiseitelegen liess (gesperrt): bauMenueSpeichern ueberschreibt sie nicht.
+std::string g_menueNichtGesichert;
+
+// Die Datei des Nutzers lesen. Fehlt sie: false, still (dann gilt die Vorgabe). Laesst sie sich nicht lesen: beiseite, Meldung,
+// und nichts von dem, was der Leser bis zum Fehler las, bleibt im Projekt.
+bool nutzerMenueLesen(const std::string& pfad) {
+    std::error_code ec;
+    if (!fs::exists(pfadAus(pfad), ec)) { return false; }
+    if (menueParsen(pfad)) {
+        if (g_menueNichtGesichert == pfad) { g_menueNichtGesichert.clear(); }
+        return true;
+    }
+    e().bauProjekt = karte::BauProjekt{};
+    const std::string kopie = beiseiteLegen(pfad);
+    g_menueNichtGesichert = kopie.empty() ? pfad : std::string();
+    const std::string grund = kopie.empty() ? std::string("failed to parse build menu. The default build menu is used; the file stays where it is and is not overwritten.")
+                                            : "failed to parse build menu. The default build menu is used; your file is kept as " + fileName(kopie) + ".";
+    char t[1800];
+    std::snprintf(t, sizeof(t), trK(Str::PtBildFehler), mitSchraegstrich(pfad).c_str(), grund.c_str());   // "%s cannot be read: %s"
+    diag::warn(std::string("Build-Menue: ") + t);
+    qtMeldung(trK(Str::KeBmTitel), t, MeldungArt::Warnung, false, nullptr);
+    return false;
+}
+
 // LoadBuildMenu (build.cpp:1276-1293)
 void menueLaden() {
     Editor& ed = e();
-    if (ed.bauMenueName.empty() || !menueParsen(menuePfad(ed.bauMenueName))) {
+    if (ed.bauMenueName.empty() || !nutzerMenueLesen(menuePfad(ed.bauMenueName))) {
         if (!gleichOhneFall(ed.bauMenueName, "build_menu.xml")) {
             ed.bauMenueName = "build_menu.xml";
-            if (menueParsen(menuePfad(ed.bauMenueName))) { return; }
+            if (nutzerMenueLesen(menuePfad(ed.bauMenueName))) { return; }
         }
         const std::string standard = standardMenuePfad();
         if (!menueParsen(standard)) { fehler("failed to parse default build commands: " + mitSchraegstrich(standard)); }
@@ -172,17 +212,38 @@ void bauMenueSicherstellen() {
     g_app->settings.karte["BuildMenu"] = ed.bauMenueName;
 }
 
+// ZUSTAND Punkt 0: gerufen, sobald der Dialog mit OK schliesst (dialogErgebnis), beim Spielwechsel und beim Beenden. Bis hier
+// schrieb nur das Beenden (wie NRC: BuildMenu_Destroy) - endete das Programm nicht sauber (Absturz, Task-Manager, Windows faehrt
+// herunter), war das neue Befehlspaket weg. Geschrieben wird ueber eine Nachbardatei, die die alte ersetzt (sicherSchreiben): ein
+// Abbruch mitten im Schreiben laesst die alte Datei ganz. Scheitert es, bleibt das Menue "geaendert" (das Beenden versucht es noch
+// einmal) und ein Meldungsfenster sagt es - bis hier oeffnete ofstream mit trunc, und ein Fehler blieb still.
 void bauMenueSpeichern() {   // SaveBuildMenu
     Editor& ed = e();
     if (!ed.bauGeaendert || ed.bauProjektFuer == -2) { return; }
-    ed.bauGeaendert = false;
     const std::string pfad = menuePfad(ed.bauMenueName);
-    std::error_code ec;
-    fs::create_directories(pfadAus(pfad).parent_path(), ec);
     // TextFileOutputStream: Textmodus (CR LF unter Windows)
     const std::string roh = karte::textmodusSchreiben(karte::bauMenueSchreiben(ed.bauProjekt));
-    std::ofstream f(pfadAus(pfad), std::ios::binary | std::ios::trunc);
-    if (f) { f.write(roh.data(), static_cast<std::streamsize>(roh.size())); }
+    std::string grund;
+    bool ok = true;
+    if (g_menueNichtGesichert == pfad) {   // die unlesbare Datei des Nutzers liegt noch da: erst beiseite, sonst gar nicht
+        std::error_code ec;
+        ok = !fs::exists(pfadAus(pfad), ec) || !beiseiteLegen(pfad).empty();
+        if (ok) {
+            g_menueNichtGesichert.clear();
+        } else {
+            grund = "the unreadable file could not be moved aside";
+        }
+    }
+    ok = ok && sicherSchreiben(pfad, roh, &grund);
+    if (!ok) {
+        char t[1800];
+        std::snprintf(t, sizeof(t), trK(Str::DoNichtGeschrieben), mitSchraegstrich(pfad).c_str());   // "Could not write %s - the old file is unchanged."
+        diag::warn(std::string("Build-Menue: ") + t + " (" + grund + ")");
+        fehler("failed to save build menu: \"" + mitSchraegstrich(pfad) + "\" (" + grund + ")");
+        qtMeldung(trK(Str::KeBmTitel), std::string(t) + "\n" + grund, MeldungArt::Fehler, false, nullptr);
+        return;
+    }
+    ed.bauGeaendert = false;
     g_app->settings.karte["BuildMenu"] = ed.bauMenueName;
 }
 
@@ -1040,8 +1101,11 @@ void dialogErgebnis() {   // DoBuildMenu nach exec()
         }
     } else if (d.ergebnis == 3) {   // eIDNO: RESET
         bauMenueNeuLaden();
-    } else if (d.eintraegeGeaendert || d.werkzeugeGeaendert) {
-        ed.bauGeaendert = true;
+    } else {
+        if (d.eintraegeGeaendert || d.werkzeugeGeaendert) { ed.bauGeaendert = true; }
+        // ZUSTAND Punkt 0: OK heisst gespeichert - sofort auf die Platte, nicht erst beim Beenden (NRC: BuildMenu_Destroy). Was der
+        // Dialog an Befehlen geaendert hat, steht schon in bauGeaendert (wie g_build_changed in commands_cell_edited).
+        bauMenueSpeichern();
     }
     if (ed.bauZuletzt >= static_cast<long long>(ed.bauProjekt.eintraege.size())) { ed.bauZuletzt = -1; }
 }

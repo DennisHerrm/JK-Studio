@@ -211,14 +211,29 @@ private:
 bool lesen(const std::string& xml, BauProjekt& p, std::vector<std::string>* m, bool mitWurzel) {
     Leser leser(p, m, mitWurzel);
     XmlStrom x;
-    x.anfang = [&](const std::string& n, const XmlAttribute& a) { leser.anfang(n, a); };
-    x.ende = [&](const std::string& n) { leser.ende(n); };
+    // ZUSTAND Punkt 0 (Testermeldung 18.11.): eine Datei, die mitten im Dokument endet (halb geschrieben) oder kein gueltiges XML
+    // ist, ist kein Menue. Bis hier entschied allein die Wurzel <project version> - XML-Fehler wurden nur gemeldet, offene Elemente
+    // schloss fertig() still. Der Aufrufer bekam "gelesen" mit dem, was bis zum Abbruch kam, und das naechste SaveBuildMenu
+    // schrieb dieses halbe Menue ueber die Datei des Nutzers. NRC (build_commands_parse) prueft es auch nicht.
+    int tiefe = 0;
+    bool xmlFehler = false;
+    x.anfang = [&](const std::string& n, const XmlAttribute& a) {
+        ++tiefe;
+        leser.anfang(n, a);
+    };
+    x.ende = [&](const std::string& n) {
+        --tiefe;
+        leser.ende(n);
+    };
     x.zeichen = [&](const std::string& t) { leser.zeichen(t); };
-    x.fehler = [&](const std::string& f) { meldung(m, "XML error: " + f); };
+    x.fehler = [&](const std::string& f) {
+        xmlFehler = true;
+        meldung(m, "XML error: " + f);
+    };
     x.einspeisen(xml);
     x.schliessen();
     leser.fertig();
-    return !mitWurzel || leser.vertraeglich();
+    return !mitWurzel || (leser.vertraeglich() && !xmlFehler && tiefe == 0);
 }
 
 // XMLStreamWriter (xmlwriter.h): Elemente oeffnen sich mit "<name attr=..."

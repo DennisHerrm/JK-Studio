@@ -4176,6 +4176,75 @@ std::vector<Path> selectionOrCurrent() {
     return {g_app->selectedPath};
 }
 
+// --- ZUSTAND Punkt 0 (Testermeldung 18.11.2026): die behaved.cfg steht auf der Platte, sobald sich etwas geaendert hat --------------
+//
+// Bis hier schrieb sie nur der Start (legalExit = false) und destroyApp. Endete das Programm nicht sauber - Absturz, Task-Manager,
+// Windows faehrt herunter -, war alles aus der Sitzung weg: eingerichtete Spielordner, Einstellungen des Karten-Editors
+// (settings.karte), eigene Tasten (karteTasten), gespeicherte Fensteranordnungen (fenster), die Zuletzt-Listen.
+//
+//   einstellungenZwischensichern   jedes Bild gerufen (draw), prueft hoechstens alle 2 Sekunden und nur in Ruhe (keine Maustaste
+//                                  gedrueckt, kein Feld aktiv - beim Ziehen und Tippen wird nichts geschrieben): der Text von
+//                                  writeSettings gegen den zuletzt geschriebenen. Nur bei einem Unterschied wird geschrieben.
+//                                  Nicht waehrend des Starts (erst nach den ersten Bildern: geladen und umgestellt ist dann alles).
+//   einstellungenSchreiben         jeder Weg auf die Platte (Start, Zwischensichern, Beenden, Abmelden, Grafik-Rueckfall): ueber eine
+//                                  Nachbardatei (sicherSchreiben). Vor dem ersten Schreiben, das mehr aendert als legalExit, bleibt
+//                                  die Datei vom Start als behaved.cfg.vorher daneben (eine Generation: macht eine eben gespeicherte
+//                                  Einstellung beim naechsten Start Aerger, ist der Stand davor noch da - und ein Start, der vor
+//                                  einer Aenderung abstuerzt, ruehrt sie nicht an).
+//   Fehler                         einmal je Sitzung in der Statuszeile; das Beenden versucht es noch einmal.
+// Zwei Programme mit demselben Einstellungsordner: wie bisher gewinnt, wer zuletzt schreibt.
+namespace {
+std::string g_cfgBeimStart;            // die behaved.cfg, wie loadSettings sie vorfand
+bool g_cfgBeimStartDa = false;
+bool g_cfgVorherGesichert = false;     // behaved.cfg.vorher ist in dieser Sitzung geschrieben
+std::string g_cfgGeschrieben;          // der Text, der zuletzt auf die Platte ging
+bool g_cfgFehlerGemeldet = false;
+std::chrono::steady_clock::time_point g_cfgNaechstePruefung;
+int g_cfgZwischenSicherungen = 0;      // so oft hat das Zwischensichern geschrieben (Selbsttest)
+double g_cfgVergleichMsSumme = 0.0;    // Dauer der Pruefungen (Abgleich, writeSettings, Vergleich)
+double g_cfgVergleichMsMax = 0.0;
+int g_cfgVergleiche = 0;
+
+// der Text ohne die Zeile legalExit (der Start schreibt sie auf 0, das Beenden auf 1 - das ist keine Aenderung des Nutzers)
+std::string ohneLegalExit(const std::string& text) {
+    const std::size_t a = text.find("\nlegalExit=");
+    if (a == std::string::npos) { return text; }
+    const std::size_t e = text.find('\n', a + 1);
+    return text.substr(0, a) + (e == std::string::npos ? std::string() : text.substr(e));
+}
+
+void einstellungenStartMerken(const std::string& datei) {
+    std::ifstream f(::bhed::utf8Pfad(datei), std::ios::binary);
+    if (!f) { return; }
+    g_cfgBeimStart.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    g_cfgBeimStartDa = true;
+}
+
+bool einstellungenSchreiben(App* a, const std::string& text) {
+    if (a == nullptr || a->settingsFile.empty()) { return false; }
+    if (!g_cfgVorherGesichert && g_cfgBeimStartDa && ohneLegalExit(text) != ohneLegalExit(g_cfgBeimStart)) {
+        std::string grund;
+        if (sicherSchreiben(a->settingsFile + ".vorher", g_cfgBeimStart, &grund)) {
+            g_cfgVorherGesichert = true;
+            diag::detail("Einstellungen: der Stand vom Start liegt als " + a->settingsFile + ".vorher daneben");
+        } else {
+            diag::warn("Einstellungen: " + a->settingsFile + ".vorher nicht geschrieben (" + grund + ")");
+        }
+    }
+    if (!sicherSchreiben(a->settingsFile, text)) { return false; }
+    g_cfgGeschrieben = text;
+    return true;
+}
+}  // namespace
+
+// Am Ende der Sitzung (Beenden, Abmelden) ins Protokoll: was das Zwischensichern gekostet und getan hat
+static void einstellungenBilanz() {
+    char z[240];
+    std::snprintf(z, sizeof(z), "Einstellungen: %d Pruefungen im Zwischensichern, im Mittel %.3f ms, hoechstens %.3f ms; %d mal geschrieben",
+                  g_cfgVergleiche, g_cfgVergleiche > 0 ? g_cfgVergleichMsSumme / g_cfgVergleiche : 0.0, g_cfgVergleichMsMax, g_cfgZwischenSicherungen);
+    diag::detail(z);
+}
+
 // Einstellungen laden und anwenden. Der Ort kommt von der Plattformschicht
 // (%APPDATA%\behaved), damit die Oberflaeche nichts ueber Windows weiss.
 void loadSettings(App* a) {
@@ -4185,6 +4254,7 @@ void loadSettings(App* a) {
         return;
     }
     a->settingsFile += "/behaved.cfg";
+    einstellungenStartMerken(a->settingsFile);   // ZUSTAND Punkt 0: die Datei, wie dieser Start sie vorfindet (behaved.cfg.vorher)
     if (!loadSettingsFile(a->settingsFile, a->settings)) {
         return;   // erste Benutzung
     }
@@ -4283,7 +4353,8 @@ void grafikRueckfallMelden() {
         g_app->settings.grafikD3d12 = false;
         g_app->settings.grafikRueckfallFassung = kFassung;
         // gleich sichern: endet auch dieser Start nicht geordnet, versucht der naechste nicht schon wieder Direct3D 12
-        if (!g_app->settingsFile.empty()) { (void)saveSettingsFile(g_app->settingsFile, g_app->settings); }
+        // (ZUSTAND Punkt 0: ueber einstellungenSchreiben - derselbe Weg wie alle, das Zwischensichern kennt den Stand)
+        if (!g_app->settingsFile.empty()) { (void)einstellungenSchreiben(g_app, writeSettings(g_app->settings)); }
     }
 }
 bool grafikRueckfallGemeldet() { return g_grafikRueckfall; }
@@ -4309,10 +4380,9 @@ void merkeFensterlage(const std::string& wert) {
     }
 }
 
-void saveSettings(App* a) {
-    if (a == nullptr || a->settingsFile.empty()) {
-        return;
-    }
+// Was die Oberflaeche in eigenen Feldern haelt, zurueck in die Einstellungen (vor jedem Schreiben und vor dem Vergleich des
+// Zwischensicherns).
+static void einstellungenAbgleichen(App* a) {
     for (const i18n::LanguageInfo& l : i18n::languages()) {
         if (l.language == i18n::currentLanguage()) {
             a->settings.language = l.code;
@@ -4335,13 +4405,20 @@ void saveSettings(App* a) {
     a->settings.spielerInCutscene = a->spielerInCutscene;
     a->settings.splitFracX = a->splitFracX;
     a->settings.splitFracY = a->splitFracY;
+}
+
+void saveSettings(App* a) {
+    if (a == nullptr || a->settingsFile.empty()) {
+        return;
+    }
+    einstellungenAbgleichen(a);
     // Das Gegenstueck zum Ladeprotokoll.
     //
     // Beim Start steht da, WAS gelesen wurde; ohne diese Zeile weiss man
     // nicht, ob es ueberhaupt geschrieben wurde. Genau diese Frage stand
     // schon einmal im Raum ("beim Starten ist immer noch der Balken
     // links") und liess sich nur zur Haelfte beantworten.
-    const bool gesichert = saveSettingsFile(a->settingsFile, a->settings);
+    const bool gesichert = einstellungenSchreiben(a, writeSettings(a->settings));   // ZUSTAND Punkt 0: mit behaved.cfg.vorher
     {
         char z[300];
         std::snprintf(z, sizeof(z),
@@ -4356,6 +4433,57 @@ void saveSettings(App* a) {
                       static_cast<double>(a->settings.splitFracY));
         diag::info(z);
     }
+}
+
+// ZUSTAND Punkt 0: siehe oben (vor loadSettings). Gerufen aus draw(), jedes Bild.
+void einstellungenZwischensichern() {
+    App* a = g_app;
+    if (a == nullptr || a->settingsFile.empty()) { return; }
+    if (ImGui::GetFrameCount() < 10) { return; }   // nicht waehrend des Starts
+    const auto jetzt = std::chrono::steady_clock::now();
+    if (jetzt < g_cfgNaechstePruefung) { return; }
+    // in Ruhe: solange gezogen oder getippt wird, steht die Pruefung an und kommt im naechsten ruhigen Bild
+    if (ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive()) { return; }
+    g_cfgNaechstePruefung = jetzt + std::chrono::seconds(2);
+    einstellungenAbgleichen(a);
+    const std::string text = writeSettings(a->settings);
+    const bool gleich = text == g_cfgGeschrieben;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - jetzt).count();
+    g_cfgVergleichMsSumme += ms;
+    g_cfgVergleichMsMax = std::max(g_cfgVergleichMsMax, ms);
+    ++g_cfgVergleiche;
+    if (!gleich) {
+        if (einstellungenSchreiben(a, text)) {
+            ++g_cfgZwischenSicherungen;
+            diag::detail("Einstellungen zwischengesichert (" + std::to_string(text.size()) + " Bytes, Pruefung " + std::to_string(ms) + " ms)");
+        } else {
+            // gescheitert (Ordner schreibgeschuetzt, Datei gesperrt): der naechste Versuch erst in einer Minute, gemeldet wird einmal
+            // je Sitzung; das Beenden versucht es noch einmal
+            g_cfgNaechstePruefung = jetzt + std::chrono::seconds(60);
+            if (!g_cfgFehlerGemeldet) {
+                g_cfgFehlerGemeldet = true;
+                char z[900];
+                std::snprintf(z, sizeof(z), tr(Str::DoNichtGeschrieben), a->settingsFile.c_str());
+                addStatus(z);
+                diag::warn(std::string("Einstellungen: ") + z);
+            }
+        }
+    }
+    // dieselbe Klasse im Karten-Editor: karte_prtview.ini schrieb nur das Beenden
+    if (karteneditor::editor().belegungGeladen) { karteneditor::portalEinstellungenZwischensichern(); }
+}
+
+// ZUSTAND Punkt 0: Windows meldet ab oder faehrt herunter. Nach WM_ENDSESSION beendet Windows den Prozess, main kehrt nicht zurueck
+// und destroyApp laeuft nie - bis hier ging dabei alles verloren, was erst destroyApp schreibt. Gesichert wird dasselbe wie beim
+// Beenden, bis auf das, was "sauber beendet" heisst und hier nicht stimmt: legalExit bleibt false, und der Karten-Editor laesst
+// seine Sitzungsdatei liegen (karteneditor::beiSitzungsEnde).
+void sitzungsEndeSichern() {
+    App* a = g_app;
+    if (a == nullptr) { return; }
+    karteneditor::beiSitzungsEnde();
+    menueeditor::beimBeenden();   // Ungespeichertes in die Sicherung
+    saveSettings(a);
+    einstellungenBilanz();
 }
 
 // Beim Start die zuletzt bearbeitete Datei wieder oeffnen - der Schalter
@@ -4459,6 +4587,7 @@ void destroyApp(App* a) {
     if (a == g_app) { karteneditor::beimBeenden(); }   // Karten-Editor: g_strLastMap (main.cpp:476)
     if (a == g_app) { menueeditor::beimBeenden(); }    // Menue-Editor M5b: Ungespeichertes in die Sicherung
     saveSettings(a);
+    einstellungenBilanz();   // ZUSTAND Punkt 0
     delete a;
 }
 

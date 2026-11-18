@@ -6108,6 +6108,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_test1411.inc"  // TEST1411: Testrueckmeldungen von shank zu rc612 (modellblock, BHED_MODELL_NUR=test1411, BHED_T1411=<punkte>)
 #include "selbsttest_cwmodell.inc"   // CW-MODELL: Detailstufen, Bolts, eigenes Skelett (modellblock, BHED_MODELL_NUR=cwmodell / cwmodellhb)
 #include "selbsttest_e2.inc"         // E2: Werkzeugleiste wie Blender breiter ziehen, drei Formen, Einrasten (modellblock, BHED_MODELL_NUR=e2 / e2sprache / e2neustart / e2hb)
+#include "selbsttest_sofort.inc"     // ZUSTAND Punkt 0: das Build-Menue steht nach OK auf der Platte, hartes Ende und Abmelden (sofortsichern, BHED_SOFORT=1/2/3)
 // --- Teil 1: Ruhe beim Oeffnen --------------------------------------------
 
 struct RuheFall {
@@ -6488,6 +6489,7 @@ void selbsttest() {
     static const bool nurTeil11 = std::strcmp(modus, "teil11") == 0;
     static const bool nurLeistung = std::strcmp(modus, "leistung") == 0;   // rc608 Teil 12
     static const bool nurGrafik = std::strcmp(modus, "grafik") == 0;       // D3D12 Stufe 1
+    static const bool nurSofort = std::strcmp(modus, "sofortsichern") == 0;   // ZUSTAND Punkt 0
     // zeitleiste0: Spuren als JSON und Kamerabilder fuer den Entwurf (BHED_ZL0_AUS).
     static const bool nurZeitleiste0 = std::strcmp(modus, "zeitleiste0") == 0;
     // zeitleiste1: die neue Zeitleiste (Mini-Szene, academy1, md_am_sith).
@@ -6700,6 +6702,10 @@ void selbsttest() {
                 a.teil = 2;
             } else if (nurGrafik) {
                 a.schritte = grafikSchritte();
+                for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
+                a.teil = 2;
+            } else if (nurSofort) {
+                a.schritte = sofort::schritte();
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurWegErzeugung) {

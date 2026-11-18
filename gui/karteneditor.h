@@ -1790,6 +1790,7 @@ void kartenUrlOeffnen(const std::string& url);                  // OpenURL
 [[nodiscard]] std::string ordnerAbsolut(const std::string& pfad);
 void shaderAnsehen(const std::string& datei, const std::string& name, bool extern_);   // DoShaderView
 void beimBeenden();            // main.cpp:476 (g_strLastMap)
+void beiSitzungsEnde();        // ZUSTAND Punkt 0: Windows meldet ab (WM_ENDSESSION) - sichern wie beimBeenden, ohne "sauber beendet"
 // OpenMap (map.cpp:1841) mit Dateiwahl; karteOeffnen ohne Dialog (fuer
 // Kommandozeile, zuletzt geoeffnet und den Selbsttest).
 void karteOeffnenDialog();
@@ -2070,6 +2071,7 @@ void portalDialogeZeichnen();          // "Load .prt" und "Portal Viewer Configu
 [[nodiscard]] ImVec2 portalKonfigPunkt(float x, float y);   // Selbsttest: logischer Punkt im Konfigurationsdialog -> Bildpunkt
 void portalEinstellungenLesen();       // LoadConfig (beim ersten Gebrauch)
 void portalEinstellungenSchreiben();   // SaveConfig (PrtView_destroy, beim Beenden)
+void portalEinstellungenZwischensichern();   // ZUSTAND Punkt 0: schreibt, wenn sie sich seit dem Lesen/Schreiben geaendert haben
 [[nodiscard]] std::string portalIniPfad();
 // CPortalsRender::renderWireframe: die Portale in den 2D-Ansichten
 [[nodiscard]] std::vector<karte::Linie> portalLinien2d(float& breite);
