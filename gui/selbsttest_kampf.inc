@@ -18,6 +18,9 @@
 //   6. Eine Szene ohne SET_FIRE_WEAPON mit Schwert hat keinen Kampfplan (md_afif/cutscene4_sith).
 //   7. Keine Stelle der Engine-Scheibe erreicht, die die Umgebung als unerreichbar beantwortet.
 //   8. Unter dem Regelwerk OpenJK kaempfen beide ebenfalls (mit der Zugwahl von OpenJK).
+//   9. Nachtrag 2: Der Knopf "Andere Variante" nimmt der Leiste der Zeitleiste nichts weg - alles, was dort ohne Kampf zu
+//      sehen ist, ist es mit Kampf auch, bei 2538 und bei 1920 Breite (Fotos kampf_leiste_<breite>_<mit|ohne>). Rot war der
+//      Textknopf: er schob "Insert camera ..." bei 2538 Breite aus dem Fenster.
 //
 // Rot: derselbe Lauf mit BHED_KAMPF=0 (der Kampf ist aus, die Figuren laufen wie vor KAMPF) - Punkt 1 und 2 schlagen fehl.
 // Fotos (BHED_FOTOS): kampf_<ms> alle 100 ms der ersten vier Sekunden, Fenster 2560 x 1440 bei Oberflaeche 1,5, durch die Kamera
@@ -37,7 +40,39 @@ struct Stand {
     float klingenNah = 1.0e9F;   // kleinster Abstand der gezeichneten Klingen von obi2 und ani2 (Fotobilder)
     double klingenNahMs = -1.0;
     int klirren = 0;             // Klirren obi2-ani2 ueber die Saaten 0 bis 5
+    // Punkt 9: was in der Leiste der Zeitleiste zu sehen ist - [0] Fenster 2560 bei Oberflaeche 1,5 (Foto 2538 breit),
+    // [1] Fenster 1942 bei 1,0 (Foto 1920 breit); mit Kampf (cutscene2_sith) und ohne (cutscene4_sith)
+    std::set<std::string> leisteMit[2];
+    std::set<std::string> leisteOhne[2];
+    // nur fuer die Fotos der ersten vier Sekunden (BHED_KAMPF_FOTO_SAAT, BHED_KAMPF_FOTO_SKALA)
+    int fotoSaat = 0;
+    float fotoSkala = 1.5F;
 };
+
+// Punkt 9: die Elemente in der Leiste der Zeitleiste (dieselbe Zeile und dasselbe Fenster wie der Tempo-Waehler "##tempo"),
+// von denen mindestens eine Icon-Breite im sichtbaren Bereich liegt. Die ganze Zeile steht im Protokoll.
+std::set<std::string> leisteSichtbar(const char* wann) {
+    std::set<std::string> da;
+    const Element* tempo = finde("##tempo", "", 0, false);
+    if (tempo == nullptr) {
+        diag::detail(std::string("Knopftest: KAMPF 9 Leiste ") + wann + ": der Tempo-Waehler ist nicht da");
+        return da;
+    }
+    const std::string fenster = tempo->innen;
+    const float mitte = tempo->rect.GetCenter().y;
+    const float h = tempo->rect.GetHeight();
+    std::string zeile;
+    for (const Element& e : g_elemente) {
+        if (e.label.empty() || e.innen != fenster || std::fabs(e.rect.GetCenter().y - mitte) > h * 0.5F) { continue; }
+        const float brauch = std::min(e.rect.GetWidth(), h);
+        const bool sicht = e.clip.GetWidth() > 0.0F && e.rect.Min.x >= e.clip.Min.x - 1.0F &&
+                           e.rect.Min.x + brauch <= e.clip.Max.x + 1.0F;
+        if (sicht) { da.insert(e.label); }
+        zeile += "\"" + e.label + "\"" + (sicht ? " " : "(nicht zu sehen) ");
+    }
+    diag::detail(std::string("Knopftest: KAMPF 9 Leiste ") + wann + ": " + zeile);
+    return da;
+}
 
 // Kleinster Abstand zweier Strecken (Abtastung in 16 Schritten je Strecke - fuer eine Messzeile genau genug).
 float streckenAbstand(const float a0[3], const float a1[3], const float b0[3], const float b1[3]) {
@@ -263,6 +298,23 @@ std::vector<Schritt> kampfSchritte() {
         return gut;
     }));
     // --- Fotos: die ersten vier Sekunden, alle 100 ms, durch die Kamera der Szene ---
+    // Fuer eine weitere Bildfolge (nicht fuer die Pruefungen): BHED_KAMPF_FOTO_SAAT=<n> und BHED_KAMPF_FOTO_SKALA=<1.0 bis 1.5>
+    // gelten nur fuer diese Fotos; davor und danach laeuft alles mit Saat 0 und Oberflaeche 1,5. Ohne die Variablen
+    // aendert sich nichts.
+    add(tu("KAMPF: Saat und Oberflaeche fuer die Fotos", [z] {
+        if (!z->daten) { return; }
+        if (const char* v = std::getenv("BHED_KAMPF_FOTO_SAAT")) { z->fotoSaat = std::clamp(std::atoi(v), 0, 999999); }
+        if (const char* v = std::getenv("BHED_KAMPF_FOTO_SKALA")) {
+            z->fotoSkala = std::clamp(static_cast<float>(std::atof(v)), 1.0F, 1.5F);
+        }
+        if (z->fotoSaat != 0) { kampfSaatSetzen(z->fotoSaat); }
+        g_app->uiScale = z->fotoSkala;
+    }));
+    add(warteBis("KAMPF: Szene fuer die Fotos steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(tu("KAMPF: Figuren fuer die Fotos", [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+    }));
     for (int i = 0; i <= 40; ++i) {
         const double t = i * 100.0;
         add(tu("KAMPF: Zeit " + std::to_string(i * 100) + " ms", [z, t] {
@@ -292,6 +344,16 @@ std::vector<Schritt> kampfSchritte() {
             }
         }));
     }
+    add(tu("KAMPF: nach den Fotos zurueck auf Saat 0 und Oberflaeche 1,5", [z] {
+        if (!z->daten) { return; }
+        if (z->fotoSaat != 0) { kampfSaatSetzen(0); }
+        g_app->uiScale = 1.5F;
+    }));
+    add(warteBis("KAMPF: Szene nach den Fotos steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(tu("KAMPF: Figuren nach den Fotos", [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+    }));
     // --- 2: die Klingen treffen sich ---
     add(pruefeMitDaten("KAMPF 2: wo sich die Klingen beruehren, klirrt es (Klirren zwischen obi2 und ani2); Messzeile im Protokoll", fehlt, [z] {
         const double ende = std::max(g_app->camTrack.durationMs, 1000.0);
@@ -362,6 +424,26 @@ std::vector<Schritt> kampfSchritte() {
     }));
     add(pruefeMitDaten("KAMPF 4b: die Szene hat einen gewuerfelten Kampf - \"Andere Variante\" ist da", fehlt,
                        [] { return kampfInDerSzene() && g_app->scene.kampfFiguren == 2; }));
+    // --- 9 (Nachtrag 2): der Knopf nimmt der Leiste der Zeitleiste nichts weg - bei 1920 und bei 2538 Breite ---
+    const auto leiste = [&add, z](bool mit, int nr, int breite, int hoehe, float skala, const char* bild) {
+        add(tu(std::string("KAMPF: Fenster ") + std::to_string(breite) + " x " + std::to_string(hoehe) + " fuer die Leiste (" + bild + ")",
+               [z, breite, hoehe, skala] {
+                   if (!z->daten) { return; }
+                   (void)platform::hauptfensterGroesse(breite, hoehe);
+                   g_app->uiScale = skala;
+                   g_app->playing = false;
+                   g_app->playMs = 800.0;
+                   g_app->mapDirty = true;
+               }));
+        add(pause(0.8));
+        add(tu(std::string("KAMPF: Leiste merken (") + bild + ")", [z, mit, nr, bild] {
+            if (!z->daten) { return; }
+            (mit ? z->leisteMit : z->leisteOhne)[nr] = kampftest::leisteSichtbar(bild);
+        }));
+        add(foto(bild));
+    };
+    leiste(true, 1, 1942, 1136, 1.0F, "kampf_leiste_1920_mit");
+    leiste(true, 0, 2560, 1440, 1.5F, "kampf_leiste_2538_mit");
     add(tu("KAMPF: Andere Variante", [z] {
         if (!z->daten) { return; }
         kampfAndereVariante();
@@ -433,6 +515,29 @@ std::vector<Schritt> kampfSchritte() {
         for (const Actor& a : g_app->scene.actors) { keiner = keiner && !a.kampf; }
         return keiner && g_app->scene.kampfFiguren == 0 && !kampfInDerSzene();
     }));
+    leiste(false, 1, 1942, 1136, 1.0F, "kampf_leiste_1920_ohne");
+    leiste(false, 0, 2560, 1440, 1.5F, "kampf_leiste_2538_ohne");
+    add(pruefeMitDaten("KAMPF 9: was in der Leiste der Zeitleiste ohne Kampf zu sehen ist, ist es mit Kampf auch (Fenster 2538 und 1920 "
+                       "breit); \"Andere Variante\" steht nur mit Kampf in der Leiste",
+                       fehlt, [z] {
+                           bool gut = true;
+                           const std::string knopf = tr(Str::KampfVariante);
+                           for (int nr = 0; nr < 2; ++nr) {
+                               std::string weg;
+                               for (const std::string& l : z->leisteOhne[nr]) {
+                                   if (z->leisteMit[nr].count(l) == 0U) { weg += "\"" + l + "\" "; }
+                               }
+                               const bool knopfMit = z->leisteMit[nr].count(knopf) == 1U;
+                               const bool knopfOhne = z->leisteOhne[nr].count(knopf) == 1U;
+                               diag::detail(std::string("Knopftest: KAMPF 9 Fenster ") + (nr == 0 ? "2538" : "1920") + " breit: ohne Kampf " +
+                                            std::to_string(z->leisteOhne[nr].size()) + " zu sehen, mit Kampf " +
+                                            std::to_string(z->leisteMit[nr].size()) + "; mit Kampf verschwunden: " +
+                                            (weg.empty() ? std::string("nichts") : weg) + "; \"" + knopf + "\" mit Kampf " +
+                                            (knopfMit ? "da" : "nicht da") + ", ohne Kampf " + (knopfOhne ? "da" : "nicht da"));
+                               gut = gut && !z->leisteOhne[nr].empty() && weg.empty() && knopfMit && !knopfOhne;
+                           }
+                           return gut;
+                       }));
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;

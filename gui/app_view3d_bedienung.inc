@@ -1119,6 +1119,14 @@ void drawTimeline() {
             ImGui::SetTooltip("%s", tr(Str::TlSpeedHint));
         }
     }
+    // KAMPF (19.11.2026): die Kaempfe der Szene neu wuerfeln - nur da, wenn die Szene einen gewuerfelten Kampf hat
+    // (SET_FIRE_WEAPON mit dem Lichtschwert im Kinomodus, bhed/kampf.h). Auch in den Einstellungen der Ansicht.
+    // Ein Wuerfel bei Schleife und Tempo (wie die Szene abgespielt wird), kein Textknopf: der schob bei 2538 Breite und
+    // Oberflaeche 1,5 "Insert camera ..." aus dem Fenster (Selbsttest kampf, Punkt 9).
+    if (kampfInDerSzene()) {
+        ImGui::SameLine();
+        if (iconKnopf(tr(Str::KampfVariante), UiIcon::Wuerfel, tr(Str::KampfVarianteHint))) { kampfAndereVariante(); }
+    }
     trenner();
     if (iconKnopf(tr(Str::TlAudio), UiIcon::Ton, tr(Str::TlAudioHint), g_app->playAudio, true, true)) {
         g_app->playAudio = !g_app->playAudio;
@@ -1149,13 +1157,6 @@ void drawTimeline() {
     untertitelSchalter();
     ImGui::SameLine();
     aufnahmeKnopf();
-    // KAMPF (19.11.2026): die Kaempfe der Szene neu wuerfeln - nur da, wenn die Szene einen gewuerfelten Kampf hat
-    // (SET_FIRE_WEAPON mit dem Lichtschwert im Kinomodus, bhed/kampf.h). Auch in den Einstellungen der Ansicht.
-    if (kampfInDerSzene()) {
-        ImGui::SameLine();
-        if (ImGui::Button(tr(Str::KampfVariante))) { kampfAndereVariante(); }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) { ImGui::SetTooltip("%s", tr(Str::KampfVarianteHint)); }
-    }
     trenner();
     // --- Zoom: verkleinern, Alles, vergroessern (Entwurf zeitleiste1) ------
     //

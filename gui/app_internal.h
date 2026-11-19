@@ -3149,6 +3149,8 @@ enum class UiIcon : int {
     // AP4: Werkzeugleiste wie Blender - Auswaehlen (Pfeil mit Rahmen), Skalieren, Messen (Lineal), Abwickeln (Wuerfelnetz),
     // Seitenleiste und Werkzeugleiste (fuer Menue und Suche)
     BlAuswahl, BlSkalieren, BlMessen, BlAbwickeln, BlSeitenleiste, BlWerkzeugleiste,
+    // KAMPF: "Andere Variante" in der Leiste der Zeitleiste (die Kaempfe der Szene neu wuerfeln) - ein Spielwuerfel
+    Wuerfel,
 };
 void uiIcon(ImDrawList* dl, UiIcon icon, ImVec2 pos, float groesse, ImU32 farbe);
 // Quadratischer Icon-Knopf; der Text ist Kennung und Tooltip-Titel.

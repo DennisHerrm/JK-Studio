@@ -241,6 +241,8 @@ ImVec4 uiIconFarbe(UiIcon icon) {
         // AP4: Werkzeugleiste wie Blender - Auswahl und Skalieren neutral wie Verschieben/Drehen, Messen gelb wie die Strecke
         case UiIcon::BlMessen: c = ImVec4{1.00F, 0.82F, 0.24F, 1.0F}; break;
         case UiIcon::BlAbwickeln: c = ImVec4{0.55F, 0.80F, 1.00F, 1.0F}; break;
+        // KAMPF: der Wuerfel in der Farbe der Aufnahme-/Abspielgruppe daneben (warm, faellt neben Blau und Gruen auf)
+        case UiIcon::Wuerfel: c = ImVec4{1.00F, 0.78F, 0.36F, 1.0F}; break;
 
         default: break;
     }
@@ -1214,6 +1216,14 @@ void uiIcon(ImDrawList* dl, UiIcon icon, ImVec2 pos, float groesse, ImU32 farbe)
         case UiIcon::BlWerkzeugleiste:   // Fenster mit Leiste links
             z.rahmen(1.5F, 2.5F, 14.5F, 13.5F, 1.0F);
             z.flaeche({ImVec2{1.5F, 2.5F}, ImVec2{5.5F, 2.5F}, ImVec2{5.5F, 13.5F}, ImVec2{1.5F, 13.5F}});
+            break;
+        case UiIcon::Wuerfel:   // KAMPF: Spielwuerfel, die Fuenf
+            z.rahmen(2.0F, 2.0F, 14.0F, 14.0F, 2.5F);
+            z.punkt(5.3F, 5.3F, 1.1F);
+            z.punkt(10.7F, 5.3F, 1.1F);
+            z.punkt(8.0F, 8.0F, 1.1F);
+            z.punkt(5.3F, 10.7F, 1.1F);
+            z.punkt(10.7F, 10.7F, 1.1F);
             break;
     }
 }
