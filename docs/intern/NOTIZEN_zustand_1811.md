@@ -6,7 +6,8 @@ Auftrag: `JKStudio_Uebergabe/auftraege/auftrag_zustand.md`, Regeln `regeln_paral
 Teil 1 (Punkte 1 bis 5 des Auftrags) ändert kein Verhalten des Programms. Punkt 0 (Testermeldung vom 18.11., nachgereicht und
 vorgezogen: ein neues Befehlspaket des Build-Menüs war am nächsten Tag weg) steht hinter Teil 1. Teil 2 (Zweig `p_zustand2`, auf
 karte1 1ee916558) behebt fünf Funde der angefangenen Codeprüfung und einen roten Selbsttest (K7); die Codeprüfung seit rc613
-selbst (Punkt 6) ist zurückgestellt.
+selbst (Punkt 6) ist zurückgestellt. Teil 3 (Zweig `p_zustand3`) zieht eine Meldung nach: „Add bolt“ und „Apply“ sagen, wenn
+das Modell den gewählten Knochen nicht hat.
 
 ## Vorab: vier der fünf Punkte waren schon erledigt
 
@@ -420,10 +421,37 @@ Handbuch: keine Seite und kein Bild betroffen - nichts ändert, was man sieht od
 Nicht geprüft: K4 mit zwei gleichzeitig offenen Reitern verschiedener Modelle (siehe oben); die Kennung der einen Instanz in der
 Wurzel eines Laufwerks (der Selbsttest `einzel` läuft aus dem Bauordner).
 
-Offen, Vorschlag: Hat die GLA der Anzeige mehr Knochen, als die .glm nennt (falsche GLA zum Modell), lässt die Klappliste einen
-Knochen jenseits der Zahl wählen. „Add bolt“ legt dann nichts an und meldet nichts - `modellBoltAnlegen` hat für eine Absage der
-Bibliothek keinen Text (bisher entstand ein Bolt mit einer Knochennummer außerhalb). Eine Meldung bräuchte einen neuen Text in
-sechs Sprachen in `src/i18n.cpp`; nicht gemacht, weil die Datei alle Agenten anfassen.
+Offen blieb in Teil 2: Hat die GLA der Anzeige mehr Knochen, als die .glm nennt (falsche GLA zum Modell), lässt die Klappliste
+einen Knochen jenseits der Zahl wählen. „Add bolt“ legte dann nichts an und meldete nichts (vor K5 entstand ein Bolt mit einer
+Knochennummer außerhalb). Das ist Teil 3.
+
+## Teil 3: „Add bolt“ und „Apply“ melden einen Knochen, den das Modell nicht hat
+
+Zweig `p_zustand3` auf karte1 5baff037d, auf Zuruf des Hauptchats nachgezogen.
+
+Die Bibliothek weist seit K5 einen Knochen jenseits der Knochenzahl der .glm ab. Die Oberfläche hatte dafür keinen Text: „Add
+bolt“ tat still nichts, „Apply“ (Knochen eines Bolts setzen) meldete „the name is taken or not a bolt name“. Jetzt fragen beide
+vorher dieselbe Regel und melden die Absage dort, wo die Gruppe ihre Meldungen zeigt (Meldungszeile des Model-Tabs und
+Statuszeile):
+
+- `modell::boltKnochenImModell` (`include/bhed/modell/bolts.h`): die Regel von `boltAnlegen` und `boltKnochenSetzen`, bisher
+  eine Hilfsfunktion in `src/modell/bolts.cpp`, jetzt öffentlich - eine Stelle für Bibliothek und Oberfläche.
+- Neuer Text `CwBoltKnochenFehlt` in sechs Sprachen über `tools/i18n_cwmodell.py`; `include/bhed/i18n.h` und `src/i18n.cpp` mit
+  `tools/gen_i18n.py` neu erzeugt (ein Wert, zwei Zeilen). Englisch: „Bolt %s: the model does not have bone %s (bones in its
+  .glm: %d).“ Ohne Mehrzahl gesetzt, weil der häufigste Fall eine Waffe mit einem Knochen ist.
+- `gui/app_modelltab_cwskelett.cpp`: `modellBoltAnlegen` und `modellBoltUebernehmen`.
+
+Rot/Grün im Selbsttest `zustand`, neuer Abschnitt `k5m`: der Blaster (die .glm nennt 1 Knochen), für die Dauer eines Schritts ein
+Skelett mit fünf Knochen in der Anzeige, Wahl Knochen 4. Rot mit dem Programm ohne die Meldung, aber mit Text und Test
+(`exe_rot2`): „Add bolt“ Meldung leer, „Apply“ meldet den Namen - 2 FEHLER. Grün: beide melden den neuen Text, kein Bolt
+entsteht, der vorhandene bleibt an Knochen 0 (`teil3_laeufe.out`). Der ctest `modell_cwskelett` prüft die Regel als Frage.
+
+Endstand (Vollbau RC 0, 0 Warnungen): `mb_zustand` 17 OK, 0 FEHLER (Direct3D 12, `teil3_ende.out`). Gezielter ctest über
+`platz.py bau`: `-R "i18n|modell"` trifft 33 Tests (alle `modell*`), 33 bestanden; einen ctest mit i18n im Namen gibt es nicht, die
+Übersetzungen prüfen `sprache`, `starter_texte` und `changelog_sprachen` - 3 von 3 bestanden. Lints: alle 33 rc 0
+(`hauptchat_lints.py`, `lint_i18n` darunter). Kein voller ctest - der läuft bei der Abnahme.
+
+Handbuch: keine Seite und kein Bild betroffen.
 
 ## Changelog
 
@@ -499,3 +527,29 @@ K4 und K1 merken Nutzer; K3, K5 und K6 betreffen die Clone-Wars-Werkzeuge (ab We
 - Karta Model, Painting: tah, který přechází z jedné textury do druhé, už nezasáhne textury modelu, jehož karta byla zavřena. Dříve první takový tah po zavření karty modelu a načtení modelu zapisoval do již uvolněné paměti - jedna textura zůstala nepomalovaná a program mohl spadnout.
 - JK Studio umístěné přímo v kořeni disku (například X:\jkstudio.exe) najde složku s daty vedle programu i tehdy, když se spustí z jiné složky na tomto disku (zástupce, dvojklik na přiřazený soubor). Dříve použilo vestavěná data rozbalená do složky nastavení.
 - Nástroje Clone Wars (ve výchozím stavu vypnuté), vlastní kostra a bolty: po přepnutí mezi kartami dvou modelů vrácení kroku „Nová kostra“ zpět znovu zobrazí kostru ze souboru; po načtení modelu s méně kostmi už nový bolt nevisí na kosti, kterou model nemá; kosti kreslené v pohledu následují kost, která se přesune nebo dostane jiného rodiče.
+
+## Changelog Teil 3
+
+### English
+
+- Clone Wars tools (off by default), bolts: if the skeleton shown has more bones than the model's .glm contains and one of the extra bones is chosen, "Add bolt" and "Apply" now say that the model does not have this bone. Before, "Add bolt" did nothing and "Apply" reported the name as taken.
+
+### Deutsch
+
+- Clone-Wars-Werkzeuge (ab Werk aus), Bolts: Hat das angezeigte Skelett mehr Knochen, als die .glm des Modells enthält, und wählt man einen der überzähligen, sagen „Bolt anlegen“ und „Übernehmen“ jetzt, dass das Modell diesen Knochen nicht hat. Bisher tat „Bolt anlegen“ nichts, und „Übernehmen“ meldete den Namen als vergeben.
+
+### 中文
+
+- Clone Wars 工具（默认关闭），挂点：如果显示的骨架比模型的 .glm 包含的骨骼多，并且选择了多出的骨骼，“添加挂点”和“应用”现在会提示模型没有这根骨骼。以前“添加挂点”什么也不做，“应用”则提示名称已被占用。
+
+### 日本語
+
+- Clone Wars ツール (既定でオフ)、ボルト: 表示中のスケルトンのボーンがモデルの .glm より多く、その余分なボーンを選んだ場合、「ボルトを追加」と「適用」は、モデルにそのボーンがないことを知らせるようになりました。これまでは「ボルトを追加」は何もせず、「適用」は名前が使用済みだと表示していました。
+
+### Español
+
+- Herramientas de Clone Wars (desactivadas de fábrica), bolts: si el esqueleto mostrado tiene más huesos que el .glm del modelo y se elige uno de los huesos sobrantes, «Añadir bolt» y «Aplicar» indican ahora que el modelo no tiene ese hueso. Antes, «Añadir bolt» no hacía nada y «Aplicar» decía que el nombre estaba ocupado.
+
+### Čeština
+
+- Nástroje Clone Wars (ve výchozím stavu vypnuté), bolty: má-li zobrazená kostra více kostí, než obsahuje .glm modelu, a vybere se některá z kostí navíc, „Přidat bolt“ a „Použít“ nyní oznámí, že model tuto kost nemá. Dříve „Přidat bolt“ neudělalo nic a „Použít“ hlásilo, že je název obsazen.
