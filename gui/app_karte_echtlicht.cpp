@@ -24,6 +24,7 @@
 
 #include "bhed/bspgeo.h"
 #include "bhed/gpuconst.h"
+#include "bhed/gpushader.h"
 #include "bhed/i18n.h"
 #include "bhed/karte/echtlicht.h"
 #include "bhed/karte/kartenformat.h"
@@ -42,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -62,6 +64,7 @@
 namespace bhed::gui {
 bool lumpEditKarteSpielbild(std::shared_ptr<const std::string>& daten, std::uint64_t& nummer);   // app_lumpedit.cpp
 int drawfogJetzt();   // app_regelwerk.cpp, NEBEL2: r_drawfog wie im Spiel
+bool nebel3Aus(char punkt);   // app_regelwerk.cpp, NEBEL3: nur Selbsttest (BHED_NEBEL3_AUS)
 }  // namespace bhed::gui
 
 namespace bhed::gui::karteneditor {
@@ -1495,6 +1498,25 @@ bool nebelSeiteVerdeckt(const karte::Flaeche& fl) {
     return false;
 }
 
+void echtNebelKaesten(std::size_t geoStand, std::vector<BspGeometry::Nebel>& kaesten, std::vector<std::array<float, 2>>& farbeRG) {
+    kaesten.clear();
+    farbeRG.clear();
+    if (nebel3Aus('3')) { return; }   // nur Selbsttest: Effekte ohne Nebel wie vorher
+    for (const karte::EchtNebel& n : nebelListe(geoStand)) {
+        if (kaesten.size() >= static_cast<std::size_t>(kartegpu::kNebelMax)) { break; }   // wie nebelBildSetzen
+        BspGeometry::Nebel k;
+        k.shader = n.shader;
+        k.global = n.global;
+        k.gueltig = n.global || n.kasten;
+        for (int a = 0; a < 3; ++a) {
+            k.mins[a] = n.mins[a];
+            k.maxs[a] = n.maxs[a];
+        }
+        kaesten.push_back(k);
+        farbeRG.push_back({n.farbe[0], n.farbe[1]});
+    }
+}
+
 bool shaderOhneNebel(const std::string& shader) {
     const karte::ShaderEintrag* se = ed().karteSpiel ? ed().karteSpiel->inventar.shaderFinden(shader) : nullptr;
     return se != nullptr && se->q3KeinNebel;
@@ -1532,13 +1554,31 @@ void nebelBildSetzen(const Vektor3f& auge, const float* vp, std::size_t geoStand
     // Dichte logtestExp2 / depthForOpaque (tr_shade.cpp:1798, 1850 OpenJK)
     const int drawfog = drawfogJetzt();
     float glDichte = 0.0F;
+    // NEBEL3 Punkt 5: worldspawn "linFogStart" (tr.rangedFog = -Wert, R_LoadEntities tr_bsp.cpp:1296-1300) und "distanceCull"
+    // (Vorgabe 12000) - der GL-Nebel des globalen Nebels dann GL_LINEAR (tr_shade.cpp:1813-1845)
+    float glLinear[3] = {0.0F, 0.0F, 0.0F};
     for (const karte::EchtNebel& n : liste) {
         if (n.global) {
             glDichte = static_cast<float>(std::sqrt(-std::log(1.0 / 255.0))) / n.tiefe;
+            float rangedFog = 0.0F;
+            float distanceCull = 12000.0F;
+            if (const auto welt = ed().karte.welt()) {
+                // R_LoadEntities vergleicht die Schluessel ohne Gross- und Kleinschreibung (Q_stricmp)
+                const auto gleich = [](const std::string& a, const char* b) {
+                    return a.size() == std::strlen(b) &&
+                           std::equal(a.begin(), a.end(), b, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == y; });
+                };
+                for (const auto& [sk, sw] : welt->schluessel()) {
+                    float wert = 0.0F;
+                    if (gleich(sk, "linfogstart") && std::sscanf(sw.c_str(), "%f", &wert) == 1 && wert != 0.0F && !nebel3Aus('5')) { rangedFog = -wert; }
+                    if (gleich(sk, "distancecull") && std::sscanf(sw.c_str(), "%f", &wert) == 1) { distanceCull = wert; }
+                }
+            }
+            gpu::glNebelLinear(rangedFog, n.tiefe, distanceCull, glLinear);
             break;
         }
     }
-    kartegpu::nebelSetzen(gpu, ebenen, global, vorn, drawfog, glDichte);
+    kartegpu::nebelSetzen(gpu, ebenen, global, vorn, drawfog, glDichte, glLinear);
 }
 
 namespace {

@@ -1942,8 +1942,25 @@ struct MarkenFenster {
 
 BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const float right[3], const float up[3],
                     const EffectShaderSlots* slots, const BspGeometry* geo, const EffectCull* cull,
-                    const MarkenFenster* fenster) {
+                    const MarkenFenster* fenster, const EffektNebel* nebel = nullptr) {
     BspMesh mesh;
+    // NEBEL3 Punkt 3: der Nebel je Primitiv des offenen Batches (Indexbereich, Platz des Nebels) - batchSchliessen macht daraus
+    // Abschnitte (BspMesh::Run::nebel), aber nur, wenn eines im Nebel liegt: ohne Nebel bleibt das Netz, wie es war
+    struct NebelTeil {
+        std::uint32_t anfang;
+        std::uint32_t zahl;
+        int nebel;
+    };
+    std::vector<NebelTeil> nebelTeile;
+    const bool mitNebel = nebel != nullptr && nebel->nebel != nullptr && !nebel->nebel->empty();
+    // R_SpriteFogNum: der Wuerfel Ursprung +- Radius (mRefEnt.origin, mRefEnt.radius = die Groesse, CParticle::UpdateSize)
+    const auto nebelMerken = [&](std::uint32_t anfang, const float ort[3], float radius) {
+        const auto jetzt = static_cast<std::uint32_t>(mesh.indexes.size());
+        if (!mitNebel || jetzt <= anfang) { return; }
+        const float mn[3] = {ort[0] - radius, ort[1] - radius, ort[2] - radius};
+        const float mx[3] = {ort[0] + radius, ort[1] + radius, ort[2] + radius};
+        nebelTeile.push_back({anfang, jetzt - anfang, objektNebelFuer(*nebel->nebel, mn, mx, nebel->ansicht, &nebel->farbeRG)});
+    };
     // Der Platz je Shadername eines Bausteins, einmal je Aufruf gesucht
     // (rc594): vorher fuer JEDES Teilchen eine kleingeschriebene Kopie des
     // Namens und eine Suche mit Zeichenkettenvergleich - in kor1 (292
@@ -2014,8 +2031,35 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
             b.numIndexes = jetzt - batchBeginn;
             b.depthScale = aktuellerDepthScale;
             b.shaderTime = aktuelleShaderTime;
+            // NEBEL3 Punkt 3: Abschnitte gleichen Nebels (Luecken ohne Angabe: kein Nebel)
+            if (std::any_of(nebelTeile.begin(), nebelTeile.end(), [](const NebelTeil& t) { return t.nebel >= 0; })) {
+                b.firstRun = static_cast<std::uint32_t>(mesh.runs.size());
+                std::uint32_t stand = batchBeginn;
+                const auto dazu = [&](std::uint32_t anfang, std::uint32_t zahl, int nb) {
+                    if (zahl == 0U) { return; }
+                    if (mesh.runs.size() > b.firstRun && mesh.runs.back().nebel == nb && mesh.runs.back().firstIndex + mesh.runs.back().numIndexes == anfang) {
+                        mesh.runs.back().numIndexes += zahl;
+                        return;
+                    }
+                    BspMesh::Run r;
+                    r.firstIndex = anfang;
+                    r.numIndexes = zahl;
+                    r.surface = 0xFFFFFFFFU;   // keine Flaeche der Karte (kein PVS, kein Nebel aus dsurface_t)
+                    r.nebel = nb;
+                    mesh.runs.push_back(r);
+                };
+                for (const NebelTeil& t : nebelTeile) {
+                    if (t.anfang < stand) { continue; }
+                    dazu(stand, t.anfang - stand, -1);
+                    dazu(t.anfang, t.zahl, t.nebel);
+                    stand = t.anfang + t.zahl;
+                }
+                dazu(stand, jetzt - stand, -1);
+                b.numRuns = static_cast<std::uint32_t>(mesh.runs.size()) - b.firstRun;
+            }
             mesh.batches.push_back(b);
         }
+        nebelTeile.clear();
         batchBeginn = jetzt;
     };
 
@@ -2333,7 +2377,9 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                     }
                     // right = -left, wie beim Sprite (siehe unten).
                     const float r2[3] = {-l2[0], -l2[1], -l2[2]};
+                    const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                     addQuad(mesh, centre, r2, u2, size, rgba.data());
+                    nebelMerken(nebelAb, centre, size);
                     ++quads;
                     continue;
                 }
@@ -2350,7 +2396,9 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                     r2[k] = right[k] * dc + up[k] * ds;
                     u2[k] = up[k] * dc - right[k] * ds;
                 }
+                const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addQuad(mesh, centre, r2, u2, size, rgba.data());
+                nebelMerken(nebelAb, centre, size);
                 ++quads;
                 continue;
             }
@@ -2361,8 +2409,10 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // nach dem Anlegen).
                 const Ende2 e2 = zieheEnde2(t, inst, nowMs, centre, rnd, geo);
                 const int frame = static_cast<int>(rnd.next() * 1265536.0F);
+                const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 blitz(mesh, centre, e2.welt, auge, viewDir, size, rgba.data(),
                       t.flags, t.bounce, frame, alter / life, quads);
+                nebelMerken(nebelAb, centre, size);
                 continue;
             }
 
@@ -2422,7 +2472,9 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // Auch hier ist size die HALBE Breite: DoLine() in
                 // tr_surface.cpp setzt die eine Kante auf +spanWidth, die
                 // andere auf -spanWidth.
+                const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addBand(mesh, centre, ende, viewDir, size, rgba.data(), auge);
+                nebelMerken(nebelAb, centre, size);
                 ++quads;
                 continue;
             }
@@ -2465,8 +2517,10 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 for (float& c : axis) {
                     c /= al;
                 }
+                const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addCylinder(mesh, centre, axis, std::max(r2, 0.0F),
                             std::max(size, 0.0F), hgt, rgba.data());
+                nebelMerken(nebelAb, centre, size);
                 quads += 12;
                 continue;
             }
@@ -2482,9 +2536,9 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
 }  // namespace
 
 BspMesh buildEffectMesh(const std::vector<EffectInstance>& live, double nowMs, const float right[3], const float up[3],
-                        const EffectShaderSlots* slots, const BspGeometry* geo, const EffectCull* cull) {
+                        const EffectShaderSlots* slots, const BspGeometry* geo, const EffectCull* cull, const EffektNebel* nebel) {
     BHED_MESS("Effektnetz");
-    return baueEffekte(live, nowMs, right, up, slots, geo, cull, nullptr);
+    return baueEffekte(live, nowMs, right, up, slots, geo, cull, nullptr, nebel);
 }
 
 std::vector<EffektMarke> effektMarkenIn(const std::vector<EffectInstance>& live, double vonMs, double bisMs,

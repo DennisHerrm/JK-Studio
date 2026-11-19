@@ -152,6 +152,33 @@ inline constexpr float kSpielLightmapFaktor = 1.0F;
 // Quelle seit Movie Duels 9 (code/rd-vanilla): r_gammaShaders "1" tr_init.cpp:1720, RB_GammaCorrectRender tr_backend.cpp:1650-1727
 // (am Ende des Bilds, RB_SwapBuffers :1749-1753), die Tabelle R_SetGammaCorrectionLUT tr_image.cpp:1534-1578.
 [[nodiscard]] std::string spielGammaLadenPixelShaderHlsl();
+// NEBEL3 Punkt 5: GL_FOG_START und GL_FOG_END des linearen GL-Nebels (RB_IterateStagesGeneric, tr_shade.cpp:1813-1845 OpenJK) als
+// (1 / (Ende - Anfang), Ende / (Ende - Anfang), 1) fuer f = (Ende - z) / (Ende - Anfang); ohne tr.rangedFog alle 0 (GL_EXP2).
+//   rangedFog < 0 ("special designer override", linFogStart > 0): von linFogStart bis depthForOpaque; liegt der Anfang nicht davor,
+//     ein Schritt vor dem Ende
+//   rangedFog > 0 (im Spiel der Zoom; aus der Karte nur mit negativem linFogStart): von depthForOpaque bis distanceCull, mindestens
+//     rangedFog breit, der Anfang nicht unter 16
+inline void glNebelLinear(float rangedFog, float depthForOpaque, float distanceCull, float aus[3]) {
+    aus[0] = 0.0F;
+    aus[1] = 0.0F;
+    aus[2] = 0.0F;
+    if (rangedFog == 0.0F) { return; }
+    float anfang = depthForOpaque;
+    float ende = distanceCull;
+    if (rangedFog < 0.0F) {
+        anfang = -rangedFog;
+        ende = depthForOpaque;
+        if (anfang >= ende) { anfang = ende - 1.0F; }
+    } else if ((distanceCull - anfang) < rangedFog) {
+        anfang = distanceCull - rangedFog;
+        if (anfang < 16.0F) { anfang = 16.0F; }
+    }
+    // Ende == Anfang laesst OpenGL offen (Division durch 0): hier ein harter Rand
+    const float breite = (ende - anfang) != 0.0F ? (ende - anfang) : 1.0e-6F;
+    aus[0] = 1.0F / breite;
+    aus[1] = ende / breite;
+    aus[2] = 1.0F;
+}
 // rc608 Teil 9b: Mit r_ext_multisample hat der Tiefenpuffer Proben, und Direct3D kopiert ihn nicht in einen
 // Lesepuffer. Dieser Durchgang schreibt die Tiefe der Probe 0 je Bildpunkt in ein R32_FLOAT-Ziel (fuer die Gizmos).
 [[nodiscard]] std::string tiefeProbePixelShaderHlsl();

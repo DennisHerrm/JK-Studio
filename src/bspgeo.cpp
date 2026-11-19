@@ -3253,4 +3253,53 @@ bool kastenImSnapshot(const BspGeometry& g, const float auge[3], const float min
     return false;
 }
 
+// NEBEL3 Punkt 3: in welchem Nebel liegt ein Ding im Bild? Dieselbe Regel in R_SpriteFogNum (tr_main.cpp:1050-1094 OpenJK),
+// R_GComputeFogNum (tr_ghoul2.cpp:786-830), R_ComputeFogNum (tr_mesh.cpp:243-290) und RE_AddPolyToScene (tr_scene.cpp:158-197):
+// der erste Nebel, dessen Kasten es ganz enthaelt; liegt nur eine der beiden Ecken seines Kastens darin ("partially inside"), gilt
+// er, wenn das Auge in ihm steht (tr.refdef.fogIndex) oder er dieselben fogParms hat (R_FogParmsMatch: parms.color[0] und [1]),
+// sonst der erste solche. Der globale Nebel hat den Kasten der ganzen Welt (R_LoadFogs).
+int objektNebelFuer(const std::vector<BspGeometry::Nebel>& nebel, const float mins[3], const float maxs[3], int ansicht,
+                    const std::vector<std::array<float, 2>>* farbeRG) {
+    const auto drin = [](const BspGeometry::Nebel& f, const float p[3]) {
+        return f.global || (p[0] >= f.mins[0] && p[1] >= f.mins[1] && p[2] >= f.mins[2] && p[0] <= f.maxs[0] && p[1] <= f.maxs[1] && p[2] <= f.maxs[2]);
+    };
+    // R_FogParmsMatch( tr.refdef.fogIndex, i ): fogs[0] ("kein Nebel") ist genullt - ein Nebel mit Rot und Gruen 0 gleicht ihm
+    const auto gleich = [&](int a, std::size_t b) {
+        if (farbeRG == nullptr || b >= farbeRG->size()) { return false; }
+        const std::array<float, 2> fa = (a >= 0 && static_cast<std::size_t>(a) < farbeRG->size()) ? (*farbeRG)[static_cast<std::size_t>(a)] : std::array<float, 2>{0.0F, 0.0F};
+        return fa[0] == (*farbeRG)[b][0] && fa[1] == (*farbeRG)[b][1];
+    };
+    int teil = -1;
+    for (std::size_t i = 0; i < nebel.size(); ++i) {
+        const BspGeometry::Nebel& f = nebel[i];
+        if (!f.gueltig) { continue; }
+        const bool a = drin(f, mins);
+        const bool b = drin(f, maxs);
+        if (a && b) { return static_cast<int>(i); }
+        if (a || b) {
+            if (ansicht == static_cast<int>(i) || gleich(ansicht, i)) { return static_cast<int>(i); }
+            if (teil < 0) { teil = static_cast<int>(i); }
+        }
+    }
+    return teil;
+}
+
+// tr.refdef.fogIndex (R_SetViewFogIndex, tr_main.cpp:1460-1495 OpenJK): nur wenn das Auge in einem Nebelpinsel steht
+// (SV_PointContents mit CONTENTS_FOG), der erste Nebel, dessen Kasten es enthaelt; sonst keiner (-1). "Im Nebelpinsel" ist hier
+// der Kasten eines Pinsel-Nebels (R_LoadFogs nimmt fuer fog->bounds die sechs Achsenseiten des Pinsels).
+int ansichtNebelFuer(const std::vector<BspGeometry::Nebel>& nebel, const float auge[3]) {
+    const auto imKasten = [auge](const BspGeometry::Nebel& f) {
+        return auge[0] >= f.mins[0] && auge[1] >= f.mins[1] && auge[2] >= f.mins[2] && auge[0] <= f.maxs[0] && auge[1] <= f.maxs[1] && auge[2] <= f.maxs[2];
+    };
+    bool imPinsel = false;
+    for (const BspGeometry::Nebel& f : nebel) {
+        if (f.gueltig && !f.global && imKasten(f)) { imPinsel = true; }
+    }
+    if (!imPinsel) { return -1; }
+    for (std::size_t i = 0; i < nebel.size(); ++i) {
+        if (nebel[i].gueltig && (nebel[i].global || imKasten(nebel[i]))) { return static_cast<int>(i); }
+    }
+    return -1;
+}
+
 }  // namespace bhed

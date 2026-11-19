@@ -2630,6 +2630,52 @@ ShaderPaar* holeFigurShader(std::string* fehler) {
     return &g_figurShader;
 }
 
+// NEBEL3 Punkt 2: der Figuren-Shader mit dem Nebel in den Stufen - nur fuer Figuren, die ihn brauchen (zeichneFigurIn); dieselbe
+// Eingabe wie g_figurShader (dessen Layout gilt).
+ShaderPaar g_figurNebelShader;
+bool g_figurNebelVersucht = false;
+ShaderPaar* holeFigurNebelShader() {
+    if (g_figurNebelShader.vs != nullptr && g_figurNebelShader.ps != nullptr) { return &g_figurNebelShader; }
+    if (g_figurNebelVersucht) { return nullptr; }
+    g_figurNebelVersucht = true;
+    ID3D11Device* d = dev();
+    if (d == nullptr) {
+        g_figurNebelVersucht = false;
+        return nullptr;
+    }
+    const std::string vsSrc = figurVertexShaderHlsl(kGlNebel | kNebelEcke);
+    const std::string psSrc = pixelShaderHlsl(kRohEcke | kGlNebel | kNebelEcke);
+    ID3DBlob* vsBlob = nullptr;
+    ID3DBlob* psBlob = nullptr;
+    ID3DBlob* err = nullptr;
+    if (FAILED(d3dUebersetzen(vsSrc.data(), vsSrc.size(), "figurnebel", nullptr, nullptr, "main", kartenVsZiel(d), uebersetzFahnen(), 0, &vsBlob, &err))) {
+        if (err != nullptr) {
+            diag::info(std::string("Figuren-Vertex-Shader mit Nebel: ") + static_cast<const char*>(err->GetBufferPointer()));
+            err->Release();
+        }
+        return nullptr;
+    }
+    if (err != nullptr) {
+        err->Release();
+        err = nullptr;
+    }
+    if (FAILED(d3dUebersetzen(psSrc.data(), psSrc.size(), "figurnebel", nullptr, nullptr, "main", "ps_4_0", uebersetzFahnen(), 0, &psBlob, &err))) {
+        if (err != nullptr) {
+            diag::info(std::string("Figuren-Pixel-Shader mit Nebel: ") + static_cast<const char*>(err->GetBufferPointer()));
+            err->Release();
+        }
+        vsBlob->Release();
+        return nullptr;
+    }
+    if (err != nullptr) { err->Release(); }
+    d->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &g_figurNebelShader.vs);
+    d->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &g_figurNebelShader.ps);
+    vsBlob->Release();
+    psBlob->Release();
+    if (g_figurNebelShader.vs == nullptr || g_figurNebelShader.ps == nullptr) { return nullptr; }
+    return &g_figurNebelShader;
+}
+
 // Die drei Gluehpuffer anlegen.
 // Der Abtaster der Vollbilder: linear, am Rand geklemmt statt umlaufend
 bool randAbtasterAnlegen(ID3D11Device* d) {
@@ -2945,7 +2991,9 @@ void nebelAbschnitte(const DrawCall& call, const BspMesh& mesh, const BspGeometr
     std::uint32_t zahl = 0;
     for (std::uint32_t r = bt.firstRun; r < ende; ++r) {
         const BspMesh::Run& run = mesh.runs[r];
-        const int fog = (kartenNetz && run.surface < geo->surfaces.size()) ? geo->surfaces[run.surface].fog : objektNebel;
+        // NEBEL3 Punkt 3: das Effektnetz traegt den Nebel je Abschnitt selbst (Run::nebel, R_SpriteFogNum)
+        const int fog = run.nebel != BspMesh::kNebelWieFlaeche ? run.nebel
+                        : (kartenNetz && run.surface < geo->surfaces.size()) ? geo->surfaces[run.surface].fog : objektNebel;
         if (fog == offen && run.firstIndex == anfang + zahl) {
             zahl += run.numIndexes;
             continue;
@@ -2960,27 +3008,28 @@ void nebelAbschnitte(const DrawCall& call, const BspMesh& mesh, const BspGeometr
 
 // JeNebel fuer einen Abschnitt im Nebel `fog`: Punkt B (GL-Nebel nur im globalen Nebel, Farbe nach mGLFogColorOverride der Stufe),
 // Punkt C (adjustColorsForFog: RB_CalcFogTexCoords im Raum des Netzes - ein Mover wie zeichneNebel). false ohne Puffer.
-bool packeNebelStufe(ID3D11DeviceContext* c, const NebelStufen& ns, const TextureSet::Tex& tx, std::uint32_t bits, int fog) {
+// NEBEL3 Punkt 2: `art` die Farbe des GL-Nebels der Stufe, `anpassung` ihr adjustColorsForFog - packeNebelStufe nimmt beides vom Bild
+bool packeNebelWerte(ID3D11DeviceContext* c, const NebelStufen& ns, GlNebelFarbe art, NebelAnpassung anpassung, std::uint32_t bits, int fog) {
     if (g_cbNebelStufe == nullptr) {
         ID3D11Device* d = dev();
         if (d == nullptr) { return false; }
         D3D11_BUFFER_DESC bd{};
-        bd.ByteWidth = 80U;
+        bd.ByteWidth = 96U;   // NEBEL3 Punkt 5: JeNebel mit gNebelLin
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (FAILED(d->CreateBuffer(&bd, nullptr, &g_cbNebelStufe)) || g_cbNebelStufe == nullptr) { return false; }
     }
-    float f[20] = {};
+    float f[24] = {};
     const std::vector<NebelGpu>& liste = *ns.nebel;
     if (fog >= 0 && static_cast<std::size_t>(fog) < liste.size() && liste[static_cast<std::size_t>(fog)].gueltig) {
         const NebelGpu& n = liste[static_cast<std::size_t>(fog)];
         if ((bits & kGlNebel) != 0U && fog == ns.global) {
-            const GlNebelFarbe art = ns.gluehen ? tx.glNebelGlueh : tx.glNebel;
             for (int k = 0; k < 3; ++k) {
                 f[12 + k] = art == GlNebelFarbe::Nebel ? n.farbe[k] : art == GlNebelFarbe::Weiss ? 1.0F : 0.0F;
             }
             f[15] = kLogtestExp2 / n.tiefe;   // GL_FOG_DENSITY (tr_shade.cpp:1850)
+            glNebelLinear(ns.rangedFog, n.tiefe, ns.distanceCull, f + 20);   // NEBEL3 Punkt 5: linFogStart - GL_LINEAR (tr_shade.cpp:1813-1845)
         }
         if ((bits & kNebelEcke) != 0U) {
             for (int k = 0; k < 3; ++k) { f[k] = n.farbe[k]; }
@@ -3002,7 +3051,7 @@ bool packeNebelStufe(ID3D11DeviceContext* c, const NebelStufen& ns, const Textur
             for (int k = 0; k < 4; ++k) { f[4 + k] = ebene[k]; }
             f[8] = n.hatFlaeche ? 1.0F : 0.0F;
             f[9] = augeT;
-            f[11] = static_cast<float>(static_cast<int>(tx.nebelAnpassung));   // 1 Farbe, 2 Alpha, 3 beides
+            f[11] = static_cast<float>(static_cast<int>(anpassung));   // 1 Farbe, 2 Alpha, 3 beides
             for (int k = 0; k < 3; ++k) { f[16 + k] = vorn[k]; }
             f[19] = kt;
         }
@@ -3014,6 +3063,10 @@ bool packeNebelStufe(ID3D11DeviceContext* c, const NebelStufen& ns, const Textur
     c->VSSetConstantBuffers(6, 1, &g_cbNebelStufe);
     c->PSSetConstantBuffers(6, 1, &g_cbNebelStufe);
     return true;
+}
+
+bool packeNebelStufe(ID3D11DeviceContext* c, const NebelStufen& ns, const TextureSet::Tex& tx, std::uint32_t bits, int fog) {
+    return packeNebelWerte(c, ns, ns.gluehen ? tx.glNebelGlueh : tx.glNebel, tx.nebelAnpassung, bits, fog);
 }
 
 int zeichneAufrufe(const std::vector<DrawCall>& calls, const BspMesh& mesh,
@@ -4109,6 +4162,9 @@ int zeichneKlingenIn(const std::vector<KlingenQuad>& quads, const float* viewPro
 // rc602 kartenpruefung: Shaderstufen der Figuren (roter Test: noch keine).
 int g_figurStufenAufrufe = 0;
 int figurStufenAufrufe() { return g_figurStufenAufrufe; }
+int g_figurNebelStufen = 0;   // NEBEL3 Punkt 2: Stufen (und Flaechen ohne Stufen) mit dem Figuren-Shader mit Nebel, je Hauptbild
+int figurNebelStufen() { return g_figurNebelStufen; }
+bool figurNebelBereit() { return holeFigurNebelShader() != nullptr; }
 bool g_figurStufenAus = false;
 void figurStufenAus(bool aus) { g_figurStufenAus = aus; }
 int g_figurTexModAufrufe = 0;   // rc604 fix604b (B4)
@@ -4159,6 +4215,7 @@ int gluehenFigurAufrufe() { return g_figurGluehen; }
 
 void gluehenFigurenBeginnen(bool an, int breite, int hoehe) {
     g_figurStufenAufrufe = 0;   // rc602: je Hauptbild
+    g_figurNebelStufen = 0;     // NEBEL3 Punkt 2
     g_figurTexModAufrufe = 0;   // rc604 fix604b (B4)
     g_figurDeformAufrufe = 0;   // rc604
     g_figurStufenSchnell = 0;   // rc603
@@ -5187,9 +5244,26 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
     c->IASetVertexBuffers(0, 1, &fp->vb, &schritt, &versatz);
     c->IASetIndexBuffer(fp->ib, DXGI_FORMAT_R32_UINT, 0);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    // NEBEL3 Punkt 2: die Figur in einem Nebel (FigurLicht::nebel, R_GComputeFogNum). Im globalen Nebel mit r_drawfog 2 gilt der
+    // GL-Nebel fuer jede Stufe eines Shaders mit fogPass, die Farbe nach mGLFogColorOverride der Stufe (RB_IterateStagesGeneric,
+    // tr_shade.cpp:1798-1864 und :1928-1943 OpenJK; kein RB_FogPass, :2150); die gemischten Stufen eines gemischten Shaders
+    // rechnen adjustColorsForFog (ComputeColors :1628-1650). Beides im Figuren-Shader mit Nebel - nur fuer Figuren im globalen
+    // Nebel mit r_drawfog 2; sonst alles wie vorher. (adjustColorsForFog gilt im Spiel in JEDEM Nebel. Unter r_drawfog 1 und im
+    // Nebelpinsel liegt hier aber der Nebeldurchgang der Karte NACH den Figuren und daempft eine gemischte Figur vor einer Wand
+    // schon - beides zusammen waere dunkler als vorher. Offen, siehe NOTIZEN_nebel3_1811.md.)
+    const NebelStufen* fns =
+        (licht != nullptr && licht->nebel >= 0 && g_nebelStufen != nullptr && !g_umriss && g_nebelStufen->nebel != nullptr &&
+         static_cast<std::size_t>(licht->nebel) < g_nebelStufen->nebel->size() &&
+         (*g_nebelStufen->nebel)[static_cast<std::size_t>(licht->nebel)].gueltig)
+            ? g_nebelStufen
+            : nullptr;
+    const int figNebel = fns != nullptr ? licht->nebel : -1;
+    const bool figGl = fns != nullptr && fns->drawfog == 2 && figNebel == fns->global;
+    ShaderPaar* spNebel = figGl ? holeFigurNebelShader() : nullptr;
+    const bool mitNebel = spNebel != nullptr;
     c->IASetInputLayout(sp->layout);
-    c->VSSetShader(sp->vs, nullptr, 0);
-    c->PSSetShader(sp->ps, nullptr, 0);
+    c->VSSetShader(mitNebel ? spNebel->vs : sp->vs, nullptr, 0);
+    c->PSSetShader(mitNebel ? spNebel->ps : sp->ps, nullptr, 0);
     umrissUeberschreiben(c);
     // --- Die REINE Kameramatrix wiederherstellen -------------------------
     //
@@ -5354,6 +5428,12 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
         if (t.kappe && !kappen) {
             continue;
         }
+        // NEBEL3 Punkt 2: fogPass hat der Shader der Flaeche nur bis SS_SEE_THROUGH - wie der Nebeldurchgang (zeichneNebel): die
+        // Grundstufe mischt nicht
+        bool flaecheDeckend = true;
+        if (mitNebel && textures != nullptr && t.surface < textures->bySurface.size()) {
+            flaecheDeckend = pipelineFor(batchStateFor(textures->bySurface[t.surface], 0.0F), false, false, false).blend == Blend::Opaque;
+        }
         // --- rc602 kartenpruefung: die Stufen des Shaderskripts -------------
         //
         // RB_IterateStagesGeneric: je Stufe Farbe (ComputeColors), Alpha,
@@ -5458,7 +5538,8 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
             // Bezugsweg darunter (rc602) - siehe StufenFlaeche. Was sich an
             // der Flaeche nicht aendert, steht im StufenSpeicher der Texturen;
             // die Werte aller Stufen kommen mit einem Map in den Ring.
-            if (stufenSpeicher != nullptr && t.surface < stufenSpeicher->flaechen.size()) {
+            // NEBEL3 Punkt 2: mit Nebel der Bezugsweg (JeNebel je Stufe)
+            if (!mitNebel && stufenSpeicher != nullptr && t.surface < stufenSpeicher->flaechen.size()) {
                 StufenFlaeche& sf = stufenSpeicher->flaechen[t.surface];
                 bool neuBauen = sf.pruef.size() != stufen.size();
                 for (std::size_t k = 0; !neuBauen && k < stufen.size(); ++k) {
@@ -5630,6 +5711,13 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
                     (void)schreibeStufe(sd);
                     std::memcpy(letzteDaten, sd, sizeof(sd));
                 }
+                std::uint32_t nebelBits = 0U;
+                if (mitNebel) {
+                    if (figGl && flaecheDeckend) { nebelBits |= kGlNebel; }
+                    if (tex.nebelAnpassung != NebelAnpassung::Keine) { nebelBits |= kNebelEcke; }
+                    (void)packeNebelWerte(c, *fns, tex.glNebel, tex.nebelAnpassung, nebelBits, figNebel);
+                    ++g_figurNebelStufen;
+                }
                 ID3D11ShaderResourceView* srvs[3] = {sb, nullptr, nullptr};
                 c->PSSetShaderResources(0, 3, srvs);
                 c->DrawIndexed(t.numIndexes, t.firstIndex, 0);
@@ -5641,6 +5729,8 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
                     c->OMGetRenderTargets(1, &rtv, &dsv);
                     if (g_figurGluehenAn && !ersatzBild && rtv == g_zielRtv && g_glowVollRtv != nullptr) {
                         ::bhed::render::zielSetzen(c, 1, &g_glowVollRtv, dsv);
+                        // NEBEL3 Punkt 2: im Gluehdurchgang die Nebelfarbe des Gluehens (StufenNebel::glNebelGlueh)
+                        if (mitNebel) { (void)packeNebelWerte(c, *fns, tex.glNebelGlueh, tex.nebelAnpassung, nebelBits, figNebel); }
                         c->DrawIndexed(t.numIndexes, t.firstIndex, 0);
                         ++abgesetzt;
                         ++g_figurGluehen;
@@ -5710,6 +5800,18 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
             (void)schreibeStufe(stufenDaten);   // der alte Weg: Stufe 0
             std::memcpy(letzteDaten, stufenDaten, sizeof(stufenDaten));
         }
+        if (mitNebel) {
+            // NEBEL3 Punkt 2: eine Flaeche ohne Skript ist eine deckende Stufe (Nebelfarbe); eine gemischte ohne Stufenliste
+            // bekommt adjustColorsForFog nach ihrer Mischart
+            NebelAnpassung anp = NebelAnpassung::Keine;
+            if (textures != nullptr && t.surface < textures->bySurface.size()) {
+                const TextureSet::Tex& bt = textures->bySurface[t.surface];
+                anp = nebelAnpassung(bt.srcFactor, bt.dstFactor, true);
+            }
+            const std::uint32_t nebelBits = ((figGl && neu.blend == Blend::Opaque) ? kGlNebel : 0U) | (anp != NebelAnpassung::Keine ? kNebelEcke : 0U);
+            (void)packeNebelWerte(c, *fns, GlNebelFarbe::Nebel, anp, nebelBits, figNebel);
+            ++g_figurNebelStufen;
+        }
         ID3D11ShaderResourceView* srvs[3] = {bild, nullptr, nullptr};
         c->PSSetShaderResources(0, 3, srvs);
         c->DrawIndexed(t.numIndexes, t.firstIndex, 0);
@@ -5770,6 +5872,11 @@ int zeichneFigurIn(const GlmModel& model, const ModelTextures* textures,
                     if (rs != nullptr) { c->RSSetState(rs); }
                 }
                 umrissUeberschreiben(c);
+                // NEBEL3 Punkt 2: eine Leuchtstufe ist eine weitere Stufe (GL_ONE GL_ONE: der GL-Nebel schwarz - sie blendet aus)
+                if (mitNebel) {
+                    (void)packeNebelWerte(c, *fns, glNebelFarbe(l.tex->srcFactor, l.tex->dstFactor, false, false, 1U, false), NebelAnpassung::Keine,
+                                          figGl ? kGlNebel : 0U, figNebel);
+                }
                 ID3D11ShaderResourceView* srvs[3] = {bild, nullptr, nullptr};
                 c->PSSetShaderResources(0, 3, srvs);
                 c->DrawIndexed(l.teil->numIndexes, l.teil->firstIndex, 0);
@@ -6159,7 +6266,7 @@ bool holeNebelZeug(std::string* fehler) {
         d->CreateInputLayout(ein, static_cast<UINT>(std::size(ein)), vs->GetBufferPointer(),
                              vs->GetBufferSize(), &g_nebelLayout);
         D3D11_BUFFER_DESC bd{};
-        bd.ByteWidth = 80U;   // NEBEL2: JeNebel mit gNebelGl und gNebelVorn (gpushader.cpp kNebelPuffer)
+        bd.ByteWidth = 96U;   // NEBEL2: JeNebel mit gNebelGl und gNebelVorn, NEBEL3: gNebelLin (gpushader.cpp kNebelPuffer)
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -6187,7 +6294,8 @@ void gibNebelFrei() {
 }
 
 // JeNebel fuer einen Nebel und eine Alphaschwelle.
-bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float schwelle, float glDichte = 0.0F) {
+bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float schwelle, float glDichte = 0.0F, float rangedFog = 0.0F,
+                float distanceCull = 12000.0F) {
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(c->Map(g_cbNebel, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
         return false;
@@ -6205,7 +6313,8 @@ bool packeNebel(ID3D11DeviceContext* c, const NebelGpu& n, float augeT, float sc
     // NEBEL2: gNebelGl - eine Figur im globalen Nebel mit r_drawfog 2 (GL-Nebel, Dichte > 0); gNebelVorn liest der Durchgang nicht
     for (int k = 0; k < 3; ++k) { f[12 + k] = n.farbe[k]; }
     f[15] = glDichte;
-    for (int k = 16; k < 20; ++k) { f[k] = 0.0F; }
+    for (int k = 16; k < 24; ++k) { f[k] = 0.0F; }
+    if (glDichte > 0.0F) { glNebelLinear(rangedFog, n.tiefe, distanceCull, f + 20); }   // NEBEL3 Punkt 5: gNebelLin
     c->Unmap(g_cbNebel, 0);
     return true;
 }
@@ -6499,6 +6608,8 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
         if (!hatSichtbareFlaechen(*f.model)) {
             continue;   // rc602: nichts zu zeichnen ist kein Fehler
         }
+        // NEBEL3 Punkt 2: im globalen Nebel mit r_drawfog 2 liegt der GL-Nebel in den Stufen der Figur (zeichneFigurIn)
+        if (f.nebelInStufen && f.nebel == ohneGlobal) { continue; }
         FigurPuffer* fp = holeFigurPuffer(*f.model, fehler);
         if (fp == nullptr) {
             continue;
@@ -6524,7 +6635,8 @@ int zeichneNebel(const BspMesh& mesh, const TextureSet* textures, const BspGeome
         // NEBEL2 Punkt B: im globalen Nebel mit r_drawfog 2 der GL-Nebel (Dichte logtestExp2 / depthForOpaque)
         const float figurGl = (f.nebel == ohneGlobal) ? kLogtestExp2 / nebel[static_cast<std::size_t>(f.nebel)].tiefe : 0.0F;
         if (!packeNebel(c, nebel[static_cast<std::size_t>(f.nebel)],
-                        augeT[static_cast<std::size_t>(f.nebel)], 0.0F, figurGl)) {
+                        augeT[static_cast<std::size_t>(f.nebel)], 0.0F, figurGl, g_nebelStufen != nullptr ? g_nebelStufen->rangedFog : 0.0F,
+                        g_nebelStufen != nullptr ? g_nebelStufen->distanceCull : 12000.0F)) {
             continue;
         }
         const UINT schritt = sizeof(SkinVertex);
@@ -7835,6 +7947,10 @@ void shutdown() {
     if (g_figurShader.layout != nullptr) { g_figurShader.layout->Release(); }
     g_figurShader = ShaderPaar{};
     g_figurShaderVersucht = false;
+    if (g_figurNebelShader.vs != nullptr) { g_figurNebelShader.vs->Release(); }   // NEBEL3 Punkt 2
+    if (g_figurNebelShader.ps != nullptr) { g_figurNebelShader.ps->Release(); }
+    g_figurNebelShader = ShaderPaar{};
+    g_figurNebelVersucht = false;
     if (g_glowVollSrv != nullptr) { g_glowVollSrv->Release(); g_glowVollSrv = nullptr; }
     if (g_glowVollRtv != nullptr) { g_glowVollRtv->Release(); g_glowVollRtv = nullptr; }
     if (g_glowVollTex != nullptr) { g_glowVollTex->Release(); g_glowVollTex = nullptr; }
@@ -9816,6 +9932,8 @@ int gluehenEffektAufrufe() { return 0; }
 void gluehenKlingen(const std::vector<KlingenQuad>*) {}
 int gluehenKlingenAufrufe() { return 0; }
 int figurStufenAufrufe() { return 0; }
+int figurNebelStufen() { return 0; }
+bool figurNebelBereit() { return false; }
 void figurStufenAus(bool) {}
 int figurTexModAufrufe() { return 0; }   // rc604 fix604b (B4)
 void figurTexModAus(bool) {}

@@ -323,7 +323,17 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
         return std::any_of(l.effect->primitives.begin(), l.effect->primitives.end(), [](const efx::Primitive& pr) { return pr.type == efx::PrimitiveType::Decal; });
     });
     if (decals) { markenPflegen(ed, geoStand); }
-    BspMesh netz = buildEffectMesh(alle, jetzt, rechts, oben, &g_fx.plaetze, nullptr, &auge);
+    // NEBEL3 Punkt 3: der Nebel je Teilchen wie im Spiel (R_SpriteFogNum: der Kasten des Nebels, in dem es liegt) - das Netz traegt
+    // ihn als Abschnitte; gezeichnet wird je Abschnitt mit adjustColorsForFog (unten)
+    std::vector<BspGeometry::Nebel> nebelKaesten;
+    EffektNebel effektNebel;
+    echtNebelKaesten(geoStand, nebelKaesten, effektNebel.farbeRG);
+    if (!nebelKaesten.empty()) {
+        effektNebel.nebel = &nebelKaesten;
+        const float augOrt[3] = {k.ursprung[0], k.ursprung[1], k.ursprung[2]};
+        effektNebel.ansicht = ansichtNebelFuer(nebelKaesten, augOrt);
+    }
+    BspMesh netz = buildEffectMesh(alle, jetzt, rechts, oben, &g_fx.plaetze, nullptr, &auge, effektNebel.nebel != nullptr ? &effektNebel : nullptr);
     // Ein Clientbild des Markenspeichers (cg.time ganze ms): die Decals seit dem letzten Bild, CG_AddMarks
     const int cgZeit = static_cast<int>(jetzt);
     const std::vector<EffektMarke> neue =
@@ -334,6 +344,7 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
     g_fx.markenBis = cgZeit;
     (void)markenNetz(netz, g_fx.speicher, cgZeit, g_fx.plaetze);
     ed.echtLicht.effektEcken = netz.verts.size();
+    ed.echtLicht.effektNebelTeile = 0;
     for (const BspMesh::Batch& b : netz.batches) {
         if (b.numIndexes == 0) { continue; }
         const std::string name = b.shader > 0 && static_cast<std::size_t>(b.shader) < g_fx.namen.size() ? g_fx.namen[static_cast<std::size_t>(b.shader)] : std::string();
@@ -391,7 +402,30 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
             d.push_back(p);
         }
         d.resize(d.size() - d.size() % 3);
-        if (!d.empty()) { kartegpu::dreiecke(d, z); }
+        // NEBEL3 Punkt 3: liegt ein Teil des Stapels im Nebel (Abschnitte des Effektnetzes), je Abschnitt mit seinem Nebel:
+        // die Stufe mischt (fast alle Effektshader) - kein RB_FogPass, die Farbe bzw. das Alpha mal 1 - R_FogFactor der Ecken
+        // (adjustColorsForFog, ComputeColors tr_shade.cpp:1628-1650 - auch mit r_drawfog 0 und 2). Ohne Nebel wie bisher.
+        const bool abschnitte = b.numRuns > 0U && d.size() == b.numIndexes && z.mischen != kartegpu::Mischen::Aus;
+        if (abschnitte) {
+            const int anpassung = z.mischen == kartegpu::Mischen::Spiel ? nebelAnpassungCode(z.mischQuelle, z.mischZiel, true)
+                                                                        : static_cast<int>(NebelAnpassung::Alpha);   // LIGHTMAP_2D ohne Skript
+            const std::uint32_t ende = std::min<std::uint32_t>(b.firstRun + b.numRuns, static_cast<std::uint32_t>(netz.runs.size()));
+            for (std::uint32_t r = b.firstRun; r < ende; ++r) {
+                const BspMesh::Run& run = netz.runs[r];
+                if (run.firstIndex < b.firstIndex || run.firstIndex + run.numIndexes > b.firstIndex + b.numIndexes || run.numIndexes < 3U) { continue; }
+                const auto von = d.begin() + static_cast<std::ptrdiff_t>(run.firstIndex - b.firstIndex);
+                const std::vector<kartegpu::Punkt3> teil(von, von + static_cast<std::ptrdiff_t>(run.numIndexes - run.numIndexes % 3U));
+                kartegpu::Zustand3 zr = z;
+                if (run.nebel >= 0) {
+                    zr.nebelZwang = run.nebel;
+                    zr.nebelAnpassung = anpassung;
+                    ++ed.echtLicht.effektNebelTeile;
+                }
+                kartegpu::dreiecke(teil, zr);
+            }
+        } else if (!d.empty()) {
+            kartegpu::dreiecke(d, z);
+        }
         // die erste Stufe ist die, die die Effekte zeichnen (RE_RegisterShader): leuchtet sie, geht das Teilchen ins Gluehen
         if (const ShaderInfo* si = !name.empty() && se != nullptr && !se->istStandard() ? echtShaderInfo(name) : nullptr;
             si != nullptr && !si->stages.empty() && si->stages[0].glow && !d.empty() && !gluehenNurHauptbild()) {

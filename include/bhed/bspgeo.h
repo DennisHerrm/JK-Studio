@@ -500,11 +500,15 @@ struct BspMesh {
     // sich jeder Aufruf, welche Flaeche welche Dreiecke beigesteuert hat,
     // und der Zeichner ueberspringt die unsichtbaren Abschnitte - ohne die
     // Gruppierung nach Shader aufzugeben, die die Aufrufzahl klein haelt.
+    static constexpr std::int32_t kNebelWieFlaeche = -2;
     struct Run {
         std::uint32_t firstIndex = 0;
         std::uint32_t numIndexes = 0;
         std::uint32_t surface = 0;   // Nummer in BspGeometry::surfaces
         std::int32_t patch = -1;     // rc608 Teil 13b: Nummer in patches (ein Gitter wie im Spiel), sonst -1
+        // NEBEL3 Punkt 3: der Nebel dieses Abschnitts selbst (Platz in BspGeometry::nebel, -1 keiner) - das Effektnetz traegt ihn
+        // je Primitiv (R_SpriteFogNum); kNebelWieFlaeche: der Nebel der Flaeche `surface` bzw. des Objekts (wie bisher)
+        std::int32_t nebel = kNebelWieFlaeche;
     };
     std::vector<Run> runs;
     std::vector<Batch> batches;
@@ -793,6 +797,13 @@ void blaetterImKasten(const BspGeometry& g, const float mins[3], const float max
 class AreaPortale;
 [[nodiscard]] bool kastenImSnapshot(const BspGeometry& g, const float auge[3], const float mins[3],
                                     const float maxs[3], const AreaPortale* portale = nullptr);
+
+// NEBEL3 Punkt 3: der Nebel eines Dings im Bild nach seinem Kasten (Sprite und Modell: Ursprung +- Radius; Poly: seine Ecken) wie
+// R_SpriteFogNum, R_GComputeFogNum, R_ComputeFogNum und RE_AddPolyToScene - Platz in `nebel` oder -1. ansicht: der Nebel des Auges
+// (ansichtNebelFuer, tr.refdef.fogIndex), farbeRG: je Nebel parms.color[0..1] fuer R_FogParmsMatch (nullptr: nie gleich).
+[[nodiscard]] int objektNebelFuer(const std::vector<BspGeometry::Nebel>& nebel, const float mins[3], const float maxs[3], int ansicht,
+                                  const std::vector<std::array<float, 2>>* farbeRG = nullptr);
+[[nodiscard]] int ansichtNebelFuer(const std::vector<BspGeometry::Nebel>& nebel, const float auge[3]);
 
 }  // namespace bhed
 #endif

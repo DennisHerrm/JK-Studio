@@ -2387,6 +2387,9 @@ void drawMapView() {
             }
             auge.haveViewer = true;
             auge.sichtTabelle = false;
+            // NEBEL3 Punkt 3: der Nebel je Teilchen (R_SpriteFogNum) - im Netz als Abschnitte, der Zeichner blendet je Stufe aus
+            const std::vector<gpu::NebelGpu> effektNebelListe = g_app->geo.nebel.empty() ? std::vector<gpu::NebelGpu>{} : nebelListe();
+            const EffektNebel effektNebel = effektNebelFuer(g_app->geo, effektNebelListe, kam.pos);
             BspMesh netz =
                 // Die Kartengeometrie mit: ohne sie kann ein Partikel mit
                 // `usePhysics` nicht abprallen - siehe efx::sim::flugbahn.
@@ -2414,7 +2417,7 @@ void drawMapView() {
                 // Bandbreite nach RB_SurfaceLine noch die Richtung eines
                 // Blitzes (RB_SurfaceElectricity) noch CParticle::Cull.
                 buildEffectMesh(alle, g_app->playMs, rgt, upv,
-                                &g_app->effectShaders, &g_app->geo, &auge);
+                                &g_app->effectShaders, &g_app->geo, &auge, effektNebel.nebel != nullptr ? &effektNebel : nullptr);
             // --- Der Vollbildblitz (Flash) ------------------------------
             //
             // Als Sprite IM Effektnetz, nicht in der 2D-Ueberlagerung: nur so
@@ -3591,7 +3594,7 @@ void drawMapView() {
                 // adjustColorsForFog der gemischten Stufen) - im Spiegeldurchgang wie der Nebeldurchgang nicht
                 const std::vector<gpu::NebelGpu> stufenNebel =
                     (!g_app->imSpiegelDurchgang && !g_app->geo.nebel.empty()) ? nebelListe() : std::vector<gpu::NebelGpu>{};
-                gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, bildCam.pos, gvorn);
+                gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, bildCam.pos, gvorn, kartenRangedFog(), kartenDistanceCull());
                 gpu::setzeNebelStufen(stufenNebel.empty() ? nullptr : &stufenLage);
                 struct NebelStufenWeg {
                     ~NebelStufenWeg() { gpu::setzeNebelStufen(nullptr); }
@@ -3807,6 +3810,9 @@ void drawMapView() {
                         // (ohne den Zeichnerausgleich von baueFigurWelt).
                         for (int k = 0; k < 3; ++k) { licht.auge[k] = bildCam.pos[k]; }
                         licht.zeit = zeit;
+                        // NEBEL3 Punkt 2: der Nebel der Figur (R_GComputeFogNum) fuer ihre Stufen - im globalen Nebel mit r_drawfog 2
+                        // der GL-Nebel je Stufe und adjustColorsForFog
+                        licht.nebel = (nebel3Aus('2') || !gpu::figurNebelBereit()) ? -1 : nebelFuer(a.pos);
                         licht.besitzer = a.figur;   // rc603 Durchsicht (Selbsttest)
                         {
                             const float gier = a.yaw * 3.14159265F / 180.0F;
@@ -3915,6 +3921,7 @@ void drawMapView() {
                             fs.kappen = g_app->showCaps;
                             fs.schatten = mitSchatten;
                             fs.nebel = figurNebel;
+                            fs.nebelInStufen = licht.nebel >= 0;   // NEBEL3 Punkt 2
                             figurSchatten.push_back(std::move(fs));
                         }
 
@@ -3973,6 +3980,7 @@ void drawMapView() {
                                     fs.kappen = g_app->showCaps;
                                     fs.schatten = mitSchatten;
                                     fs.nebel = figurNebel;
+                                    fs.nebelInStufen = licht.nebel >= 0;   // NEBEL3 Punkt 2
                                     figurSchatten.push_back(std::move(fs));
                                 }
                                 // In die Welt: dieselbe 4x4 wie der Griff.

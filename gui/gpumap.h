@@ -209,7 +209,14 @@ struct FigurLicht {
     // rc603 Durchsicht, nur fuer den Selbsttest (figurAchsenProbe): zu welcher
     // Figur der Aufruf gehoert (Index in Scene::actors, -1: keiner).
     int besitzer = -1;
+    // NEBEL3 Punkt 2: der Nebel der Figur (R_GComputeFogNum; Platz in der Liste von setzeNebelStufen, -1 keiner) fuer die Stufen:
+    // im globalen Nebel mit r_drawfog 2 der GL-Nebel je Stufe (Farbe nach mGLFogColorOverride) und adjustColorsForFog der
+    // gemischten Stufen eines gemischten Shaders.
+    int nebel = -1;
 };
+// NEBEL3 Punkt 2: der Figuren-Shader mit Nebel ist da (FigurLicht::nebel wirkt); Stufen, die im letzten Hauptbild damit liefen
+[[nodiscard]] bool figurNebelBereit();
+[[nodiscard]] int figurNebelStufen();
 int zeichneFigur(const GlmModel& model, const ModelTextures* textures,
                  const std::vector<BoneMatrix>& knochen, const float* welt,
                  const float* viewProj, std::string* fehler,
@@ -569,6 +576,9 @@ struct FigurSchatten {
     // dem Nebel (`nebel`), und eine Figur im Nebel muss nicht schatten.
     bool schatten = true;
     int nebel = -1;                           // Platz in der Nebelliste, -1 keiner
+    // NEBEL3 Punkt 2: die Figur wurde mit FigurLicht::nebel gezeichnet - im globalen Nebel mit r_drawfog 2 liegt der GL-Nebel dann
+    // schon in ihren Stufen, der Durchgang hier entfaellt (tr_shade.cpp:2150: kein RB_FogPass)
+    bool nebelInStufen = false;
 };
 int zeichneFigurSchatten(const std::vector<FigurSchatten>& figuren, int art,
                          const float* viewProj, std::string* fehler);
@@ -602,6 +612,11 @@ struct NebelStufen {
     float vorn[3]{};
     int objektNebel = -1;                           // Netze ohne Abschnitte (Kartenmodelle): der Nebel am Ursprung
     bool gluehen = false;                           // im Gluehdurchgang (g_bRenderGlowingObjects)
+    // NEBEL3 Punkt 5: tr.rangedFog aus dem worldspawn-Schluessel "linFogStart" (OpenJK tr_bsp.cpp:1296-1300: der Wert mit
+    // umgekehrtem Vorzeichen; 0: nicht gesetzt) und tr.distanceCull. Mit r_drawfog 2 ist der GL-Nebel des globalen Nebels dann
+    // GL_LINEAR statt GL_EXP2 (tr_shade.cpp:1813-1851, glNebelLinear).
+    float rangedFog = 0.0F;
+    float distanceCull = 12000.0F;
 };
 void setzeNebelStufen(const NebelStufen* n);
 [[nodiscard]] const NebelStufen* nebelStufen();

@@ -71,6 +71,7 @@
 //     Bild) - siehe blitz() in efxdraw.cpp.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -460,12 +461,23 @@ struct EffectCull {
 // Proben (Vorlage gegen Hilfe) und fuer wen Speicher freigeben will.
 void vergissEffektBahnen();
 
+// NEBEL3 Punkt 3: der Nebel der Effekte. Das Spiel gibt jedem Primitiv (refEntity mit Ursprung und Radius: Teilchen, Linien,
+// Blitze, Zylinder) den Nebel, in dessen Kasten es liegt (R_SpriteFogNum, bhed::objektNebelFuer) - tess.fogNum. Ihre Shader
+// mischen fast immer: kein RB_FogPass und kein GL-Nebel (fogPass nur bis SS_SEE_THROUGH), aber adjustColorsForFog je Stufe
+// (ComputeColors, tr_shade.cpp:1628-1650: die Farbe bzw. das Alpha mal 1 - R_FogFactor der Ecken). Das Netz traegt den Nebel
+// als Abschnitte (BspMesh::Run::nebel), der Zeichner rechnet ihn je Stufe.
+struct EffektNebel {
+    const std::vector<BspGeometry::Nebel>* nebel = nullptr;   // Platz = fogNum - 1
+    std::vector<std::array<float, 2>> farbeRG;                 // je Nebel parms.color[0..1] (R_FogParmsMatch)
+    int ansicht = -1;                                          // der Nebel des Auges (bhed::ansichtNebelFuer)
+};
 [[nodiscard]] BspMesh buildEffectMesh(const std::vector<EffectInstance>& live,
                                       double nowMs, const float right[3],
                                       const float up[3],
                                       const EffectShaderSlots* slots = nullptr,
                                       const BspGeometry* geo = nullptr,
-                                      const EffectCull* cull = nullptr);
+                                      const EffectCull* cull = nullptr,
+                                      const EffektNebel* nebel = nullptr);
 
 // --- Pruefung 3: Decals als Marken im gemeinsamen Speicher ------------------
 //

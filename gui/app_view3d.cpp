@@ -2234,6 +2234,13 @@ bool figurStufenListe(const ShaderInfo& info, std::size_t stufenZahl, std::vecto
             z.cull = info.cull;
             z.depthWrite = st.depthWrite;
             z.depthFunc = st.depthFunc;
+            {
+                // NEBEL3 Punkt 2: der Nebel der Stufe wie an der Karte (mGLFogColorOverride, adjustColorsForFog)
+                const StufenNebel sn = stufenNebel(info, art.stufe);
+                z.glNebel = sn.glNebel;
+                z.glNebelGlueh = sn.glNebelGlueh;
+                z.nebelAnpassung = sn.anpassung;
+            }
             // P58: allowTC = !shader.noTC wie bei der Karte (ParseStage tr_shader.cpp:1263/1288/1329)
             z.keinTc = ersteKeinTc.emplace(image::mappingName(b), st.keinTc).first->second;
             // rc604 fix604b (B4): tcMod der Stufe (turb, rotate, scroll ...) -
@@ -3970,11 +3977,27 @@ std::vector<gpu::NebelGpu> nebelListeFuer(const BspGeometry& geo) {
 }
 std::vector<gpu::NebelGpu> nebelListe() { return nebelListeFuer(g_app->geo); }
 
+// NEBEL3 Punkt 3: der Nebel fuer das Effektnetz (bhed/efxdraw.h EffektNebel) - die Nebel der Karte, ihre Farben fuer
+// R_FogParmsMatch und der Nebel des Auges (R_SetViewFogIndex). Leer (nebel == nullptr) ohne Nebel in der Karte.
+EffektNebel effektNebelFuer(const BspGeometry& geo, const std::vector<gpu::NebelGpu>& liste, const float auge[3]) {
+    EffektNebel n;
+    if (geo.nebel.empty() || nebel3Aus('3')) { return n; }
+    n.nebel = &geo.nebel;
+    n.farbeRG.resize(geo.nebel.size(), std::array<float, 2>{0.0F, 0.0F});
+    for (std::size_t i = 0; i < geo.nebel.size() && i < liste.size(); ++i) { n.farbeRG[i] = {liste[i].farbe[0], liste[i].farbe[1]}; }
+    n.ansicht = ansichtNebelFuer(geo.nebel, auge);
+    return n;
+}
+
 // NEBEL2 Punkt B/C: der Nebel in den Stufen fuer ein Bild (gpumap.h NebelStufen) - Liste, globaler Nebel, r_drawfog wie im Spiel
-gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3]) {
+// NEBEL3 Punkt 5: rangedFog und distanceCull der Karte (worldspawn linFogStart, distanceCull) fuer den linearen GL-Nebel
+gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3], float rangedFog,
+                                 float distanceCull) {
     gpu::NebelStufen ns;
     ns.nebel = &nebel;
     ns.drawfog = drawfogJetzt();
+    ns.rangedFog = rangedFog;
+    ns.distanceCull = distanceCull;
     for (std::size_t i = 0; i < nebel.size(); ++i) {
         if (nebel[i].global) {
             ns.global = static_cast<int>(i);
@@ -5892,6 +5915,23 @@ float kartenDistanceCull() {
     }
     return 12000.0F;
 }
+// NEBEL3 Punkt 5: tr.rangedFog aus dem worldspawn - R_LoadEntities (OpenJK tr_bsp.cpp:1296-1300, Movie Duels 9 :1277-1282):
+// "linFogStart" (Q_stricmp) mit sscanf %f gelesen, das Vorzeichen umgekehrt; ohne den Schluessel 0.
+float kartenRangedFogAus(const std::vector<MapEntity>& entities) {
+    if (nebel3Aus('5')) { return 0.0F; }
+    for (const MapEntity& e : entities) {
+        if (e.classname != "worldspawn") { continue; }
+        for (const auto& [k, v] : e.keys) {
+            if (k.size() == 11U && std::equal(k.begin(), k.end(), "linfogstart", [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; })) {
+                float wert = 0.0F;
+                if (std::sscanf(v.c_str(), "%f", &wert) == 1 && wert != 0.0F) { return -wert; }
+            }
+        }
+        break;
+    }
+    return 0.0F;
+}
+float kartenRangedFog() { return kartenRangedFogAus(g_app->map.entities); }
 void loadMapEffects();
 void fallenEffekteSetzen();   // rc604: misc_trip_mine (laserfalleLauf)
 void loadMapModels();
@@ -8350,6 +8390,10 @@ void ladeEffektShader(const efx::Effect& ef, const EffektZiel& ziel) {
                 }
             }
         }
+        // NEBEL3 Punkt 3: adjustColorsForFog der Grundstufe eines Effektshaders (FinishShader, tr_shader.cpp:3133-3160 OpenJK) -
+        // sie ist Stufe 0; mischt sie, blendet ein Teilchen im Nebel mit 1 - R_FogFactor seiner Ecken aus (die weiteren Stufen:
+        // stufenNebelSetzen in zusatzstufeLaden)
+        t.nebelAnpassung = nebelAnpassung(t.srcFactor, t.dstFactor, t.blend != BlendMode::Opaque);
         plaetze[low] = basisPlatz;
         satz.byShader[static_cast<std::size_t>(basisPlatz)] = std::move(t);
         }   // Ende: alle Texturen dieses Bausteins

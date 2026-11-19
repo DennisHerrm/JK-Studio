@@ -7,11 +7,13 @@
 
 #include "karte_gpu.h"
 
+#include "bhed/bspgeo.h"
 #include "bhed/karte/kamera.h"
 #include "bhed/karte/mathe.h"
 #include "bhed/portalsicht.h"
 #include "bhed/shaderscript.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,6 +33,9 @@ namespace bhed::gui::karteneditor {
 // nullptr ohne Nebelpinsel; stand aendert sich nur, wenn sich die Pinsel der Nebel aendern (0 ohne). shaderOhneNebel: q3map_noFog.
 [[nodiscard]] karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand);
 [[nodiscard]] bool shaderOhneNebel(const std::string& shader);
+// NEBEL3 Punkt 3: die Nebel des Bilds als Kaesten in der Reihenfolge der Nebelliste des Echtzeit-Lichts (Platz = der Nebel im
+// Shader, Zustand3::nebelZwang) - fuer bhed::objektNebelFuer (R_SpriteFogNum); farbeRG: parms.color[0..1] je Nebel
+void echtNebelKaesten(std::size_t geoStand, std::vector<BspGeometry::Nebel>& kaesten, std::vector<std::array<float, 2>>& farbeRG);
 // NEBEL613: eine Seite eines Nebelpinsels ohne sichtbaren Teil (q3map2 legt sie und ihre Rueckseite im Nebel nicht an)
 [[nodiscard]] bool nebelSeiteVerdeckt(const karte::Flaeche& fl);
 // Vor beginnen() der Kamera: Lichter der Karte (bei Aenderung neu), Auswahl der

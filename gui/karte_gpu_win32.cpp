@@ -176,6 +176,7 @@ struct Zustand {
     ID3D11PixelShader* ps4Ecke = nullptr;
     ID3D11PixelShader* ps4NebelEcke = nullptr;
     ID3D11PixelShader* ps4DurchEcke = nullptr;   // NEBEL2 Punkt C: gemischte Stufe im Nebel (adjustColorsForFog), nur mit NEBEL_ECKE
+    ID3D11PixelShader* ps4NebelNachEcke = nullptr;   // NEBEL3 Punkt 4: RB_FogPass nach den weiteren Stufen (FP_EQUAL), nur mit NEBEL_ECKE
     bool nebelEcke = false;
     ID3D11Buffer* cbNebel = nullptr;         // Stufe 9d: die Nebel (B5)
     ID3D11Buffer* cbSchatten = nullptr;   // eine Seite bzw. eine Sonnenkarte
@@ -327,6 +328,7 @@ void echtLichtLoesen() {
     los(g.ps4Ecke);
     los(g.ps4NebelEcke);
     los(g.ps4DurchEcke);
+    los(g.ps4NebelNachEcke);
     los(g.cbNebel);
     los(g.cbSchatten);
     los(g.lichtBuf);
@@ -1132,6 +1134,7 @@ ID3D11DepthStencilState* tiefenZustand(TiefenTest t, bool schreiben) {
     dd.DepthWriteMask = schreiben ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
     dd.DepthFunc = t == TiefenTest::KleinerGleich ? D3D11_COMPARISON_LESS_EQUAL
                    : t == TiefenTest::Groesser    ? D3D11_COMPARISON_GREATER
+                   : t == TiefenTest::Gleich      ? D3D11_COMPARISON_EQUAL   // NEBEL3 Punkt 4: GLS_DEPTHFUNC_EQUAL
                                                   : D3D11_COMPARISON_LESS;
     dd.StencilEnable = FALSE;
     ID3D11DepthStencilState* z = nullptr;
@@ -1184,7 +1187,9 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     k->muster[2] = static_cast<float>(ziel.breite);
     k->muster[3] = static_cast<float>(ziel.hoehe);
     k->linie[0] = z.breite;
-    k->linie[1] = z.keinNebel ? 1.0F : 0.0F;   // NEBEL2 Punkt D: q3map_noFog (nur kShader4 liest es)
+    // NEBEL2 Punkt D: q3map_noFog (nur kShader4 liest es); NEBEL3 Punkt 4: dazu 2 = RB_FogPass erst nach den weiteren Stufen,
+    // 4 * glNebelStufe = die Farbe des GL-Nebels einer weiteren Stufe
+    k->linie[1] = static_cast<float>((z.keinNebel ? 1 : 0) + (z.nebelSpaeter ? 2 : 0) + 4 * (z.glNebelStufe & 3));
     k->linie[2] = static_cast<float>(z.nebelAnpassung);   // NEBEL2 Punkt C: adjustColorsForFog (nur kShader4)
     k->linie[3] = static_cast<float>(z.nebelZwang + 1);   // NEBEL2 Punkt E: Nebel der ganzen Flaeche + 1 (0: am Ort)
     std::memcpy(k->nebel, z.nebel, sizeof(k->nebel));
@@ -1229,7 +1234,10 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
         // NEBEL613: mit Nebel die Fassung mit s und t je Ecke
         c->VSSetShader(g.nebelEcke ? g.vs4Ecke : g.vs4, nullptr, 0);
         c->GSSetShader(nullptr, nullptr, 0);
-        c->PSSetShader(z.nebelNur ? (g.nebelEcke ? g.ps4NebelEcke : g.ps4Nebel) : (g.nebelEcke ? g.ps4Ecke : g.ps4), nullptr, 0);
+        // NEBEL3 Punkt 4: nebelNach - nur RB_FogPass ueber die fertige Flaeche (es gibt ihn nur mit Nebel in der Karte)
+        const bool nebelNach = z.nebelNach && g.nebelEcke;
+        c->PSSetShader(nebelNach ? g.ps4NebelNachEcke
+                                 : z.nebelNur ? (g.nebelEcke ? g.ps4NebelEcke : g.ps4Nebel) : (g.nebelEcke ? g.ps4Ecke : g.ps4), nullptr, 0);
         ID3D11Buffer* cbs[2] = {g.cb3, g.cb4};
         c->VSSetConstantBuffers(0, 2, cbs);
         c->PSSetConstantBuffers(0, 2, cbs);
@@ -1249,10 +1257,15 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
         c->PSSetShaderResources(0, 11, srv);
         ID3D11SamplerState* sm[3] = {z.klammern && g.abtasterKlemm != nullptr ? g.abtasterKlemm : g.abtaster, g.wuerfelAbtaster, g.punktAbtaster};
         c->PSSetSamplers(0, 3, sm);
-        dxr::lichtBinden(c, z.nebelNur);   // DXR: mit Schattenstrahlen die DXIL-Fassung derselben Shader und t11 bis t13 (karte_dxr_win32.cpp)
-    } else if (z.nebelAnpassung > 0 && !z.echtLicht && z.himmel == nullptr && z.himmelPortal == nullptr && z.portalWeite <= 0.0F &&
+        // DXR: mit Schattenstrahlen die DXIL-Fassung derselben Shader und t11 bis t13 (karte_dxr_win32.cpp). Der Durchgang nebelNach
+        // rechnet kein Licht und bleibt bei den DXBC-Shadern - wie die weiteren Stufen (ps4Durch), die mit DXR ebenfalls ueber der
+        // mit DXIL gezeichneten Grundstufe liegen. (Die DXIL-Fassung von vs4 laesst sich nicht mit einem DXBC-Pixelshader
+        // verbinden: Fehler der Debugschicht, der Durchgang zeichnet nichts.)
+        if (!nebelNach) { dxr::lichtBinden(c, z.nebelNur); }
+    } else if ((z.nebelAnpassung > 0 || z.glNebelStufe > 0) && !z.echtLicht && z.himmel == nullptr && z.himmelPortal == nullptr && z.portalWeite <= 0.0F &&
                !z.licht && g.nebelEcke && bereit4()) {
-        // NEBEL2 Punkt C: wie ps3 (ohne Licht aus Blickrichtung, ohne Himmel und Portalweite), dazu adjustColorsForFog je Ecke
+        // NEBEL2 Punkt C: wie ps3 (ohne Licht aus Blickrichtung, ohne Himmel und Portalweite), dazu adjustColorsForFog je Ecke;
+        // NEBEL3 Punkt 4: oder der GL-Nebel einer weiteren Stufe (glNebelStufe)
         c->IASetInputLayout(g.layout3);
         c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         c->VSSetShader(g.vs4Ecke, nullptr, 0);
@@ -1427,6 +1440,7 @@ struct KonstantenNebel {   // Stufe 9d: B5
     float flaeche[kNebelMax][4];
     float info[kNebelMax][4];
     float ebene[kNebelEbenenMax][4];
+    float lin[4];          // NEBEL3 Punkt 5: linFogStart - GL_LINEAR (gpu::glNebelLinear), z 1 = an
 };
 struct KonstantenSchatten {
     float vp[16];          // zeilenweise
@@ -1462,7 +1476,17 @@ float2 stufeSt(float3 p, float3 n, float2 st) {
 }
 cbuffer B5 : register(b3) {
     int4 nebelZahl; float4 nebelVorn; float4 nebelFarbe[16]; float4 nebelFlaeche[16]; float4 nebelInfo[16]; float4 nebelEbene[128];
+    float4 nebelLin;
 };
+// NEBEL2 Punkt B, NEBEL3 Punkt 5: der Faktor f des GL-Nebels im globalen Nebel mit r_drawfog 2 (RB_IterateStagesGeneric,
+// tr_shade.cpp:1809-1857 OpenJK) im Abstand z der Augenebene - GL_EXP2 mit der Dichte logtestExp2 / depthForOpaque
+// (asfloat(nebelZahl.w)); mit dem worldspawn-Schluessel linFogStart GL_LINEAR (nebelLin: x 1 / (Ende - Anfang),
+// y Ende / (Ende - Anfang), z 1; gpu::glNebelLinear)
+float glNebelF(float z) {
+    if (nebelLin.z > 0.5) { return saturate(nebelLin.y - z * nebelLin.x); }
+    float d = asfloat(nebelZahl.w) * z;
+    return saturate(exp(-d * d));
+}
 cbuffer B4 : register(b1) {
     float4 umgebung; float4 minimum; float4 minimumEcken; float4 sonne; float4 himmelInfo; int4 anzahl; float4 kaskadeRichtung;
     row_major float4x4 kaskadeVp[2];
@@ -1566,7 +1590,15 @@ VO4 vs4(VI3 i) {
     int nb = linie.w > 0.5 ? (int)(linie.w + 0.5) - 1 : nebelFuer(i.pos, 1.0);
     if (nb >= 0) {
         o.nebelSt = float4(nebelSt(nb, i.pos), (float)nb, (float)(nb * nb));
-        o.nebelFaktor = floor(255.0 * (1.0 - nebelFaktor(o.nebelSt.xy))) / 255.0;   // colors[i] *= 1 - f (Byte)
+        float nf = 1.0 - nebelFaktor(o.nebelSt.xy);
+        o.nebelFaktor = floor(255.0 * nf) / 255.0;   // colors[i] *= 1 - f (Byte)
+        // NEBEL3 Punkt 3: adjustColorsForFog (linie.z) schneidet das Byte der Eckenfarbe ab - fuer Weiss dasselbe wie bisher
+        if (linie.z > 0.5) {
+            float4 nb = floor(round(saturate(o.farbe) * 255.0) * nf) / 255.0;
+            if (linie.z < 1.5 || linie.z > 2.5) { o.farbe.rgb = nb.rgb; }
+            if (linie.z > 1.5) { o.farbe.a = nb.a; }
+            o.nebelFaktor = 1.0;
+        }
     }
 #endif
     return o;
@@ -1841,16 +1873,27 @@ float4 ps4(VO4 i) : SV_Target {
     // Stufe 9d: RB_FogPass (GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA mit der Nebelfarbe). NEBEL2: q3map_noFog (linie.y) ohne Nebel
     // (q3map2: fogNum -1); r_drawfog (nebelZahl.z) 0 ohne; mit 2 der globale Nebel als GL-Nebel GL_EXP2 (tr_shade.cpp:1809-1857
     // OpenJK): f = exp(-(Dichte z)^2) mit z = Abstand in der Augenebene (w), Dichte logtestExp2 / depthForOpaque
-    int nb = linie.y > 0.5 ? -1 : (linie.w > 0.5 ? (int)(linie.w + 0.5) - 1 : nebelFuer(i.welt, 0.1));
+    // NEBEL3 Punkt 4: linie.y in Bits - 1 q3map_noFog, 2 der Shader hat weitere Stufen: RB_FogPass kommt nach allen Stufen als
+    // eigener Durchgang (ps4NebelNach), hier nur der GL-Nebel (der gilt je Stufe)
+    int na = (int)(linie.y + 0.5);
+    int nb = (na & 1) != 0 ? -1 : (linie.w > 0.5 ? (int)(linie.w + 0.5) - 1 : nebelFuer(i.welt, 0.1));
     if (nb >= 0 && nebelZahl.z >= 1) {
         if (nebelZahl.z == 2 && nb == nebelZahl.y) {
-            float d = asfloat(nebelZahl.w) * i.tiefe;
-            c.rgb = lerp(nebelFarbe[nb].rgb, c.rgb, saturate(exp(-d * d)));
-        } else {
+            c.rgb = lerp(nebelFarbe[nb].rgb, c.rgb, glNebelF(i.tiefe));
+        } else if ((na & 2) == 0) {
             c.rgb = lerp(c.rgb, nebelFarbe[nb].rgb, nebelAlpha(nb, i));
         }
     }
     return c;
+}
+// NEBEL3 Punkt 4: RB_FogPass nach allen Stufen eines Shaders (RB_StageIteratorGeneric, tr_shade.cpp:2130-2154 OpenJK; FP_EQUAL:
+// GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA mit GLS_DEPTHFUNC_EQUAL, :1333-1361) - derselbe Nebel wie in ps4, nur als eigener
+// Durchgang ueber die fertige Flaeche; der globale Nebel mit r_drawfog 2 hat keinen (GL-Nebel in den Stufen)
+float4 ps4NebelNach(VO4 i) : SV_Target {
+    int na = (int)(linie.y + 0.5);
+    int nb = (na & 1) != 0 ? -1 : (linie.w > 0.5 ? (int)(linie.w + 0.5) - 1 : nebelFuer(i.welt, 0.1));
+    if (nb < 0 || nebelZahl.z < 1 || (nebelZahl.z == 2 && nb == nebelZahl.y)) { discard; }
+    return float4(nebelFarbe[nb].rgb, nebelAlpha(nb, i));
 }
 // Stufe 9d: eine Nebelflaeche - nur der Nebel (FP_LE), gemischt mit Alpha
 float4 ps4Nebel(VO4 i) : SV_Target {
@@ -1870,6 +1913,14 @@ float4 ps4Durch(VO4 i) : SV_Target {
     if (linie.z > 1.5 && linie.z < 2.5) { c.a *= i.nebelFaktor; }
     if (linie.z > 2.5) { c *= i.nebelFaktor; }
 #endif
+    // NEBEL3 Punkt 4: eine weitere Stufe im globalen Nebel mit r_drawfog 2 - GL-Nebel wie die Grundstufe (RB_IterateStagesGeneric
+    // setzt ihn fuer alle Stufen), die Farbe nach mGLFogColorOverride der Stufe (tr_shader.cpp:3184-3229; linie.y Bits 4 und 8:
+    // 1 die Nebelfarbe, 2 schwarz, 3 weiss; 0 ohne). Nach der Texturumgebung, vor dem Mischen.
+    int gs = ((int)(linie.y + 0.5) >> 2) & 3;
+    if (gs != 0 && nebelZahl.z == 2 && nebelZahl.y >= 0) {
+        float3 gf = gs == 1 ? nebelFarbe[nebelZahl.y].rgb : (gs == 2 ? float3(0.0, 0.0, 0.0) : float3(1.0, 1.0, 1.0));
+        c.rgb = lerp(gf, saturate(c.rgb), glNebelF(i.tiefe));
+    }
     return c;
 }
 cbuffer BS : register(b2) { row_major float4x4 seiteVp; float4 lichtPos; float4 zurSonne; float4 werteS; };
@@ -2022,16 +2073,17 @@ bool bereit4() {
     // rc608 Teil 12: die neun Einstiege nebenlaeufig uebersetzen (D3DCompile ist dafuer gebaut; jeder Faden schreibt
     // nur seinen Platz). Nacheinander kostete das beim ersten Echtzeit-Licht rund 1 s auf dem Hauptfaden. Dieselben
     // Aufrufe, dieselben Ergebnisse; Meldungen erst danach in der alten Reihenfolge.
-    const char* const einstiege[13][2] = {{"vs4", vsZiel},  {"ps4", psZiel},     {"vss", vsZiel},      {"pss", psZiel},     {"pssA", psZiel},
+    const char* const einstiege[14][2] = {{"vs4", vsZiel},  {"ps4", psZiel},     {"vss", vsZiel},      {"pss", psZiel},     {"pssA", psZiel},
                                           {"psHimmel", psZiel}, {"psUnter", psZiel}, {"psUnterA", psZiel}, {"ps4Nebel", psZiel},
                                           {"vs4", vsZiel},  {"ps4", psZiel},     {"ps4Nebel", psZiel},   // NEBEL613: 9..11 mit NEBEL_ECKE
-                                          {"ps4Durch", psZiel}};                                          // NEBEL2: 12 mit NEBEL_ECKE
-    ID3DBlob* b[13] = {};
-    HRESULT ergebnis[13] = {};
-    std::string meldung[13];
+                                          {"ps4Durch", psZiel},                                           // NEBEL2: 12 mit NEBEL_ECKE
+                                          {"ps4NebelNach", psZiel}};                                      // NEBEL3 Punkt 4: 13 mit NEBEL_ECKE
+    ID3DBlob* b[14] = {};
+    HRESULT ergebnis[14] = {};
+    std::string meldung[14];
     // FIX3 / FIX4 P33: tcKette; NEBEL613: tr.fogImage (nebelBild)
     const std::string quelle4 = bhed::gpu::tcModHlsl() + bhed::gpu::nebelBildHlsl() + kShader4;
-    arbeiter::verteilt(13, [&](std::size_t i) {
+    arbeiter::verteilt(14, [&](std::size_t i) {
         ID3DBlob* fehler = nullptr;
         const D3D_SHADER_MACRO* makros = i >= 9 ? (sm5 ? mitEcke : ohneEcke) : (sm5 ? mit : ohne);
         ergebnis[i] = D3DCompile(quelle4.data(), quelle4.size(), "karte4", makros, nullptr, einstiege[i][0], einstiege[i][1],
@@ -2039,7 +2091,7 @@ bool bereit4() {
         if (fehler != nullptr && FAILED(ergebnis[i])) { meldung[i] = static_cast<const char*>(fehler->GetBufferPointer()); }
         los(fehler);
     }, 2);
-    for (std::size_t i = 0; i < 13; ++i) {
+    for (std::size_t i = 0; i < 14; ++i) {
         if (FAILED(ergebnis[i])) {
             if (!meldung[i].empty()) { diag::detail("Karten-Editor: Echtzeit-Licht-Shader: " + meldung[i]); }
             for (auto*& x : b) { los(x); }
@@ -2059,6 +2111,7 @@ bool bereit4() {
     d->CreatePixelShader(b[10]->GetBufferPointer(), b[10]->GetBufferSize(), nullptr, &g.ps4Ecke);
     d->CreatePixelShader(b[11]->GetBufferPointer(), b[11]->GetBufferSize(), nullptr, &g.ps4NebelEcke);
     d->CreatePixelShader(b[12]->GetBufferPointer(), b[12]->GetBufferSize(), nullptr, &g.ps4DurchEcke);   // NEBEL2
+    d->CreatePixelShader(b[13]->GetBufferPointer(), b[13]->GetBufferSize(), nullptr, &g.ps4NebelNachEcke);   // NEBEL3 Punkt 4
     for (auto*& x : b) { los(x); }
     D3D11_BUFFER_DESC cb{};
     cb.ByteWidth = (sizeof(Konstanten4) + 15U) & ~15U;
@@ -2089,7 +2142,7 @@ bool bereit4() {
                      g.psHimmel == nullptr || g.psUnter == nullptr || g.psUnterA == nullptr || g.cb4 == nullptr || g.cbSchatten == nullptr ||
                      g.lichtSrv == nullptr || !pools || !kask || g.punktAbtaster == nullptr || g.rsSchatten == nullptr || g.ps4Nebel == nullptr ||
                      g.cbNebel == nullptr || g.vs4Ecke == nullptr || g.ps4Ecke == nullptr || g.ps4NebelEcke == nullptr ||
-                     g.ps4DurchEcke == nullptr;
+                     g.ps4DurchEcke == nullptr || g.ps4NebelNachEcke == nullptr;
     if (!g.gescheitert4) { nebelSetzen({}, {}, -1, nullptr, 1, 0.0F); }   // Stufe 9d: ohne Nebel
     return !g.gescheitert4;
 }
@@ -2269,7 +2322,7 @@ bool echtLichtVerfuegbar() { return verfuegbar() && bereit4(); }
 bool nebelJeEcke() { return g.nebelEcke; }
 
 void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& ebenen, int global, const float* vorn, int drawfog,
-                 float glDichte) {
+                 float glDichte, const float* glLinear) {
     if (g.cbNebel == nullptr) { return; }
     ID3D11DeviceContext* c = kontext();
     D3D11_MAPPED_SUBRESOURCE m{};
@@ -2281,6 +2334,7 @@ void nebelSetzen(const std::vector<NebelEcht>& nebel, const std::vector<float>& 
     k->zahl[1] = global >= 0 && static_cast<std::size_t>(global) < n ? global : -1;
     k->zahl[2] = drawfog;                          // NEBEL2: r_drawfog
     std::memcpy(&k->zahl[3], &glDichte, sizeof(float));   // NEBEL2: asfloat(nebelZahl.w)
+    if (glLinear != nullptr) { std::memcpy(k->lin, glLinear, 3U * sizeof(float)); }   // NEBEL3 Punkt 5
     g.nebelEcke = n > 0;   // NEBEL613: die Fassung mit s und t je Ecke
     if (vorn != nullptr) { std::memcpy(k->vorn, vorn, sizeof(k->vorn)); }
     for (std::size_t i = 0; i < n; ++i) {

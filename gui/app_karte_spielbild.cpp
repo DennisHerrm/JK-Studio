@@ -50,8 +50,10 @@
 
 namespace bhed::gui {
 std::vector<gpu::NebelGpu> nebelListeFuer(const BspGeometry& geo);   // app_view3d.cpp
+EffektNebel effektNebelFuer(const BspGeometry& geo, const std::vector<gpu::NebelGpu>& liste, const float auge[3]);   // app_view3d.cpp, NEBEL3 Punkt 3
 int nebelFuerIn(const BspGeometry& geo, const float ort[3]);          // app_view3d.cpp
-gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3]);   // app_view3d.cpp, NEBEL2
+gpu::NebelStufen nebelStufenFuer(const std::vector<gpu::NebelGpu>& nebel, const float kamera[3], const float vorn[3], float rangedFog,
+                                 float distanceCull);   // app_view3d.cpp, NEBEL2 (NEBEL3 Punkt 5: linFogStart)
 }
 
 namespace bhed::gui::karteneditor {
@@ -72,6 +74,7 @@ struct Szene {
     std::vector<FlaechenKasten> fernKaesten;   // Endrunde rc608: R_CullSurface gegen die ferne Ebene (fernStand)
     FernStand fernZuletzt;
     float distanceCull = 12000.0F;          // tr.distanceCull (worldspawn "distanceCull", R_LoadWorld)
+    float rangedFog = 0.0F;                 // NEBEL3 Punkt 5: tr.rangedFog (worldspawn "linFogStart", kartenRangedFogAus)
     float hintergrund[3] = {0.0F, 0.0F, 0.0F};
     bool globalerNebel = false;
     // rc608 Teil 13b
@@ -196,7 +199,10 @@ void effektNetzBauen(Szene& s, const Camera& cam, int breite, int hoehe, float z
     for (int k = 0; k < 3; ++k) { auge.viewer[k] = cam.pos[k]; }
     auge.haveViewer = true;
     auge.sichtTabelle = false;
-    netz = buildEffectMesh(alle, ms, rechts, hoch, &s.effektPlaetze, &s.geo, &auge);
+    // NEBEL3 Punkt 3: der Nebel je Teilchen (R_SpriteFogNum) - im Netz als Abschnitte, der Zeichner blendet je Stufe aus
+    const std::vector<gpu::NebelGpu> effektNebelListe = s.geo.nebel.empty() ? std::vector<gpu::NebelGpu>{} : nebelListeFuer(s.geo);
+    const EffektNebel effektNebel = effektNebelFuer(s.geo, effektNebelListe, cam.pos);
+    netz = buildEffectMesh(alle, ms, rechts, hoch, &s.effektPlaetze, &s.geo, &auge, effektNebel.nebel != nullptr ? &effektNebel : nullptr);
     const float seiten = static_cast<float>(breite) / static_cast<float>(std::max(hoehe, 1));
     const float fovX = 2.0F * std::atan(std::tan(cam.fovY * 3.14159265F / 360.0F) * seiten) * 180.0F / 3.14159265F;
     appendScreenFlashes(netz, effectScreenFlashesAt(alle, ms, cam.pos, vorn), cam.pos, vorn, rechts, hoch, fovX, &s.effektPlaetze);
@@ -277,6 +283,7 @@ bool aufbauen(const std::string& daten, std::uint64_t nummer) {
     }
     effektePortalTeilen(s);
 
+    s.rangedFog = kartenRangedFogAus(s.entities);   // NEBEL3 Punkt 5
     s.distanceCull = 12000.0F;
     for (const MapEntity& e : s.entities) {
         if (e.classname != "worldspawn") { continue; }
@@ -565,7 +572,7 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
     // NEBEL2 Punkt B/C: der Nebel in den Stufen (r_drawfog 2: GL-Nebel des globalen Nebels; adjustColorsForFog) - im Spiegel wie die
     // Vorschau nicht
     const std::vector<gpu::NebelGpu> stufenNebel = (!spiegel && !s.geo.nebel.empty()) ? nebelListeFuer(s.geo) : std::vector<gpu::NebelGpu>{};
-    gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, cam.pos, vorn);
+    gpu::NebelStufen stufenLage = nebelStufenFuer(stufenNebel, cam.pos, vorn, s.rangedFog, s.distanceCull);
     gpu::setzeNebelStufen(stufenNebel.empty() ? nullptr : &stufenLage);
     struct NebelStufenWeg {
         ~NebelStufenWeg() { gpu::setzeNebelStufen(nullptr); }

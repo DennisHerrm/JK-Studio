@@ -6,6 +6,7 @@
 #include "bhed/gpushader.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -865,6 +866,9 @@ float4 main(VSOut ein) : SV_TARGET {
 namespace {
 // NEBEL2: dazu gNebelGl (Punkt B: Farbe der Stufe und Dichte des GL-Nebels, w 0 = ohne) und gNebelVorn (Punkt C: die Blickrichtung
 // und das Auge dazu im Raum des Netzes, xyz vorn, w dot(Auge, vorn)); gNebelInfo.w die Art von adjustColorsForFog.
+// NEBEL3 Punkt 5: gNebelLin - der worldspawn-Schluessel linFogStart (OpenJK tr_bsp.cpp:1296-1300: tr.rangedFog = -Wert). Mit ihm ist
+// der GL-Nebel des globalen Nebels GL_LINEAR von linFogStart bis depthForOpaque statt GL_EXP2 (tr_shade.cpp:1813-1851):
+// f = (Ende - z) / (Ende - Anfang), geklemmt. x 1 / (Ende - Anfang), y Ende / (Ende - Anfang), z 1 (0: ohne den Schluessel).
 const char* kNebelPuffer = R"(
 cbuffer JeNebel : register(b6) {
     float4 gNebelFarbe;
@@ -872,7 +876,16 @@ cbuffer JeNebel : register(b6) {
     float4 gNebelInfo;
     float4 gNebelGl;
     float4 gNebelVorn;
+    float4 gNebelLin;
 };
+// Der Faktor f des GL-Nebels (GL_FOG) im Abstand z der Augenebene: C = f C + (1 - f) Nebelfarbe
+float glNebelFaktor(float z) {
+    if (gNebelLin.z > 0.5) {
+        return saturate(gNebelLin.y - z * gNebelLin.x);
+    }
+    float d = gNebelGl.w * z;
+    return saturate(exp(-d * d));
+}
 )";
 const char* kNebelKonstanten = R"(
 struct VSNebel {
@@ -990,8 +1003,7 @@ float4 main(VSNebel ein) : SV_TARGET {
     // Stufen bekommen f C + (1 - f) Nebelfarbe; nach den Stufen gemischt ist das dasselbe fuer deckende, gemischte und additive
     // Stufen (die schwarze Nebelfarbe von GL_ONE GL_ONE), nicht fuer multiplizierende (bei Figuren selten)
     if (gNebelGl.w > 0.0) {
-        float d = gNebelGl.w * ein.augeZ;
-        a = 1.0 - saturate(exp(-d * d));
+        a = 1.0 - glNebelFaktor(ein.augeZ);
     }
     if (a <= 0.0) {
         discard;
@@ -1288,10 +1300,18 @@ float4 main(VSOut ein) : SV_TARGET {
 )";
 }
 
+namespace {
+std::string nebelGlieder(std::uint32_t features);
+std::string nebelEckeText();
+}  // namespace
+
 std::string figurVertexShaderHlsl(std::uint32_t features) {
     std::string s;
     s += kKonstanten;
     s += kKnochen;
+    // NEBEL3 Punkt 2: der Nebel in den Stufen einer Figur (JeNebel b6 wie an der Karte)
+    if ((features & (kGlNebel | kNebelEcke)) != 0U) { s += kNebelPuffer; }
+    if ((features & kNebelEcke) != 0U) { s += nebelEckeText(); }
     s += tcTextMitTafel();   // FIX3, FIX4 P33
     s += "#define VERFORM_NORMAL\n";   // DEF1 P47: ein Figuren-Shader fuer alle Stufen, also mit deformVertexes normal
     s += verformText();      // FIX5: deformVertexes wie an der Karte (verformeEcke)
@@ -1560,7 +1580,32 @@ VSOut main(VSIn ein) {
     return aus;
 }
 )";
-    (void)features;
+    // NEBEL3 Punkt 2: die Glieder des Nebels (in VS und PS in derselben Reihenfolge, vor SV_ClipDistance0) und die Rechnung am Ende.
+    // GL-Nebel: der Abstand in der Augenebene ist das w der Projektion (wie vertexShaderHlsl). adjustColorsForFog: die Farbe der
+    // Stufe (ComputeColors, Bytes) mal 1 - R_FogFactor der Ecke, abgeschnitten (RB_CalcModulate*ByFog, tr_shade_calc.cpp:743-799);
+    // s und t in der Welt (RB_CalcFogTexCoords rechnet im Raum der Entity mit gedrehten Vektoren - dieselben Punktprodukte).
+    if ((features & (kGlNebel | kNebelEcke)) != 0U) {
+        const std::string glied = "    float4 farbe  : COLOR0;\n";
+        const std::size_t g = s.find(glied + "    float  clip   : SV_ClipDistance0;");
+        const std::string ende = "    return aus;\n}\n";
+        const std::size_t e = s.rfind(ende);
+        if (g != std::string::npos && e != std::string::npos && g < e) {
+            std::string rechnung;
+            if ((features & kGlNebel) != 0U) { rechnung += "    aus.nebelZ = aus.pos.w;\n"; }
+            if ((features & kNebelEcke) != 0U) {
+                rechnung += R"(    aus.nebelMod = float2(1.0, 1.0);
+    if (gNebelInfo.w > 0.5) {
+        float nf = 1.0 - nebelFaktor(nebelStV(w4.xyz));
+        float4 nb = floor(round(saturate(aus.farbe) * 255.0) * nf) / 255.0;
+        if (gNebelInfo.w < 1.5 || gNebelInfo.w > 2.5) { aus.farbe.rgb = nb.rgb; }
+        if (gNebelInfo.w > 1.5) { aus.farbe.a = nb.a; }
+    }
+)";
+            }
+            s.insert(e, rechnung);
+            s.insert(g + glied.size(), nebelGlieder(features));
+        }
+    }
     return s;
 }
 
@@ -1601,6 +1646,7 @@ float nebelFaktor(float2 st) {
     return sqrt(floor(s * 255.0) / 255.0);
 }
 )";
+std::string nebelEckeText() { return kNebelEckeText; }
 }  // namespace
 
 std::string vertexShaderHlsl(std::uint32_t features, int numTexMods) {
@@ -1767,6 +1813,18 @@ struct VSOut {
         aus.nebelMod = float2((gNebelInfo.w < 1.5 || gNebelInfo.w > 2.5) ? m : 1.0, gNebelInfo.w > 1.5 ? m : 1.0);
     }
 )");
+    // NEBEL3 Punkt 3: an einem Effekt (kRohEcke) ist die Eckenfarbe die Farbe der Stufe - RB_CalcModulateColorsByFog und
+    // RB_CalcModulateAlphasByFog (tr_shade_calc.cpp:743-799) rechnen colors[i] *= 1 - f auf deren Bytes und schneiden ab.
+    if ((features & kNebelEcke) != 0U && (features & kRohEcke) != 0U) {
+        s += R"(    if (gNebelInfo.w > 0.5) {
+        float nf = 1.0 - nebelFaktor(nebelStV(welt));
+        float4 nb = floor(round(saturate(aus.farbe) * 255.0) * nf) / 255.0;
+        if (gNebelInfo.w < 1.5 || gNebelInfo.w > 2.5) { aus.farbe.rgb = nb.rgb; }
+        if (gNebelInfo.w > 1.5) { aus.farbe.a = nb.a; }
+        aus.nebelMod = float2(1.0, 1.0);
+    }
+)";
+    }
     s += "    aus.clip = dot(float4(welt, 1.0), gClip);\n";
     s += "    return aus;\n}\n";
     return s;
@@ -2029,9 +2087,9 @@ float4 main(VSOut ein) : SV_TARGET {
 )";
     // NEBEL2 Punkt B: GL_FOG_MODE GL_EXP2 nach der Texturumgebung (die Farbe ist schon auf 0..1): C = f C + (1 - f) Nebelfarbe,
     // f = exp(-(Dichte z)^2) (OpenGL 1.x, Abschnitt Fog); gNebelGl.w 0: dieser Abschnitt liegt nicht im globalen Nebel
+    // NEBEL3 Punkt 5: mit linFogStart GL_LINEAR (glNebelFaktor, kNebelPuffer)
     wenn(s, features, kGlNebel, R"(    if (gNebelGl.w > 0.0) {
-        float d = gNebelGl.w * ein.nebelZ;
-        c.rgb = lerp(gNebelGl.rgb, c.rgb, saturate(exp(-d * d)));
+        c.rgb = lerp(gNebelGl.rgb, c.rgb, glNebelFaktor(ein.nebelZ));
     }
 )");
 

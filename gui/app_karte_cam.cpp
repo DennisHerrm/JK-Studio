@@ -70,23 +70,36 @@ namespace {
 // NEBEL2 Punkt C: adjustColorsForFog (bhed::nebelAnpassung) aus den Mischfaktoren der Stufe (Codes wie ShaderSkript::mischQuelle:
 // 1 ONE, 2 ZERO, 3 SRC_ALPHA, 4 ONE_MINUS_SRC_ALPHA, 5 DST_COLOR, 6 ONE_MINUS_DST_COLOR, 7 SRC_COLOR, 8 ONE_MINUS_SRC_COLOR,
 // 9 DST_ALPHA, 10 ONE_MINUS_DST_ALPHA; 0 deckend). Ergebnis wie kartegpu::Zustand3::nebelAnpassung.
+BlendFactor mischFaktor(int c) {
+    switch (c) {
+        case 2: return BlendFactor::Zero;
+        case 3: return BlendFactor::SrcAlpha;
+        case 4: return BlendFactor::OneMinusSrcAlpha;
+        case 5: return BlendFactor::DstColor;
+        case 6: return BlendFactor::OneMinusDstColor;
+        case 7: return BlendFactor::SrcColor;
+        case 8: return BlendFactor::OneMinusSrcColor;
+        case 9: return BlendFactor::DstAlpha;
+        case 10: return BlendFactor::OneMinusDstAlpha;
+        default: return BlendFactor::One;
+    }
+}
 int nebelAnpassungCode(int quelle, int ziel, bool ersteGemischt) {
     if (quelle == 0) { return 0; }
-    const auto faktor = [](int c) {
-        switch (c) {
-            case 2: return BlendFactor::Zero;
-            case 3: return BlendFactor::SrcAlpha;
-            case 4: return BlendFactor::OneMinusSrcAlpha;
-            case 5: return BlendFactor::DstColor;
-            case 6: return BlendFactor::OneMinusDstColor;
-            case 7: return BlendFactor::SrcColor;
-            case 8: return BlendFactor::OneMinusSrcColor;
-            case 9: return BlendFactor::DstAlpha;
-            case 10: return BlendFactor::OneMinusDstAlpha;
-            default: return BlendFactor::One;
-        }
-    };
-    return static_cast<int>(nebelAnpassung(faktor(quelle), faktor(ziel), ersteGemischt));
+    return static_cast<int>(nebelAnpassung(mischFaktor(quelle), mischFaktor(ziel), ersteGemischt));
+}
+// NEBEL3 Punkt 4: die Farbe des GL-Nebels einer weiteren Stufe im globalen Nebel mit r_drawfog 2 (mGLFogColorOverride aus
+// FinishShader, tr_shader.cpp:3184-3229 OpenJK - bhed::glNebelFarbe) als Zahl fuer kartegpu::Zustand3::glNebelStufe: 1 die
+// Farbe des Nebels, 2 schwarz, 3 weiss. stufe: die Nummer der Stufe im Shader (hinter der Grundstufe ab 1). Die weiteren
+// Stufen des Echtzeit-Lichts sind Bildstufen (keine Lightmap; alphaGen lightingSpecular zeichnet der Editor nicht eigens).
+int glNebelStufenCode(int quelle, int ziel, std::size_t stufe) {
+    const BlendFactor q = quelle == 0 ? BlendFactor::One : mischFaktor(quelle);
+    const BlendFactor z = quelle == 0 ? BlendFactor::Zero : mischFaktor(ziel);
+    switch (glNebelFarbe(q, z, false, false, stufe, false)) {
+        case GlNebelFarbe::Schwarz: return 2;
+        case GlNebelFarbe::Weiss: return 3;
+        default: return 1;
+    }
 }
 
 using karte::Farbe;
@@ -1604,6 +1617,7 @@ void kameraZeichnen() {
         };
         std::vector<GluehStapel> gluehStapel;
         ed.echtLicht.weitereStufen = 0;
+        ed.echtLicht.nebelDurchgaenge = 0;
         ed.echtLicht.bewegteStufen = 0;
         ed.echtLicht.gluehAufrufe = 0;
         const auto shaderZiehen = [&](const Szene3& q, const Stapel3& st, bool durchsichtig) {
@@ -1744,6 +1758,14 @@ void kameraZeichnen() {
                     farbeSetzen(z, b->farbe[0], b->farbe[1], b->farbe[2], alpha);
                 }
             }
+            // NEBEL3 Punkt 4: hat der Shader weitere Stufen, kommt RB_FogPass im Spiel nach ALLEN Stufen (RB_StageIteratorGeneric,
+            // tr_shade.cpp:2130-2154 OpenJK) - die Grundstufe mischt den Nebel der Pinsel dann nicht selbst (nebelSpaeter), er folgt
+            // als eigener Durchgang nach der letzten Stufe; im globalen Nebel mit r_drawfog 2 bekommen die weiteren Stufen den
+            // GL-Nebel wie die Grundstufe. Nur fuer Shader mit fogPass (bis SS_SEE_THROUGH: die Grundstufe mischt nicht) und nur,
+            // wenn die Karte Nebel hat; sonst derselbe Weg wie bisher.
+            const bool nebelNach = !nebel3Aus('4') && spielBild && echtJetzt && texturen && fuellen && !himmel && !trans && !sd.portal && !sd.weitere.empty() &&
+                                   !z.keinNebel && kartegpu::nebelJeEcke();
+            z.nebelSpaeter = nebelNach;
             zaehlen(st.objekte, st.transforms);
             if (fuellen) {
                 kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, z);
@@ -1752,7 +1774,9 @@ void kameraZeichnen() {
                 // Shader mit seinen weiteren Stufen (spielDarstellung: nach der Grundstufe bzw. Lightmap und Bild)
                 if (spielBild && texturen && (sd.portal || echtJetzt)) {
                     if (!sd.glueh.empty() && echtJetzt) { gluehStapel.push_back({&q, &st, z.wegschneiden}); }
+                    std::size_t stufenNr = 0;   // NEBEL3 Punkt 4: die Nummer der Stufe hinter der Grundstufe (mGLFogColorOverride fragt sie)
                     for (const SpielStufe& w : sd.weitere) {
+                        ++stufenNr;
                         const std::string wn = stufeBildJetzt(w, spielbildZeit());
                         const SpielLaden l = spielLaden(st.shader, wn, w.keinTc);   // MR8 Punkt 1
                         const Bild* wb = lager().holen(wn, l);
@@ -1773,11 +1797,27 @@ void kameraZeichnen() {
                         zw.mischZiel = w.mischZiel;
                         // NEBEL2 Punkt C: adjustColorsForFog nur in einem Shader mit gemischter erster Stufe (FinishShader)
                         zw.nebelAnpassung = (echtJetzt && trans && !z.keinNebel) ? nebelAnpassungCode(w.mischQuelle, w.mischZiel, true) : 0;
+                        // NEBEL3 Punkt 4: der GL-Nebel der Stufe (RB_IterateStagesGeneric, tr_shade.cpp:1809-1857 und :1928-1943)
+                        zw.nebelSpaeter = false;
+                        zw.glNebelStufe = (nebelNach && drawfogJetzt() == 2) ? glNebelStufenCode(w.mischQuelle, w.mischZiel, stufenNr) : 0;
                         zw.tiefe = kartegpu::TiefenTest::KleinerGleich;
                         zw.tiefeSchreiben = w.tiefeSchreiben;
                         for (int c = 0; c < 4; ++c) { zw.farbe[c] = w.farbe[c]; }
                         stufeJetzt(w, spielbildZeit(), zw, true);
                         kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, zw);
+                    }
+                    if (nebelNach) {
+                        // RB_FogPass (tr_shade.cpp:1333-1361): die Nebelfarbe mit tr.fogImage als Alpha ueber die fertige Flaeche,
+                        // GLS_DEPTHFUNC_EQUAL (FP_EQUAL) - wo der Alpha-Test der Grundstufe nichts schrieb, auch kein Nebel
+                        kartegpu::Zustand3 zn = z;
+                        zn.nebelSpaeter = false;
+                        zn.nebelNach = true;
+                        zn.mischen = kartegpu::Mischen::Alpha;
+                        zn.tiefe = kartegpu::TiefenTest::Gleich;
+                        zn.tiefeSchreiben = false;
+                        zn.alphaFunktion = 0;
+                        kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, zn);
+                        ++ed.echtLicht.nebelDurchgaenge;
                     }
                 }
             } else {
@@ -1987,7 +2027,9 @@ void kameraZeichnen() {
         }
         for (const Szene3* q : teile) {
             for (const Stapel3& st : q->stapel) {
-                if (st.art == karte::StapelArt::Shader && !(gebacken && fuellen && q == &g_geo)) { shaderZiehen(*q, st, true); }
+                // K2 (NEBEL3): wie im deckenden Durchgang oben - gebacken stehen auch die Patchstuecke im Nebel (g_spielPatch, NEBEL2
+                // Punkt E) schon in den gebauten Flaechen; mit durchscheinendem Shader kamen sie hier ein zweites Mal
+                if (st.art == karte::StapelArt::Shader && !(gebacken && fuellen && (q == &g_geo || q == &g_spielPatch))) { shaderZiehen(*q, st, true); }
             }
         }
         // Stufe 9d: fx_runner (Effekte) in der Echtzeit-Ansicht, abschaltbar (Build > Real-time effects)

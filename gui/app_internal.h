@@ -3934,6 +3934,8 @@ void schwierigkeitWaehlen(int n);
 bool regelwerkPruefen();
 // NEBEL2: r_drawfog wie im Spiel (OpenJK 2, Movie Duels und Jedi Outcast 1, Nebelschalter aus 0) - app_regelwerk.cpp
 int drawfogJetzt();
+// NEBEL3: BHED_NEBEL3_AUS=<Punkte> (nur Selbsttest) - der Weg von vorher fuer die genannten Punkte (2, 3, 4, 5) - app_regelwerk.cpp
+bool nebel3Aus(char punkt);
 // rc604 (Jedi Outcast): das Spiel, wie es gerade gilt (regelwerkSpiel nach
 // Einstellung, Spielordnern und Sitzung); ist ein Ordner JK2 (jk2sp.exe bzw.
 // eine JK2-Karte, zwischengespeichert); die eingerichteten Spielordner des
@@ -3963,6 +3965,9 @@ void areaPortaleJetzt(const float auge[3], const float* vorn = nullptr);
 void areaSichtSetzen(const float ort[3], const float* vorn = nullptr, const float* fernOrt = nullptr);
 // tr.distanceCull: R_LoadEntities, worldspawn "distanceCull", Vorgabe 12000.
 [[nodiscard]] float kartenDistanceCull();
+// NEBEL3 Punkt 5: tr.rangedFog - worldspawn "linFogStart" mit umgekehrtem Vorzeichen (R_LoadEntities), ohne den Schluessel 0.
+[[nodiscard]] float kartenRangedFogAus(const std::vector<MapEntity>& entities);
+[[nodiscard]] float kartenRangedFog();
 // rc608 Teil 11: fuer eine andere Karte (das Spielbild des Karten-Editors) - die Vorschau ruft sie mit g_app->geo
 // (dazu nebelListeFuer in app_view3d.cpp).
 [[nodiscard]] float kartenFernFuer(const BspGeometry& geo);

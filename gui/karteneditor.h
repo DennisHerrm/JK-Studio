@@ -1216,6 +1216,8 @@ struct Editor {
         bool grasZeit = false;             // die Halme im Bild haengen an der Zeit (ssWindIdle, Effekt-Halme): jedes Bild neu
         // rc610 R3: die Stufen nach der ersten (RB_StageIteratorGeneric) und das Gluehen (RB_BlurGlowTexture) im letzten Bild
         std::size_t weitereStufen = 0;     // Zeichenaufrufe weiterer Stufen (ohne Portalflaechen)
+        std::size_t nebelDurchgaenge = 0;  // NEBEL3 Punkt 4: RB_FogPass als eigener Durchgang nach den weiteren Stufen (Zeichenaufrufe)
+        std::size_t effektNebelTeile = 0;  // NEBEL3 Punkt 3: Abschnitte des Effektnetzes im Nebel (adjustColorsForFog) im letzten Bild
         std::size_t bewegteStufen = 0;     // p_render: davon Stufen mit tcMod, tcGen, Welle oder animMap
         std::size_t gluehAufrufe = 0;      // Zeichenaufrufe der Stufen mit glow in den Gluehpuffer
         std::size_t spiegelGlueh = 0;      // p_render: Stapel mit glow in der Spiegel-/Portalsicht

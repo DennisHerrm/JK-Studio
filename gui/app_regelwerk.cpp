@@ -29,6 +29,7 @@
 #include "bhed/regelwerk.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -220,6 +221,17 @@ bool regelwerkPruefen() {
 int drawfogJetzt() {
     if (g_app == nullptr || !g_app->showFog) { return 0; }
     return (regelwerkMovieDuels() || regelwerkJediOutcast()) ? 1 : 2;
+}
+
+// NEBEL3: nur fuer den Selbsttest (Rot/Gruen ohne zweiten Bau) - BHED_NEBEL3_AUS=<Punkte> nimmt die genannten Punkte von NEBEL3
+// zurueck auf den Weg von vorher: 2 Figuren (Nebel in den Stufen), 3 Effekte im Nebel, 4 RB_FogPass nach den weiteren Stufen im
+// Echtzeit-Licht, 5 linFogStart.
+bool nebel3Aus(char punkt) {
+    static const std::string aus = [] {
+        const char* e = std::getenv("BHED_NEBEL3_AUS");
+        return std::string(e != nullptr ? e : "");
+    }();
+    return aus.find(punkt) != std::string::npos;
 }
 
 int schwierigkeitJetzt() { return schwierigkeitWirksam(g_app->settings.schwierigkeit, regelwerkMovieDuels()); }

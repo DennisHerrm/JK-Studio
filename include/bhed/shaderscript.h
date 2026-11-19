@@ -932,6 +932,16 @@ enum class GlNebelFarbe : std::uint8_t { Nebel, Schwarz, Weiss };
 // r_drawfog 0. Andere Mischarten bleiben ("we can't adjust this one correctly").
 enum class NebelAnpassung : std::uint8_t { Keine, Rgb, Alpha, Rgba };
 [[nodiscard]] NebelAnpassung nebelAnpassung(BlendFactor quelle, BlendFactor ziel, bool ersteGemischt) noexcept;
+// NEBEL3 Punkt 2: beides fuer die Stufe `nr` eines Skripts - an der Karte und an einer Figur dieselbe Rechnung. glNebelGlueh ist die
+// Farbe im Gluehdurchgang (g_bRenderGlowingObjects): zuerst schwarz; RB_IterateStagesGeneric (tr_shade.cpp:1872-1945 OpenJK) geht
+// dort nur die glow-Stufen durch, setzt bei einer Stufe mit mGLFogColorOverride deren Farbe und bei der naechsten ohne wieder
+// fog->parms.color - also auch im Gluehen die echte Nebelfarbe, sobald vorher eine Stufe eine eigene hatte.
+struct StufenNebel {
+    GlNebelFarbe glNebel = GlNebelFarbe::Nebel;
+    GlNebelFarbe glNebelGlueh = GlNebelFarbe::Schwarz;
+    NebelAnpassung anpassung = NebelAnpassung::Keine;
+};
+[[nodiscard]] StufenNebel stufenNebel(const ShaderInfo& info, std::size_t nr) noexcept;
 
 // Kandidaten fuer eine Bilddatei zu einem Namen, in der Reihenfolge, in der
 // gesucht werden sollte. JKA meldet in tr_image_load.cpp jpg, png und tga an.

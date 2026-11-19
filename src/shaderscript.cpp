@@ -1680,6 +1680,32 @@ NebelAnpassung nebelAnpassung(BlendFactor quelle, BlendFactor ziel, bool ersteGe
     return NebelAnpassung::Keine;
 }
 
+StufenNebel stufenNebel(const ShaderInfo& info, std::size_t nr) noexcept {
+    StufenNebel aus;
+    const std::vector<ShaderInfo::Stage>& st = info.stages;
+    if (nr >= st.size()) { return aus; }
+    const auto farbe = [&st](std::size_t i) {
+        const ShaderInfo::Stage& s = st[i];
+        return glNebelFarbe(s.srcFactor, s.dstFactor, s.lightmap, s.alphaGen == AlphaGen::LightingSpecular, i, i + 1 < st.size() && st[i + 1].lightmap);
+    };
+    aus.glNebel = farbe(nr);
+    bool geaendert = false;
+    for (std::size_t i = 0; i <= nr; ++i) {
+        if (!st[i].glow || st[i].ss.aktiv()) { continue; }
+        const GlNebelFarbe f = farbe(i);
+        if (f != GlNebelFarbe::Nebel) {
+            aus.glNebelGlueh = f;
+            geaendert = true;
+        } else if (geaendert) {
+            aus.glNebelGlueh = GlNebelFarbe::Nebel;
+            geaendert = false;
+        }
+    }
+    const bool ersteGemischt = !(st[0].srcFactor == BlendFactor::One && st[0].dstFactor == BlendFactor::Zero);
+    aus.anpassung = nebelAnpassung(st[nr].srcFactor, st[nr].dstFactor, ersteGemischt);
+    return aus;
+}
+
 void parseShaderTextWieSpiel(const ShaderTextWieSpiel& t, ShaderMap& out, NebelMap* nebel, SkriptOhneBildMap* ohneBild) {
     for (const std::string& e : t.eintraege) {
         const std::size_t vorher = out.size();
