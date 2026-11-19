@@ -1882,7 +1882,8 @@ struct ModellPruefen {
     int bezugKnochen = 0;               // so viele Knochenbezuege der hervorgehobenen Flaeche wurden beschriftet
     int schwelleEcken = 0;              // so viele Ecken haben in der Anzeige Gewichte verloren
     bool schattierungSichtbar = false;
-    std::string lodText;                // der Satz unter LOD 1-10 (P2)
+    std::string lodText;                // der Satz zu den LODs (P2; SKINLOD: auch bei zugeklappter Gruppe)
+    int lodKnoepfe = 0;                 // SKINLOD: Knoepfe der LODs im letzten Bild (0: Gruppe zu oder das Modell hat ein LOD)
     std::string pruefWerte;             // die Zeilen der Pruefung fuer das Spiel (P6): "Name=Wert|..."
 };
 [[nodiscard]] ModellPruefen& modellPr();

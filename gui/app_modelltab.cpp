@@ -234,6 +234,14 @@ void modellAnzeigeAktualisieren() {
         modell::hautAnwenden(in, t.g2, modell::hautAusModell(in, g_app->model));
         t.hautAus = haut;
     }
+    // SKINLOD (18.11.): eine Wahl ueber dem letzten vorhandenen LOD (aus einer Szene, einem Modell mit mehr LODs) steht sichtbar auf dem
+    // letzten - gezeichnet wurde schon immer so (G2_ComputeLOD klemmt), und die Gruppe LODs hat nur noch je vorhandenem LOD einen Knopf
+    if (t.lodWahl > std::max(in.stufenZahl, 1)) {
+        char z[160];
+        std::snprintf(z, sizeof z, tr(Str::PqLodWieSpiel), t.lodWahl, std::max(in.stufenZahl, 1));   // "LOD 10 shows LOD 4, as in the game."
+        addStatus(z);
+        t.lodWahl = std::max(in.stufenZahl, 1);
+    }
     int lod = std::clamp(t.lodWahl > 0 ? t.lodWahl - 1 : automatischeStufe(in), 0, std::max(in.stufenZahl - 1, 0));
     // FIX612B P2-3 / P2-9: solange ein Strich, ein Zug oder ein Kaestchen offen ist, bleibt die gezeichnete Stufe stehen (das
     // Rad zoomt auch bei gedrueckter linker Taste, und "automatisch" folgt dem Abstand). Was offen ist, haelt Nummern der
@@ -603,39 +611,64 @@ void rolloutModell() {
     ui::rolloutEnde();
 }
 
+// SKINLOD (shank 18.11. mit einem Bild der Gruppe "Level of detail and skin": "warum hab ich level of details im skin? das brauch ich
+// doch gar nicht..." - "es gibt kein level of detail sondern nur skins. LODS gibt es aber kein level of detail"): Skin und LODs sind zwei
+// Gruppen, und es heisst ueberall LOD / LODs. "Skin" steht vorn und ist ab Werk offen: die Skins des Modells ("off" blendet Flaechen
+// aus) und der Flaechenzaehler wie bisher (AP1 Z20, AP5: gui/app_modelltab_pruefen.cpp); die Kurzinfo nennt den gewaehlten Skin.
+void rolloutSkin() {
+    const bool gewaehlt = g_app->modelSkinIndex >= 0 && static_cast<std::size_t>(g_app->modelSkinIndex) < g_app->modelSkins.size();
+    if (!ui::rolloutBeginn(tr(Str::MbRSkin), {.kurzinfo = gewaehlt ? g_app->modelSkins[static_cast<std::size_t>(g_app->modelSkinIndex)].c_str() : nullptr,
+                                              .reiter = modellReiter(MbReiter::Anzeige, MbReiterBl::Daten)})) {
+        return;
+    }
+    if (g_app->modelSkins.empty()) {
+        ui::tipp(tr(Str::SlSkinKeine));
+    } else {
+        modellPrHaeute();
+    }
+    ui::rolloutEnde();
+}
+
+// "LODs" steht dahinter, ab Werk zu, und ist nur so gross wie noetig: hat das Modell ein LOD, stehen dort seine Zahlen und
+// "Generate LODs ..."; hat es mehrere, dazu "Auto" und je vorhandenem LOD ein Knopf. Ein hoeheres LOD als vorhanden laesst sich nicht
+// mehr waehlen (bis dahin zehn Knoepfe wie r_lodbias; AP5 P2) - das Programm klemmt wie G2_ComputeLOD ("lodBias >= numLods -> numLods
+// - 1", tr_ghoul2.cpp:868-872 Movie Duels Update 9, gleich in OpenJK rd-vanilla; modellAnzeigeAktualisieren). Picmip gehoert zur
+// Darstellung der Texturen, nicht zum Skin: es steht hier unten.
 void rolloutLod() {
     ModellTab& t = mt();
     const modell::Inhalt& in = t.dok.inhalt();
-    char info[48];
-    std::snprintf(info, sizeof info, tr(Str::MfInfoLod), t.lodJetzt + 1);
-    if (!ui::rolloutBeginn(tr(Str::MbRLod), {.kurzinfo = info, .reiter = modellReiter(MbReiter::Anzeige, MbReiterBl::Daten)})) { return; }
-    // "Auto" wie im Spiel (G2_ComputeLOD) als Haken, darunter LOD 1-10 wie ModView (F1-F10 dort); nur die vorhandenen sind waehlbar.
-    bool automatisch = t.lodWahl == 0;
-    // FIX612B (Entscheidungen A14, A15): der Hinweis nennt, dass Malen, Gewichtsbefehle und Auswahl der gezeigten Stufe gelten
-    const std::string lodHinweis = std::string(tr(Str::MbLodAutoHint)) + " " + tr(Str::FxLodGilt);
-    if (ui::schalter(tr(Str::MbLodAuto), &automatisch, lodHinweis.c_str())) { t.lodWahl = automatisch ? 0 : t.lodJetzt + 1; }
-    static const char* const kStufen[10] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
-    // mit "Auto" ist keine Stufe gewaehlt (die gezeichnete steht in der Kurzinfo und in der Zeile darunter); ein Klick stellt sie fest.
-    // AP5 P2: alle zehn waehlbar wie ModView und r_lodbias im Spiel - G2_ComputeLOD: "lodBias >= numLods -> numLods - 1"
-    // (tr_ghoul2.cpp:868-872 Movie Duels Update 9, gleich in OpenJK rd-vanilla); modellAnzeigeAktualisieren klemmt genauso.
-    int stufe = t.lodWahl > 0 ? t.lodWahl - 1 : -1;
-    const char* hinweise[10];
-    for (const char*& h : hinweise) { h = tr(Str::PqLodStufeHint); }
-    if (ui::segment("##mtlod", kStufen, 10, &stufe, 10, -1, hinweise)) { t.lodWahl = stufe + 1; }
+    const int stufen = std::clamp(in.stufenZahl, 1, 10);
+    char info[64];
+    if (stufen > 1) {
+        std::snprintf(info, sizeof info, tr(Str::SlInfoLodVon), t.lodJetzt + 1, stufen);
+    } else {
+        std::snprintf(info, sizeof info, tr(Str::MfInfoLod), t.lodJetzt + 1);
+    }
     int dreiecke = 0;
     for (const modell::Teil& x : in.teile) {
         if (!x.istTag() && static_cast<std::size_t>(t.lodJetzt) < x.stufen.size()) { dreiecke += x.stufen[static_cast<std::size_t>(t.lodJetzt)].dreiecke(); }
     }
     char text[200];
     std::snprintf(text, sizeof text, trN(Str::PqLodZahl, in.stufenZahl, dreiecke), in.stufenZahl, dreiecke);
-    std::string absatzText = text;
-    if (t.lodWahl > in.stufenZahl && in.stufenZahl > 0) {
-        std::snprintf(text, sizeof text, tr(Str::PqLodWieSpiel), t.lodWahl, in.stufenZahl);
-        absatzText = std::string(text) + " " + absatzText;
+    modellPr().lodText = text;   // Selbsttest ap5 (auch bei zugeklappter Gruppe)
+    modellPr().lodKnoepfe = 0;   // Selbsttest modelltab: Knoepfe der LODs im letzten Bild (0: zu oder ein LOD)
+    if (!ui::rolloutBeginn(tr(Str::MbRLod), {.kurzinfo = info, .zu = true, .reiter = modellReiter(MbReiter::Anzeige, MbReiterBl::Daten)})) { return; }
+    if (stufen > 1) {
+        // "Auto" wie im Spiel (G2_ComputeLOD) als Haken, darunter je vorhandenem LOD ein Knopf wie ModView (F1-F10 dort)
+        bool automatisch = t.lodWahl == 0;
+        // FIX612B (Entscheidungen A14, A15): der Hinweis nennt, dass Malen, Gewichtsbefehle und Auswahl dem gezeigten LOD gelten
+        const std::string lodHinweis = std::string(tr(Str::MbLodAutoHint)) + " " + tr(Str::FxLodGilt);
+        if (ui::schalter(tr(Str::MbLodAuto), &automatisch, lodHinweis.c_str())) { t.lodWahl = automatisch ? 0 : t.lodJetzt + 1; }
+        static const char* const kStufen[10] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+        // mit "Auto" ist kein LOD gewaehlt (das gezeichnete steht in der Kurzinfo und in der Zeile darunter); ein Klick stellt es fest
+        int stufe = t.lodWahl > 0 ? t.lodWahl - 1 : -1;
+        const char* hinweise[10];
+        for (const char*& h : hinweise) { h = tr(Str::PqLodStufeHint); }
+        if (ui::segment("##mtlod", kStufen, stufen, &stufe, stufen, -1, hinweise)) { t.lodWahl = stufe + 1; }
+        modellPr().lodKnoepfe = stufen;
+        ui::absatz(text);
     }
-    ui::absatz(absatzText.c_str());
-    modellPr().lodText = absatzText;   // Selbsttest ap5
-    modellLodZahlen();   // CW-MODELL: Ecken, Dreiecke und Teilflaechen je Stufe mit den Grenzen (bei einer .md3 auch name_1/_2.md3 daneben)
+    modellLodZahlen();   // CW-MODELL: Ecken, Dreiecke und Teilflaechen je LOD mit den Grenzen (bei einer .md3 auch name_1/_2.md3 daneben), Generate LODs
     // Picmip wie die Vorschau (r_picmip, Einstellung).
     static const char* const kPicmip[4] = {"0##pm", "1##pm", "2##pm", "3##pm"};
     int picmip = std::clamp(g_app->settings.bildPicmip, 0, 3);
@@ -644,9 +677,6 @@ void rolloutLod() {
         g_app->settings.bildPicmip = picmip;
         modellTexturenNeuLaden();
     }
-    // Die Haeute des Modells ("off" blendet Flaechen aus) und der Flaechenzaehler - AP1 Z20: bis rc611 in der Zeitleiste;
-    // AP5: als zweispaltige Auswahl wie im Entwurf (gui/app_modelltab_pruefen.cpp)
-    modellPrHaeute();
     ui::rolloutEnde();
 }
 
@@ -788,6 +818,7 @@ const std::vector<LeereGruppe>& leereGruppenListe(ModellBereich b) {
     static const std::vector<LeereGruppe> kAnsehen = {
         {Str::MbRModell, Str::MbRModell, [] { return modellReiter(R::Anzeige, B::Daten); }},
         {Str::PqRAuswahl, Str::PqRAuswahl, [] { return modellReiter(R::Anzeige, B::Objekt); }},
+        {Str::MbRSkin, Str::MbRSkin, [] { return modellReiter(R::Anzeige, B::Daten); }},   // SKINLOD: zwei Gruppen
         {Str::MbRLod, Str::MbRLod, [] { return modellReiter(R::Anzeige, B::Daten); }},
         {Str::PqRBoden, Str::PqRBoden, [] { return modellReiter(R::Anzeige, B::Objekt); }},
         {Str::MbRAnbauten, Str::MbRAnbauten, [] { return modellReiter(R::Hierarchie, B::Constraints); }},
@@ -917,6 +948,7 @@ void drawModellBefehlsfeld() {
         if (t.bereich == ModellBereich::Ansehen) {
             rolloutModell();
             modellPrRolloutAuswahl();   // AP5 X18
+            rolloutSkin();   // SKINLOD: Skin vorn und offen, LODs dahinter und zu
             rolloutLod();
             modellPrRolloutBoden();   // AP5 P4
             rolloutAnbauten();

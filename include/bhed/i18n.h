@@ -7164,6 +7164,12 @@ enum class Str {
     MtKeyDrehung,
     MtCreateKeyHint,
     MtCreateKeyMeldung,
+    MbRSkin,
+    SlInfoLodVon,
+    SlSkinKeine,
+    SlSkinGruppeHint,
+    SlLodGruppeHint,
+    SlSuchLod,
     Count,
 };
 

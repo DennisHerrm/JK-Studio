@@ -1715,7 +1715,7 @@ private:
             m_out.push_back(stufen);
         }
         if (detail.anzahl > 0) {
-            detailSetzen(detail, "%s run-time .md3 models with more than %s vertices and no detail levels (_1.md3, _2.md3)",
+            detailSetzen(detail, "%s run-time .md3 models with more than %s vertices and no LODs (_1.md3, _2.md3)",
                          {std::to_string(detail.anzahl), std::to_string(maxPunkte)});
             m_out.push_back(detail);
         }

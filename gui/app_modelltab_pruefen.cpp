@@ -789,6 +789,8 @@ bool modellPrAktionenSuche(const std::string& such) {
         Str hinweis;
         const char* taste;
         void (*tun)();
+        bool mitSuchwort = false;   // SKINLOD: die Suche findet den Eintrag auch unter weiteren Woertern (such)
+        Str such = Str::AppTitle;
     };
     static const Eintrag kListe[] = {
         {Str::PqFlaechenliste, Str::ModelSurfaceDump, "", [] {
@@ -816,13 +818,24 @@ bool modellPrAktionenSuche(const std::string& such) {
              mt().bereich = ModellBereich::Ansehen;
              ui::rolloutZeigen(tr(Str::MbRModell));
          }},
+        // SKINLOD (18.11.): die Gruppen Skin und LODs - LODs findet die Suche auch unter den alten Woertern (Level of detail,
+        // Detailstufe ...), damit niemand die Gruppe verliert
+        {Str::MbRSkin, Str::SlSkinGruppeHint, "", [] {
+             mt().bereich = ModellBereich::Ansehen;
+             ui::rolloutZeigen(tr(Str::MbRSkin));
+         }},
+        {Str::MbRLod, Str::SlLodGruppeHint, "", [] {
+             mt().bereich = ModellBereich::Ansehen;
+             ui::rolloutZeigen(tr(Str::MbRLod));
+         },
+         true, Str::SlSuchLod},
     };
     for (const Eintrag& e : kListe) {
         std::string text = tr(e.text);
         // die Taste nur im Bedienmodus, in dem sie gilt (Z und Umschalt+Alt+Z wie Blender)
         const bool blTaste = e.taste[0] != '\0';
         if (blTaste && modellBlender()) { text += std::string(" (") + e.taste + ")"; }
-        if (!such.empty() && klein(text).find(such) == std::string::npos) { continue; }
+        if (!such.empty() && klein(text).find(such) == std::string::npos && !(e.mitSuchwort && klein(tr(e.such)).find(such) != std::string::npos)) { continue; }
         if (blTaste && !modellBlender() && e.text == Str::PqSchattierungMenue) { continue; }   // wie 3ds Max: das Menue [Standard]
         if (modellAktionZeile(text.c_str(), static_cast<int>(ModellBereich::Ansehen))) {
             e.tun();

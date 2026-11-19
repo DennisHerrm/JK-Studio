@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Oberflaechentexte von AP5 (MBENTWURF Teil B): der Bereich Ansehen/Pruefen des Model-Tabs vollstaendig nach dem freigegebenen
-Entwurf - Gruppen Modell (Importieren), Detailstufe und Skin (LOD 1-10 wie im Spiel, Skins zweispaltig), Boden und Kamera, Auswahl,
+Entwurf - Gruppen Modell (Importieren), LOD und Skin (LOD 1-10 wie im Spiel, Skins zweispaltig), Boden und Kamera, Auswahl,
 Pruefung fuer das Spiel (Balken, gesuchte Tags, Flaechen, LODs), Szene (.mvs wie ModView), die fuenf fehlenden Anzeige-Schalter von
 ModView, der Hinweis "LOD - Dreiecke" in der Ansicht, vier Ansichten wie 3ds Max, Tasten wie Blender (Z, Umschalt+Alt+Z) - fuer
 tools/gen_i18n.py und die weiteren Sprachen.
@@ -26,16 +26,16 @@ ZEILEN = [
     ("PqImportPk3", "From the game (.pk3) ...", "Aus dem Spiel (.pk3) ...", "从游戏 (.pk3)……", "ゲームから (.pk3)...", "Desde el juego (.pk3)...", "Ze hry (.pk3)..."),
     # --- Gruppe Detailstufe und Skin (P2, Z20) ---
     ("PqLodZahl", "The model has %d {LOD|LODs}. %d {2:triangle|triangles}.", "Das Modell hat %d {LOD|LODs}. %d {2:Dreieck|Dreiecke}.",
-     "该模型有 %d 个 LOD。%d 个三角形。", "モデルの LOD は %d 個です。三角形 %d。", "El modelo tiene %d {LOD|LOD}. %d {2:triángulo|triángulos}.",
-     "Model má %d {LOD|LOD|LOD}. %d {2:trojúhelník|trojúhelníky|trojúhelníků}."),
+     "该模型有 %d 个 LOD。%d 个三角形。", "モデルの LOD は %d 個です。三角形 %d。", "El modelo tiene %d {LOD|LODs}. %d {2:triángulo|triángulos}.",
+     "Model má %d {LOD|LODs|LODs}. %d {2:trojúhelník|trojúhelníky|trojúhelníků}."),
     ("PqLodWieSpiel", "LOD %d shows LOD %d, as in the game.", "LOD %d zeigt LOD %d, wie im Spiel.", "LOD %d 显示 LOD %d, 与游戏中相同。",
      "LOD %d は LOD %d を表示します (ゲームと同じ)。", "LOD %d muestra LOD %d, como en el juego.", "LOD %d ukazuje LOD %d, jako ve hře."),
-    ("PqLodStufeHint", "Level of detail like r_lodbias in the game: a level above the last one of the model shows the last one (G2_ComputeLOD).",
-     "Detailstufe wie r_lodbias im Spiel: eine Stufe über der letzten des Modells zeigt die letzte (G2_ComputeLOD).",
-     "细节级别与游戏中的 r_lodbias 相同: 高于模型最后一级的级别显示最后一级 (G2_ComputeLOD)。",
-     "ゲームの r_lodbias と同じ詳細レベル: モデルの最後のレベルより上を選ぶと最後のレベルを表示します (G2_ComputeLOD)。",
-     "Nivel de detalle como r_lodbias en el juego: un nivel por encima del último del modelo muestra el último (G2_ComputeLOD).",
-     "Úroveň detailu jako r_lodbias ve hře: úroveň nad poslední úrovní modelu ukazuje tu poslední (G2_ComputeLOD)."),
+    ("PqLodStufeHint", "Show this LOD in the view. Auto picks the LOD by distance as the game does (G2_ComputeLOD).",
+     "Dieses LOD in der Ansicht zeigen. Auto wählt das LOD nach dem Abstand wie das Spiel (G2_ComputeLOD).",
+     "在视图中显示此 LOD。自动会像游戏一样按距离选择 LOD (G2_ComputeLOD)。",
+     "この LOD をビューに表示します。自動ではゲームと同じく距離で LOD を選びます (G2_ComputeLOD)。",
+     "Muestra este LOD en la vista. Auto elige el LOD según la distancia como el juego (G2_ComputeLOD).",
+     "Zobrazí tento LOD v pohledu. Auto vybírá LOD podle vzdálenosti jako hra (G2_ComputeLOD)."),
     ("PqFlaechenliste", "Surface list to the detail log", "Flächenliste ins Detailprotokoll", "面列表写入详细日志", "サーフェス一覧を詳細ログへ",
      "Lista de superficies al registro detallado", "Seznam ploch do podrobného protokolu"),
     # --- Anzeige-Schalter von ModView (P3a) ---
@@ -170,15 +170,15 @@ ZEILEN = [
     # --- Gruppe Szene (P7) ---
     ("PqRSzene", "Scene", "Szene", "场景", "シーン", "Escena", "Scéna"),
     ("PqSzeneSpeichern", "Save scene...", "Szene speichern...", "保存场景……", "シーンを保存...", "Guardar escena...", "Uložit scénu..."),
-    ("PqSzeneSpeichernHint", "Model, skin, attachments, primary and secondary sequence, surfaces on and off, root, level of detail and view as a "
+    ("PqSzeneSpeichernHint", "Model, skin, attachments, primary and secondary sequence, surfaces on and off, root, LOD and view as a "
      "ModView script (.mvs) - ModView reads it too.",
-     "Modell, Skin, Anbauten, Primär- und Sekundärsequenz, Flächen an und aus, Wurzel, Detailstufe und Ansicht als ModView-Skript (.mvs) - "
+     "Modell, Skin, Anbauten, Primär- und Sekundärsequenz, Flächen an und aus, Wurzel, LOD und Ansicht als ModView-Skript (.mvs) - "
      "ModView liest es auch.",
-     "将模型、皮肤、附件、主/次序列、面的开关、根、细节级别和视图保存为 ModView 脚本 (.mvs) - ModView 也能读取。",
-     "モデル、スキン、アタッチメント、プライマリ/セカンダリシーケンス、サーフェスのオン/オフ、ルート、詳細レベル、ビューを ModView スクリプト (.mvs) として保存します。ModView でも読めます。",
-     "Modelo, skin, acoplados, secuencia primaria y secundaria, superficies encendidas y apagadas, raíz, nivel de detalle y vista como script de "
+     "将模型、皮肤、附件、主/次序列、面的开关、根、LOD 和视图保存为 ModView 脚本 (.mvs) - ModView 也能读取。",
+     "モデル、スキン、アタッチメント、プライマリ/セカンダリシーケンス、サーフェスのオン/オフ、ルート、LOD、ビューを ModView スクリプト (.mvs) として保存します。ModView でも読めます。",
+     "Modelo, skin, acoplados, secuencia primaria y secundaria, superficies encendidas y apagadas, raíz, LOD y vista como script de "
      "ModView (.mvs); ModView también lo lee.",
-     "Model, skin, připojené modely, primární a sekundární sekvence, plochy zapnuté a vypnuté, kořen, úroveň detailu a pohled jako skript "
+     "Model, skin, připojené modely, primární a sekundární sekvence, plochy zapnuté a vypnuté, kořen, LOD a pohled jako skript "
      "ModView (.mvs) - ModView ho přečte také."),
     ("PqMvsLesen", "Read ModView script...", "ModView-Skript lesen...", "读取 ModView 脚本……", "ModView スクリプトを読む...", "Leer script de ModView...",
      "Načíst skript ModView..."),

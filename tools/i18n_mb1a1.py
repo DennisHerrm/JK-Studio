@@ -72,7 +72,7 @@ ZEILEN = [
      "Prolínat mezi dvěma snímky jako hra (tr_ghoul2.cpp: dvanáct hodnot každé lokální matice kosti)."),
     ("MbBefehlsfeld", "Command panel", "Befehlsfeld", "命令面板", "コマンドパネル", "Panel de comandos", "Panel příkazů"),
     ("MbRModell", "Model", "Modell", "模型", "モデル", "Modelo", "Model"),
-    ("MbRLod", "Level of detail and skin", "Detailstufe und Skin", "细节级别和皮肤", "詳細レベルとスキン", "Nivel de detalle y skin", "Úroveň detailu a skin"),
+    ("MbRLod", "LODs", "LODs", "LODs", "LODs", "LODs", "LODs"),
     ("MbRAnzeige", "Display", "Anzeige", "显示", "表示", "Visualización", "Zobrazení"),
     ("MbRAnbauten", "Attachments", "Anbauten", "附加物", "取り付け", "Acoplados", "Připojené"),
     ("MbRPruefen", "Check for the game", "Prüfung für das Spiel", "针对游戏检查", "ゲーム向けチェック", "Comprobar para el juego", "Kontrola pro hru"),

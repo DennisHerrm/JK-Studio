@@ -57,7 +57,7 @@ ZEILEN = [
     ("MxKopieren", "Copy", "Kopieren", "复制", "コピー", "Copiar", "Kopírovat"),
     ("MxKopierenHint",
      "Copies the selected surfaces with all LODs, weights, shader and modifier stack - to paste into this or another open model.",
-     "Kopiert die gewählten Flächen mit allen Detailstufen, Gewichten, Shader und Modifier-Stapel - zum Einfügen in dieses oder ein "
+     "Kopiert die gewählten Flächen mit allen LODs, Gewichten, Shader und Modifier-Stapel - zum Einfügen in dieses oder ein "
      "anderes offenes Modell.",
      "复制所选面及其所有 LOD、权重、着色器和修改器堆栈 - 可粘贴到此模型或其他打开的模型中。",
      "選択したサーフェスをすべての LOD、ウェイト、シェーダー、モディファイアスタックごとコピーします - このモデルまたは開いている別の"
@@ -73,7 +73,7 @@ ZEILEN = [
      "where this model has no such bone, to the nearest parent bone it has - the message names each one. LODs, shader and modifier "
      "stack come along; the limits of the game are checked.",
      "Fügt die Flächen der Ablage als Kinder dieser Fläche ein (ein Rückgängig-Schritt). Gewichte gehen an die gleichnamigen Knochen; "
-     "fehlt einer in diesem Modell, an den nächsten vorhandenen Elternknochen - die Meldung nennt jeden. Detailstufen, Shader und "
+     "fehlt einer in diesem Modell, an den nächsten vorhandenen Elternknochen - die Meldung nennt jeden. LODs, Shader und "
      "Modifier-Stapel kommen mit; die Grenzen des Spiels werden geprüft.",
      "将剪贴板中的面粘贴为此面的子项 (一个撤销步骤)。权重转到同名骨骼; 此模型缺少的骨骼, 转到其最近的已有父骨骼 - 消息会逐一列出。"
      "LOD、着色器和修改器堆栈一并带入; 会检查游戏的限制。",
@@ -119,10 +119,10 @@ ZEILEN = [
     ("MxErsatz", "Bones missing here - their weights went to: %s.", "Knochen fehlen hier - ihre Gewichte gingen an: %s.",
      "此处缺少骨骼 - 其权重已转到: %s。", "ここにないボーン - そのウェイトの移動先: %s。",
      "Faltan huesos aquí; sus pesos pasaron a: %s.", "Zde chybí kosti - jejich váhy přešly na: %s."),
-    ("MxStufenWeg", "%d LODs of the source are left out (this model has %d).", "%d Detailstufen der Quelle fallen weg (dieses Modell hat %d).",
+    ("MxStufenWeg", "%d LODs of the source are left out (this model has %d).", "%d LODs der Quelle fallen weg (dieses Modell hat %d).",
      "源模型的 %d 个 LOD 被省略 (此模型有 %d 个)。", "コピー元の LOD %d 個は省きました (このモデルは %d 個)。",
      "Se omiten %d LOD del origen (este modelo tiene %d).", "%d LOD zdroje vypadne (tento model jich má %d)."),
-    ("MxStufenAuf", "%d LODs filled with the coarsest LOD of the source.", "%d Detailstufen mit der gröbsten der Quelle gefüllt.",
+    ("MxStufenAuf", "%d LODs filled with the coarsest LOD of the source.", "%d LODs mit dem gröbsten der Quelle gefüllt.",
      "%d 个 LOD 已用源模型最粗的 LOD 填充。", "LOD %d 個をコピー元の最も粗い LOD で埋めました。",
      "%d LOD rellenados con el LOD más simple del origen.", "%d LOD vyplněno nejhrubším LOD zdroje."),
     ("MxStarrZiel", "This model has no skeleton (.md3): the surfaces are rigid.", "Dieses Modell hat kein Skelett (.md3): die Flächen sind starr.",

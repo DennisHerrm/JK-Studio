@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Oberflaechentexte von CW-MODELL (Clone-Wars-Kette Teil 3, plaene/clonewars_kette.md): Detailstufen erzeugen und je Stufe
+"""Oberflaechentexte von CW-MODELL (Clone-Wars-Kette Teil 3, plaene/clonewars_kette.md): LODs erzeugen und je Stufe
 zaehlen, Bolts fuer Sitze und Muendungen, eigene Skelette und die animation.cfg fuer Fahrzeuge.
 
 Je Zeile: Kennung, English, Deutsch, 中文, 日本語, Español, Čeština.
@@ -7,48 +7,48 @@ Je Zeile: Kennung, English, Deutsch, 中文, 日本語, Español, Čeština.
 
 ZEILEN = [
     # --- Detailstufen (Gruppe wie 3ds Max ProOptimizer / Blender Decimate) ---
-    ("LodGruppeMax", "ProOptimizer - detail levels", "ProOptimizer - Detailstufen", "ProOptimizer - 细节级别", "ProOptimizer - 詳細レベル",
-     "ProOptimizer - niveles de detalle", "ProOptimizer - úrovně detailu"),
-    ("LodGruppeBl", "Decimate - detail levels", "Decimate - Detailstufen", "Decimate - 细节级别", "Decimate - 詳細レベル",
-     "Decimate - niveles de detalle", "Decimate - úrovně detailu"),
+    ("LodGruppeMax", "ProOptimizer - LODs", "ProOptimizer - LODs", "ProOptimizer - LODs", "ProOptimizer - LODs",
+     "ProOptimizer - LODs", "ProOptimizer - LODs"),
+    ("LodGruppeBl", "Decimate - LODs", "Decimate - LODs", "Decimate - LODs", "Decimate - LODs",
+     "Decimate - LODs", "Decimate - LODs"),
     ("LodGruppeHint",
-     "Generates the coarser detail levels of the whole model from LOD 1, like ProOptimizer in 3ds Max and Decimate (Collapse) in Blender: "
+     "Generates the coarser LODs of the whole model from LOD 1, like ProOptimizer in 3ds Max and Decimate (Collapse) in Blender: "
      "a .glm carries them in the file, a .md3 gets name_1.md3 and name_2.md3 next to it when saved. Every vertex of a coarser level is a "
      "vertex of LOD 1 (position, normal, UV, bones and weights stay as in the file, all frames of a .md3 stay). Borders between surfaces "
      "stay closed, tags, _off and _cap_ surfaces stay as they are. Nothing changes until you click Generate.",
-     "Erzeugt die gröberen Detailstufen des ganzen Modells aus LOD 1, wie ProOptimizer in 3ds Max und Decimate (Collapse) in Blender: eine "
+     "Erzeugt die gröberen LODs des ganzen Modells aus LOD 1, wie ProOptimizer in 3ds Max und Decimate (Collapse) in Blender: eine "
      ".glm trägt sie in der Datei, eine .md3 bekommt beim Speichern name_1.md3 und name_2.md3 daneben. Jede Ecke einer gröberen Stufe ist "
      "eine Ecke von LOD 1 (Ort, Normale, UV, Knochen und Gewichte bleiben wie in der Datei, alle Bilder einer .md3 bleiben). Ränder zwischen "
      "Flächen bleiben geschlossen, Tags, _off- und _cap_-Flächen bleiben, wie sie sind. Bis zum Klick auf Erzeugen ändert sich nichts.",
-     "像 3ds Max 的 ProOptimizer 和 Blender 的 Decimate (Collapse) 一样, 从 LOD 1 生成整个模型的较粗细节级别: .glm 把它们存在文件中, .md3 在保存时"
+     "像 3ds Max 的 ProOptimizer 和 Blender 的 Decimate (Collapse) 一样, 从 LOD 1 生成整个模型的较粗 LODs: .glm 把它们存在文件中, .md3 在保存时"
      "旁边得到 name_1.md3 和 name_2.md3。较粗级别的每个顶点都是 LOD 1 的顶点(位置、法线、UV、骨骼和权重保持文件中的样子, .md3 的所有帧都保留)。"
      "表面之间的边界保持闭合, 标签、_off 和 _cap_ 表面保持原样。点击“生成”之前什么都不会改变。",
-     "3ds Max の ProOptimizer や Blender の Decimate (Collapse) のように、LOD 1 からモデル全体の粗い詳細レベルを作ります。.glm はファイル内に、"
+     "3ds Max の ProOptimizer や Blender の Decimate (Collapse) のように、LOD 1 からモデル全体の粗い LODs を作ります。.glm はファイル内に、"
      ".md3 は保存時に横へ name_1.md3 と name_2.md3 を持ちます。粗いレベルの頂点はすべて LOD 1 の頂点です(位置・法線・UV・ボーン・ウェイトは"
      "ファイルのまま、.md3 の全フレームも残ります)。面と面の境界は閉じたまま、タグ・_off・_cap_ の面はそのままです。「生成」を押すまで何も"
      "変わりません。",
-     "Genera los niveles de detalle más bastos de todo el modelo a partir de LOD 1, como ProOptimizer en 3ds Max y Decimate (Collapse) en "
+     "Genera los LODs más bastos de todo el modelo a partir de LOD 1, como ProOptimizer en 3ds Max y Decimate (Collapse) en "
      "Blender: un .glm los lleva en el archivo, un .md3 recibe al guardar name_1.md3 y name_2.md3 al lado. Cada vértice de un nivel más "
      "basto es un vértice de LOD 1 (posición, normal, UV, huesos y pesos como en el archivo; todos los fotogramas de un .md3 se conservan). "
      "Los bordes entre superficies quedan cerrados; las etiquetas y las superficies _off y _cap_ quedan como están. Nada cambia hasta pulsar "
      "Generar.",
-     "Vytvoří hrubší úrovně detailu celého modelu z LOD 1, jako ProOptimizer v 3ds Max a Decimate (Collapse) v Blenderu: .glm je nese v "
+     "Vytvoří hrubší LODs celého modelu z LOD 1, jako ProOptimizer v 3ds Max a Decimate (Collapse) v Blenderu: .glm je nese v "
      "souboru, .md3 dostane při uložení vedle sebe name_1.md3 a name_2.md3. Každý vrchol hrubší úrovně je vrcholem LOD 1 (poloha, normála, "
      "UV, kosti a váhy zůstanou jako v souboru, všechny snímky .md3 zůstanou). Hranice mezi plochami zůstanou uzavřené, tagy a plochy _off a "
      "_cap_ zůstanou, jak jsou. Do kliknutí na Vytvořit se nic nezmění."),
     ("LodKurzinfo", "%d LODs", "%d Stufen", "%d 级", "%d レベル", "%d niveles", "%d úrovní"),
     ("LodVorlage", "Template", "Vorlage", "模板", "テンプレート", "Plantilla", "Šablona"),
     ("LodVorlageHint",
-     "How much each level keeps, measured on the game files of Jedi Academy (median of the models with detail levels). The fitting one "
+     "How much each level keeps, measured on the game files of Jedi Academy (median of the models with LODs). The fitting one "
      "is chosen from the path and the skeleton of the model.",
-     "Wie viel jede Stufe behält, gemessen an den Spieldateien von Jedi Academy (Median der Modelle mit Detailstufen). Die passende wird nach "
+     "Wie viel jede Stufe behält, gemessen an den Spieldateien von Jedi Academy (Median der Modelle mit LODs). Die passende wird nach "
      "Pfad und Skelett des Modells gewählt.",
-     "每个级别保留多少, 按 Jedi Academy 游戏文件测得(带细节级别的模型的中位数)。根据模型的路径和骨架选择合适的一个。",
-     "各レベルがどれだけ残すか。Jedi Academy のゲームファイルで測定(詳細レベルを持つモデルの中央値)。モデルのパスとスケルトンから合うものが"
+     "每个级别保留多少, 按 Jedi Academy 游戏文件测得(带 LODs 的模型的中位数)。根据模型的路径和骨架选择合适的一个。",
+     "各レベルがどれだけ残すか。Jedi Academy のゲームファイルで測定(LODs を持つモデルの中央値)。モデルのパスとスケルトンから合うものが"
      "選ばれます。",
-     "Cuánto conserva cada nivel, medido en los archivos de Jedi Academy (mediana de los modelos con niveles de detalle). La adecuada se "
+     "Cuánto conserva cada nivel, medido en los archivos de Jedi Academy (mediana de los modelos con LODs). La adecuada se "
      "elige por la ruta y el esqueleto del modelo.",
-     "Kolik si každá úroveň ponechá, změřeno na herních souborech Jedi Academy (medián modelů s úrovněmi detailu). Vhodná se zvolí podle "
+     "Kolik si každá úroveň ponechá, změřeno na herních souborech Jedi Academy (medián modelů s LODs). Vhodná se zvolí podle "
      "cesty a kostry modelu."),
     ("LodVorFigur", "Figure", "Figur", "人物", "フィギュア", "Figura", "Postava"),
     ("LodVorFigurHint", "Figures on _humanoid: LOD 2 keeps 0.65, LOD 3 0.40 of the vertices (Jedi Academy: 0.67 / 0.41, 51 models).",
@@ -74,11 +74,11 @@ ZEILEN = [
     ("LodVorEigene", "Own", "Eigene", "自定义", "カスタム", "Propia", "Vlastní"),
     ("LodVorEigeneHint", "Your own shares - moving a slider chooses this.", "Eigene Anteile - ein Regler wählt das.", "自定义比例 - 拖动滑块即选择此项。",
      "自分の割合 - スライダーを動かすとこれになります。", "Proporciones propias: mover un control la elige.", "Vlastní podíly - posunutím jezdce se zvolí tato."),
-    ("LodStufen", "Levels", "Stufen", "级别", "レベル", "Niveles", "Úrovně"),
-    ("LodStufenHint", "Number of detail levels including LOD 1. A .md3 has at most 3 (MD3_MAX_LODS).",
-     "Zahl der Detailstufen samt LOD 1. Eine .md3 hat höchstens 3 (MD3_MAX_LODS).", "包括 LOD 1 在内的细节级别数。.md3 最多 3 级(MD3_MAX_LODS)。",
-     "LOD 1 を含む詳細レベルの数。.md3 は最大 3(MD3_MAX_LODS)。", "Número de niveles de detalle incluido LOD 1. Un .md3 tiene como máximo 3 (MD3_MAX_LODS).",
-     "Počet úrovní detailu včetně LOD 1. .md3 má nejvýše 3 (MD3_MAX_LODS)."),
+    ("LodStufen", "LODs", "LODs", "LODs", "LODs", "LODs", "LODs"),
+    ("LodStufenHint", "Number of LODs including LOD 1. A .md3 has at most 3 (MD3_MAX_LODS).",
+     "Zahl der LODs samt LOD 1. Eine .md3 hat höchstens 3 (MD3_MAX_LODS).", "包括 LOD 1 在内的 LODs 数。.md3 最多 3 级(MD3_MAX_LODS)。",
+     "LOD 1 を含む LODs の数。.md3 は最大 3(MD3_MAX_LODS)。", "Número de LODs incluido LOD 1. Un .md3 tiene como máximo 3 (MD3_MAX_LODS).",
+     "Počet LODs včetně LOD 1. .md3 má nejvýše 3 (MD3_MAX_LODS)."),
     ("LodStufen4Hint", "Four levels like some figures of Jedi Academy (0.74 / 0.43 / 0.28) - only for .glm.",
      "Vier Stufen wie manche Figuren von Jedi Academy (0,74 / 0,43 / 0,28) - nur für .glm.", "四个级别, 像 Jedi Academy 的部分人物(0.74 / 0.43 / 0.28)- 仅限 .glm。",
      "Jedi Academy の一部のフィギュアのように 4 レベル(0.74 / 0.43 / 0.28)- .glm のみ。",
@@ -127,7 +127,7 @@ ZEILEN = [
      "合并跟随不同骨骼的顶点的代价(顶点保留文件中的权重: 最多 4 个, 总和 1)。", "異なるボーンに従う頂点を統合するコスト(頂点はファイルのウェイトを保持: 最大 4、合計 1)。",
      "Cuánto cuesta fusionar vértices que siguen huesos distintos (los vértices conservan sus pesos del archivo: como máximo 4, suma 1).",
      "Kolik stojí sloučit vrcholy, které sledují jiné kosti (vrcholy si ponechají váhy ze souboru: nejvýše 4, součet 1)."),
-    ("LodErzeugen", "Generate detail levels", "Detailstufen erzeugen", "生成细节级别", "詳細レベルを生成", "Generar niveles de detalle", "Vytvořit úrovně detailu"),
+    ("LodErzeugen", "Generate LODs", "LODs erzeugen", "生成 LODs", "LODs を生成", "Generar LODs", "Vytvořit LODs"),
     ("LodErzeugenHint",
      "Replaces LOD 2 and further with new levels from LOD 1 (one undo step). The view then shows the lowest level; click a row to see "
      "another one.",
@@ -139,21 +139,21 @@ ZEILEN = [
      "Sustituye LOD 2 y siguientes por niveles nuevos a partir de LOD 1 (un paso de deshacer). Después la vista muestra el nivel más bajo; "
      "pulsa una fila para ver otro.",
      "Nahradí LOD 2 a další novými úrovněmi z LOD 1 (jeden krok zpět). Pohled pak ukáže nejnižší úroveň; kliknutím na řádek ukáže jinou."),
-    ("LodEntfernen", "Remove detail levels", "Detailstufen entfernen", "移除细节级别", "詳細レベルを削除", "Quitar niveles de detalle", "Odebrat úrovně detailu"),
+    ("LodEntfernen", "Remove LODs", "LODs entfernen", "移除 LODs", "LODs を削除", "Quitar LODs", "Odebrat LODs"),
     ("LodEntfernenHint", "Keeps only LOD 1 (one undo step).", "Behält nur LOD 1 (ein Rückgängig-Schritt).", "只保留 LOD 1(一步撤销)。",
      "LOD 1 だけを残します(元に戻すは 1 回)。", "Conserva solo LOD 1 (un paso de deshacer).", "Ponechá jen LOD 1 (jeden krok zpět)."),
-    ("LodSchritt", "Generate detail levels", "Detailstufen erzeugen", "生成细节级别", "詳細レベルを生成", "Generar niveles de detalle", "Vytvořit úrovně detailu"),
-    ("LodEntfernenSchritt", "Remove detail levels", "Detailstufen entfernen", "移除细节级别", "詳細レベルを削除", "Quitar niveles de detalle", "Odebrat úrovně detailu"),
-    ("LodErzeugt", "%d detail levels: %d -> %d vertices drawn, largest deviation %.2f units.",
-     "%d Detailstufen: %d -> %d gezeichnete Ecken, größte Abweichung %.2f Einheiten.", "%d 个细节级别: 绘制顶点 %d -> %d, 最大偏差 %.2f 单位。",
-     "詳細レベル %d: 描画頂点 %d -> %d、最大のずれ %.2f 単位。", "%d niveles de detalle: %d -> %d vértices dibujados, desviación máxima %.2f unidades.",
-     "%d úrovní detailu: %d -> %d vykreslených vrcholů, největší odchylka %.2f jednotek."),
+    ("LodSchritt", "Generate LODs", "LODs erzeugen", "生成 LODs", "LODs を生成", "Generar LODs", "Vytvořit LODs"),
+    ("LodEntfernenSchritt", "Remove LODs", "LODs entfernen", "移除 LODs", "LODs を削除", "Quitar LODs", "Odebrat LODs"),
+    ("LodErzeugt", "%d LODs: %d -> %d vertices drawn, largest deviation %.2f units.",
+     "%d LODs: %d -> %d gezeichnete Ecken, größte Abweichung %.2f Einheiten.", "%d 个 LODs: 绘制顶点 %d -> %d, 最大偏差 %.2f 单位。",
+     "LODs %d: 描画頂点 %d -> %d、最大のずれ %.2f 単位。", "%d LODs: %d -> %d vértices dibujados, desviación máxima %.2f unidades.",
+     "%d LODs: %d -> %d vykreslených vrcholů, největší odchylka %.2f jednotek."),
     ("LodVerfehlt", "%d targets not reached (borders and seams keep vertices).", "%d Ziele nicht erreicht (Ränder und Nähte halten Ecken).",
      "%d 个目标未达到(边界和接缝保留了顶点)。", "%d 個の目標に届きませんでした(境界と継ぎ目が頂点を保持)。", "%d objetivos no alcanzados (bordes y costuras retienen vértices).",
      "%d cílů nedosaženo (hranice a švy drží vrcholy)."),
-    ("LodEntfernt", "Detail levels removed - only LOD 1.", "Detailstufen entfernt - nur LOD 1.", "已移除细节级别 - 只有 LOD 1。", "詳細レベルを削除しました - LOD 1 のみ。",
-     "Niveles de detalle quitados: solo LOD 1.", "Úrovně detailu odebrány - jen LOD 1."),
-    ("LodSpStufe", "Level", "Stufe", "级别", "レベル", "Nivel", "Úroveň"),
+    ("LodEntfernt", "LODs removed - only LOD 1.", "LODs entfernt - nur LOD 1.", "已移除 LODs - 只有 LOD 1。", "LODs を削除しました - LOD 1 のみ。",
+     "LODs quitados: solo LOD 1.", "LODs odebrány - jen LOD 1."),
+    ("LodSpStufe", "LOD", "LOD", "LOD", "LOD", "LOD", "LOD"),
     ("LodSpEcken", "Vertices drawn", "Ecken gezeichnet", "绘制的顶点", "描画頂点", "Vértices dibujados", "Vykreslené vrcholy"),
     ("LodSpDreiecke", "Triangles drawn", "Dreiecke gezeichnet", "绘制的三角形", "描画三角形", "Triángulos dibujados", "Vykreslené trojúhelníky"),
     ("LodSpHint", "Counted as the game draws the model without a skin: without tags and surfaces switched off by default (_off, caps). "
@@ -175,23 +175,23 @@ ZEILEN = [
      "Speichern schreibt die Stufen als name_1.md3 und name_2.md3 neben die .md3.", "保存时将这些级别写成 .md3 旁边的 name_1.md3 和 name_2.md3。",
      "保存すると、レベルが .md3 の横に name_1.md3 と name_2.md3 として書かれます。", "Guardar escribe los niveles como name_1.md3 y name_2.md3 junto al .md3.",
      "Uložení zapíše úrovně jako name_1.md3 a name_2.md3 vedle .md3."),
-    ("LodMd3Geschrieben", "Detail levels: %s.", "Detailstufen: %s.", "细节级别: %s。", "詳細レベル: %s。", "Niveles de detalle: %s.", "Úrovně detailu: %s."),
+    ("LodMd3Geschrieben", "LODs: %s.", "LODs: %s.", "LODs: %s。", "LODs: %s。", "LODs: %s.", "LODs: %s."),
     ("LodMd3Fehler", "%s not written: %s", "%s nicht geschrieben: %s", "%s 未写入: %s", "%s を書けませんでした: %s", "%s no escrito: %s", "%s nezapsáno: %s"),
     ("LodMd3Alt", "(%s still lies next to it - the game loads it as a further level)", "(%s liegt noch daneben - das Spiel lädt sie als weitere Stufe)",
      "(%s 仍在旁边 - 游戏会把它作为另一级别加载)", "(%s がまだ横にあります - ゲームは追加のレベルとして読み込みます)",
      "(%s sigue al lado: el juego lo carga como otro nivel)", "(%s stále leží vedle - hra ho načte jako další úroveň)"),
-    ("LodUeberschreibenFrage", "Saving writes the generated detail levels next to the .md3 and overwrites these files:",
-     "Speichern schreibt die erzeugten Detailstufen neben die .md3 und überschreibt diese Dateien:", "保存时会把生成的细节级别写到 .md3 旁边, 并覆盖以下文件:",
-     "保存すると生成した詳細レベルを .md3 の横に書き、次のファイルを上書きします:", "Guardar escribe los niveles de detalle generados junto al .md3 y sobrescribe estos archivos:",
-     "Uložení zapíše vytvořené úrovně detailu vedle .md3 a přepíše tyto soubory:"),
+    ("LodUeberschreibenFrage", "Saving writes the generated LODs next to the .md3 and overwrites these files:",
+     "Speichern schreibt die erzeugten LODs neben die .md3 und überschreibt diese Dateien:", "保存时会把生成的 LODs 写到 .md3 旁边, 并覆盖以下文件:",
+     "保存すると生成した LODs を .md3 の横に書き、次のファイルを上書きします:", "Guardar escribe los LODs generados junto al .md3 y sobrescribe estos archivos:",
+     "Uložení zapíše vytvořené LODs vedle .md3 a přepíše tyto soubory:"),
     ("LodUeberschreibtZeile", "%s lies there already and is overwritten", "%s liegt schon da und wird überschrieben", "%s 已存在, 将被覆盖",
      "%s はすでにあり、上書きされます", "%s ya existe y se sobrescribe", "%s už existuje a bude přepsán"),
-    ("LodZumWerkzeug", "Generate detail levels ...", "Detailstufen erzeugen ...", "生成细节级别 ...", "詳細レベルを生成 ...", "Generar niveles de detalle ...",
-     "Vytvořit úrovně detailu ..."),
-    ("LodZumWerkzeugHint", "Opens the group Detail levels in the area Modelling (tab Modify / Modifiers).",
-     "Öffnet die Gruppe Detailstufen im Bereich Modellieren (Reiter Ändern / Modifier).", "在“建模”区域打开“细节级别”组(修改 / 修改器 选项卡)。",
-     "モデリング領域の詳細レベルのグループを開きます(修正 / モディファイアー タブ)。", "Abre el grupo Niveles de detalle en el área Modelado (pestaña Modificar / Modificadores).",
-     "Otevře skupinu Úrovně detailu v oblasti Modelování (karta Upravit / Modifikátory)."),
+    ("LodZumWerkzeug", "Generate LODs ...", "LODs erzeugen ...", "生成 LODs ...", "LODs を生成 ...", "Generar LODs ...",
+     "Vytvořit LODs ..."),
+    ("LodZumWerkzeugHint", "Opens the group LODs in the area Modelling (tab Modify / Modifiers).",
+     "Öffnet die Gruppe LODs im Bereich Modellieren (Reiter Ändern / Modifier).", "在“建模”区域打开“LODs”组(修改 / 修改器 选项卡)。",
+     "モデリング領域の LODs のグループを開きます(修正 / モディファイアー タブ)。", "Abre el grupo LODs en el área Modelado (pestaña Modificar / Modificadores).",
+     "Otevře skupinu LODs v oblasti Modelování (karta Upravit / Modifikátory)."),
     # --- Befunde je Stufe ---
     ("LodBfEcken", "%s, LOD %d: %d vertices - %s draws at most %d per surface (ERR_DROP above).",
      "%s, LOD %d: %d Ecken - %s zeichnet höchstens %d je Teilfläche (darüber ERR_DROP).", "%s, LOD %d: %d 个顶点 - %s 每个表面最多绘制 %d 个(超过则 ERR_DROP)。",
@@ -214,61 +214,61 @@ ZEILEN = [
      "LOD %d (niedrigste): %d gezeichnete Ecken - die Clone-Wars-Kette will höchstens %d.", "LOD %d(最低): 绘制 %d 个顶点 - Clone Wars 流程要求最多 %d 个。",
      "LOD %d(最低): 描画頂点 %d - Clone Wars チェーンは最大 %d を求めます。", "LOD %d (más bajo): %d vértices dibujados; la Cadena Clone Wars quiere como máximo %d.",
      "LOD %d (nejnižší): %d vykreslených vrcholů - řetězec Clone Wars chce nejvýše %d."),
-    ("LodBfKeineStufen", "Only one detail level - the Clone Wars chain wants three for figures, weapons and equipment.",
-     "Nur eine Detailstufe - die Clone-Wars-Kette will drei für Figuren, Waffen und Ausrüstung.", "只有一个细节级别 - Clone Wars 流程要求人物、武器和装备有三个。",
-     "詳細レベルが 1 つだけ - Clone Wars チェーンはフィギュア・武器・装備に 3 つを求めます。",
-     "Solo un nivel de detalle; la Cadena Clone Wars quiere tres para figuras, armas y equipo.",
-     "Jen jedna úroveň detailu - řetězec Clone Wars chce tři pro postavy, zbraně a výstroj."),
+    ("LodBfKeineStufen", "Only one LOD - the Clone Wars chain wants three for figures, weapons and equipment.",
+     "Nur ein LOD - die Clone-Wars-Kette will drei für Figuren, Waffen und Ausrüstung.", "只有一个 LOD - Clone Wars 流程要求人物、武器和装备有三个。",
+     "LOD が 1 つだけ - Clone Wars チェーンはフィギュア・武器・装備に 3 つを求めます。",
+     "Solo un LOD; la Cadena Clone Wars quiere tres para figuras, armas y equipo.",
+     "Jen jeden LOD - řetězec Clone Wars chce tři pro postavy, zbraně a výstroj."),
     # --- Optimierer (Pruefprofil Clone-Wars-Kette): Detailstufen der Laufzeit-Modelle ---
-    ("KeOptPrModellStufen", "MD3 detail level missing", "MD3-Detailstufe fehlt", "缺少 MD3 细节级别", "MD3 の詳細レベルが欠けています",
-     "Falta un nivel de detalle MD3", "Chybí úroveň detailu MD3"),
+    ("KeOptPrModellStufen", "MD3 LOD missing", "MD3-LOD fehlt", "缺少 MD3 LOD", "MD3 の LOD が欠けています",
+     "Falta un LOD MD3", "Chybí LOD MD3"),
     ("KeOptPrModellStufenE",
      "Next to the .md3 lies a name_2.md3 but no name_1.md3. RE_RegisterModel loads the levels backwards (name_2, name_1, name) and stops "
      "with ERR_DROP \"has LOD 2 but is missing LOD 1\" (tr_model.cpp:650-653). Fix: save the model again in the model tab with its "
-     "detail levels, or remove name_2.md3.",
+     "LODs, or remove name_2.md3.",
      "Neben der .md3 liegt eine name_2.md3, aber keine name_1.md3. RE_RegisterModel lädt die Stufen rückwärts (name_2, name_1, name) und "
      "bricht mit ERR_DROP \"has LOD 2 but is missing LOD 1\" ab (tr_model.cpp:650-653). Abhilfe: das Modell im Model-Tab mit seinen "
-     "Detailstufen neu speichern oder name_2.md3 entfernen.",
+     "LODs neu speichern oder name_2.md3 entfernen.",
      ".md3 旁边有 name_2.md3 但没有 name_1.md3。RE_RegisterModel 倒序加载各级别(name_2、name_1、name), 并以 ERR_DROP \"has LOD 2 but is "
-     "missing LOD 1\" 终止(tr_model.cpp:650-653)。解决: 在 Model 选项卡中连同细节级别重新保存模型, 或删除 name_2.md3。",
+     "missing LOD 1\" 终止(tr_model.cpp:650-653)。解决: 在 Model 选项卡中连同 LODs 重新保存模型, 或删除 name_2.md3。",
      ".md3 の横に name_2.md3 はあるのに name_1.md3 がありません。RE_RegisterModel はレベルを逆順に読み込み(name_2、name_1、name)、ERR_DROP "
-     "\"has LOD 2 but is missing LOD 1\" で止まります(tr_model.cpp:650-653)。対処: Model タブで詳細レベルごと保存し直すか、name_2.md3 を削除します。",
+     "\"has LOD 2 but is missing LOD 1\" で止まります(tr_model.cpp:650-653)。対処: Model タブで LODs ごと保存し直すか、name_2.md3 を削除します。",
      "Junto al .md3 hay un name_2.md3 pero ningún name_1.md3. RE_RegisterModel carga los niveles al revés (name_2, name_1, name) y se "
      "detiene con ERR_DROP \"has LOD 2 but is missing LOD 1\" (tr_model.cpp:650-653). Solución: guarda el modelo de nuevo en la pestaña "
-     "Model con sus niveles de detalle, o quita name_2.md3.",
+     "Model con sus LODs, o quita name_2.md3.",
      "Vedle .md3 leží name_2.md3, ale žádný name_1.md3. RE_RegisterModel načítá úrovně pozpátku (name_2, name_1, name) a skončí s ERR_DROP "
-     "\"has LOD 2 but is missing LOD 1\" (tr_model.cpp:650-653). Náprava: model znovu uložte na kartě Model i s úrovněmi detailu, nebo "
+     "\"has LOD 2 but is missing LOD 1\" (tr_model.cpp:650-653). Náprava: model znovu uložte na kartě Model i s LODs, nebo "
      "odstraňte name_2.md3."),
-    ("KeOptPrModellDetail", "Large model without detail levels", "Großes Modell ohne Detailstufen", "大模型没有细节级别", "詳細レベルのない大きなモデル",
-     "Modelo grande sin niveles de detalle", "Velký model bez úrovní detailu"),
+    ("KeOptPrModellDetail", "Large model without LODs", "Großes Modell ohne LODs", "大模型没有 LODs", "LODs のない大きなモデル",
+     "Modelo grande sin LODs", "Velký model bez LODs"),
     ("KeOptPrModellDetailE",
      "A model the game loads at run time (misc_model_static, misc_model_breakable) has more vertices than one surface of the target game "
      "carries, but no name_1.md3 / name_2.md3. Far away it is drawn in full. The requirements of the Clone Wars chain: large models should "
-     "have detail levels. Fix: open it in the model tab, Generate detail levels, save.",
+     "have LODs. Fix: open it in the model tab, Generate LODs, save.",
      "Ein Modell, das das Spiel zur Laufzeit lädt (misc_model_static, misc_model_breakable), hat mehr Ecken, als eine Fläche des Zielspiels "
      "trägt, aber keine name_1.md3 / name_2.md3. Auch in der Ferne wird es ganz gezeichnet. Die Anforderungen der Clone-Wars-Kette: große "
-     "Modelle sollten Detailstufen haben. Abhilfe: im Model-Tab öffnen, Detailstufen erzeugen, speichern.",
+     "Modelle sollten LODs haben. Abhilfe: im Model-Tab öffnen, LODs erzeugen, speichern.",
      "游戏在运行时加载的模型(misc_model_static、misc_model_breakable)顶点数超过目标游戏一个表面所能承载的数量, 但没有 name_1.md3 / name_2.md3。"
-     "在远处也会完整绘制。Clone Wars 流程的要求: 大模型应有细节级别。解决: 在 Model 选项卡中打开, 生成细节级别, 保存。",
+     "在远处也会完整绘制。Clone Wars 流程的要求: 大模型应有 LODs。解决: 在 Model 选项卡中打开, 生成 LODs, 保存。",
      "ゲームが実行時に読み込むモデル(misc_model_static、misc_model_breakable)の頂点数がターゲットゲームの 1 面の上限より多いのに、name_1.md3 / "
-     "name_2.md3 がありません。遠くでも全部描画されます。Clone Wars チェーンの要件: 大きなモデルは詳細レベルを持つべきです。対処: Model タブで"
-     "開き、詳細レベルを生成して保存します。",
+     "name_2.md3 がありません。遠くでも全部描画されます。Clone Wars チェーンの要件: 大きなモデルは LODs を持つべきです。対処: Model タブで"
+     "開き、LODs を生成して保存します。",
      "Un modelo que el juego carga en ejecución (misc_model_static, misc_model_breakable) tiene más vértices de los que lleva una superficie "
      "del juego, pero no tiene name_1.md3 / name_2.md3. También de lejos se dibuja entero. Los requisitos de la Cadena Clone Wars: los modelos "
-     "grandes deberían tener niveles de detalle. Solución: ábrelo en la pestaña Model, genera los niveles de detalle y guarda.",
+     "grandes deberían tener LODs. Solución: ábrelo en la pestaña Model, genera los LODs y guarda.",
      "Model, který hra načítá za běhu (misc_model_static, misc_model_breakable), má víc vrcholů, než unese jedna plocha cílové hry, ale nemá "
-     "name_1.md3 / name_2.md3. I v dálce se kreslí celý. Požadavky řetězce Clone Wars: velké modely by měly mít úrovně detailu. Náprava: "
-     "otevřete ho na kartě Model, vytvořte úrovně detailu a uložte."),
+     "name_1.md3 / name_2.md3. I v dálce se kreslí celý. Požadavky řetězce Clone Wars: velké modely by měly mít LODs. Náprava: "
+     "otevřete ho na kartě Model, vytvořte LODs a uložte."),
     ("KeOptD55", "%s .md3 {file|files} with a _2.md3 but without _1.md3 (the game stops with ERR_DROP)",
      "%s {.md3-Datei|.md3-Dateien} mit _2.md3, aber ohne _1.md3 (das Spiel bricht mit ERR_DROP ab)",
      "%s 个 .md3 文件有 _2.md3 但没有 _1.md3(游戏以 ERR_DROP 终止)", "_2.md3 はあるが _1.md3 がない .md3 ファイル %s 個(ゲームは ERR_DROP で止まります)",
      "%s {archivo .md3|archivos .md3} con _2.md3 pero sin _1.md3 (el juego se detiene con ERR_DROP)",
      "%s {soubor .md3|soubory .md3|souborů .md3} s _2.md3, ale bez _1.md3 (hra skončí s ERR_DROP)"),
-    ("KeOptD56", "%s run-time .md3 {model|models} with more than %s vertices and no detail levels (_1.md3, _2.md3)",
-     "%s {Laufzeit-.md3|Laufzeit-.md3} mit mehr als %s Ecken und ohne Detailstufen (_1.md3, _2.md3)",
-     "%s 个运行时 .md3 模型超过 %s 个顶点且没有细节级别(_1.md3、_2.md3)", "実行時 .md3 モデル %s 個: 頂点が %s を超え、詳細レベル(_1.md3、_2.md3)がありません",
-     "%s {modelo .md3|modelos .md3} de ejecución con más de %s vértices y sin niveles de detalle (_1.md3, _2.md3)",
-     "%s {běhový model .md3|běhové modely .md3|běhových modelů .md3} s více než %s vrcholy a bez úrovní detailu (_1.md3, _2.md3)"),
+    ("KeOptD56", "%s run-time .md3 {model|models} with more than %s vertices and no LODs (_1.md3, _2.md3)",
+     "%s {Laufzeit-.md3|Laufzeit-.md3} mit mehr als %s Ecken und ohne LODs (_1.md3, _2.md3)",
+     "%s 个运行时 .md3 模型超过 %s 个顶点且没有 LODs(_1.md3、_2.md3)", "実行時 .md3 モデル %s 個: 頂点が %s を超え、LODs(_1.md3、_2.md3)がありません",
+     "%s {modelo .md3|modelos .md3} de ejecución con más de %s vértices y sin LODs (_1.md3, _2.md3)",
+     "%s {běhový model .md3|běhové modely .md3|běhových modelů .md3} s více než %s vrcholy a bez LODs (_1.md3, _2.md3)"),
     # --- Bolts und eigenes Skelett (gui/app_modelltab_cwskelett.cpp) ---
     ('CwKeinKnochen', '(none - a root)', '(keiner - eine Wurzel)', '(无 - 根)', '(なし - ルート)', '(ninguno - una raíz)', '(žádná - kořen)'),
     ('CwBoltGruppeMax', 'Bolts (point helpers)', 'Bolts (Point-Helfer)', '挂点 (Point 辅助对象)', 'ボルト (Point ヘルパー)', 'Bolts (ayudantes Point)', 'Bolty (pomocníci Point)'),
@@ -335,7 +335,7 @@ ZEILEN = [
     ('CwKnochenEntfernenHint', 'Only a bone without children; its vertices go to its parent (one undo step).', 'Nur ein Knochen ohne Kinder; seine Ecken gehen an seinen Eltern (ein Rückgängig-Schritt).', '只能移除没有子级的骨骼; 其顶点归父级(一步撤销)。', '子のないボーンのみ。その頂点は親へ移ります(元に戻すは 1 回)。', 'Solo un hueso sin hijos; sus vértices pasan a su padre (un paso de deshacer).', 'Jen kost bez potomků; její vrcholy přejdou na rodiče (jeden krok zpět).'),
     ('CwFlaechenMax', 'Skin: selection to bone', 'Skin: Auswahl an Knochen', '蒙皮: 选择项到骨骼', 'スキン: 選択をボーンへ', 'Skin: selección al hueso', 'Skin: výběr na kost'),
     ('CwFlaechenBl', 'Assign selection to bone', 'Auswahl dem Knochen zuweisen', '将选择项指定给骨骼', '選択をボーンに割り当て', 'Asignar selección al hueso', 'Přiřadit výběr kosti'),
-    ('CwFlaechenHint', 'The selected surfaces follow the chosen bone rigidly (every vertex weight 1, all detail levels) - as a vehicle part does.', 'Die gewählten Flächen folgen dem gewählten Knochen starr (jede Ecke Gewicht 1, alle Detailstufen) - wie ein Teil eines Fahrzeugs.', '所选表面刚性跟随所选骨骼(每个顶点权重 1, 所有细节级别)- 就像载具的部件。', '選んだ面は選んだボーンにリジッドに従います(各頂点ウェイト 1、全詳細レベル)- 乗り物の部品のように。', 'Las superficies elegidas siguen al hueso elegido de forma rígida (cada vértice peso 1, todos los niveles de detalle), como una pieza de vehículo.', 'Zvolené plochy pevně sledují zvolenou kost (každý vrchol váha 1, všechny úrovně detailu) - jako díl vozidla.'),
+    ('CwFlaechenHint', 'The selected surfaces follow the chosen bone rigidly (every vertex weight 1, all LODs) - as a vehicle part does.', 'Die gewählten Flächen folgen dem gewählten Knochen starr (jede Ecke Gewicht 1, alle LODs) - wie ein Teil eines Fahrzeugs.', '所选表面刚性跟随所选骨骼(每个顶点权重 1, 所有 LODs)- 就像载具的部件。', '選んだ面は選んだボーンにリジッドに従います(各頂点ウェイト 1、全 LODs)- 乗り物の部品のように。', 'Las superficies elegidas siguen al hueso elegido de forma rígida (cada vértice peso 1, todos los LODs), como una pieza de vehículo.', 'Zvolené plochy pevně sledují zvolenou kost (každý vrchol váha 1, všechny LODs) - jako díl vozidla.'),
     ('CwFlaechenKeine', 'Select the surfaces first (scene explorer or the view).', 'Zuerst die Flächen wählen (Szenen-Explorer oder Ansicht).', '先选择表面(场景资源管理器或视图)。', '先に面を選んでください(シーンエクスプローラーまたはビュー)。', 'Primero elige las superficies (explorador de escena o vista).', 'Nejdřív vyberte plochy (průzkumník scény nebo pohled).'),
     ('CwFlaechenSchritt', 'Surfaces to bone', 'Flächen an Knochen', '表面到骨骼', '面をボーンへ', 'Superficies al hueso', 'Plochy na kost'),
     ('CwFlaechenGebunden', '%d surfaces rigidly on %s.', '%d Flächen starr an %s.', '%d 个表面刚性绑定到 %s。', '%d 面を %s にリジッドに。', '%d superficies rígidas en %s.', '%d ploch pevně na %s.'),

@@ -3838,6 +3838,20 @@ bool oeffneModellAusArchiv(const std::string& name, std::string* fehler) {
             std::string skin;
             if (readFromArchives(dir + "/" + which, skin)) {
                 applySkin(skin, gm);
+                // SKINLOD (18.11.): der beim Laden angelegte Skin ist der gewaehlte. Bis dahin blieb modelSkinIndex aus dem
+                // Archiv bei -1 (von der Platte nicht: applySkinByIndex) - die Liste zeigte keinen Skin als gewaehlt, und die
+                // Kurzinfo der Gruppe "Skin" waere leer.
+                const std::string gesucht = which;
+                for (std::size_t i = 0; i < g_app->modelSkins.size(); ++i) {
+                    const std::string& h = g_app->modelSkins[i];
+                    if (h.size() == gesucht.size() &&
+                        std::equal(h.begin(), h.end(), gesucht.begin(), [](char a, char b) {
+                            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                        })) {
+                        g_app->modelSkinIndex = static_cast<int>(i);
+                        break;
+                    }
+                }
                 break;
             }
         }
