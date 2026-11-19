@@ -995,7 +995,8 @@ void lerpRichtung(const float von[3], const float nach[3], float t, float o[3]) 
 
 // WP_SaberDamageTrace fuer eine Klinge.
 void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b, bool keineEffekte,
-                 bool keinBlitz, double ms, const SaberSpurFn& welt, std::vector<SaberKlirren>& aus) {
+                 bool keinBlitz, double ms, const SaberSpurFn& welt, std::vector<SaberKlirren>& aus,
+                 const SaberKampf* kampf) {
     SaberFigur& ent = figuren[ai];
     SaberKlinge& kl = ent.schwert[static_cast<std::size_t>(s)].klinge[static_cast<std::size_t>(b)];
     Trefferstand st;
@@ -1108,6 +1109,22 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     if (st.hitFraction >= 1.0F || st.hitFigur < 0) {
         return;
     }
+    // KAMPF Stufe 2: die Entscheidung des Servers (der Zweig "The saber (in-hand) hit another saber", geschnitten in
+    // src/kampf) schreibt die Folgen in beide Figuren und sagt, welcher Klang faellt (:5584-5597 OJ).
+    int klangArt = 0;
+    if (kampf != nullptr && kampf->kontakt) {
+        SaberKontakt kt;
+        kt.schwert = s;
+        kt.klinge = b;
+        kt.hitFraction = st.hitFraction;
+        kt.gekreuzt = st.gekreuzt;
+        kopie(st.hitOrt, kt.ort);
+        kopie(st.hitNormale, kt.normale);
+        kt.keineEffekte = keineEffekte;
+        kt.keinBlitz = keinBlitz;
+        kt.ms = ms;
+        klangArt = kampf->kontakt(ent, figuren[static_cast<std::size_t>(st.hitFigur)], kt);
+    }
     const SaberSchwert& sw = ent.schwert[static_cast<std::size_t>(s)];
     const bool zweite = sw.zweiteArt(b);
     SaberKlirren k;
@@ -1135,6 +1152,13 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     } else {
         k.klang = "sound/weapons/saber/saberblock" + std::to_string(index) + ".wav";
     }
+    // KAMPF Stufe 2: WP_SaberBounceSound (wp_saber.cpp:808 OJ, :2265 MD) - eigener blockSound wie oben, sonst
+    // saberbounce<1-3>.wav (Movie Duels mit SABER_SINGLE_CLASSIC: classicblock wie oben); 2: kein Klang.
+    if (klangArt == 1 && eigen[0].empty() && !(g_saberMd && sw.typ == "SABER_SINGLE_CLASSIC")) {
+        k.klang = "sound/weapons/saber/saberbounce" + std::to_string(saberWurf(saat ^ 0x99ULL, 1, 3)) + ".wav";
+    } else if (klangArt == 2) {
+        k.klang.clear();
+    }
     // WP_SaberBlockEffect (wp_saber.cpp:2348 OJ, :5087 MD), cutNotBlock
     // qfalse; g_SerenityJediEngineMode "0" -> saber/saber_block.
     if (!keineEffekte) {
@@ -1148,9 +1172,11 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
 }  // namespace
 
 void saberServerTakt(std::vector<SaberFigur>& figuren, double ms, const SaberSpurFn& welt,
-                     std::vector<SaberKlirren>& aus) {
+                     std::vector<SaberKlirren>& aus, const SaberKampf* kampf) {
     for (std::size_t i = 0; i < figuren.size(); ++i) {
         SaberFigur& f = figuren[i];
+        // KAMPF Stufe 2: ClientThink - erst der Pmove der Figur (Zugwahl), dann ihr Schwert
+        if (kampf != nullptr && kampf->denken) { kampf->denken(f, ms); }
         // ClientThink_real: WP_SaberUpdate (g_active.cpp:10892 MD) ...
         saberKastenSetzen(f);
         // rc601 saber review: WP_SabersDamageTrace kehrt bei PM_SuperBreakLoseAnim
@@ -1169,7 +1195,7 @@ void saberServerTakt(std::vector<SaberFigur>& figuren, double ms, const SaberSpu
                     keineEffekte = true;
                 }
                 const bool keinBlitz = sw.zweiteArt(b) ? sw.werte.keinBlitz2 : sw.werte.keinBlitz;
-                klingenSpur(figuren, i, n, b, keineEffekte, keinBlitz, ms, welt, aus);
+                klingenSpur(figuren, i, n, b, keineEffekte, keinBlitz, ms, welt, aus, kampf);
             }
         }
         // WP_SaberUpdateOldBladeData

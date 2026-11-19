@@ -27,6 +27,7 @@
 #include "app_internal.h"
 
 #include "bhed/gpuskin.h"
+#include "bhed/kampf.h"
 #include "bhed/kollision.h"
 #include "bhed/saberkontakt.h"
 #include "bhed/saberspuren.h"
@@ -39,6 +40,8 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <cstring>
+#include <set>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -419,9 +422,12 @@ struct SaberSpeicher {
     std::map<int, SaberWandFigur> wandFiguren;
     std::map<int, SaberFigur> server;                // Stand nach dem letzten Serverbild
     std::map<long long, std::vector<SaberKlirren>> klirren;   // je Serverbild
+    // KAMPF Stufe 2: je Kaempfer (Index der Figur) sein Kampf zum Weiterrechnen - Stand nach dem letzten Serverbild
+    std::map<int, std::shared_ptr<KampfLauf>> kampf;
     // Leistung
     double rechenMs = 0.0;
     long long takte = 0;
+    long long kampfFolgen = 0;        // KAMPF Stufe 2: wie oft ein Kontakt den Plan einer Figur aenderte
     long long probenFiguren = 0;
     double spurenMs = 0.0;            // davon CG_CreateSaberMarks
     long long spurenPolys = 0;
@@ -432,6 +438,7 @@ struct SaberSpeicher {
         std::map<int, SaberWandKlinge> klingen;
         std::map<int, SaberWandFigur> wandFiguren;
         std::map<int, SaberFigur> server;
+        std::map<int, std::shared_ptr<KampfLauf>> kampf;   // KAMPF Stufe 2 (eigene Kopien)
         ClientBild bild;
         // rc603 fix603 (Durchsicht): die Klirren der Serverbilder, die IN Bild
         // t liefen (zur vollen Sekunde t*8 immer eines). Faellt Bild t ueber
@@ -504,6 +511,69 @@ SaberSpurFn weltFuer(double ms, std::shared_ptr<const std::vector<BrushLage>>& h
     return [k, b](const float x[3], const float y[3], std::uint32_t maske) { return weltSpur(*k, *b, x, y, maske); };
 }
 
+// --- KAMPF Stufe 2: die Zugwahl im Serverbild --------------------------------------
+//
+// Stufe 1 rechnete den Kampf jeder Figur beim Aufbau der Szene fuer sich (Actor::kampf). Was nach einem Klingenkontakt
+// geschieht, haengt aber an der Lage der Klingen - und die rechnet erst dieser Speicher, Clientbild fuer Clientbild.
+// Deshalb laeuft hier je Kaempfer ein KampfLauf mit: vor der Runde der Figur ihr Pmove dieses Serverbilds, nach einem
+// Kontakt die Entscheidung des Servers (KampfFigur::kontakt). Aendert sie etwas, wird der Rest des Kampfs dieser Figur
+// neu gerechnet und als Actor::kampf veroeffentlicht - bis zum Serverbild endgueltig, dahinter so, wie er ohne
+// weiteren Kontakt weiterginge. Ohne Kontakt entsteht genau der Plan vom Aufbau der Szene.
+// BHED_KAMPF_KONTAKT=0 schaltet das ab (Rot-Lauf des Selbsttests: der Stand von Stufe 1).
+bool kampfKontaktAn() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_KONTAKT");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+std::map<int, std::shared_ptr<KampfLauf>> kampfKopie(const std::map<int, std::shared_ptr<KampfLauf>>& m) {
+    std::map<int, std::shared_ptr<KampfLauf>> k;
+    for (const auto& [i, l] : m) { k[i] = std::make_shared<KampfLauf>(*l); }
+    return k;
+}
+void kampfVonVorn(SaberSpeicher& sp) {
+    sp.kampf.clear();
+    if (!kampfKontaktAn()) { return; }
+    for (std::size_t i = 0; i < g_app->scene.actors.size(); ++i) {
+        const Actor& a = g_app->scene.actors[i];
+        if (a.kampfQuelle) { sp.kampf[static_cast<int>(i)] = std::make_shared<KampfLauf>(a.kampfQuelle); }
+    }
+}
+// Was der Server von der Figur sieht (currentOrigin, viewangles, die Klingen des letzten Clientbilds und des vorigen
+// Serverbilds).
+KampfLage kampfLageVon(const SaberFigur& f) {
+    KampfLage l;
+    for (int i = 0; i < 3; ++i) { l.ort[i] = f.ort[i]; }
+    l.winkel[1] = f.gier;
+    for (std::size_t n = 0; n < 2; ++n) {
+        for (std::size_t b = 0; b < 8; ++b) {
+            const SaberKlinge& kl = f.schwert[n].klinge[b];
+            KampfKlinge& k = l.klinge[n][b];
+            k.aktiv = kl.aktiv;
+            k.laenge = kl.laenge;
+            k.laengeAlt = kl.laengeAlt;
+            k.radius = kl.radius;
+            for (int i = 0; i < 3; ++i) {
+                k.mp[i] = kl.mp[i];
+                k.md[i] = kl.md[i];
+                k.mpAlt[i] = kl.mpAlt[i];
+                k.mdAlt[i] = kl.mdAlt[i];
+            }
+        }
+    }
+    return l;
+}
+// Den Rest des Kampfs dieser Figur von ihrem Stand aus zu Ende rechnen und als Plan der Szene setzen.
+void kampfVeroeffentlichen(SaberSpeicher& sp, int figur) {
+    const auto it = sp.kampf.find(figur);
+    if (it == sp.kampf.end() || figur < 0 || static_cast<std::size_t>(figur) >= g_app->scene.actors.size()) { return; }
+    KampfLauf rest(*it->second);
+    while (rest.schritt()) {}
+    g_app->scene.actors[static_cast<std::size_t>(figur)].kampf = std::make_shared<const KampfPlan>(rest.plan());
+    ++sp.kampfFolgen;
+}
+
 // Ein Serverbild (WP_SaberUpdate, WP_SabersDamageTrace, WP_SaberUpdateOldBladeData
 // fuer jede Figur der Reihe nach) mit der Lage des letzten Clientbildes.
 void serverSchritt(SaberSpeicher& sp, long long s, const ClientBild& bild, const SaberSpurFn& welt) {
@@ -528,7 +598,61 @@ void serverSchritt(SaberSpeicher& sp, long long s, const ClientBild& bild, const
         f.hatAlt = p->second.hatAlt;
     }
     std::vector<SaberKlirren> aus;
-    saberServerTakt(fig, static_cast<double>(s * kSaberServerTaktMs), welt, aus);
+    // KAMPF Stufe 2: Pmove vor der Runde jeder Figur, Entscheidung nach einem Klingenkontakt
+    const int zeit = static_cast<int>(s * kSaberServerTaktMs);
+    std::set<int> geaendert;
+    SaberKampf kampf;
+    kampf.denken = [&sp, zeit](SaberFigur& f, double) {
+        const auto it = sp.kampf.find(f.figur);
+        if (it == sp.kampf.end()) { return; }
+        KampfLauf& k = *it->second;
+        while (!k.fertig() && k.naechsteZeit() <= zeit) {
+            if (!k.schritt()) { break; }
+        }
+        // ps.weaponstate und der laufende Zug NACH dem Pmove dieses Serverbilds (das Clientbild zeigt noch den Stand davor)
+        const KampfPlan& p = k.plan();
+        const double t = static_cast<double>(zeit);
+        if (t >= p.abMs && t <= p.bisMs) {
+            f.feuert = kampfFeuertBei(p, t);
+            const KampfStueck* st = kampfStueckBei(p.torso, t);
+            f.zug = st != nullptr && !st->anim.empty();
+        }
+    };
+    kampf.kontakt = [&sp, &geaendert, zeit](SaberFigur& ent, SaberFigur& gegner, const SaberKontakt& kt) {
+        const auto a = sp.kampf.find(ent.figur);
+        const auto b = sp.kampf.find(gegner.figur);
+        if (a == sp.kampf.end() || b == sp.kampf.end() || a->second->figur() == nullptr || b->second->figur() == nullptr) { return 0; }
+        a->second->figur()->lageSetzen(kampfLageVon(ent));
+        b->second->figur()->lageSetzen(kampfLageVon(gegner));
+        KampfKontaktEingabe e;
+        e.zeit = zeit;
+        e.schwert = kt.schwert;
+        e.klinge = kt.klinge;
+        e.hitFraction = kt.hitFraction;
+        e.gekreuzt = kt.gekreuzt;
+        for (int i = 0; i < 3; ++i) {
+            e.ort[i] = kt.ort[i];
+            e.normale[i] = kt.normale[i];
+        }
+        e.keineEffekte = kt.keineEffekte;
+        e.keinBlitz = kt.keinBlitz;
+        // in_camera und g_spskill wie im Denkbild der Figur zu dieser Zeit
+        const std::shared_ptr<const KampfQuelle>& q = a->second->quelle();
+        if (q && !q->eingaben.empty()) {
+            const int nr = std::clamp((zeit - q->abZeit) / kKampfDenkMs, 0, static_cast<int>(q->eingaben.size()) - 1);
+            e.kamera = q->eingaben[static_cast<std::size_t>(nr)].kamera;
+            e.schwierigkeit = q->eingaben[static_cast<std::size_t>(nr)].schwierigkeit;
+        }
+        KampfKontaktAusgabe r;
+        a->second->figur()->kontakt(*b->second->figur(), e, r);
+        a->second->startsEintragen(r.startsFigur, zeit);
+        b->second->startsEintragen(r.startsGegner, zeit);
+        geaendert.insert(ent.figur);
+        geaendert.insert(gegner.figur);
+        return r.klang == KampfKontaktAusgabe::Klang::Prall ? 1 : (r.klang == KampfKontaktAusgabe::Klang::Keiner ? 2 : 0);
+    };
+    saberServerTakt(fig, static_cast<double>(s * kSaberServerTaktMs), welt, aus, sp.kampf.empty() ? nullptr : &kampf);
+    for (const int figur : geaendert) { kampfVeroeffentlichen(sp, figur); }
     sp.server.clear();
     for (const SaberFigur& f : fig) { sp.server[f.figur] = f; }
     if (!aus.empty()) {
@@ -701,6 +825,7 @@ void allesVergessen(SaberSpeicher& sp) {
     sp.server.clear();
     sp.klirren.clear();
     sp.schnapp.clear();
+    sp.kampf.clear();
 }
 
 // --- rc603 fix603: die gerechneten Abschnitte ---------------------------------
@@ -807,6 +932,7 @@ struct Kopf {
     std::map<int, SaberWandKlinge> klingen;
     std::map<int, SaberWandFigur> wandFiguren;
     std::map<int, SaberFigur> server;
+    std::map<int, std::shared_ptr<KampfLauf>> kampf;   // KAMPF Stufe 2
     std::vector<SaberFigur> figurenVor;
     std::vector<SaberFigur> figurenJetzt;
 };
@@ -816,6 +942,7 @@ Kopf kopfSichern(const SaberSpeicher& sp) {
     k.klingen = sp.klingen;
     k.wandFiguren = sp.wandFiguren;
     k.server = sp.server;
+    k.kampf = kampfKopie(sp.kampf);
     if (const auto v = sp.bilder.find(sp.letzter - 1); v != sp.bilder.end()) {
         k.figurenVor = v->second.figuren;
     }
@@ -834,6 +961,7 @@ void kopfZurueck(SaberSpeicher& sp, Kopf&& k) {
     sp.klingen = std::move(k.klingen);
     sp.wandFiguren = std::move(k.wandFiguren);
     sp.server = std::move(k.server);
+    sp.kampf = std::move(k.kampf);
     if (v != sp.bilder.end()) {
         v->second.figuren = std::move(k.figurenVor);
     }
@@ -883,8 +1011,10 @@ void rechneBis(double ms) {
         sp.klingen.clear();
         sp.wandFiguren.clear();
         sp.server.clear();
+        kampfVonVorn(sp);
         if (schnapp != LLONG_MIN) {
             const SaberSpeicher::Schnappschuss& sn = sp.schnapp[schnapp];
+            sp.kampf = kampfKopie(sn.kampf);
             sp.klingen = sn.klingen;
             sp.wandFiguren = sn.wandFiguren;
             sp.server = sn.server;
@@ -909,6 +1039,7 @@ void rechneBis(double ms) {
             sn.klingen = sp.klingen;
             sn.wandFiguren = sp.wandFiguren;
             sn.server = sp.server;
+            sn.kampf = kampfKopie(sp.kampf);
             sn.bild = sp.bilder[t];
             long long sVon = 0;
             long long sBis = 0;

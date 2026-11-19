@@ -38,7 +38,6 @@
 #include "bhed/abwurf.h"   // Pruefung 3: was ein Tod fallen laesst
 #include "bhed/pmanim.h"   // Zeitleiste 5: PmFigur (pmFigurVon)
 #include "bhed/gesicht.h"   // Pruefung 4a: Blinzeln und Mimik
-#include "bhed/kampf.h"   // KAMPF: der Kampfplan einer Figur (KampfPlan)
 #include "bhed/bsp.h"
 #include "bhed/navlauf.h"
 #include "bhed/roff.h"
@@ -57,6 +56,11 @@
 #include <vector>
 
 namespace bhed {
+
+// KAMPF: der Kampfplan einer Figur (bhed/kampf.h) - hier nur der Name, damit eine Aenderung an kampf.h nicht
+// alles neu uebersetzt, was scene.h einbindet. Wer den Plan liest, bindet bhed/kampf.h ein.
+struct KampfPlan;
+struct KampfQuelle;   // Stufe 2: was es braucht, den Kampf noch einmal zu rechnen (mit Klingenkontakt)
 
 // Wie weit ein Kopf sich drehen kann, in Grad - und zwar ASYMMETRISCH.
 //
@@ -972,6 +976,9 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // Lichtschwert in BS_CINEMATIC (bhed/kampf.h, kampfPlaeneRechnen). Leer: keiner. Actor::at
     // legt seine Zuege ueber Oberkoerper und Beine.
     std::shared_ptr<const KampfPlan> kampf;
+    // Stufe 2: Anfangszustand und Eingaben je Denkbild dieses Kampfs (bhed/kampf.h). Die Vorschau rechnet damit den
+    // Kampf mit den Folgen der Klingenkontakte neu und ersetzt `kampf` (gui/app_saber.cpp).
+    std::shared_ptr<const KampfQuelle> kampfQuelle;
     std::vector<std::size_t> laufStuecke;
     LaufZustand laufZustand;
     bool laufZustandDa = false;

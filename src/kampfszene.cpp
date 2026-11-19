@@ -120,7 +120,10 @@ bool kampfAn() noexcept {
 void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
     sc.kampfSaat = hilfe != nullptr ? hilfe->kampfSaat : 0;
     sc.kampfFiguren = 0;
-    for (Actor& a : sc.actors) { a.kampf.reset(); }
+    for (Actor& a : sc.actors) {
+        a.kampf.reset();
+        a.kampfQuelle.reset();
+    }
     if (hilfe == nullptr || !hilfe->animSatz || !kampfAn()) { return; }
     const KampfRegeln regeln = kampfRegeln(regelwerkMovieDuels());
     std::map<const std::vector<AnimEntry>*, std::shared_ptr<const AnimTafel>> tafeln;
@@ -206,10 +209,12 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
             return it == anims->end() ? KampfAnimMass{0, 50} : it->second;
         };
         w.saat = figurSaat(sc.kampfSaat, a.name);
+        // jede Figur ihre eigene Nummer (s.number): beim Klingenkontakt stehen zwei Figuren in der Umgebung (Stufe 2)
+        w.nummer = 1 + static_cast<int>(&a - sc.actors.data());
         const std::unique_ptr<KampfFigur> figur = kampfFigur(regeln, w);
         if (!figur) { continue; }
         const int schwierigkeit = hilfe->schwierigkeit;
-        KampfPlan plan = kampfPlanRechnen(*figur, t0, [&](int zeit, KampfTaktEingabe& e) {
+        const auto eingabe = [&](int zeit, KampfTaktEingabe& e) {
             const double t = static_cast<double>(zeit);
             if (t > feuerEnde + kKampfDenkMs) { return false; }
             const ActorState st = a.at(t - 0.5);
@@ -242,10 +247,24 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
                 }
             }
             return true;
-        });
+        };
+        // Die Eingaben stehen mit der Szene fest - gemerkt, damit die Vorschau den Kampf mit den Folgen der
+        // Klingenkontakte neu rechnen kann (Stufe 2). Hier laeuft er einmal ohne Kontakt durch.
+        auto quelle = std::make_shared<KampfQuelle>();
+        quelle->anfang = figur->kopie();
+        quelle->abZeit = t0;
+        for (int zeit = t0;; zeit += kKampfDenkMs) {
+            KampfTaktEingabe e;
+            if (!eingabe(zeit, e)) { break; }
+            quelle->eingaben.push_back(std::move(e));
+        }
+        KampfLauf lauf(quelle);
+        while (lauf.schritt()) {}
+        KampfPlan plan = lauf.plan();
         if (plan.torso.empty() && plan.beine.empty() && plan.klaenge.empty()) { continue; }
         if (plan.wuerfe > 0) { ++sc.kampfFiguren; }
         a.kampf = std::make_shared<const KampfPlan>(std::move(plan));
+        a.kampfQuelle = std::move(quelle);
     }
 }
 

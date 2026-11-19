@@ -250,8 +250,29 @@ struct SaberKlirren {
 // WP_SaberUpdateOldBladeData. `figuren` muss die Lage dieses Bildes tragen
 // (mp/md/laenge) und die alte des vorigen (mpAlt/mdAlt/laengeAlt, hatAlt);
 // danach steht in alt, was jetzt ist.
+// KAMPF Stufe 2 (19.11.2026): die Zugwahl der Figuren (bhed/kampf.h) im Serverbild. Im Spiel laeuft je Figur erst
+// der Pmove (ClientThink), dann WP_SabersDamageTrace; traf dabei eine Klinge ein Schwert, entscheidet der Server
+// die Folgen (Abpraller, Parade ...) und schreibt sie in den Zustand beider Figuren.
+struct SaberKontakt {
+    int schwert = 0;             // saberNum
+    int klinge = 0;              // bladeNum
+    float hitFraction = 1.0F;    // saberHitFraction
+    float gekreuzt = -1.0F;      // sabersCrossed
+    float ort[3]{};              // saberHitLocation
+    float normale[3]{};          // saberHitNormal
+    bool keineEffekte = false;   // g_saberNoEffects
+    bool keinBlitz = false;      // g_noClashFlare
+    double ms = 0.0;
+};
+struct SaberKampf {
+    // Vor der Runde der Figur: ihr Pmove dieses Serverbilds. Darf feuert, zug und torsoAnim der Figur neu setzen.
+    std::function<void(SaberFigur& f, double ms)> denken;
+    // Die Klinge von `ent` traf das Schwert von `gegner`. Rueckgabe: welcher Klang - 0 der des Blocks
+    // (WP_SaberBlockSound), 1 der des Abprallers (WP_SaberBounceSound), 2 keiner.
+    std::function<int(SaberFigur& ent, SaberFigur& gegner, const SaberKontakt& k)> kontakt;
+};
 void saberServerTakt(std::vector<SaberFigur>& figuren, double ms, const SaberSpurFn& welt,
-                     std::vector<SaberKlirren>& aus);
+                     std::vector<SaberKlirren>& aus, const SaberKampf* kampf = nullptr);
 
 // --- Client: eine Klinge gegen die Wand ------------------------------------
 //

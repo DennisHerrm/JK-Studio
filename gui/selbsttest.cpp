@@ -69,6 +69,7 @@
 #include "bhed/entdefs.h"
 #include "bhed/navlauf.h"
 #include "bhed/regelwerk.h"
+#include "bhed/kampf.h"
 #include "bhed/saberkontakt.h"
 #include "bhed/roffanim.h"
 #include "bhed/kartenpruefung.h"   // rc602

@@ -18,6 +18,8 @@
 //   6. Eine Szene ohne SET_FIRE_WEAPON mit Schwert hat keinen Kampfplan (md_afif/cutscene4_sith).
 //   7. Keine Stelle der Engine-Scheibe erreicht, die die Umgebung als unerreichbar beantwortet.
 //   8. Unter dem Regelwerk OpenJK kaempfen beide ebenfalls (mit der Zugwahl von OpenJK).
+//  10. Stufe 2: Nach einem Klirren spielt der Treffende den Abpraller oder die Ablenkung (die Entscheidung des Servers und
+//      PM_SaberBlocking, beide aus der Quelle geschnitten). Rot: BHED_KAMPF_KONTAKT=0 (der Stand von Stufe 1).
 //   9. Nachtrag 2: Der Knopf "Andere Variante" nimmt der Leiste der Zeitleiste nichts weg - alles, was dort ohne Kampf zu
 //      sehen ist, ist es mit Kampf auch, bei 2538 und bei 1920 Breite (Fotos kampf_leiste_<breite>_<mit|ohne>). Rot war der
 //      Textknopf: er schob "Insert camera ..." bei 2538 Breite aus dem Fenster.
@@ -40,6 +42,7 @@ struct Stand {
     float klingenNah = 1.0e9F;   // kleinster Abstand der gezeichneten Klingen von obi2 und ani2 (Fotobilder)
     double klingenNahMs = -1.0;
     int klirren = 0;             // Klirren obi2-ani2 ueber die Saaten 0 bis 5
+    int abpraller = 0;           // Stufe 2: davon mit Abpraller oder Ablenkung des Treffenden danach
     // Punkt 9: was in der Leiste der Zeitleiste zu sehen ist - [0] Fenster 2560 bei Oberflaeche 1,5 (Foto 2538 breit),
     // [1] Fenster 1942 bei 1,0 (Foto 1920 breit); mit Kampf (cutscene2_sith) und ohne (cutscene4_sith)
     std::set<std::string> leisteMit[2];
@@ -389,15 +392,37 @@ std::vector<Schritt> kampfSchritte() {
             const int o = kampftest::figur("obi2");
             const int a = kampftest::figur("ani2");
             int zahl = 0;
+            int folgen = 0;
+            std::string liste;
+            // Stufe 2 (Punkt 10): nach dem Klirren spielt der Treffende im naechsten Pmove den Abpraller (BOTH_B<n>_...) oder
+            // die Ablenkung (BOTH_D<n>_...) - saberKlirrenBis hat den Speicher bis zum Ende gerechnet, die Plaene stehen.
+            const auto prall = [](const std::string& t) {
+                return t.size() > 7 && t.compare(0, 5, "BOTH_") == 0 && (t[5] == 'B' || t[5] == 'D') && t[6] >= '1' && t[6] <= '9' &&
+                       t[7] == '_';
+            };
             for (const SaberKlirren& k : saberKlirrenBis(std::max(g_app->camTrack.durationMs, 1000.0))) {
-                if ((k.figur == o && k.gegner == a) || (k.figur == a && k.gegner == o)) { ++zahl; }
+                if (!((k.figur == o && k.gegner == a) || (k.figur == a && k.gegner == o))) { continue; }
+                ++zahl;
+                const Actor& wer = g_app->scene.actors[static_cast<std::size_t>(k.figur)];
+                std::string danach;
+                for (double t = k.ms + 25.0; t <= k.ms + 275.0 && danach.empty(); t += 50.0) {
+                    const ActorState st = wer.at(t);
+                    if (prall(st.torsoAnimation)) { danach = st.torsoAnimation; }
+                }
+                if (!danach.empty()) { ++folgen; }
+                liste += " " + std::to_string(static_cast<int>(k.ms)) + ":" + wer.name + ":" + (danach.empty() ? std::string("-") : danach);
             }
-            diag::detail("Knopftest: KAMPF 2b Saat " + std::to_string(saat) + ": " + std::to_string(zahl) + " Klirren obi2-ani2");
+            diag::detail("Knopftest: KAMPF 2b Saat " + std::to_string(saat) + ": " + std::to_string(zahl) + " Klirren obi2-ani2, davon " +
+                         std::to_string(folgen) + " mit Abpraller oder Ablenkung des Treffenden danach (Zeit:Figur:Animation)" + liste);
             z->klirren += zahl;
+            z->abpraller += folgen;
         }));
     }
     add(pruefeMitDaten("KAMPF 2b: ueber die Saaten 0 bis 5 treffen sich die Klingen mindestens einmal (Klirren zwischen obi2 und ani2)", fehlt,
                        [z] { return z->klirren >= 1; }));
+    add(pruefeMitDaten("KAMPF 10: nach einem Klirren spielt der Treffende den Abpraller oder die Ablenkung (ueber die Saaten 1 bis 5 "
+                       "mindestens einmal)",
+                       fehlt, [z] { return z->abpraller >= 1; }));
     add(tu("KAMPF: zurueck auf Saat 0", [z] {
         if (!z->daten) { return; }
         kampfSaatSetzen(0);
