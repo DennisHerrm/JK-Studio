@@ -345,7 +345,7 @@
  "**One leg per point.** Inside the loop: a `task` with `set ( SET_NAVGOAL, round1 )`, then `dowait` for it, then `wait ( 1000 )`. Copy these lines for each point and change the name.": "**Ein Abschnitt je Punkt.** In der Schleife: ein `task` mit `set ( SET_NAVGOAL, round1 )`, dann `dowait` dafür, dann `wait ( 1000 )`. Kopiere diese Zeilen für jeden Punkt und ändere den Namen.",
  "A task, dowait and wait for each point.": "Ein task, dowait und wait für jeden Punkt.",
  "**Watch.** Play the timeline - the guard walks the round.": "**Sieh zu.** Spiel die Zeitleiste ab - die Wache läuft ihre Runde.",
- "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.": "**Wechsle den Skin.** Im Tab **{{ViewModel}}** listet die Gruppe **{{MbRLod}}** des Befehlsfelds die Skins, die zum Modell gehören; **{{OpenSkin}}** in der Werkzeugleiste lädt einen anderen.",
+ "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.": "**Wechsle den Skin.** Im Tab **{{ViewModel}}** listet die Gruppe **{{MbRSkin}}** des Befehlsfelds die Skins, die zum Modell gehören; **{{OpenSkin}}** in der Werkzeugleiste lädt einen anderen.",
  "**Surfaces.** The counter next to it shows how many surfaces the skin draws; click it to list them all in the detail log.": "**Flächen.** Der Zähler daneben zeigt, wie viele Flächen der Skin zeichnet; klick darauf, um sie alle im Detailprotokoll aufzulisten.",
  "The surface counter.": "Der Flächenzähler.",
  "Show caps.": "Kappen zeigen.",

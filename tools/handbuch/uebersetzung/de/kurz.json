@@ -293,7 +293,7 @@
  "**Pick a character.** **{{NpcBrowser}}** lists every character of the game - type to search, click to load it with its skin.": "**Figur wählen.** **{{NpcBrowser}}** listet jede Figur des Spiels - tippen zum Suchen, klicken zum Laden mit ihrem Skin.",
  "**Look around.** Left mouse turns, middle mouse moves, the wheel zooms. **{{ModelTurntable}}** turns it by itself, **{{ModelResetView}}** brings it back to the front.": "**Umsehen.** Die linke Maustaste dreht, die mittlere verschiebt, das Mausrad zoomt. **{{ModelTurntable}}** dreht die Figur von selbst, **{{ModelResetView}}** holt sie wieder nach vorn.",
  "The model view.": "Die Modellansicht.",
- "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.": "**Details.** **{{ModelBones}}** in der Werkzeugleiste über der Ansicht zeigt das Skelett, **{{ModelTextures}}** schaltet die Texturen ab; die Skins stehen in der Gruppe **{{MbRLod}}** des Befehlsfelds.",
+ "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.": "**Details.** **{{ModelBones}}** in der Werkzeugleiste über der Ansicht zeigt das Skelett, **{{ModelTextures}}** schaltet die Texturen ab; die Skins stehen in der Gruppe **{{MbRSkin}}** des Befehlsfelds.",
  "Tutorials: scripts": "Tutorials: Skripte",
  "Tutorials: camera and timeline": "Tutorials: Kamera und Zeitleiste",
  "Tutorials: figures": "Tutorials: Figuren",

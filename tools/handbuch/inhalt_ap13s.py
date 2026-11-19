@@ -117,7 +117,7 @@ X = {
         "schreiben: Glätten ist zunächst **nur Vorschau**, weil schon ein Schritt aus einem Dreieck sechs macht und eine Figur die Grenze "
         "des Spiels schnell überschreitet. **{{StpHoch}}** und **{{StpRunter}}** - oder das Ziehen einer Zeile - ändern die Reihenfolge, "
         "und die Reihenfolge ist die des Rechnens. **{{StpAnwendenBl}}** (3ds-Max-Modus: **{{StpAnwendenMax}}**, das jeden "
-        "eingeschalteten Modifier bis zum gewählten nimmt) macht das Ergebnis in jeder Detailstufe zum echten Netz der Fläche - genau "
+        "eingeschalteten Modifier bis zum gewählten nimmt) macht das Ergebnis in jedem LOD zum echten Netz der Fläche - genau "
         "das Netz, das die Ansicht vorher gezeigt hat. **{{StpEntfernen}}** nimmt einen Modifier aus dem Stapel. Jedes davon ist ein "
         "Rückgängig-Schritt. Dieselben Befehle stehen im Rechtsklick-Menü einer Zeile, im Rechtsklick-Menü der Ansicht und in "
         "**{{MbAktionen}}**.",

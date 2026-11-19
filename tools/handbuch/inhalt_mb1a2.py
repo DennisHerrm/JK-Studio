@@ -44,12 +44,12 @@ X = {
         "Ovládání jako 3ds Max",
     ),
     "max": (
-        "**{{MbWieMax}}** is the default. The keys work after a click into the view, the explorer, the command panel or the timeline; <kbd>X</kbd> lists them all. The gizmo moves, rotates or scales the selected surfaces in the model document (all levels of detail) - <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it back.",
-        "**{{MbWieMax}}** ist die Vorgabe. Die Tasten wirken nach einem Klick in die Ansicht, den Explorer, das Befehlsfeld oder die Zeitleiste; <kbd>X</kbd> listet sie alle. Das Gizmo verschiebt, dreht oder skaliert die gewählten Flächen im Modelldokument (alle Detailstufen) - <kbd>Strg</kbd>+<kbd>Z</kbd> nimmt es zurück.",
-        "默认为 **{{MbWieMax}}**。在视图、资源管理器、命令面板或时间轴中单击后按键生效;<kbd>X</kbd> 列出全部按键。Gizmo 在模型文档中移动、旋转或缩放所选的面(所有细节级别)——<kbd>Ctrl</kbd>+<kbd>Z</kbd> 可撤销。",
-        "既定は **{{MbWieMax}}** です。キーはビュー、エクスプローラー、コマンドパネル、タイムラインのいずれかをクリックした後に効きます。<kbd>X</kbd> で一覧を表示します。ギズモはモデルドキュメント内の選択サーフェスを移動・回転・スケールします (すべての詳細レベル)。<kbd>Ctrl</kbd>+<kbd>Z</kbd> で元に戻せます。",
-        "**{{MbWieMax}}** es el predeterminado. Las teclas funcionan tras un clic en la vista, el explorador, el panel de comandos o la línea de tiempo; <kbd>X</kbd> las muestra todas. El gizmo mueve, rota o escala las superficies seleccionadas en el documento del modelo (todos los niveles de detalle); <kbd>Ctrl</kbd>+<kbd>Z</kbd> lo deshace.",
-        "**{{MbWieMax}}** je výchozí. Klávesy fungují po kliknutí do pohledu, průzkumníku, panelu příkazů nebo časové osy; <kbd>X</kbd> je vypíše všechny. Gizmo posouvá, otáčí nebo mění měřítko vybraných povrchů v dokumentu modelu (všechny úrovně detailu) - <kbd>Ctrl</kbd>+<kbd>Z</kbd> to vrátí.",
+        "**{{MbWieMax}}** is the default. The keys work after a click into the view, the explorer, the command panel or the timeline; <kbd>X</kbd> lists them all. The gizmo moves, rotates or scales the selected surfaces in the model document (all LODs) - <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it back.",
+        "**{{MbWieMax}}** ist die Vorgabe. Die Tasten wirken nach einem Klick in die Ansicht, den Explorer, das Befehlsfeld oder die Zeitleiste; <kbd>X</kbd> listet sie alle. Das Gizmo verschiebt, dreht oder skaliert die gewählten Flächen im Modelldokument (alle LODs) - <kbd>Strg</kbd>+<kbd>Z</kbd> nimmt es zurück.",
+        "默认为 **{{MbWieMax}}**。在视图、资源管理器、命令面板或时间轴中单击后按键生效;<kbd>X</kbd> 列出全部按键。Gizmo 在模型文档中移动、旋转或缩放所选的面(所有 LODs)——<kbd>Ctrl</kbd>+<kbd>Z</kbd> 可撤销。",
+        "既定は **{{MbWieMax}}** です。キーはビュー、エクスプローラー、コマンドパネル、タイムラインのいずれかをクリックした後に効きます。<kbd>X</kbd> で一覧を表示します。ギズモはモデルドキュメント内の選択サーフェスを移動・回転・スケールします (すべての LODs)。<kbd>Ctrl</kbd>+<kbd>Z</kbd> で元に戻せます。",
+        "**{{MbWieMax}}** es el predeterminado. Las teclas funcionan tras un clic en la vista, el explorador, el panel de comandos o la línea de tiempo; <kbd>X</kbd> las muestra todas. El gizmo mueve, rota o escala las superficies seleccionadas en el documento del modelo (todos los LODs); <kbd>Ctrl</kbd>+<kbd>Z</kbd> lo deshace.",
+        "**{{MbWieMax}}** je výchozí. Klávesy fungují po kliknutí do pohledu, průzkumníku, panelu příkazů nebo časové osy; <kbd>X</kbd> je vypíše všechny. Gizmo posouvá, otáčí nebo mění měřítko vybraných povrchů v dokumentu modelu (všechny LODs) - <kbd>Ctrl</kbd>+<kbd>Z</kbd> to vrátí.",
     ),
     "k_maus": (
         "Middle mouse / Alt + middle / wheel",

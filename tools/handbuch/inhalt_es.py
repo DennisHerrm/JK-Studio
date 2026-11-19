@@ -770,8 +770,8 @@ TEXTE = {
         "**Mira alrededor.** El botón izquierdo gira, el central mueve, la rueda amplía. **{{ModelTurntable}}** lo hace girar solo, **{{ModelResetView}}** lo devuelve de frente.",
     "The model view.":
         "La vista de modelos.",
-    "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.":
-        "**Detalles.** **{{ModelBones}}** en la barra de herramientas sobre la vista muestra el esqueleto, **{{ModelTextures}}** desactiva las texturas; las skins están en el grupo **{{MbRLod}}** del panel de comandos.",
+    "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.":
+        "**Detalles.** **{{ModelBones}}** en la barra de herramientas sobre la vista muestra el esqueleto, **{{ModelTextures}}** desactiva las texturas; las skins están en el grupo **{{MbRSkin}}** del panel de comandos.",
     "Tutorials: scripts":
         "Tutoriales: scripts",
     "Tutorials: camera and timeline":
@@ -6402,8 +6402,8 @@ TEXTE = {
         "Una task, dowait y wait por cada punto.",
     "**Watch.** Play the timeline - the guard walks the round.":
         "**Mira.** Reproduce la línea de tiempo: el guardia hace la ronda.",
-    "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.":
-        "**Cambia de skin.** En la pestaña **{{ViewModel}}**, el grupo **{{MbRLod}}** del panel de comandos muestra las skins que trae el modelo; **{{OpenSkin}}** en la barra de herramientas carga otra.",
+    "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.":
+        "**Cambia de skin.** En la pestaña **{{ViewModel}}**, el grupo **{{MbRSkin}}** del panel de comandos muestra las skins que trae el modelo; **{{OpenSkin}}** en la barra de herramientas carga otra.",
     "**Surfaces.** The counter next to it shows how many surfaces the skin draws; click it to list them all in the detail log.":
         "**Superficies.** El contador de al lado muestra cuántas superficies dibuja la skin; púlsalo para listarlas todas en el registro detallado.",
     "The surface counter.":

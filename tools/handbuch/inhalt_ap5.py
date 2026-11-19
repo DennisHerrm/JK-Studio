@@ -1,5 +1,5 @@
 """AP5 (MBENTWURF Teil B): die Seite "Model-Tab: Ansehen und Pruefen" - alles, was ModView kann, im Startbereich des Model-Tabs:
-Gruppen Modell (Importieren), Auswahl, Detailstufe und Skin, Boden und Kamera, Anbauten, Pruefung fuer das Spiel, Szene (.mvs); die
+Gruppen Modell (Importieren), Auswahl, LOD und Skin, Boden und Kamera, Anbauten, Pruefung fuer das Spiel, Szene (.mvs); die
 Pruefanzeigen von ModView in den Menues der Kopfzeile; der Hinweis "LOD - Dreiecke" in der Ansicht; vier Ansichten wie 3ds Max;
 Overlays und Schattierung wie Blender.
 
@@ -12,19 +12,19 @@ X = {
     "titel": ("Model tab: view and check", "Model-Tab: Ansehen und Prüfen", "模型选项卡: 查看与检查", "モデルタブ: 表示とチェック",
               "Pestaña Model: ver y comprobar", "Karta Model: prohlížení a kontrola"),
     "kurz": (
-        "The area View/Check is where a model opens: everything ModView can do - levels of detail, skins, attachments, floor and camera, the check against the limits of the game and scenes as ModView scripts - drawn as in the game.",
-        "Der Bereich Ansehen/Prüfen ist der Startbereich eines Modells: alles, was ModView kann - Detailstufen, Skins, Anbauten, Boden und Kamera, die Prüfung gegen die Grenzen des Spiels und Szenen als ModView-Skript - gezeichnet wie im Spiel.",
-        "“查看/检查”区域是打开模型时的起始区域: ModView 能做的一切 - 细节级别、皮肤、附件、地面和相机、按游戏上限检查, 以及以 ModView 脚本保存的场景 - 均按游戏中的方式绘制。",
-        "表示/チェックはモデルを開いたときの開始エリアです。ModView でできること (詳細レベル、スキン、アタッチメント、床とカメラ、ゲームの上限によるチェック、ModView スクリプトとしてのシーン) をゲームと同じ描画で行えます。",
-        "El área Ver/Comprobar es donde se abre un modelo: todo lo que hace ModView - niveles de detalle, skins, acoplados, suelo y cámara, la comprobación frente a los límites del juego y escenas como scripts de ModView - dibujado como en el juego.",
-        "Oblast Prohlížení/Kontrola je výchozí oblastí modelu: vše, co umí ModView - úrovně detailu, skiny, připojené modely, podlaha a kamera, kontrola proti limitům hry a scény jako skripty ModView - vykresleno jako ve hře."),
+        "The area View/Check is where a model opens: everything ModView can do - LODs, skins, attachments, floor and camera, the check against the limits of the game and scenes as ModView scripts - drawn as in the game.",
+        "Der Bereich Ansehen/Prüfen ist der Startbereich eines Modells: alles, was ModView kann - LODs, Skins, Anbauten, Boden und Kamera, die Prüfung gegen die Grenzen des Spiels und Szenen als ModView-Skript - gezeichnet wie im Spiel.",
+        "“查看/检查”区域是打开模型时的起始区域: ModView 能做的一切 - LODs、皮肤、附件、地面和相机、按游戏上限检查, 以及以 ModView 脚本保存的场景 - 均按游戏中的方式绘制。",
+        "表示/チェックはモデルを開いたときの開始エリアです。ModView でできること (LODs、スキン、アタッチメント、床とカメラ、ゲームの上限によるチェック、ModView スクリプトとしてのシーン) をゲームと同じ描画で行えます。",
+        "El área Ver/Comprobar es donde se abre un modelo: todo lo que hace ModView - LODs, skins, acoplados, suelo y cámara, la comprobación frente a los límites del juego y escenas como scripts de ModView - dibujado como en el juego.",
+        "Oblast Prohlížení/Kontrola je výchozí oblastí modelu: vše, co umí ModView - LODs, skiny, připojené modely, podlaha a kamera, kontrola proti limitům hry a scény jako skripty ModView - vykresleno jako ve hře."),
     "bild_max": (
-        "Like 3ds Max: the command panel on the tab Display holds the groups Model, Selection, Level of detail and skin, Floor and camera, Attachments, Check for the game and Scene; bottom right in the view the level of detail and the triangles.",
-        "Wie 3ds Max: das Befehlsfeld im Reiter Anzeige mit den Gruppen Modell, Auswahl, Detailstufe und Skin, Boden und Kamera, Anbauten, Prüfung für das Spiel und Szene; unten rechts in der Ansicht Detailstufe und Dreiecke.",
-        "像 3ds Max: “显示”选项卡中的命令面板含模型、所选内容、细节级别和皮肤、地面和相机、附件、针对游戏检查和场景各组; 视图右下角显示细节级别和三角形数。",
-        "3ds Max 風: 表示タブのコマンドパネルにモデル、選択、詳細レベルとスキン、床とカメラ、アタッチメント、ゲーム向けチェック、シーンのグループ。ビューの右下に詳細レベルと三角形数。",
-        "Como 3ds Max: el panel de comandos en la pestaña Mostrar con los grupos Modelo, Selección, Nivel de detalle y skin, Suelo y cámara, Acoplados, Comprobar para el juego y Escena; abajo a la derecha en la vista el nivel de detalle y los triángulos.",
-        "Jako 3ds Max: příkazový panel na kartě Zobrazení se skupinami Model, Výběr, Úroveň detailu a skin, Podlaha a kamera, Připojené modely, Kontrola pro hru a Scéna; vpravo dole v pohledu úroveň detailu a trojúhelníky."),
+        "Like 3ds Max: the command panel on the tab Display holds the groups Model, Selection, Skin, LODs, Floor and camera, Attachments, Check for the game and Scene; bottom right in the view the LOD and the triangles.",
+        "Wie 3ds Max: das Befehlsfeld im Reiter Anzeige mit den Gruppen Modell, Auswahl, Skin, LODs, Boden und Kamera, Anbauten, Prüfung für das Spiel und Szene; unten rechts in der Ansicht LOD und Dreiecke.",
+        "像 3ds Max: “显示”选项卡中的命令面板含模型、所选内容、皮肤、LODs、地面和相机、附件、针对游戏检查和场景各组; 视图右下角显示 LODs 和三角形数。",
+        "3ds Max 風: 表示タブのコマンドパネルにモデル、選択、スキン、LODs、床とカメラ、アタッチメント、ゲーム向けチェック、シーンのグループ。ビューの右下に LODs と三角形数。",
+        "Como 3ds Max: el panel de comandos en la pestaña Mostrar con los grupos Modelo, Selección, Skin, LODs, Suelo y cámara, Acoplados, Comprobar para el juego y Escena; abajo a la derecha en la vista el LOD y los triángulos.",
+        "Jako 3ds Max: příkazový panel na kartě Zobrazení se skupinami Model, Výběr, Skin, LODs, Podlaha a kamera, Připojené modely, Kontrola pro hru a Scéna; vpravo dole v pohledu LOD a trojúhelníky."),
     "bild_blender": (
         "The same area like Blender: the same groups in the properties editor (tab Object) below the outliner, the toolbar with Measure, Select surface, Select bone and Photo on the left.",
         "Derselbe Bereich wie Blender: dieselben Gruppen im Eigenschaften-Editor (Reiter Objekt) unter dem Outliner, links die Werkzeugleiste mit Messen, Fläche wählen, Knochen wählen und Foto.",
@@ -36,35 +36,35 @@ X = {
     "gruppen": (
         "**{{MbRModell}}** shows file and skeleton and opens a model with **{{PqImport}}** (from the disk or from the .pk3 of the game); **{{MbTexNeu}}** has Alt+R in both control modes - except like 3ds Max in Modelling (Alt+R selects a ring) and like Blender in Animation (Alt+R clears the rotation); there the action search shows it without the key. "
         "**{{PqRAuswahl}}** lists the values of the selected surface, tag or bone (vertices, triangles, bone references, shader, parent, state). "
-        "**{{MbRLod}}**: all ten levels can be chosen like r_lodbias in the game - a level above the last one of the model shows the last one, and the sentence below says so; the skins stand in two columns. "
+        "**{{MbRSkin}}**: the skins of the model in two columns with the surface counter. **{{MbRLod}}** is closed at first: with several LODs it has **{{MbLodAuto}}** and one button per LOD, with a single LOD only its numbers and **{{LodZumWerkzeug}}**; Picmip is here too. "
         "**{{PqRBoden}}**: floor at -24 or under the lowest point of the pose, field of view 10°, 80° or 90°, a plain background, the weight threshold, **{{PqAnsichtZurueck}}** and **{{PqFoto}}**.",
         "**{{MbRModell}}** zeigt Datei und Skelett und öffnet mit **{{PqImport}}** ein Modell (von der Platte oder aus den .pk3 des Spiels); **{{MbTexNeu}}** hat in beiden Bedienmodi Alt+R - außer wie 3ds Max im Modellieren (Alt+R wählt einen Ring) und wie Blender in der Animation (Alt+R setzt die Drehung zurück); dort nennt die Aktionssuche es ohne Taste. "
         "**{{PqRAuswahl}}** nennt die Werte der gewählten Fläche, des Tags oder Knochens (Ecken, Dreiecke, Knochenbezüge, Shader, Eltern, Status). "
-        "**{{MbRLod}}**: alle zehn Stufen sind wählbar wie r_lodbias im Spiel - eine Stufe über der letzten des Modells zeigt die letzte, und der Satz darunter sagt es; die Skins stehen in zwei Spalten. "
+        "**{{MbRSkin}}**: die Skins des Modells in zwei Spalten mit dem Flächenzähler. **{{MbRLod}}** ist zunächst zugeklappt: mit mehreren LODs hat die Gruppe **{{MbLodAuto}}** und je LOD einen Knopf, mit einem LOD nur dessen Zahlen und **{{LodZumWerkzeug}}**; auch Picmip steht hier. "
         "**{{PqRBoden}}**: Boden auf -24 oder unter dem tiefsten Punkt der Pose, Sichtfeld 10°, 80° oder 90°, ein einfarbiger Hintergrund, die Gewicht-Schwelle, **{{PqAnsichtZurueck}}** und **{{PqFoto}}**.",
         "**{{MbRModell}}** 显示文件和骨骼, 并可用 **{{PqImport}}** 打开模型 (从磁盘或游戏的 .pk3); **{{MbTexNeu}}** 在两种操作模式下都可按 Alt+R——但 3ds Max 方式的建模中(Alt+R 选择环)和 Blender 方式的动画中(Alt+R 清除旋转)除外;那里的动作搜索不显示该按键。"
         "**{{PqRAuswahl}}** 列出所选面、标签或骨骼的数值 (顶点、三角形、骨骼引用、着色器、父级、状态)。"
-        "**{{MbRLod}}**: 十个级别都可选择, 与游戏中的 r_lodbias 相同 - 高于模型最后一级的级别显示最后一级, 下方的句子会说明; 皮肤分两列显示。"
+        "**{{MbRSkin}}**: 模型的皮肤分两列显示, 并带表面计数器。**{{MbRLod}}** 默认折叠: 有多个 LOD 时有 **{{MbLodAuto}}** 和每个 LOD 一个按钮, 只有一个 LOD 时只显示其数值和 **{{LodZumWerkzeug}}**; Picmip 也在这里。"
         "**{{PqRBoden}}**: 地面位于 -24 或姿势最低点之下, 视野 10°、80° 或 90°, 纯色背景, 权重阈值, **{{PqAnsichtZurueck}}** 和 **{{PqFoto}}**。",
         "**{{MbRModell}}** はファイルと骨格を表示し、**{{PqImport}}** でモデルを開きます (ディスクから、またはゲームの .pk3 から)。**{{MbTexNeu}}** はどちらの操作モードでも Alt+R です。ただし 3ds Max 方式のモデリング(Alt+R はリングを選択)と Blender 方式のアニメーション(Alt+R は回転をクリア)は除きます。そこではアクション検索にキーなしで表示されます。"
         "**{{PqRAuswahl}}** は選択したサーフェス、タグ、ボーンの値 (頂点、三角形、ボーン参照、シェーダー、親、状態) を示します。"
-        "**{{MbRLod}}**: ゲームの r_lodbias と同じく 10 段階すべてを選べます。モデルの最後のレベルより上を選ぶと最後のレベルを表示し、下の文がそれを示します。スキンは 2 列に並びます。"
+        "**{{MbRSkin}}**: モデルのスキンを 2 列で表示し、サーフェス カウンターが付きます。**{{MbRLod}}** は最初は閉じています: LOD が複数あれば **{{MbLodAuto}}** と LOD ごとのボタン、1 つだけならその数値と **{{LodZumWerkzeug}}** だけで、Picmip もここにあります。"
         "**{{PqRBoden}}**: 床を -24 またはポーズの最低点の下に、視野角 10°/80°/90°、単色の背景、ウェイトしきい値、**{{PqAnsichtZurueck}}** と **{{PqFoto}}**。",
         "**{{MbRModell}}** muestra el archivo y el esqueleto y abre un modelo con **{{PqImport}}** (desde el disco o desde los .pk3 del juego); **{{MbTexNeu}}** tiene Alt+R en ambos modos de control, salvo como 3ds Max en Modelado (Alt+R selecciona un anillo) y como Blender en Animación (Alt+R borra la rotación); allí la búsqueda de acciones lo muestra sin la tecla. "
         "**{{PqRAuswahl}}** enumera los valores de la superficie, el tag o el hueso elegido (vértices, triángulos, referencias de huesos, shader, padre, estado). "
-        "**{{MbRLod}}**: los diez niveles se pueden elegir como r_lodbias en el juego: un nivel por encima del último del modelo muestra el último, y la frase de abajo lo dice; los skins están en dos columnas. "
+        "**{{MbRSkin}}**: los skins del modelo en dos columnas con el contador de superficies. **{{MbRLod}}** está plegado al principio: con varios LODs tiene **{{MbLodAuto}}** y un botón por LOD, con un solo LOD solo sus cifras y **{{LodZumWerkzeug}}**; Picmip también está aquí. "
         "**{{PqRBoden}}**: suelo a -24 o bajo el punto más bajo de la pose, campo de visión de 10°, 80° o 90°, un fondo liso, el umbral de peso, **{{PqAnsichtZurueck}}** y **{{PqFoto}}**.",
         "**{{MbRModell}}** ukazuje soubor a kostru a tlačítkem **{{PqImport}}** otevře model (z disku nebo z .pk3 hry); **{{MbTexNeu}}** má v obou režimech ovládání Alt+R - kromě režimu jako 3ds Max v modelování (Alt+R vybírá prstenec) a jako Blender v animaci (Alt+R ruší rotaci); tam ho hledání akcí ukazuje bez klávesy. "
         "**{{PqRAuswahl}}** uvádí hodnoty vybrané plochy, tagu nebo kosti (vrcholy, trojúhelníky, odkazy kostí, shader, rodič, stav). "
-        "**{{MbRLod}}**: všech deset úrovní lze zvolit jako r_lodbias ve hře - úroveň nad poslední úrovní modelu ukazuje tu poslední a věta pod tím to říká; skiny jsou ve dvou sloupcích. "
+        "**{{MbRSkin}}**: skiny modelu ve dvou sloupcích s počítadlem povrchů. **{{MbRLod}}** je zpočátku sbalená: s více LODs má **{{MbLodAuto}}** a tlačítko pro každý LOD, s jedním LOD jen jeho čísla a **{{LodZumWerkzeug}}**; je zde i Picmip. "
         "**{{PqRBoden}}**: podlaha na -24 nebo pod nejnižším bodem pózy, zorné pole 10°, 80° nebo 90°, jednobarevné pozadí, práh váhy, **{{PqAnsichtZurueck}}** a **{{PqFoto}}**."),
     "gruppen2": (
-        "**{{MbAndereGla}}** in the group **{{MbRModell}}** loads another skeleton from the game archives (GLA override, like ModView). With **{{MbLodAuto}}** the distance picks the level of detail as in the game (single player: radius 40, r_lodscale 10; multiplayer: radius 64, r_lodscale 5); **{{MbPicmip}}** 0 to 3 stands below the levels.",
-        "**{{MbAndereGla}}** in der Gruppe **{{MbRModell}}** lädt ein anderes Skelett aus den Archiven des Spiels (GLA-Override, wie ModView). Mit **{{MbLodAuto}}** wählt wie im Spiel der Abstand die Detailstufe (Einzelspieler: Radius 40, r_lodscale 10; Mehrspieler: Radius 64, r_lodscale 5); **{{MbPicmip}}** 0 bis 3 steht unter den Stufen.",
-        "**{{MbRModell}}** 分组中的 **{{MbAndereGla}}** 从游戏存档载入另一个骨骼 (GLA 覆盖, 与 ModView 相同)。使用 **{{MbLodAuto}}** 时, 与游戏一样由距离选择细节级别 (单人: 半径 40, r_lodscale 10; 多人: 半径 64, r_lodscale 5); **{{MbPicmip}}** 0 到 3 位于各级别下方。",
-        "グループ **{{MbRModell}}** の **{{MbAndereGla}}** は、ゲームのアーカイブから別の骨格を読み込みます (ModView と同じ GLA オーバーライド)。**{{MbLodAuto}}** では、ゲームと同じく距離が詳細レベルを選びます (シングルプレイヤー: 半径 40、r_lodscale 10。マルチプレイヤー: 半径 64、r_lodscale 5)。**{{MbPicmip}}** 0 から 3 はレベルの下にあります。",
-        "**{{MbAndereGla}}**, en el grupo **{{MbRModell}}**, carga otro esqueleto desde los archivos del juego (GLA override, como ModView). Con **{{MbLodAuto}}** la distancia elige el nivel de detalle como en el juego (un jugador: radio 40, r_lodscale 10; multijugador: radio 64, r_lodscale 5); **{{MbPicmip}}** de 0 a 3 está debajo de los niveles.",
-        "**{{MbAndereGla}}** ve skupině **{{MbRModell}}** načte jinou kostru z archivů hry (přepsání GLA, jako ModView). S **{{MbLodAuto}}** volí úroveň detailu vzdálenost jako ve hře (jeden hráč: poloměr 40, r_lodscale 10; více hráčů: poloměr 64, r_lodscale 5); **{{MbPicmip}}** 0 až 3 je pod úrovněmi.",
+        "**{{MbAndereGla}}** in the group **{{MbRModell}}** loads another skeleton from the game archives (GLA override, like ModView). With **{{MbLodAuto}}** the distance picks the LOD as in the game (single player: radius 40, r_lodscale 10; multiplayer: radius 64, r_lodscale 5); **{{MbPicmip}}** 0 to 3 stands below the levels.",
+        "**{{MbAndereGla}}** in der Gruppe **{{MbRModell}}** lädt ein anderes Skelett aus den Archiven des Spiels (GLA-Override, wie ModView). Mit **{{MbLodAuto}}** wählt wie im Spiel der Abstand das LOD (Einzelspieler: Radius 40, r_lodscale 10; Mehrspieler: Radius 64, r_lodscale 5); **{{MbPicmip}}** 0 bis 3 steht unter den Stufen.",
+        "**{{MbRModell}}** 分组中的 **{{MbAndereGla}}** 从游戏存档载入另一个骨骼 (GLA 覆盖, 与 ModView 相同)。使用 **{{MbLodAuto}}** 时, 与游戏一样由距离选择 LOD (单人: 半径 40, r_lodscale 10; 多人: 半径 64, r_lodscale 5); **{{MbPicmip}}** 0 到 3 位于各级别下方。",
+        "グループ **{{MbRModell}}** の **{{MbAndereGla}}** は、ゲームのアーカイブから別の骨格を読み込みます (ModView と同じ GLA オーバーライド)。**{{MbLodAuto}}** では、ゲームと同じく距離が LOD を選びます (シングルプレイヤー: 半径 40、r_lodscale 10。マルチプレイヤー: 半径 64、r_lodscale 5)。**{{MbPicmip}}** 0 から 3 はレベルの下にあります。",
+        "**{{MbAndereGla}}**, en el grupo **{{MbRModell}}**, carga otro esqueleto desde los archivos del juego (GLA override, como ModView). Con **{{MbLodAuto}}** la distancia elige el LOD como en el juego (un jugador: radio 40, r_lodscale 10; multijugador: radio 64, r_lodscale 5); **{{MbPicmip}}** de 0 a 3 está debajo de los niveles.",
+        "**{{MbAndereGla}}** ve skupině **{{MbRModell}}** načte jinou kostru z archivů hry (přepsání GLA, jako ModView). S **{{MbLodAuto}}** volí LOD vzdálenost jako ve hře (jeden hráč: poloměr 40, r_lodscale 10; více hráčů: poloměr 64, r_lodscale 5); **{{MbPicmip}}** 0 až 3 je pod úrovněmi.",
     ),
     "bild_pruefen": (
         "The check for the game: bars of the selected surface against the limits of the target game, the rows of the design; in the view red dashes on surfaces without their own shadow and the highlighted surface with its bone references.",
@@ -112,17 +112,17 @@ X = {
     ),
     "h_szene": ("Scene and views", "Szene und Ansichten", "场景与视图", "シーンとビュー", "Escena y vistas", "Scéna a pohledy"),
     "szene": (
-        "**{{PqSzeneSpeichern}}** writes model, skin, attachments, primary and secondary sequence, surfaces on and off, root, level of detail and view as a ModView script (.mvs) - ModView reads it too; **{{PqMvsLesen}}** reads such a script and names what it does not take over. "
+        "**{{PqSzeneSpeichern}}** writes model, skin, attachments, primary and secondary sequence, surfaces on and off, root, LOD and view as a ModView script (.mvs) - ModView reads it too; **{{PqMvsLesen}}** reads such a script and names what it does not take over. "
         "Like 3ds Max the areas Modeling, Weights, Painting and Animation start with four views (Top, Front, Left, Perspective); Alt+W maximizes, and every area keeps its choice. A .glm always opens in View/Check.",
-        "**{{PqSzeneSpeichern}}** schreibt Modell, Skin, Anbauten, Primär- und Sekundärsequenz, Flächen an und aus, Wurzel, Detailstufe und Ansicht als ModView-Skript (.mvs) - ModView liest es auch; **{{PqMvsLesen}}** liest ein solches Skript und nennt, was es nicht übernimmt. "
+        "**{{PqSzeneSpeichern}}** schreibt Modell, Skin, Anbauten, Primär- und Sekundärsequenz, Flächen an und aus, Wurzel, LOD und Ansicht als ModView-Skript (.mvs) - ModView liest es auch; **{{PqMvsLesen}}** liest ein solches Skript und nennt, was es nicht übernimmt. "
         "Wie 3ds Max beginnen die Bereiche Modellieren, Weights, Painting und Animation mit vier Ansichten (Oben, Vorne, Links, Perspektive); Alt+W maximiert, und jeder Bereich behält seine Wahl. Eine .glm öffnet immer in Ansehen/Prüfen.",
-        "**{{PqSzeneSpeichern}}** 将模型、皮肤、附件、主/次序列、面的开关、根、细节级别和视图写成 ModView 脚本 (.mvs) - ModView 也能读取; **{{PqMvsLesen}}** 读取这样的脚本, 并列出未采用的内容。"
+        "**{{PqSzeneSpeichern}}** 将模型、皮肤、附件、主/次序列、面的开关、根、LOD 和视图写成 ModView 脚本 (.mvs) - ModView 也能读取; **{{PqMvsLesen}}** 读取这样的脚本, 并列出未采用的内容。"
         "像 3ds Max 一样, 建模、权重、绘制和动画区域以四个视图 (顶、前、左、透视) 开始; Alt+W 最大化, 每个区域会记住自己的选择。打开 .glm 时总是进入“查看/检查”。",
-        "**{{PqSzeneSpeichern}}** はモデル、スキン、アタッチメント、プライマリ/セカンダリシーケンス、サーフェスのオン/オフ、ルート、詳細レベル、ビューを ModView スクリプト (.mvs) として書き出します (ModView でも読めます)。**{{PqMvsLesen}}** はそのスクリプトを読み、取り込まなかったものを示します。"
+        "**{{PqSzeneSpeichern}}** はモデル、スキン、アタッチメント、プライマリ/セカンダリシーケンス、サーフェスのオン/オフ、ルート、LOD、ビューを ModView スクリプト (.mvs) として書き出します (ModView でも読めます)。**{{PqMvsLesen}}** はそのスクリプトを読み、取り込まなかったものを示します。"
         "3ds Max と同じく、モデリング、ウェイト、ペイント、アニメーションのエリアは 4 つのビュー (上、前、左、パース) で始まります。Alt+W で最大化し、各エリアが選択を記憶します。.glm は常に表示/チェックで開きます。",
-        "**{{PqSzeneSpeichern}}** escribe modelo, skin, acoplados, secuencia primaria y secundaria, superficies encendidas y apagadas, raíz, nivel de detalle y vista como script de ModView (.mvs) - ModView también lo lee; **{{PqMvsLesen}}** lee un script así y nombra lo que no toma. "
+        "**{{PqSzeneSpeichern}}** escribe modelo, skin, acoplados, secuencia primaria y secundaria, superficies encendidas y apagadas, raíz, LOD y vista como script de ModView (.mvs) - ModView también lo lee; **{{PqMvsLesen}}** lee un script así y nombra lo que no toma. "
         "Como 3ds Max, las áreas Modelado, Weights, Painting y Animación empiezan con cuatro vistas (Arriba, Frente, Izquierda, Perspectiva); Alt+W maximiza y cada área conserva su elección. Un .glm siempre se abre en Ver/Comprobar.",
-        "**{{PqSzeneSpeichern}}** zapíše model, skin, připojené modely, primární a sekundární sekvenci, plochy zapnuté a vypnuté, kořen, úroveň detailu a pohled jako skript ModView (.mvs) - ModView ho přečte také; **{{PqMvsLesen}}** takový skript načte a uvede, co nepřevzal. "
+        "**{{PqSzeneSpeichern}}** zapíše model, skin, připojené modely, primární a sekundární sekvenci, plochy zapnuté a vypnuté, kořen, LOD a pohled jako skript ModView (.mvs) - ModView ho přečte také; **{{PqMvsLesen}}** takový skript načte a uvede, co nepřevzal. "
         "Jako 3ds Max začínají oblasti Modelování, Weights, Painting a Animace se čtyřmi pohledy (Shora, Zepředu, Zleva, Perspektiva); Alt+W maximalizuje a každá oblast si pamatuje svou volbu. Soubor .glm se vždy otevře v Prohlížení/Kontrola."),
 }
 

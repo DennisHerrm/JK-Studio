@@ -1,4 +1,4 @@
-"""CW-MODELL: Teil 3 der Clone-Wars-Kette (plaene/clonewars_kette.md) im Model-Tab - Detailstufen erzeugen und je Stufe zaehlen,
+"""CW-MODELL: Teil 3 der Clone-Wars-Kette (plaene/clonewars_kette.md) im Model-Tab - LODs erzeugen und je Stufe zaehlen,
 Bolts fuer Sitze und Muendungen, ein eigenes Skelett fuer Fahrzeuge mit eigener animation.cfg.
 
 Eigene Seite modell-clonewars (Gruppe mission, nach modell-animimport; eingetragen in inhalt_modell.QUELLEN). Jeder Text einmal in
@@ -7,9 +7,9 @@ allen sechs Sprachen (en, de, zh, ja, es, cs). Bilder: handbuch/bilder/<sprache>
 
 X = {
     "titel": (
-        "Model tab: detail levels, bolts, own skeleton", "Model-Tab: Detailstufen, Bolts, eigenes Skelett", "Model 选项卡: 细节级别、挂点、自定义骨架",
-        "Model タブ: 詳細レベル、ボルト、独自スケルトン", "Pestaña Model: niveles de detalle, bolts, esqueleto propio",
-        "Karta Model: úrovně detailu, bolty, vlastní kostra"),
+        "Model tab: LODs, bolts, own skeleton", "Model-Tab: LODs, Bolts, eigenes Skelett", "Model 选项卡: LODs、挂点、自定义骨架",
+        "Model タブ: LODs、ボルト、独自スケルトン", "Pestaña Model: LODs, bolts, esqueleto propio",
+        "Karta Model: LODs, bolty, vlastní kostra"),
     "kurz": (
         "Generate LOD 2 and 3 like ProOptimizer or Decimate, see vertices per level, add bolts for seats and muzzles, build a skeleton for a vehicle.",
         "LOD 2 und 3 wie ProOptimizer oder Decimate erzeugen, Ecken je Stufe sehen, Bolts für Sitze und Mündungen anlegen, ein Skelett für ein Fahrzeug bauen.",
@@ -17,42 +17,42 @@ X = {
         "ProOptimizer や Decimate のように LOD 2 と 3 を生成し、レベルごとの頂点数を見て、座席と銃口のボルトを追加し、乗り物のスケルトンを作ります。",
         "Genera LOD 2 y 3 como ProOptimizer o Decimate, mira los vértices por nivel, añade bolts para asientos y bocas de fuego, crea un esqueleto para un vehículo.",
         "Vytvořte LOD 2 a 3 jako ProOptimizer nebo Decimate, podívejte se na vrcholy po úrovních, přidejte bolty pro sedadla a ústí, postavte kostru pro vozidlo."),
-    "h_lod": ("Generate detail levels", "Detailstufen erzeugen", "生成细节级别", "詳細レベルを生成", "Generar niveles de detalle", "Vytvořit úrovně detailu"),
+    "h_lod": ("Generate LODs", "LODs erzeugen", "生成 LODs", "LODs を生成", "Generar LODs", "Vytvořit LODs"),
     "lod": (
-        "The game draws a far model with a coarser detail level. In the area **{{MbBereichModellieren}}** the group **{{LodGruppeMax}}** "
+        "The game draws a far model with a coarser LOD. In the area **{{MbBereichModellieren}}** the group **{{LodGruppeMax}}** "
         "(3ds Max mode, tab {{MfAendern}}) or **{{LodGruppeBl}}** (Blender mode, tab Modifiers) makes them from LOD 1. **{{LodVorlage}}** "
         "chooses how much each level keeps - measured on the files of Jedi Academy: figures 0.65 / 0.40, weapons and equipment 0.55 / 0.30, "
         "props 0.75 / 0.50. **{{LodStufen}}** is 2, 3 or 4 (a .md3 has at most 3), the sliders set the share per level with the target in "
         "vertices. **{{LodErzeugen}}** is one undo step; afterwards the view shows the lowest level and the table lists every level before "
         "and after - click a row to see it.",
-        "Das Spiel zeichnet ein fernes Modell mit einer gröberen Detailstufe. Im Bereich **{{MbBereichModellieren}}** macht die Gruppe "
+        "Das Spiel zeichnet ein fernes Modell mit einem gröberen LOD. Im Bereich **{{MbBereichModellieren}}** macht die Gruppe "
         "**{{LodGruppeMax}}** (Bedienung wie 3ds Max, Reiter {{MfAendern}}) bzw. **{{LodGruppeBl}}** (wie Blender, Reiter Modifier) sie aus "
         "LOD 1. **{{LodVorlage}}** wählt, wie viel jede Stufe behält - gemessen an den Dateien von Jedi Academy: Figuren 0,65 / 0,40, Waffen "
         "und Ausrüstung 0,55 / 0,30, Requisiten 0,75 / 0,50. **{{LodStufen}}** ist 2, 3 oder 4 (eine .md3 hat höchstens 3), die Regler "
         "stellen den Anteil je Stufe mit dem Ziel in Ecken. **{{LodErzeugen}}** ist ein Rückgängig-Schritt; danach zeigt die Ansicht die "
         "niedrigste Stufe und die Tabelle jede Stufe vorher und nachher - ein Klick auf eine Zeile zeigt sie.",
-        "游戏用较粗的细节级别绘制远处的模型。在 **{{MbBereichModellieren}}** 区域, 组 **{{LodGruppeMax}}**(3ds Max 方式, {{MfAendern}} 选项卡)或 "
+        "游戏用较粗的 LOD 绘制远处的模型。在 **{{MbBereichModellieren}}** 区域, 组 **{{LodGruppeMax}}**(3ds Max 方式, {{MfAendern}} 选项卡)或 "
         "**{{LodGruppeBl}}**(Blender 方式, 修改器选项卡)从 LOD 1 生成它们。**{{LodVorlage}}** 选择每级保留多少 - 按 Jedi Academy 的文件测得: 人物 "
         "0.65 / 0.40, 武器和装备 0.55 / 0.30, 道具 0.75 / 0.50。**{{LodStufen}}** 为 2、3 或 4(.md3 最多 3), 滑块设置每级比例并显示目标顶点数。"
         "**{{LodErzeugen}}** 是一步撤销; 之后视图显示最低级别, 表格列出每一级前后的数字 - 点击一行即可查看。",
-        "ゲームは遠くのモデルを粗い詳細レベルで描画します。**{{MbBereichModellieren}}** 領域のグループ **{{LodGruppeMax}}**(3ds Max 方式、"
+        "ゲームは遠くのモデルを粗い LOD で描画します。**{{MbBereichModellieren}}** 領域のグループ **{{LodGruppeMax}}**(3ds Max 方式、"
         "{{MfAendern}} タブ)または **{{LodGruppeBl}}**(Blender 方式、モディファイアータブ)が LOD 1 からそれを作ります。**{{LodVorlage}}** は"
         "各レベルが残す量を選びます - Jedi Academy のファイルで測定: フィギュア 0.65 / 0.40、武器と装備 0.55 / 0.30、小道具 0.75 / 0.50。"
         "**{{LodStufen}}** は 2、3、4(.md3 は最大 3)、スライダーはレベルごとの割合を目標頂点数付きで設定します。**{{LodErzeugen}}** は元に戻す "
         "1 回分です。その後ビューは最低レベルを表示し、表は各レベルの前後を示します - 行をクリックするとそのレベルを表示します。",
-        "El juego dibuja un modelo lejano con un nivel de detalle más basto. En el área **{{MbBereichModellieren}}** el grupo "
+        "El juego dibuja un modelo lejano con un LOD más basto. En el área **{{MbBereichModellieren}}** el grupo "
         "**{{LodGruppeMax}}** (modo 3ds Max, pestaña {{MfAendern}}) o **{{LodGruppeBl}}** (modo Blender, pestaña Modificadores) los crea a "
         "partir de LOD 1. **{{LodVorlage}}** elige cuánto conserva cada nivel, medido en los archivos de Jedi Academy: figuras 0,65 / 0,40, "
         "armas y equipo 0,55 / 0,30, accesorios 0,75 / 0,50. **{{LodStufen}}** es 2, 3 o 4 (un .md3 tiene como máximo 3); los controles "
         "fijan la proporción por nivel con el objetivo en vértices. **{{LodErzeugen}}** es un paso de deshacer; después la vista muestra el "
         "nivel más bajo y la tabla cada nivel antes y después: pulsa una fila para verlo.",
-        "Hra kreslí vzdálený model hrubší úrovní detailu. V oblasti **{{MbBereichModellieren}}** je skupina **{{LodGruppeMax}}** (ovládání jako "
+        "Hra kreslí vzdálený model hrubším LOD. V oblasti **{{MbBereichModellieren}}** je skupina **{{LodGruppeMax}}** (ovládání jako "
         "3ds Max, karta {{MfAendern}}) nebo **{{LodGruppeBl}}** (jako Blender, karta Modifikátory) vytvoří z LOD 1. **{{LodVorlage}}** volí, "
         "kolik si každá úroveň ponechá - změřeno na souborech Jedi Academy: postavy 0,65 / 0,40, zbraně a výstroj 0,55 / 0,30, rekvizity "
         "0,75 / 0,50. **{{LodStufen}}** je 2, 3 nebo 4 (.md3 má nejvýše 3), jezdce nastaví podíl každé úrovně s cílem ve vrcholech. "
         "**{{LodErzeugen}}** je jeden krok zpět; pak pohled ukáže nejnižší úroveň a tabulka každou úroveň před a po - kliknutím na řádek ji ukáže."),
-    "bild_max": ("Detail levels in 3ds Max mode", "Detailstufen wie 3ds Max", "3ds Max 方式的细节级别", "3ds Max 方式の詳細レベル",
-                 "Niveles de detalle en modo 3ds Max", "Úrovně detailu v režimu 3ds Max"),
+    "bild_max": ("LODs in 3ds Max mode", "LODs wie 3ds Max", "3ds Max 方式的 LODs", "3ds Max 方式の LODs",
+                 "LODs en modo 3ds Max", "LODs v režimu 3ds Max"),
     "regeln": (
         "Every vertex of a coarser level is a vertex of LOD 1: position, normal, UV, bones and weights stay exactly as in the file, so a "
         ".md3 keeps all its frames and a .glm at most four weights per vertex with sum 1. Surfaces are reduced together: where two surfaces "
@@ -94,8 +94,8 @@ X = {
         "pod polovinou (stencil stín velké plochy použije tuto úroveň). .glm nese úrovně v souboru; uložení .md3 zapíše vedle name_1.md3 a "
         "name_2.md3; pokud už existují, program se před přepsáním zeptá. Bez Vytvořit se nic nezmění, uložení zapíše tytéž bajty jako dřív a "
         "name_1/name_2 nechá být."),
-    "bild_blender": ("Detail levels in Blender mode", "Detailstufen wie Blender", "Blender 方式的细节级别", "Blender 方式の詳細レベル",
-                     "Niveles de detalle en modo Blender", "Úrovně detailu v režimu Blender"),
+    "bild_blender": ("LODs in Blender mode", "LODs wie Blender", "Blender 方式的 LODs", "Blender 方式の LODs",
+                     "LODs en modo Blender", "LODs v režimu Blender"),
     "cw": (
         "**Only with the check profile {{KeCwProfilClonewars}}** (off by default): the switch **Clone Wars chain: lowest level at most ... "
         "vertices** caps the lowest level at 500 vertices drawn for a figure and 300 for weapons and equipment (battles with 150-250 figures "
@@ -288,7 +288,7 @@ def _t(schluessel):
 
 
 def seite():
-    """Die Seite modell-clonewars: Detailstufen, Ecken je Stufe, Bolts, eigenes Skelett."""
+    """Die Seite modell-clonewars: LODs, Ecken je Stufe, Bolts, eigenes Skelett."""
     return {
         "id": "modell-clonewars",
         "gruppe": "mission",

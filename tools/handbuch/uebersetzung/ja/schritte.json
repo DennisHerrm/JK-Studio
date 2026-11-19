@@ -345,7 +345,7 @@
  "**One leg per point.** Inside the loop: a `task` with `set ( SET_NAVGOAL, round1 )`, then `dowait` for it, then `wait ( 1000 )`. Copy these lines for each point and change the name.": "**地点ごとに 1 区間。** ループの中に、`set ( SET_NAVGOAL, round1 )` を入れた `task`、その完了を待つ `dowait`、そして `wait ( 1000 )` を置きます。これらの行を地点ごとにコピーし、名前を変えます。",
  "A task, dowait and wait for each point.": "地点ごとの task、dowait、wait。",
  "**Watch.** Play the timeline - the guard walks the round.": "**見てみます。** タイムラインを再生すると、見張りが巡回します。",
- "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.": "**スキンを切り替えます。** **{{ViewModel}}** タブで、コマンドパネルのグループ **{{MbRLod}}** にモデル付属のスキンが並びます。ツールバーの **{{OpenSkin}}** で別のスキンを読み込みます。",
+ "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.": "**スキンを切り替えます。** **{{ViewModel}}** タブで、コマンドパネルのグループ **{{MbRSkin}}** にモデル付属のスキンが並びます。ツールバーの **{{OpenSkin}}** で別のスキンを読み込みます。",
  "**Surfaces.** The counter next to it shows how many surfaces the skin draws; click it to list them all in the detail log.": "**サーフェス。** 横の件数は、スキンが描画するサーフェスの数です。クリックすると、詳細ログにすべて一覧されます。",
  "The surface counter.": "サーフェスの件数。",
  "Show caps.": "キャップを表示。",

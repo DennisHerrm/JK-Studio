@@ -62,7 +62,7 @@ KARTE = {
             "Movie Duels では、マップの天候ファイル (Weather/<マップ>.cfg) がゲームと同じように適用されます。duel_mustafar の空中の火の粉、duel_hoth の雪、duel_kamino の雨です。粒子はゲームと同じ速さで落ち、固体と水の中だけを避けます。ホルスターの武器は holster.cfg の距離で下がります。テクスチャ詳細 (r_picmip) はこの変数と同じく 1 段階ごとにテクスチャを半分にし、ビデオメモリを節約します。0 が OpenJK と Movie Duels の既定値で、オリジナルの Jedi Academy は 1 から始まります。閉じたドアの向こうの区域の空も見えなくなります。",
         )),
         inhalt_mr4.dxt_notiz(),   # MR5: Texturkompression wie das Spiel (JKA/JK2)
-        inhalt_merge2.lod_notiz(),   # MERGE2: Detailstufen der Figuren wie G2_ComputeLOD
+        inhalt_merge2.lod_notiz(),   # MERGE2: LODs der Figuren wie G2_ComputeLOD
         inhalt_rest3.sprite_notiz(),   # REST3: autosprite/autosprite2 auf dem Prozessor wie im Spiel
         inhalt_rest3.grafikkarte_notiz(),   # REST3 Punkt 7: Bitgleichheit auf anderen Grafikkarten
         inhalt_rest4.bilder_notiz(),   # REST4 Punkte 2 und 6: vor der Welt, Bildsuche des Original-JKA

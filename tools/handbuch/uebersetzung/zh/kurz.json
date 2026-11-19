@@ -293,7 +293,7 @@
  "**Pick a character.** **{{NpcBrowser}}** lists every character of the game - type to search, click to load it with its skin.": "**选择角色。** **{{NpcBrowser}}** 列出游戏中的所有角色——输入即可搜索,单击即可连同皮肤一起加载。",
  "**Look around.** Left mouse turns, middle mouse moves, the wheel zooms. **{{ModelTurntable}}** turns it by itself, **{{ModelResetView}}** brings it back to the front.": "**四处查看。** 鼠标左键旋转,中键平移,滚轮缩放。**{{ModelTurntable}}** 让它自动旋转,**{{ModelResetView}}** 把它转回正面。",
  "The model view.": "模型视图。",
- "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.": "**细节。** 视图上方工具栏中的 **{{ModelBones}}** 显示骨骼,**{{ModelTextures}}** 关闭纹理;皮肤位于命令面板的 **{{MbRLod}}** 分组中。",
+ "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.": "**细节。** 视图上方工具栏中的 **{{ModelBones}}** 显示骨骼,**{{ModelTextures}}** 关闭纹理;皮肤位于命令面板的 **{{MbRSkin}}** 分组中。",
  "Tutorials: scripts": "教程:脚本",
  "Tutorials: camera and timeline": "教程:摄像机与时间轴",
  "Tutorials: figures": "教程:角色",

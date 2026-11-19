@@ -181,23 +181,23 @@ X = {
     "zeitkonfig": (
         "The **{{MzZeitKonfig}}** shows the frame rate, switches the time display between **{{MzFrames}}** and **{{MzSekunden}}** (scale and playhead), holds the speed, **{{MzSchleife}}**, **{{MbInterpolation}}** and "
         "**{{MzKeyModus}}**, and the line of the sequence in the animation.cfg: first frame, count, loop frame and fps with the bar whose ends you can drag. The skin list and the surface counter that stood in the "
-        "timeline until rc611 are in the group **{{MbRLod}}** of the area **{{MbBereichAnsehen}}**; the surface list for the detail log is also in the search.",
+        "timeline until rc611 are in the group **{{MbRSkin}}** of the area **{{MbBereichAnsehen}}**; the surface list for the detail log is also in the search.",
         "Die **{{MzZeitKonfig}}** zeigt die Bildrate, schaltet die Zeitanzeige zwischen **{{MzFrames}}** und **{{MzSekunden}}** (Skala und Abspielkopf), hält Tempo, **{{MzSchleife}}**, **{{MbInterpolation}}** und "
         "**{{MzKeyModus}}** und die Zeile der Sequenz in der animation.cfg: Anfang, Anzahl, Schleifenbild und fps mit dem Balken, dessen Enden man ziehen kann. Die Hautliste und der Flächenzähler, die bis rc611 in "
-        "der Zeitleiste standen, stehen in der Gruppe **{{MbRLod}}** des Bereichs **{{MbBereichAnsehen}}**; die Flächenliste fürs Detailprotokoll gibt es auch in der Suche.",
+        "der Zeitleiste standen, stehen in der Gruppe **{{MbRSkin}}** des Bereichs **{{MbBereichAnsehen}}**; die Flächenliste fürs Detailprotokoll gibt es auch in der Suche.",
         "**{{MzZeitKonfig}}** 显示帧率, 在 **{{MzFrames}}** 和 **{{MzSekunden}}** 之间切换时间显示 (标尺和播放头), 包含速度、**{{MzSchleife}}**、**{{MbInterpolation}}** 和 **{{MzKeyModus}}**, 以及序列在 "
-        "animation.cfg 中的那一行: 起始帧、帧数、循环帧和 fps, 并带有可拖动两端的条。rc611 之前位于时间轴中的皮肤列表和面计数现在位于 **{{MbBereichAnsehen}}** 区域的 **{{MbRLod}}** 组中; 写入详细日志的面列表"
+        "animation.cfg 中的那一行: 起始帧、帧数、循环帧和 fps, 并带有可拖动两端的条。rc611 之前位于时间轴中的皮肤列表和面计数现在位于 **{{MbBereichAnsehen}}** 区域的 **{{MbRSkin}}** 组中; 写入详细日志的面列表"
         "也可在搜索中找到。",
         "**{{MzZeitKonfig}}** はフレームレートを表示し、時間表示を **{{MzFrames}}** と **{{MzSekunden}}** で切り替え (スケールと再生ヘッド)、速度、**{{MzSchleife}}**、**{{MbInterpolation}}**、"
         "**{{MzKeyModus}}**、そして animation.cfg のシーケンスの行を持ちます: 開始フレーム、数、ループフレーム、fps と、両端をドラッグできるバー。rc611 までタイムラインにあったスキン一覧とサーフェス数は "
-        "**{{MbBereichAnsehen}}** エリアの **{{MbRLod}}** グループにあります。詳細ログへのサーフェス一覧は検索にもあります。",
+        "**{{MbBereichAnsehen}}** エリアの **{{MbRSkin}}** グループにあります。詳細ログへのサーフェス一覧は検索にもあります。",
         "La **{{MzZeitKonfig}}** muestra la velocidad de fotogramas, cambia la visualización del tiempo entre **{{MzFrames}}** y **{{MzSekunden}}** (escala y cabezal), contiene la velocidad, **{{MzSchleife}}**, "
         "**{{MbInterpolation}}** y **{{MzKeyModus}}**, y la línea de la secuencia en animation.cfg: primer fotograma, número, fotograma de bucle y fps con la barra cuyos extremos se pueden arrastrar. La lista de "
-        "skins y el contador de superficies que hasta rc611 estaban en la línea de tiempo están en el grupo **{{MbRLod}}** del área **{{MbBereichAnsehen}}**; la lista de superficies para el registro detallado "
+        "skins y el contador de superficies que hasta rc611 estaban en la línea de tiempo están en el grupo **{{MbRSkin}}** del área **{{MbBereichAnsehen}}**; la lista de superficies para el registro detallado "
         "también está en la búsqueda.",
         "**{{MzZeitKonfig}}** ukazuje snímkovou frekvenci, přepíná zobrazení času mezi **{{MzFrames}}** a **{{MzSekunden}}** (stupnice a přehrávací hlava), obsahuje rychlost, **{{MzSchleife}}**, "
         "**{{MbInterpolation}}** a **{{MzKeyModus}}** a řádek sekvence v animation.cfg: první snímek, počet, snímek smyčky a fps s pruhem, jehož konce lze táhnout. Seznam skinů a počítadlo povrchů, které byly do "
-        "rc611 v časové ose, jsou ve skupině **{{MbRLod}}** oblasti **{{MbBereichAnsehen}}**; seznam povrchů do podrobného protokolu je i v hledání."),
+        "rc611 v časové ose, jsou ve skupině **{{MbRSkin}}** oblasti **{{MbBereichAnsehen}}**; seznam povrchů do podrobného protokolu je i v hledání."),
 }
 
 ES = {t[0]: t[4] for t in X.values()}

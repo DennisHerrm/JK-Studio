@@ -216,3 +216,119 @@ mb_mbv, mb_pfix, mb_modelltab.
   Bahn geht über die ganze Breite; ohne gewählte Sequenz zeigt der Schieber „Bild / letztes Bild“ statt „0 / 0“ und die Spurleiste
   Teilstriche. Namentlich die Bilder der Seite „Model-Tab: die Zeitleiste“ (`h_ap1_max`, `h_ap1_pruefen`; Bildlauf `BHED_HB_NUR=ap1`)
   und die Bilder aus TEST1411 G. Wie Blender ändert sich nur etwas, wenn ein Knochen ohne eigene Schlüssel gewählt ist (Band bzw. Rauten).
+
+## Teil B: Skin und LODs
+
+### Was gemeldet wurde (18.11.)
+- Mit einem Bild der Gruppe „Level of detail and skin“ (Modell mit 1 LOD: Auto, zehn Knöpfe 1–10, Tabelle, „Generate detail levels …“,
+  Picmip und erst ganz unten der Skin): „warum hab ich level of details im skin? das brauch ich doch gar nicht...“
+- „es gibt kein level of detail sondern nur skins. LODS gibt es aber kein level of detail“
+
+### Umsetzung
+- **Begriff:** In Oberfläche, Tooltips, Aktionssuche und Handbuchtexten heißt es LOD / LODs, in allen sechs Sprachen unübersetzt.
+  Ersetzt in `tools/i18n_*.py` (115 Zeilen) und `tools/handbuch/inhalt*.py` (96 Zeilen) samt Grammatik (das LOD, el LOD, tento LOD;
+  Einzahl in zh/ja). Die Beschriftungen „Levels“ und „Level“ (Zahl und Tabellenspalte) heißen „LODs“ und „LOD“. Nur noch als
+  Suchwörter (nie gezeigt) stehen die alten Namen in `SlSuchLod`, damit die Aktionssuche die Gruppe weiter unter „level of detail“,
+  „Detailstufe“ … findet. Das einzelne Wort „level“/„Stufe“ in Sätzen (z. B. „the lowest level“) ist geblieben.
+- **Zwei Gruppen** (`gui/app_modelltab.cpp`): `rolloutSkin()` – „Skin“, vorn, ab Werk offen, Kurzinfo = der gewählte Skin, Inhalt wie
+  bisher (`modellPrHaeute`: Skins zweispaltig, Flächenzähler); ohne .skin-Dateien ein Satz. `rolloutLod()` – „LODs“, dahinter, ab Werk
+  zu, Kurzinfo „LOD 1“ bzw. „LOD 1 / 4“.
+- **LODs nur so groß wie nötig:** ein LOD: die Tabelle mit seinen Zahlen und „Generate LODs …“, kein „Auto“, keine Knöpfe. Mehrere:
+  „Auto“ und je vorhandenem LOD ein Knopf, darunter der Satz und die Tabelle. Ein höheres LOD als vorhanden lässt sich nicht mehr
+  wählen; eine solche Wahl (Szene, Modell mit mehr LODs) klemmt sichtbar auf das letzte, die Statuszeile sagt „LOD 10 shows LOD 4, as in
+  the game.“ (`modellAnzeigeAktualisieren`; das Zeichnen klemmte schon immer wie G2_ComputeLOD).
+- **Picmip** steht unten in der Gruppe LODs.
+- **Der gewählte Skin** (`gui/app.cpp`, Laden aus einem Archiv): der beim Laden angelegte Skin (`model_default.skin`, sonst
+  `model.skin`) gilt jetzt als gewählt. Bis dahin blieb `modelSkinIndex` auf diesem Weg bei -1 (beim Laden von der Platte nicht): die
+  Liste zeigte keinen Skin als gewählt, und die Kurzinfo der Gruppe wäre leer geblieben (im ersten Grün-Lauf rot: „Skin offen 1 ''“).
+  Folge: in der Liste ist der Skin des Ladens hervorgehoben, und eine gespeicherte Szene (.mvs) nennt ihn.
+- **Auffindbar:** beide Gruppen in der Gruppenliste (auch ohne Modell) und in „Alle Aktionen suchen“ (`modellPrAktionenSuche`).
+- **Einstellungen:** der Auf/Zu-Zustand der Gruppen wird nicht gespeichert (ImGui-Zustand des Fensters je Sitzung, `ui::rolloutBeginn`);
+  es gibt deshalb nichts zu migrieren – jeder Start beginnt mit Skin offen und LODs zu. Die LOD-Wahl steht nur in der Szene (.mvs) und
+  klemmt beim Laden wie oben.
+- Der Hinweis, dass Malen, Gewichtsbefehle und Auswahl dem gezeigten LOD gelten (FIX612B A14/A15), steht weiter am Haken „Auto“.
+- Auch im Kern: die Vorlage des Optimierer-Befunds „… run-time .md3 models with more than … vertices and no LODs (_1.md3, _2.md3)“
+  (`src/karte/optimierer_cw.cpp`, `optimierer_pruefen.cpp`) – sie muss dem englischen Text ihrer Übersetzung gleichen.
+- Offen (Entscheidung): das Changelog der veröffentlichten Fassungen rc611–rc613 (`src/changelog.cpp`, Fenster „Neu in dieser
+  Fassung“) nennt weiter „detail levels“ / „Detailstufen“ / „niveles de detalle“ – Text der damaligen Veröffentlichungen, nicht geändert.
+- Nicht angefasst: Kommentare im Code und die Zeilen des Diagnoseprotokolls („Detailstufe 2 nicht lesbar“, intern, deutsch), der
+  Anker `detailstufen` der Handbuchseite (Verweise von außen).
+
+### Rot/Grün Teil B (Lauf `mb_modelltab`, Teil `skinlod`, je Bedienmodus)
+- **Rot** (Selbsttest-Teil `skinlod` auf dem Stand von Teil A, `laeufe/rotB_mb_modelltab`): 3 OK, 16 FEHLER. Protokoll:
+  „Gruppen Model|Selection|Level of detail and skin|Floor and camera|…; das Modell hat 1 LODs, 8 Skins“ – eine Gruppe, zehn Knöpfe und
+  „Auto“ bei einem LOD (Foto `foto_vorher_nachher_skinlod_max.png`, links). Kyle aus Movie Duels hat ein LOD; der Teil erzeugt deshalb
+  zuerst LODs (`modellLodErzeugen`), prüft „mehrere“, entfernt sie für „ein LOD“ und nimmt am Ende alles zurück.
+- **Erster Grün-Lauf** (`laeufe/gruenB_mb_modelltab`): 72 OK, 4 FEHLER, je Bedienmodus zwei:
+  - „Skin ist ab Werk offen und nennt den gewählten Skin“: Kurzinfo leer – echter Fehler, siehe „Der gewählte Skin“ (behoben in `gui/app.cpp`).
+  - „ein Modell mit einem LOD zeigt keine Knopfreihe“: Fehler des Tests – er hielt den Knopf „2“ von Picmip für einen LOD-Knopf
+    (jetzt zählt `knoepfeIn`, wie oft die Beschriftung in der Gruppe steht).
+- **Grün** auf karte1 5baff037d (`laeufe/endB_mb_modelltab`): 76 OK, 0 FEHLER. Protokoll je Bedienmodus: „Gruppen
+  Model|Selection|Skin|LODs|Floor and camera|…; Skin offen 1 'model_default.skin', LODs offen 0 'LOD 1 / 3'“, „mehrere LODs: Knoepfe 3,
+  Auto 1, Picmip in LODs 1, Skins in Skin 1, Knopf ueber dem letzten LOD 0“, „ein LOD: Knoepfe 0, Auto 0, Generate LODs 1, Kurzinfo
+  'LOD 1'“; eine Wahl 10 steht danach auf 3.
+- **Einmal rot ohne Befund** (`laeufe/gruenB3_mb_modelltab`, 75 OK, 1 FEHLER): „MT1811 blender: 501 im Feld Bild springt auf das
+  GLA-Bild 500“ (Schritt aus Teil A). Das Protokoll nannte den Wert nicht; in allen Läufen davor und danach grün (auch in der Abnahme
+  von Teil A). Der Schritt schreibt jetzt, was vor und nach dem Tippen gilt („blender vor dem Tippen: aktives Element 1, Texteingabe
+  1 …“, „nach dem Tippen: Bild 500 …“) – tritt es wieder auf, steht der Grund im Protokoll. Ursache offen.
+
+### Gegenprobe Teil B
+- D3D12, erster Durchgang am 18.11. auf karte1 c918934bc (`laeufe/gegB_*`, vor den beiden Test-Anpassungen): hilfe2 57/0 (20 übersprungen, Daten fehlen), mb_funktionen 63/0,
+  mb_blender 69/0, mb_haut 3/0, mb_ap2 68/0, mb_ap1 134/0, mb_ap3 106/0, mb_ap4 106/0, mb_ap14 45/0, mb_ap11 70/0, mb_fix612b 39/0,
+  mb_test1411 101/0; rot mb_ap5 (120/1) und mb_cwmodell (31/1):
+  - mb_ap5 „P7: Szene speichern schreibt ein ModView-Skript …“: der Test wählt LOD 2 an einem Modell mit einem LOD; die Wahl klemmt
+    jetzt sichtbar („LOD 2 shows LOD 1, as in the game.“), die Szene nennt `jks_lod "1"`. Erwartung angepasst (min(2, LODs des Modells)).
+  - mb_cwmodell „… nennt die Datei bacta_tank_1.md3 daneben“: die Tabelle steht in der Gruppe LODs, und die ist ab Werk zu – der
+    Test klappt sie jetzt auf wie der Nutzer.
+- D3D12, Durchgang am 19.11. auf karte1 5baff037d (`laeufe/endB_*`, 19 Läufe, 0 rot): mb_modelltab 76/0, mb_ap3 106/0, mb_ap5 121/0,
+  mb_funktionen 63/0, mb_cwmodell 32/0, mb_test1411 101/0, mb_ap1 134/0, mb_ap4 106/0, mb_ap2 68/0, mb_ap14 45/0, mb_blender 69/0,
+  mb_haut 3/0, mb_ap11 70/0, mb_fix612b 39/0, mb_ptfix 7/0, mb_ptfix3 14/0, mb_ptstufen 6/0, mb_zustand 14/0, hilfe2 57/0 (20
+  übersprungen, Daten fehlen).
+- D3D11 (`laeufe/endD11_*`, `BHED_D3D12=0`): mb_modelltab 75/0, mb_ap3 105/0, mb_ap5 120/0.
+- Lints (`hauptchat_lints.py`): 0 von 33 rot.
+- ctest -j8 (291 Tests): 288 grün, 3 rot:
+  - `handbuch_sprachen`: zwei englische Sätze der Kurzanleitung nennen jetzt die Gruppe **Skin**; ihre Übersetzungen de/ja/zh hängen
+    am englischen Satz (`tools/handbuch/uebersetzung/<sprache>/kurz.json`, `schritte.json`) und fanden ihn nicht mehr. Schlüssel
+    und Text dort nachgezogen (6 Zeilen) – danach ok.
+  - `karte_optimierer`: die Vorlage des Befunds „… and no detail levels (_1.md3, _2.md3)“ steht im Kern (`src/karte/optimierer_cw.cpp`,
+    `optimierer_pruefen.cpp`) und muss Wort für Wort zum englischen Text ihrer Übersetzung (`KeOptD56`) passen; dort heißt es jetzt
+    „no LODs“. Vorlage nachgezogen – danach ok.
+  - `handbuch_suche`: „kein Ergebnis im DOM“ – Edge ohne Fenster gibt auf diesem Rechner am 19.11. für jede Seite ein leeres DOM
+    zurück (auch für eine Probeseite mit einer Zeile, in allen drei headless-Arten); Skript und `handbuch.js` sind unverändert. Kein
+    Befund dieses Zweigs.
+  - Nachlauf der drei nach den Korrekturen: `handbuch_sprachen` und `karte_optimierer` grün, `handbuch_suche` weiter wie oben.
+- Die Selbsttests liefen auf dem Stand vor diesen beiden Korrekturen (ein englischer Satz im Kern, sechs Zeilen Handbuch-Übersetzung);
+  am Model-Tab ändern sie nichts.
+- Berichtigung zu Teil A: mein `lints.py` prüfte bis 18.11. 15:55 den Baum der Vorlage statt des eigenen; der echte Lauf fand in
+  Teil A einen festen Text („OK##mtkey“, lint_i18n). Behoben vom Hauptchat in karte1 c918934bc.
+
+### Handbuch
+- Texte: `tools/handbuch/inhalt_ap5.py` (Absatz zu den Gruppen: Skin und LODs), `inhalt_ap1.py`, `inhalt_kurz.py`, `inhalt_schritte2.py`,
+  `inhalt_cs.py`, `inhalt_es.py` (die Skins stehen in der Gruppe **Skin**), dazu der Begriff LOD/LODs in 18 Dateien.
+  Für de/ja/zh hängen zwei Sätze der Kurzanleitung an ihrem englischen Satz: `tools/handbuch/uebersetzung/<sprache>/kurz.json`,
+  `schritte.json` (je eine Zeile).
+- **Bilder, die die alte Gruppe zeigen** (nicht neu aufgenommen; `gui/selbsttest_handbuch.inc` nicht geändert):
+  - `hbModellGruppeOben(Str::MbRLod)` in `gui/selbsttest_handbuch.inc` (Kurzanleitung „Gruppe Detailstufe und Skin oben ins Befehlsfeld“,
+    Zeile ~6762, und Handbuch, Zeile ~7309/7314): die Gruppe LODs ist jetzt ab Werk zu, die Skins stehen in der Gruppe Skin. Der
+    Bildlauf muss dort auf `Str::MbRSkin` zeigen (Skins) bzw. die Gruppe LODs vorher mit `ui::rolloutZeigen` öffnen.
+    Betroffen: `m_flaechen` (Kurzanleitung, Marke am Flächenzähler) und `k_modell_leiste` (Handbuch, Ausschnitt ab der Überschrift).
+  - Ohne Änderung am Bildlauf neu aufzunehmen (der Bereich Ansehen/Prüfen steht im Bild): `h_ap5_max`, `h_ap5_blender`,
+    `h_ap5_pruefen` (gui/selbsttest_ap5.inc), `h_cwmodell_stufen` (gui/selbsttest_cwmodell.inc, klappt die Gruppe LODs schon selbst
+    auf), dazu jedes Bild der Läufe `ap3`, `ap4`, `mbkopf` und der Kurzanleitung, das das Befehlsfeld dieses Bereichs zeigt: statt
+    „Level of detail and skin“ stehen dort „Skin“ (offen, der Skin des Ladens hervorgehoben) und „LODs“ (zu).
+  - Bilder mit dem Text „detail level(s)“/„Detailstufe(n)“ in Tooltips, Menüs oder dem Werkzeug „Generate LODs“ (Lauf `cwmodell`:
+    `h_cwmodell_lod_max`, `h_cwmodell_lod_blender`).
+
+### Changelog (nur Notiz, sechs Sprachen)
+- en: Model tab: Skin and LODs are two groups now. Skin comes first and is open; LODs is closed and only as large as needed - one
+  button per LOD the model has, and with a single LOD just its numbers and Generate LODs. It is called LOD / LODs everywhere.
+- de: Model-Tab: Skin und LODs sind jetzt zwei Gruppen. Skin steht vorn und ist offen; LODs ist zugeklappt und nur so groß wie nötig –
+  je vorhandenem LOD ein Knopf, bei einem einzigen LOD nur dessen Zahlen und „Generate LODs“. Es heißt überall LOD / LODs.
+- zh: 模型选项卡: 皮肤和 LODs 现在是两个组。皮肤在前并默认展开; LODs 默认折叠, 大小按需 - 模型有几个 LOD 就有几个按钮, 只有一个 LOD
+  时只显示其数值和 Generate LODs。各处统一称为 LOD / LODs。
+- ja: モデルタブ: スキンと LODs は 2 つのグループになりました。スキンが先頭で開いており、LODs は閉じていて必要な大きさだけです (モデルにある
+  LOD ごとにボタン 1 つ、LOD が 1 つだけならその数値と Generate LODs のみ)。名称はすべて LOD / LODs です。
+- es: Pestaña Model: Skin y LODs son ahora dos grupos. Skin va primero y está abierto; LODs está plegado y ocupa solo lo necesario: un
+  botón por cada LOD del modelo y, con un solo LOD, solo sus cifras y Generate LODs. En todas partes se llama LOD / LODs.
+- cs: Karta Model: Skin a LODs jsou nyní dvě skupiny. Skin je první a otevřený; LODs je sbalená a jen tak velká, jak je třeba - tlačítko
+  pro každý LOD modelu, u jediného LOD jen jeho čísla a Generate LODs. Všude se používá LOD / LODs.

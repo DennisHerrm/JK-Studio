@@ -1,4 +1,4 @@
-"""FIX612B (Funde der Code-Pruefung P2, Entscheidungen A13-A17): Abschnitt "Speichern, Detailstufe und Strg+Z beim Malen" auf
+"""FIX612B (Funde der Code-Pruefung P2, Entscheidungen A13-A17): Abschnitt "Speichern, LOD und Strg+Z beim Malen" auf
 der Seite "Model-Tab: Weights" - Speichern schreibt, was die Ansicht zeigt (die Mallisten bleiben offen); Auto-Skin "Nur Auswahl"
 spiegelt nur in gewaehlte Flaechen; Weights gelten der gezeigten Stufe, die waehrend eines Strichs oder Zugs stehen bleibt; die
 Auswahl wird je Stufe gemerkt; Strg+Z mitten im Strich beendet ihn und nimmt ihn zurueck, Strg+Y bringt ihn wieder.
@@ -7,8 +7,8 @@ Jeder Text einmal in allen sechs Sprachen (en, de, zh, ja, es, cs) wie in inhalt
 """
 from inhalt_basis import T
 
-TITEL = ("Saving, level of detail and Ctrl+Z while painting", "Speichern, Detailstufe und Strg+Z beim Malen", "保存、细节级别和绘制时的 Ctrl+Z",
-         "保存、詳細レベル、ペイント中の Ctrl+Z", "Guardar, nivel de detalle y Ctrl+Z al pintar", "Uložení, úroveň detailu a Ctrl+Z při malování")
+TITEL = ("Saving, LOD and Ctrl+Z while painting", "Speichern, LOD und Strg+Z beim Malen", "保存、LODs 和绘制时的 Ctrl+Z",
+         "保存、LODs、ペイント中の Ctrl+Z", "Guardar, LOD y Ctrl+Z al pintar", "Uložení, LOD a Ctrl+Z při malování")
 
 SPEICHERN = (
     "Saving writes the weights the view shows, also while paint lists are open (after painting or a command of this area, before "
@@ -38,33 +38,33 @@ SPEICHERN = (
 )
 
 STUFE = (
-    "Painting and the commands of this area apply to the level of detail shown (with **{{MbLodAuto}}** it follows the zoom); the other levels "
+    "Painting and the commands of this area apply to the LOD shown (with **{{MbLodAuto}}** it follows the zoom); the other levels "
     "keep their weights - only Auto-Skin weights all levels. While a stroke, a gradient, a drag or a tool box is open, the view keeps "
     "the level it began in, even if the wheel zooms; the new level follows when you let go. A selection of vertices, edges or polygons "
     "belongs to its level: after a change of level it is empty, and it is back when the view returns to that level and its mesh was not "
     "changed in between (painting weights does not count). Ctrl+Z with the mouse button held ends the open stroke, gradient or drag and "
     "takes it back; Ctrl+Y brings it back.",
-    "Malen und die Befehle dieses Bereichs gelten der gezeigten Detailstufe (mit **{{MbLodAuto}}** folgt sie dem Zoom); die anderen Stufen "
+    "Malen und die Befehle dieses Bereichs gelten dem gezeigten LOD (mit **{{MbLodAuto}}** folgt sie dem Zoom); die anderen Stufen "
     "behalten ihre Gewichte - nur Auto-Skin gewichtet alle Stufen. Solange ein Strich, ein Verlauf, ein Zug oder ein Werkzeugkästchen "
     "offen ist, behält die Ansicht die Stufe, in der er begann, auch wenn das Rad zoomt; die neue Stufe folgt nach dem Loslassen. Eine "
     "Auswahl von Ecken, Kanten oder Vielecken gehört zu ihrer Stufe: Nach einem Stufenwechsel ist sie leer, und sie ist wieder da, wenn "
     "die Ansicht zu dieser Stufe zurückkehrt und ihr Netz inzwischen nicht geändert wurde (Gewichte malen zählt nicht). Strg+Z bei "
     "gehaltener Maustaste beendet den offenen Strich, Verlauf oder Zug und nimmt ihn zurück; Strg+Y bringt ihn wieder.",
-    "绘制和本区域的命令作用于显示的细节级别(选 **{{MbLodAuto}}** 时随缩放变化);其他级别保留各自的权重——只有自动蒙皮会为所有级别加权。当笔划、渐变、拖动或工具框"
+    "绘制和本区域的命令作用于显示的 LOD(选 **{{MbLodAuto}}** 时随缩放变化);其他级别保留各自的权重——只有自动蒙皮会为所有级别加权。当笔划、渐变、拖动或工具框"
     "处于打开状态时,即使滚轮缩放,视图也保持开始时的级别;松开后才切换到新级别。顶点、边或多边形的选择属于其级别:切换级别后选择为空,当视图回到该级别且"
     "期间该级别的网格未被更改时(绘制权重不算),选择会恢复。按住鼠标键时按 Ctrl+Z 会结束打开的笔划、渐变或拖动并将其撤销;Ctrl+Y 可恢复。",
-    "ペイントとこのエリアのコマンドは表示中の詳細レベルに適用されます(**{{MbLodAuto}}** ではズームに従います)。ほかのレベルはウェイトを保ちます。"
+    "ペイントとこのエリアのコマンドは表示中の LOD に適用されます(**{{MbLodAuto}}** ではズームに従います)。ほかのレベルはウェイトを保ちます。"
     "すべてのレベルにウェイトを付けるのはオートスキンだけです。ストローク、グラデーション、ドラッグ、ツールボックスが開いている間は、ホイールで"
     "ズームしてもビューは開始時のレベルを保ち、新しいレベルは離した後に切り替わります。頂点・エッジ・ポリゴンの選択はそのレベルに属します。"
     "レベルが変わると選択は空になり、ビューがそのレベルに戻り、その間にそのレベルのメッシュが変更されていなければ元に戻ります(ウェイトのペイントは"
     "数えません)。マウスボタンを押したまま Ctrl+Z を押すと、開いているストローク、グラデーション、ドラッグを終えて元に戻します。Ctrl+Y でやり直せます。",
-    "Pintar y los comandos de esta área se aplican al nivel de detalle mostrado (con **{{MbLodAuto}}** sigue al zoom); los demás niveles "
+    "Pintar y los comandos de esta área se aplican al LOD mostrado (con **{{MbLodAuto}}** sigue al zoom); los demás niveles "
     "conservan sus pesos: solo Auto-Skin pondera todos los niveles. Mientras hay un trazo, un degradado, un arrastre o un cuadro de "
     "herramienta abierto, la vista mantiene el nivel en el que empezó aunque la rueda haga zoom; el nuevo nivel llega al soltar. Una "
     "selección de vértices, aristas o polígonos pertenece a su nivel: tras un cambio de nivel está vacía, y vuelve cuando la vista regresa "
     "a ese nivel y su malla no ha cambiado entretanto (pintar pesos no cuenta). Ctrl+Z con el botón del ratón pulsado termina el trazo, "
     "degradado o arrastre abierto y lo deshace; Ctrl+Y lo rehace.",
-    "Malování a příkazy této oblasti platí pro zobrazenou úroveň detailu (s volbou **{{MbLodAuto}}** sleduje přiblížení); ostatní úrovně si "
+    "Malování a příkazy této oblasti platí pro zobrazený LOD (s volbou **{{MbLodAuto}}** sleduje přiblížení); ostatní úrovně si "
     "ponechají své váhy - jen Auto-Skin váží všechny úrovně. Dokud je otevřený tah, přechod, tažení nebo okénko nástroje, ponechá pohled "
     "úroveň, ve které začal, i když kolečko přibližuje; nová úroveň přijde po puštění. Výběr vrcholů, hran nebo mnohoúhelníků patří ke své "
     "úrovni: po změně úrovně je prázdný a vrátí se, když se pohled vrátí na tuto úroveň a její síť se mezitím nezměnila (malování vah se "

@@ -508,7 +508,7 @@ MODELL = [
             T("**Pick a character.** **{{NpcBrowser}}** lists every character of the game - type to search, click to load it with its skin."),
             (T("**Look around.** Left mouse turns, middle mouse moves, the wheel zooms. **{{ModelTurntable}}** turns it by itself, **{{ModelResetView}}** brings it back to the front."),
              "h_modell", T("The model view.")),
-            T("**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel."),
+            T("**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel."),
         ]),
 ]
 

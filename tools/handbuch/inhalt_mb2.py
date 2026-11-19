@@ -16,31 +16,31 @@ X = {
         "Uložte model jako .glm, kostru jako .gla a její animation.cfg, upravujte sekvence na časové ose a sestavte mapové GLA pro filmové scény."),
     "h_speichern": ("Saving the model", "Das Modell speichern", "保存模型", "モデルの保存", "Guardar el modelo", "Uložení modelu"),
     "speichern": (
-        "**{{MbDateiSpeichern}}** (Ctrl+S) writes the model as .glm with every level of detail, the hierarchy, tags, weights, flags and shaders. A model "
+        "**{{MbDateiSpeichern}}** (Ctrl+S) writes the model as .glm with every LOD, the hierarchy, tags, weights, flags and shaders. A model "
         "from a file is written back there, a model from the archives asks for a new file (**{{MbDateiSpeichernUnter}}**, Ctrl+Shift+S). An unchanged model "
         "becomes the same file byte for byte - every .glm of Jedi Academy, Jedi Outcast and Movie Duels was checked. Changed weights are written the way the "
         "game reads them. Before writing, the limits of the target game are checked (vertices and triangles per surface, 32 bones per surface, 4 weights per "
         "vertex); above a limit JK Studio asks in its own window, and **{{MbSpTrotzdem}}** still writes the file.",
-        "**{{MbDateiSpeichern}}** (Strg+S) schreibt das Modell als .glm mit allen Detailstufen, der Hierarchie, Tags, Gewichten, Flaggen und Shadern. Ein Modell "
+        "**{{MbDateiSpeichern}}** (Strg+S) schreibt das Modell als .glm mit allen LODs, der Hierarchie, Tags, Gewichten, Flaggen und Shadern. Ein Modell "
         "aus einer Datei wird dorthin zurückgeschrieben, ein Modell aus den Archiven fragt nach einer neuen Datei (**{{MbDateiSpeichernUnter}}**, "
         "Strg+Umschalt+S). Ein unverändertes Modell wird Byte für Byte dieselbe Datei - geprüft an jeder .glm von Jedi Academy, Jedi Outcast und Movie Duels. "
         "Geänderte Gewichte werden so geschrieben, wie das Spiel sie liest. Vor dem Schreiben prüft JK Studio die Grenzen des Zielspiels (Ecken und Dreiecke "
         "je Fläche, 32 Knochen je Fläche, 4 Gewichte je Ecke); darüber fragt es in einem eigenen Fenster, und **{{MbSpTrotzdem}}** schreibt die Datei trotzdem.",
-        "**{{MbDateiSpeichern}}** (Ctrl+S) 将模型写为 .glm,包含所有细节级别、层次、标签、权重、标志和着色器。来自文件的模型写回原处,来自归档的模型会要求新文件 "
+        "**{{MbDateiSpeichern}}** (Ctrl+S) 将模型写为 .glm,包含所有 LODs、层次、标签、权重、标志和着色器。来自文件的模型写回原处,来自归档的模型会要求新文件 "
         "(**{{MbDateiSpeichernUnter}}**,Ctrl+Shift+S)。未修改的模型会逐字节成为同一文件——已在 Jedi Academy、Jedi Outcast 和 Movie Duels 的每个 .glm 上检查。"
         "更改后的权重按游戏读取的方式写出。写入前会检查目标游戏的限制 (每个面的顶点和三角形、每个面 32 根骨骼、每个顶点 4 个权重);超出时 JK Studio 在自己的窗口中询问,"
         "**{{MbSpTrotzdem}}** 仍会写出文件。",
-        "**{{MbDateiSpeichern}}** (Ctrl+S) はモデルを .glm として、すべての詳細レベル、階層、タグ、ウェイト、フラグ、シェーダー付きで書き出します。ファイルから開いた"
+        "**{{MbDateiSpeichern}}** (Ctrl+S) はモデルを .glm として、すべての LODs、階層、タグ、ウェイト、フラグ、シェーダー付きで書き出します。ファイルから開いた"
         "モデルはそこへ書き戻し、アーカイブのモデルは新しいファイルを尋ねます (**{{MbDateiSpeichernUnter}}**、Ctrl+Shift+S)。変更していないモデルはバイト単位で"
         "同じファイルになります - Jedi Academy、Jedi Outcast、Movie Duels のすべての .glm で確認済みです。変えたウェイトはゲームが読む形で書かれます。書き出す前に"
         "対象ゲームの上限 (サーフェスごとの頂点と三角形、サーフェスごとにボーン 32、頂点ごとにウェイト 4) を確認し、超えると JK Studio 自身のウィンドウで尋ねます。"
         "**{{MbSpTrotzdem}}** でもファイルは書き出されます。",
-        "**{{MbDateiSpeichern}}** (Ctrl+S) escribe el modelo como .glm con todos los niveles de detalle, la jerarquía, tags, pesos, marcas y shaders. Un modelo "
+        "**{{MbDateiSpeichern}}** (Ctrl+S) escribe el modelo como .glm con todos los LODs, la jerarquía, tags, pesos, marcas y shaders. Un modelo "
         "de un archivo se vuelve a escribir allí; uno de los archivos del juego pide un archivo nuevo (**{{MbDateiSpeichernUnter}}**, Ctrl+Mayús+S). Un modelo "
         "sin cambios es el mismo archivo byte a byte; se comprobó con cada .glm de Jedi Academy, Jedi Outcast y Movie Duels. Los pesos cambiados se escriben "
         "como los lee el juego. Antes de escribir se comprueban los límites del juego de destino (vértices y triángulos por superficie, 32 huesos por "
         "superficie, 4 pesos por vértice); por encima de un límite JK Studio pregunta en su propia ventana, y **{{MbSpTrotzdem}}** escribe el archivo igualmente.",
-        "**{{MbDateiSpeichern}}** (Ctrl+S) zapíše model jako .glm se všemi úrovněmi detailu, hierarchií, tagy, váhami, příznaky a shadery. Model ze souboru se "
+        "**{{MbDateiSpeichern}}** (Ctrl+S) zapíše model jako .glm se všemi LODs, hierarchií, tagy, váhami, příznaky a shadery. Model ze souboru se "
         "zapíše zpět, model z archivů se zeptá na nový soubor (**{{MbDateiSpeichernUnter}}**, Ctrl+Shift+S). Nezměněný model bude bajt po bajtu stejný soubor - "
         "ověřeno na každém .glm z Jedi Academy, Jedi Outcast a Movie Duels. Změněné váhy se zapíší tak, jak je čte hra. Před zápisem se zkontrolují limity "
         "cílové hry (vrcholy a trojúhelníky na povrch, 32 kostí na povrch, 4 váhy na vrchol); nad limitem se JK Studio zeptá ve vlastním okně a "

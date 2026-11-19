@@ -293,7 +293,7 @@
  "**Pick a character.** **{{NpcBrowser}}** lists every character of the game - type to search, click to load it with its skin.": "**キャラクターを選ぶ。** **{{NpcBrowser}}** にゲームのすべてのキャラクターが並びます。入力で検索し、クリックするとスキン付きで読み込まれます。",
  "**Look around.** Left mouse turns, middle mouse moves, the wheel zooms. **{{ModelTurntable}}** turns it by itself, **{{ModelResetView}}** brings it back to the front.": "**見回す。** 左ボタンで回転、中ボタンで移動、ホイールでズーム。**{{ModelTurntable}}** で自動的に回り、**{{ModelResetView}}** で正面に戻ります。",
  "The model view.": "モデル表示。",
- "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.": "**詳細。** ビュー上のツールバーの **{{ModelBones}}** で骨格を表示し、**{{ModelTextures}}** でテクスチャをオフにします。スキンはコマンドパネルのグループ **{{MbRLod}}** にあります。",
+ "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.": "**詳細。** ビュー上のツールバーの **{{ModelBones}}** で骨格を表示し、**{{ModelTextures}}** でテクスチャをオフにします。スキンはコマンドパネルのグループ **{{MbRSkin}}** にあります。",
  "Tutorials: scripts": "チュートリアル:スクリプト",
  "Tutorials: camera and timeline": "チュートリアル:カメラとタイムライン",
  "Tutorials: figures": "チュートリアル:キャラクター",

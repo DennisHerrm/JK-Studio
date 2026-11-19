@@ -386,7 +386,7 @@ SCHRITTE = {
           "m_npc", "The NPC browser."),
         S("**Look around.** Left mouse turns, middle mouse moves, the wheel zooms. **{{ModelTurntable}}** turns it by itself, **{{ModelResetView}}** brings it back to the front.",
           "h_modell", "The model view."),
-        S("**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.",
+        S("**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.",
           "m_details", "Bones and Textures in the toolbar."),
     ],
     "k-szene-aendern": [
@@ -480,7 +480,7 @@ SCHRITTE = {
           "k_gangart", "The menu of a walk target."),
     ],
     "k-skins": [
-        S("**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.",
+        S("**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.",
           "k_modell_leiste", "The skin list in the command panel."),
         S("**Surfaces.** The counter next to it shows how many surfaces the skin draws; click it to list them all in the detail log.",
           "m_flaechen", "The surface counter."),

@@ -84,7 +84,7 @@ X = {
         "oder einem anderen Modell fügt **{{MxEinfuegenKind}}** im Rechtsklick-Menü einer Fläche (<kbd>Strg</kbd>+<kbd>V</kbd>: unter der "
         "gewählten Fläche) sie als ihre Kinder ein, als ein Rückgängig-Schritt dieses Modells. Gewichte gehen an die gleichnamigen "
         "Knochen; ein Knochen, den das Modell nicht hat, gibt sein Gewicht an den nächsten vorhandenen Elternknochen - die Meldung nennt "
-        "jeden, nichts geht still verloren. Alle Detailstufen kommen mit (mehr als das Modell hat fallen weg, fehlende werden mit der "
+        "jeden, nichts geht still verloren. Alle LODs kommen mit (mehr als das Modell hat fallen weg, fehlende werden mit der "
         "gröbsten gefüllt), ebenso der Shader, den die Quelle zeigt, und der Modifier-Stapel; ein Name, den es schon gibt, bekommt _1, _2. "
         "Die Grenzen des Spiels (Ecken je Fläche, 32 Knochen je Fläche, 4 Gewichte je Ecke) werden geprüft und in der Meldung genannt. In "
         "ein .md3-Requisit kommen die Flächen starr. Im Bereich Animation kopieren und fügen <kbd>Strg</kbd>+<kbd>C</kbd> und "

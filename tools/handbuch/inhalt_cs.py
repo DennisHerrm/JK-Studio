@@ -767,8 +767,8 @@ TEXTE = {
         "**Rozhlédněte se.** Levé tlačítko otáčí, prostřední posouvá, kolečko přibližuje. **{{ModelTurntable}}** ji otáčí samo, **{{ModelResetView}}** ji vrátí zepředu.",
     "The model view.":
         "Zobrazení modelu.",
-    "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.":
-        "**Podrobnosti.** **{{ModelBones}}** na liště nástrojů nad pohledem ukáže kostru, **{{ModelTextures}}** vypne textury; skiny jsou ve skupině **{{MbRLod}}** panelu příkazů.",
+    "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.":
+        "**Podrobnosti.** **{{ModelBones}}** na liště nástrojů nad pohledem ukáže kostru, **{{ModelTextures}}** vypne textury; skiny jsou ve skupině **{{MbRSkin}}** panelu příkazů.",
     "Tutorials: scripts":
         "Tutoriály: skripty",
     "Tutorials: camera and timeline":
@@ -6399,8 +6399,8 @@ TEXTE = {
         "task, dowait a wait pro každý bod.",
     "**Watch.** Play the timeline - the guard walks the round.":
         "**Sledujte.** Přehrajte časovou osu - strážný obchází pochůzku.",
-    "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.":
-        "**Přepínání skinů.** Na kartě **{{ViewModel}}** ukazuje skupina **{{MbRLod}}** panelu příkazů skiny, které k modelu patří; **{{OpenSkin}}** na liště nástrojů načte jiný.",
+    "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.":
+        "**Přepínání skinů.** Na kartě **{{ViewModel}}** ukazuje skupina **{{MbRSkin}}** panelu příkazů skiny, které k modelu patří; **{{OpenSkin}}** na liště nástrojů načte jiný.",
     "**Surfaces.** The counter next to it shows how many surfaces the skin draws; click it to list them all in the detail log.":
         "**Povrchy.** Počítadlo vedle ukazuje, kolik povrchů skin kreslí; kliknutím je všechny vypíšete do podrobného protokolu.",
     "The surface counter.":
