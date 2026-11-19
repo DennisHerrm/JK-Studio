@@ -1,6 +1,6 @@
 // selbsttest_zustand.inc - ZUSTAND Teil 2 (18.11.): Zustaende des Model-Tabs, die ein Modell dem naechsten hinterlaesst. Funde aus dem
 // Lesen fuer die Codepruefung seit rc613 (docs/intern/NOTIZEN_zustand_1811.md, K3 bis K6), je Punkt erst rot im laufenden Programm, dann gruen
-// (BHED_EDITORTEST=modellblock, BHED_MODELL_NUR=zustand; BHED_ZUSTAND=<k4,k4b,k3,k5,k6> nur diese Punkte, Vorgabe alle)
+// (BHED_EDITORTEST=modellblock, BHED_MODELL_NUR=zustand; BHED_ZUSTAND=<k4,k4b,k3,k5,k5m,k6> nur diese Punkte, Vorgabe alle)
 //
 //   k4   Painting, ein Reiter: ein Strich ueber zwei Bilder, den Reiter schliessen (der letzte Reiter wird leer, seine Leinwaende sind
 //        geloescht), das Modell wieder laden, derselbe Strich - er malt in die Leinwaende des geladenen Modells (beide Bilder bemalt).
@@ -15,6 +15,8 @@
 //   k5   Bolts: die Knochenwahl der Gruppe (eine Nummer) nach dem Laden eines Modells mit weniger Knochen - sie nennt einen Knochen
 //        dieses Modells, ein angelegter Bolt haengt an einem Knochen, den es hat. Massstab ist die Knochenzahl des Dokuments (sie
 //        steht in der .glm); der Blaster hat in der Anzeige kein Skelett (0 Knochen), im Dokument einen Knochen.
+//   k5m  (Teil 3) Bolts: nennt die .glm weniger Knochen, als das Skelett der Anzeige hat, melden "Add bolt" und "Apply" die Absage
+//        der Bibliothek (CwBoltKnochenFehlt). Rot: "Add bolt" tat still nichts, "Apply" meldete "Name vergeben".
 //   k6   Knochendarstellung (TEST1411 H) mit eigenem Skelett: ein Knochen wird aus der Achse seines Elternknochens verschoben - der
 //        Kasten des Elternknochens endet nicht mehr an ihm; Strg+Z stellt die Kette wieder her. Rot: der Merker der Kette galt
 //        fuer Name, Skelettname und Knochenzahl, die Grundstellung stand nicht im Schluessel.
@@ -321,6 +323,86 @@ void k5Schritte(std::vector<Schritt>& s) {
     allesZu(s, "k5 Ende");
 }
 
+// --- k5m (Teil 3): die Absage wird gemeldet -----------------------------------------------------------------------------------------
+// Hat die GLA der Anzeige mehr Knochen, als die .glm nennt (falsche GLA zum Modell), laesst die Klappliste einen Knochen jenseits
+// der Zahl waehlen. Die Bibliothek weist ihn ab (K5); "Add bolt" und "Apply" sagen es, statt still nichts zu tun oder "Name
+// vergeben" zu melden. Das fremde Skelett steht nur innerhalb des einen Schritts in der Anzeige - kein Bild wird damit gezeichnet.
+struct MeldeStand {
+    int knochenZahlDok = 0;
+    std::size_t teileVorher = 0, teileNachher = 0;
+    bool angelegt = true;
+    std::string meldung, soll;
+    bool gueltigAngelegt = false, gesetzt = true;
+    int knochenNachSetzen = -2;
+    std::string meldungSetzen;
+};
+
+std::string text(Str s, auto... a) {
+    char b[600];
+    std::snprintf(b, sizeof b, tr(s), a...);
+    return b;
+}
+
+void k5mSchritte(std::vector<Schritt>& s) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto st = std::make_shared<MeldeStand>();
+    allesZu(s, "k5m");
+    for (Schritt& x : mb1::laden(kBlaster)) { add(std::move(x)); }
+    add(pause(0.4));
+    add(tu("ZUSTAND k5m: Skelett der Anzeige mit fuenf Knochen, die .glm nennt weniger - Add bolt und Apply am letzten", [st] {
+        modellBedienungSetzen(0);
+        ModellCw& c = modellCw();
+        GlaAnimation fremd;
+        fremd.name = "zustand_fremd";
+        for (int i = 0; i < 5; ++i) {
+            GlaBone b;
+            b.name = "zk" + std::to_string(i);
+            b.parent = i - 1;
+            fremd.bones.push_back(b);
+        }
+        std::swap(g_app->anim, fremd);
+        st->knochenZahlDok = mtab().dok.inhalt().knochenZahl;
+        st->teileVorher = mtab().dok.inhalt().teile.size();
+        st->soll = text(Str::CwBoltKnochenFehlt, "*zustand2", "zk4", st->knochenZahlDok);
+        std::snprintf(c.boltName, sizeof c.boltName, "*zustand2");
+        c.boltOrt[0] = c.boltOrt[1] = c.boltOrt[2] = 0.0F;
+        c.boltWinkel[0] = c.boltWinkel[1] = c.boltWinkel[2] = 0.0F;
+        c.boltKnochen = 4;
+        mtab().meldung.clear();
+        st->angelegt = modellBoltAnlegen();
+        st->meldung = mtab().meldung;
+        st->teileNachher = mtab().dok.inhalt().teile.size();
+        // Apply: erst ein gueltiger Bolt (Knochen 0, er ist danach gewaehlt), dann den Knochen jenseits der Zahl uebernehmen
+        c.boltKnochen = 0;
+        st->gueltigAngelegt = modellBoltAnlegen();
+        c.boltKnochen = 4;
+        mtab().meldung.clear();
+        st->gesetzt = modellBoltUebernehmen();
+        st->meldungSetzen = mtab().meldung;
+        const modell::Inhalt& in = mtab().dok.inhalt();
+        const int t = in.teilIndex("*zustand2");
+        st->knochenNachSetzen = t >= 0 ? modell::boltKnochen(in.teile[static_cast<std::size_t>(t)]) : -2;
+        if (st->gueltigAngelegt) { (void)mtab().dok.rueckgaengig(); }
+        c.boltKnochen = 0;
+        c.boltGewaehlt = -1;
+        std::swap(g_app->anim, fremd);
+        melde("k5m Dokument " + std::to_string(st->knochenZahlDok) + " Knochen, Anzeige 5; Add bolt an Knochen 4: angelegt " +
+              std::to_string(st->angelegt ? 1 : 0) + ", Teile " + std::to_string(st->teileVorher) + " -> " + std::to_string(st->teileNachher) +
+              ", Meldung '" + st->meldung.substr(0, 160) + "'; Apply: gesetzt " + std::to_string(st->gesetzt ? 1 : 0) + ", Knochen danach " +
+              std::to_string(st->knochenNachSetzen) + ", Meldung '" + st->meldungSetzen.substr(0, 160) + "'; Soll '" + st->soll + "'");
+    }));
+    add(pruefe("ZUSTAND k5m: die Probe gilt - die .glm nennt mindestens einen Knochen und weniger, als das Skelett der Anzeige hat", [st] {
+        return st->knochenZahlDok > 0 && st->knochenZahlDok < 5;
+    }));
+    add(pruefe("ZUSTAND k5m: Add bolt an einem Knochen, den das Modell nicht hat, legt nichts an und meldet es", [st] {
+        return !st->angelegt && st->teileNachher == st->teileVorher && st->meldung == st->soll;
+    }));
+    add(pruefe("ZUSTAND k5m: Apply mit einem solchen Knochen laesst den Bolt an seinem Knochen und meldet es (nicht den Namen)", [st] {
+        return st->gueltigAngelegt && !st->gesetzt && st->knochenNachSetzen == 0 && st->meldungSetzen == st->soll;
+    }));
+    allesZu(s, "k5m Ende");
+}
+
 // --- k6: die Kette der Knochendarstellung folgt einem verschobenen Knochen des eigenen Skeletts -----------------------------------
 struct KettenStand {
     bool skelett = false, body = false, barrel = false, verschoben = false, zurueck = false;
@@ -415,6 +497,7 @@ std::vector<Schritt> schritte(const char* nur) {
     if (abschnitt("k4b")) { k4bSchritte(s); }
     if (abschnitt("k3")) { k3Schritte(s); }
     if (abschnitt("k5")) { k5Schritte(s); }
+    if (abschnitt("k5m")) { k5mSchritte(s); }
     if (abschnitt("k6")) { k6Schritte(s); }
     add(tu("ZUSTAND: zurueck", [=] {
         modellBedienungSetzen(*bedienung);

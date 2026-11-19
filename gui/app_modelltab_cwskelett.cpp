@@ -210,6 +210,12 @@ bool modellBoltAnlegen() {
     }
     const BoneMatrix lage = lageAus(c.boltOrt, c.boltWinkel);
     const int knochen = std::max(c.boltKnochen, 0);
+    // ZUSTAND Teil 3: Hat die GLA der Anzeige mehr Knochen, als die .glm nennt, laesst die Klappliste einen Knochen jenseits der
+    // Zahl waehlen. Die Bibliothek weist ihn ab (K5) - das wird gesagt, statt still nichts zu tun.
+    if (!modell::boltKnochenImModell(mt().dok.inhalt(), knochen)) {
+        melden(format(Str::CwBoltKnochenFehlt, name.c_str(), knochenName(knochen), mt().dok.inhalt().knochenZahl));
+        return false;
+    }
     int neu = -1;
     (void)mt().dok.aendern(tr(Str::CwBoltSchritt), [&](modell::Inhalt& x) { neu = modell::boltAnlegen(x, name, knochen, lage); });
     if (neu < 0) {
@@ -231,6 +237,11 @@ bool modellBoltUebernehmen() {
     const std::string name = c.boltName;
     const BoneMatrix lage = lageAus(c.boltOrt, c.boltWinkel);
     const int knochen = std::max(c.boltKnochen, 0);
+    // ZUSTAND Teil 3: wie beim Anlegen - bisher kam hier "Name vergeben", wenn die Bibliothek den Knochen abwies
+    if (!modell::boltKnochenImModell(in, knochen)) {
+        melden(format(Str::CwBoltKnochenFehlt, name.c_str(), knochenName(knochen), in.knochenZahl));
+        return false;
+    }
     bool ok = true;
     (void)mt().dok.aendern(tr(Str::CwBoltAendernSchritt), [&](modell::Inhalt& x) {
         if (x.teile[uz(teil)].name != name) { ok = modell::boltUmbenennen(x, teil, name); }

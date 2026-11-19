@@ -7069,6 +7069,7 @@ enum class Str {
     CwBoltEntfernenSchritt,
     CwBoltNameBelegt,
     CwBoltAngelegt,
+    CwBoltKnochenFehlt,
     CwBoltKeinFahrer,
     CwBoltKeineMuendung,
     CwFahrzeug,

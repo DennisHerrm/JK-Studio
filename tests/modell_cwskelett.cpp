@@ -145,6 +145,13 @@ void boltTeil(const std::string& pfad) {
     expect("K5: ein Bolt wird nicht an einen Knochen ausserhalb des Skeletts gehaengt, er bleibt an seinem",
            !boltKnochenSetzen(in, neu, in.knochenZahl) && boltKnochen(in.teile[static_cast<std::size_t>(neu)]) == 7);
     expect("K5: der letzte Knochen des Skeletts geht", boltKnochenSetzen(in, neu, in.knochenZahl - 1) && boltKnochenSetzen(in, neu, 7));
+    // ZUSTAND Teil 3: dieselbe Regel als Frage - die Oberflaeche meldet damit, warum ein Bolt nicht angelegt wird
+    {
+        Inhalt ohneZahl;
+        expect("Teil 3: boltKnochenImModell - 0 bis knochenZahl - 1, nicht negativ; ohne bekannte Knochenzahl nur nicht negativ",
+               boltKnochenImModell(in, 0) && boltKnochenImModell(in, in.knochenZahl - 1) && !boltKnochenImModell(in, in.knochenZahl) &&
+                   !boltKnochenImModell(in, -1) && ohneZahl.knochenZahl == 0 && boltKnochenImModell(ohneZahl, 200) && !boltKnochenImModell(ohneZahl, -1));
+    }
     const BoneMatrix lage2 = drehungZ(-45.0F, 1.0F, 2.0F, 3.0F);
     BoneMatrix l2;
     expect("neue Lage (alle Stufen)", boltLageSetzen(in, neu, lage2) && boltLage(in.teile[static_cast<std::size_t>(neu)], l2) && nah(l2, lage2) &&

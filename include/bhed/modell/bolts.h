@@ -58,6 +58,10 @@ bool boltKnochenSetzen(Inhalt& in, int teil, int knochen);
 bool boltUmbenennen(Inhalt& in, int teil, const std::string& name);
 // Der Knochen eines Bolts (Gewicht der ersten Ecke), -1 keiner.
 [[nodiscard]] int boltKnochen(const Teil& t);
+// Hat das Modell diesen Knochen? Die Regel, nach der boltAnlegen und boltKnochenSetzen eine Nummer annehmen: nicht negativ und
+// kleiner als knochenZahl (die Zahl der .glm); ohne bekannte Knochenzahl (0) nur "nicht negativ". Die Oberflaeche fragt vorher,
+// um die Absage zu melden (ZUSTAND Teil 3).
+[[nodiscard]] bool boltKnochenImModell(const Inhalt& in, int knochen);
 // Ist der Name ein gueltiger, freier Bolt-Name ("*" vorn, 2..63 Zeichen, nicht schon an einer anderen Flaeche - gross/klein egal wie
 // G2_IsSurfaceLegal)? ausser: dieser Teil zaehlt nicht mit (Umbenennen).
 [[nodiscard]] bool boltNameFrei(const Inhalt& in, const std::string& name, int ausser = -1);
