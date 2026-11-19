@@ -375,6 +375,18 @@ mb_mbv, mb_pfix, mb_modelltab.
 - Lints (`hauptchat_lints.py`): 0 von 33 rot. ctest -j8: 291 von 291 grün.
 - Der Lauf `laeufe/fotoC_mb_modelltab` (letzter Bau, nur ein Fotoschritt anders) liefert die Fotos für den Nutzer.
 
+### Nachtrag C1b (19.11.)
+- Die Zeile „LODs 1 (the game picks the LOD by distance)“ in „Check for the game“ steht nur noch mit mehreren LODs
+  (`modellPrPruefZeilen`, `gui/app_modelltab_pruefen.cpp`): bei einem LOD wählt das Spiel nichts aus.
+- Rot (`laeufe/rotC1b_mb_modelltab`, Teil `skinlod`): 23 OK, 2 FEHLER (je Bedienmodus „Check for the game nennt die Zeile LODs
+  mit mehreren LODs, mit einem LOD nicht“). Grün auf karte1 748e28386
+  (`laeufe/endC1b_*`, Direct3D 12): mb_modelltab 82 OK, 0 FEHLER; mb_ap5 121/0. Lints 0 von 33 rot.
+- Test ap5 P6 erwartet die Zeile nur mit mehreren LODs. Der Handbuchtext (`inhalt_ap5.py`, Absatz zu den Zeilen der Prüfung) zählt
+  die Zeilen auf, ohne ein Modell mit einem LOD zu nennen – unverändert.
+- Bildschritt `h_cwmodell_stufen` (`gui/selbsttest_cwmodell.inc`): geladen ist kyle; der Bildlauf erzeugt vorher je Bedienmodus LODs,
+  bis das Modell drei hat (`modellLodErzeugen`, nichts wird zurückgenommen). Die Gruppe LODs ist also da, der Schritt klappt sie
+  auf und zeigt, was die Handbuchstelle beschreibt – unverändert.
+
 ### Handbuch
 - Texte in sechs Sprachen: `tools/handbuch/inhalt_ap5.py` (der Absatz zu Skin und LODs: Picmip unter den Skins; LODs nur bei mehr
   als einem LOD; mit einem LOD stehen die gezeichneten Ecken und Dreiecke und „Generate LODs …“ in der Gruppe Check for the game; die

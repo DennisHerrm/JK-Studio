@@ -562,8 +562,12 @@ void modellPrPruefZeilen() {
         w.push_back({tr(Str::PqPrTags), std::to_string(da) + " / " + std::to_string(gesucht.size()), da == static_cast<int>(gesucht.size()) ? ui::Ton::Gut : ui::Ton::Warnung, z});
     }
     w.push_back({tr(Str::PqPrShader), std::to_string(shaderOhne), shaderOhne == 0 ? ui::Ton::Gut : ui::Ton::Warnung, {}});
-    std::snprintf(z, sizeof z, tr(Str::PqPrLodsWert), in.stufenZahl);
-    w.push_back({tr(Str::PqPrLods), z, ui::Ton::Gut, {}});
+    // SKINLOD C1b (shank 19.11.: "wenn es keine LODS gibt braucht man auch keine anzeigen"): bei einem LOD waehlt das Spiel nichts
+    // aus - die Zeile steht nur mit mehreren LODs
+    if (in.stufenZahl > 1) {
+        std::snprintf(z, sizeof z, tr(Str::PqPrLodsWert), in.stufenZahl);
+        w.push_back({tr(Str::PqPrLods), z, ui::Ton::Gut, {}});
+    }
     char schatten[400];
     std::snprintf(schatten, sizeof schatten, tr(Str::PqSchattenHint), modell::schattenEckenGrenze(spiel), g.name);
     w.push_back({tr(Str::PqPrSchatten), std::to_string(ohneSchatten), ui::Ton::Normal, schatten});

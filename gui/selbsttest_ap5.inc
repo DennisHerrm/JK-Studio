@@ -416,10 +416,13 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
         melde("P6 Werte: " + modellPr().pruefWerte + " - Rechnung Flaechen " + std::to_string(flaechen) + ", Sequenzen " + std::to_string(innen) + "/" +
               std::to_string(g_app->animList.size()) + ", Tags " + std::to_string(da) + "/9, Schatten " + std::to_string(schatten));
         bool ok = true;
-        for (const Str z : {Str::PqPrFlaechen, Str::PqPrSequenzen, Str::PqPrTags, Str::PqPrShader, Str::PqPrLods, Str::PqPrSchatten}) { ok = ok && imRoll(tr(z)) != nullptr; }
+        for (const Str z : {Str::PqPrFlaechen, Str::PqPrSequenzen, Str::PqPrTags, Str::PqPrShader, Str::PqPrSchatten}) { ok = ok && imRoll(tr(z)) != nullptr; }
+        // SKINLOD C1b: die Zeile LODs steht nur mit mehreren LODs (bei einem waehlt das Spiel nichts aus)
+        const bool lodZeile = ("|" + modellPr().pruefWerte).find(std::string("|") + tr(Str::PqPrLods) + "=") != std::string::npos;
+        ok = ok && lodZeile == (in.stufenZahl > 1) && (!lodZeile || pruefWert(Str::PqPrLods) == lods);
         return ok && spiel == modell::Zielspiel::JkaSp && pruefWert(Str::PqPrFlaechen) == std::to_string(flaechen) &&
                pruefWert(Str::PqPrSequenzen) == std::to_string(innen) + " / " + std::to_string(g_app->animList.size()) &&
-               pruefWert(Str::PqPrTags) == std::to_string(da) + " / 9" && pruefWert(Str::PqPrLods) == lods && pruefWert(Str::PqPrSchatten) == std::to_string(schatten);
+               pruefWert(Str::PqPrTags) == std::to_string(da) + " / 9" && pruefWert(Str::PqPrSchatten) == std::to_string(schatten);
     }));
     // --- P7 Szene ---
     add(insFeld(tr(Str::PqNpc)));

@@ -1023,6 +1023,8 @@ struct SlStand {
     bool autoViele = false;
     bool picmipInLod = false;
     bool picmipInSkin = false;
+    bool lodZeileViele = false;   // C1b: die Zeile "LODs" in Check for the game nur mit mehreren LODs
+    bool lodZeileEins = true;
     bool skinInSkin = false;
     int wahlGeklemmt = -1;
     int knoepfeEins = -1;
@@ -1117,6 +1119,7 @@ void skinlodSchritte(std::vector<Schritt>& s, int modus) {
         st->knoepfeViele = modellPr().lodKnoepfe;
         st->autoViele = imKasten(l, finde(tr(Str::MbLodAuto), "mtrollouts", 0, false));
         st->picmipInLod = imKasten(l, finde("0##pm", "mtrollouts", 0, false));
+        st->lodZeileViele = ("|" + modellPr().pruefWerte).find(std::string("|") + tr(Str::PqPrLods) + "=") != std::string::npos;
         // C1: Picmip (Knoepfe 0 bis 3) steht in der Gruppe Skin - in LODs gibt es keinen Knopf ueber dem letzten LOD
         const bool elf = knoepfeIn(l, std::to_string(st->stufen + 1)) > (st->picmipInLod && st->stufen + 1 <= 3 ? 1 : 0);
         melde("skinlod mehrere LODs: Knoepfe " + std::to_string(st->knoepfeViele) + ", Auto " + std::to_string(st->autoViele ? 1 : 0) + ", Picmip in LODs " + std::to_string(st->picmipInLod ? 1 : 0) +
@@ -1156,6 +1159,8 @@ void skinlodSchritte(std::vector<Schritt>& s, int modus) {
         st->lodGruppeEins = ap3::feldGruppe(Str::MbRLod) != nullptr;
         st->knoepfeEins = modellPr().lodKnoepfe;
         st->autoEins = finde(tr(Str::MbLodAuto), "mtrollouts", 0, false) != nullptr;
+        st->lodZeileEins = ("|" + modellPr().pruefWerte).find(std::string("|") + tr(Str::PqPrLods) + "=") != std::string::npos;
+        melde("skinlod ein LOD, Check for the game: " + modellPr().pruefWerte);
     }));
     // die Gruppe "Check for the game" mit ihrem unteren Ende ins Feld: dort stehen die Zahlen des Modells und der Knopf
     add(gruppeUntenSchritt(Str::MbRPruefen));
@@ -1177,6 +1182,8 @@ void skinlodSchritte(std::vector<Schritt>& s, int modus) {
         return mtab().dok.inhalt().stufenZahl == 1 && !st->lodGruppeEins && ("|" + st->gruppenEins + "|").find(std::string("|") + tr(Str::MbRLod) + "|") == std::string::npos &&
                st->knoepfeEins == 0 && !st->autoEins;
     }));
+    // C1b: bei einem LOD waehlt das Spiel nichts aus - die Zeile "LODs n (the game picks the LOD by distance)" steht nur mit mehreren
+    add(pruefe("MT1811 skinlod " + name + ": Check for the game nennt die Zeile LODs mit mehreren LODs, mit einem LOD nicht", [st] { return st->lodZeileViele && !st->lodZeileEins; }));
     add(pruefe("MT1811 skinlod " + name + ": mit einem LOD stehen die Zahlen des Modells und Generate LODs am Ende der Gruppe Check for the game",
                [st] { return st->erzeugenEins && st->zahlenEins == 1; }));
     add(tu("MT1811 skinlod: die LODs wieder (Rueckgaengig)", [st] {
