@@ -145,8 +145,11 @@ std::vector<Schritt> md3Schritte() {
         mtab().bereich = ModellBereich::Ansehen;
         mtab().lodWahl = 0;
     }));
+    add(pause(0.4));
+    // SKINLOD: die Gruppe LODs ist ab Werk zu - aufklappen wie der Nutzer (bis dahin stand die Tabelle offen im Feld)
+    add(tu("CW-MODELL MD3: Gruppe LODs aufklappen", [] { ui::rolloutZeigen(tr(Str::MbRLod)); }));
     add(pause(0.8));
-    add(pruefe("CW-MODELL MD3: \"Detailstufe und Skin\" nennt die Datei bacta_tank_1.md3 daneben", [] {
+    add(pruefe("CW-MODELL MD3: die Gruppe LODs nennt die Datei bacta_tank_1.md3 daneben", [] {
         std::string z;
         for (const std::string& x : modellLod().probeZeilen) { z += x + "; "; }
         melde("bacta_tank: " + z);

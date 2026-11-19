@@ -147,8 +147,8 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
     }));
     add(pause(0.8));
     // Reihenfolge des Entwurfs
-    add(pruefe(zeile("P0", modus, "im Reiter des Bereichs die Gruppen des Entwurfs: Modell, Auswahl, Detailstufe und Skin, Boden und Kamera, Anbauten, Pruefung fuer das Spiel, Szene"), [] {
-        const std::string soll = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRLod) + "|" + tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" +
+    add(pruefe(zeile("P0", modus, "im Reiter des Bereichs die Gruppen: Modell, Auswahl, Skin, LODs, Boden und Kamera, Anbauten, Pruefung fuer das Spiel, Szene"), [] {
+        const std::string soll = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRSkin) + "|" + tr(Str::MbRLod) + "|" + tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" +
                                  tr(Str::MbRPruefen) + "|" + tr(Str::PqRSzene);
         melde("Gruppen: " + feldGruppen() + " - soll " + soll);
         return feldGruppen() == soll;
@@ -226,17 +226,20 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
     }));
     add(pause(0.3));
     // --- P2 Detailstufe und Skin ---
-    add(insFeld("10"));
-    add(pause(0.2));
-    klickFeld(s, "10");
-    add(pause(0.4));
-    add(pruefe(zeile("P2", modus, "LOD 10 ist waehlbar (ueber der Zahl der Stufen) und zeigt wie im Spiel die letzte Stufe; der Satz nennt es"), [] {
+    // SKINLOD (18.11.): ein hoeheres LOD als vorhanden laesst sich nicht mehr waehlen (bis dahin zehn Knoepfe wie r_lodbias) - eine solche
+    // Wahl (aus einer Szene) steht sichtbar auf dem letzten vorhandenen; gezeichnet wird wie im Spiel das letzte (G2_ComputeLOD)
+    auto lodsErzeugt = std::make_shared<bool>(false);
+    add(tu("AP5: Gruppe LODs aufklappen (ab Werk zu), LODs erzeugen, wenn die Figur nur eines hat, Wahl 10", [lodsErzeugt] {
+        ui::rolloutZeigen(tr(Str::MbRLod));
+        *lodsErzeugt = mtab().dok.inhalt().stufenZahl < 2 && modellLodErzeugen();
+        mtab().lodWahl = 10;
+    }));
+    add(pause(0.5));
+    add(pruefe(zeile("P2", modus, "eine Wahl ueber dem letzten LOD steht sichtbar auf dem letzten, es gibt je vorhandenem LOD einen Knopf"), [] {
         const modell::Inhalt& in = mtab().dok.inhalt();
-        char soll[200];
-        std::snprintf(soll, sizeof soll, tr(Str::PqLodWieSpiel), 10, in.stufenZahl);
-        melde("P2: Wahl " + std::to_string(mtab().lodWahl) + ", gezeichnet " + std::to_string(mtab().lodJetzt + 1) + " von " + std::to_string(in.stufenZahl) + ", Satz \"" +
-              modellPr().lodText + "\"");
-        return mtab().lodWahl == 10 && mtab().lodJetzt == in.stufenZahl - 1 && modellPr().lodText.rfind(soll, 0) == 0;
+        melde("P2: Wahl " + std::to_string(mtab().lodWahl) + ", gezeichnet " + std::to_string(mtab().lodJetzt + 1) + " von " + std::to_string(in.stufenZahl) + ", Knoepfe " +
+              std::to_string(modellPr().lodKnoepfe) + ", Satz \"" + modellPr().lodText + "\"");
+        return in.stufenZahl >= 2 && mtab().lodWahl == in.stufenZahl && mtab().lodJetzt == in.stufenZahl - 1 && modellPr().lodKnoepfe == in.stufenZahl;
     }));
     add(pruefe(zeile("P2", modus, "der Satz \"Das Modell hat n LODs. n Dreiecke.\" mit den Zahlen des Dokuments"), [] {
         const modell::Inhalt& in = mtab().dok.inhalt();
@@ -248,11 +251,15 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
         std::snprintf(soll, sizeof soll, trN(Str::PqLodZahl, in.stufenZahl, d), in.stufenZahl, d);
         return modellPr().lodText.find(soll) != std::string::npos;
     }));
-    add(tu("AP5: LOD wieder automatisch", [] { mtab().lodWahl = 0; }));
+    add(tu("AP5: LOD wieder automatisch, erzeugte LODs zuruecknehmen", [lodsErzeugt] {
+        if (*lodsErzeugt) { (void)mtab().dok.rueckgaengig(); }
+        mtab().lodWahl = 0;
+        g_app->modelDirty = true;
+    }));
     add(pause(0.3));
-    add(pruefe(zeile("Z20", modus, "Skins als zweispaltige Auswahl in \"Detailstufe und Skin\" (nicht in der Zeitleiste), mit dem Flaechenzaehler"), [] {
+    add(pruefe(zeile("Z20", modus, "Skins als zweispaltige Auswahl in der Gruppe \"Skin\" (nicht in der Zeitleiste), mit dem Flaechenzaehler"), [] {
         const auto& h = g_app->modelSkins;
-        const ui::RolloutProbe* l = feldGruppe(Str::MbRLod);
+        const ui::RolloutProbe* l = feldGruppe(Str::MbRSkin);
         if (h.size() < 2 || l == nullptr) { return false; }
         const Element* a = imRoll(h[0]);
         const Element* b = imRoll(h[1]);
@@ -498,7 +505,8 @@ void szeneSchritte(std::vector<Schritt>& s) {
         melde("P7 Skript:\n" + ss.str());
         return ok && sz.modell == "models/players/kyle/model.glm" && sz.primaer == "BOTH_STAND1" && sz.sekundaer == "TORSO_WEAPONREADY3" && sz.sekundaerStart == "lower_lumbar" &&
                sz.flaechenAus.size() == 1 && sz.flaechenAus[0] == "head" && sz.anbauten.size() == 1 && sz.anbauten[0].ziel == "*r_hand" && !sz.anbauten[0].knochen &&
-               sz.lod == 2 && sz.sichtfeld == 10.0F && sz.boden == 1;
+               // SKINLOD: eine Wahl ueber dem letzten LOD klemmt sichtbar (Kyle aus Movie Duels hat ein LOD: die Szene nennt dann LOD 1)
+               sz.lod == std::min(2, std::max(mtab().dok.inhalt().stufenZahl, 1)) && sz.sichtfeld == 10.0F && sz.boden == 1;
     }));
     add(tu("AP5 P7: alles anders - Kyle neu, ohne Anbau, LOD automatisch, FOV 80, Boden aus", [] {
         std::string fehler;

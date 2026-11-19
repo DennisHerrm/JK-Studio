@@ -20,6 +20,9 @@
 //             eindeutig ist (Statuszeile nennt sie) und klemmt an ihrer Grenze; liegt das Bild in mehreren Sequenzen: kein Eingriff
 //   blender   dieselbe Luecke im Bedienmodus wie Blender: ohne Sequenz Knopfreihe, Feld Bild, Start/Ende, Abspielen
 //   ohne      ein Modell ohne Animation: grau, der Tooltip sagt warum
+//   skinlod   Teil B: "Skin" und "LODs" sind zwei Gruppen in dieser Reihenfolge, Skin ab Werk offen, LODs zu; Knoepfe nur je
+//             vorhandenem LOD, bei einem LOD keine Knopfreihe; eine zu hohe Wahl klemmt sichtbar; Picmip in LODs; die Suche findet
+//             LODs auch unter den alten Woertern
 //   vergleich Bilder fuer den Vergleich mit dem laufenden 3ds Max 2027 (Segment 0-100 an Bild 20, ganze Datei an Bild 6380)
 // Eingebunden in selbsttest.cpp (vor selbsttest_e2.inc).
 namespace mt1811 {
@@ -1003,6 +1006,178 @@ void selbstwahlSchritte(std::vector<Schritt>& s) {
     add(pause(0.3));
 }
 
+// --- skinlod (Teil B): Skin und LODs sind zwei Gruppen ----------------------------------------------------------------------
+// shank 18.11. mit einem Bild der Gruppe "Level of detail and skin" (Modell mit 1 LOD, zehn Knoepfe, Tabelle, Picmip und erst ganz
+// unten der Skin): "warum hab ich level of details im skin? das brauch ich doch gar nicht..." - "es gibt kein level of detail sondern
+// nur skins. LODS gibt es aber kein level of detail".
+struct SlStand {
+    int stufen = 0;
+    std::string gruppen;
+    bool skinDa = false;
+    bool lodDa = false;
+    bool skinOffen = false;
+    bool lodOffen = true;
+    std::string skinInfo;
+    std::string lodInfo;
+    int knoepfeViele = -1;
+    bool autoViele = false;
+    bool picmipInLod = false;
+    bool skinInSkin = false;
+    int wahlGeklemmt = -1;
+    int knoepfeEins = -1;
+    bool autoEins = true;
+    bool erzeugenEins = false;
+    std::string lodInfoEins;
+    bool zurueck = false;
+    bool erzeugt = false;   // die LODs hat dieser Teil erzeugt
+};
+
+bool imKasten(const ui::RolloutProbe* g, const Element* e) { return g != nullptr && e != nullptr && g->kasten.Contains(e->rect); }
+
+// wie viele Knoepfe mit dieser Beschriftung in der Gruppe stehen
+int knoepfeIn(const ui::RolloutProbe* k, const std::string& text) {
+    int n = 0;
+    for (int i = 0; i < 6; ++i) {
+        if (imKasten(k, finde(text, "mtrollouts", i, false))) { ++n; }
+    }
+    return n;
+}
+
+// fuer die Fotos: eine Gruppe oben ins Befehlsfeld (wie Blender ist der Eigenschaften-Editor klein - dort steht je Foto eine Gruppe)
+Schritt gruppeObenSchritt(Str gruppe) {
+    return tu(std::string("MT1811 skinlod: ") + tr(gruppe) + " oben ins Feld (Foto)", [gruppe] {
+        const ui::RolloutProbe* k = ap3::feldGruppe(gruppe);
+        ImGuiWindow* w = mbefoto::kindFenster("mtrollouts");
+        if (k != nullptr && w != nullptr) { ImGui::SetScrollY(w, std::clamp(w->Scroll.y + k->kopf.Min.y - w->InnerRect.Min.y - 4.0F, 0.0F, w->ScrollMax.y)); }
+    });
+}
+
+void skinlodSchritte(std::vector<Schritt>& s, int modus) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto st = std::make_shared<SlStand>();
+    const std::string name = modus == 0 ? "max" : "blender";
+    add(tu("MT1811 skinlod: " + name + ", Bereich Ansehen/Pruefen, Reiter des Bereichs", [st, modus] {
+        modellBedienungSetzen(modus);
+        mtab().bereich = ModellBereich::Ansehen;
+        // die Figur des Laufs kann ein LOD haben (Movie Duels kyle): dann zuerst LODs erzeugen (Generate LODs), am Ende zurueck
+        st->erzeugt = mtab().dok.inhalt().stufenZahl < 2 && modellLodErzeugen();
+        mtab().lodWahl = 0;
+        g_app->settings.modellFeldBreite = 0.0F;
+        st->stufen = mtab().dok.inhalt().stufenZahl;
+        if (ImGuiWindow* w = mbefoto::kindFenster("mtrollouts")) { ImGui::SetScrollY(w, 0.0F); }
+    }));
+    add(pause(0.8));
+    add(tu("MT1811 skinlod: Gruppen", [st] {
+        st->gruppen = ap3::feldGruppen();
+        const ui::RolloutProbe* sk = ap3::feldGruppe(Str::MbRSkin);
+        const ui::RolloutProbe* l = ap3::feldGruppe(Str::MbRLod);
+        st->skinDa = sk != nullptr;
+        st->lodDa = l != nullptr;
+        if (sk != nullptr) {
+            st->skinOffen = sk->offen;
+            st->skinInfo = sk->kurzinfo;
+        }
+        if (l != nullptr) {
+            st->lodOffen = l->offen;
+            st->lodInfo = l->kurzinfo;
+        }
+        melde("skinlod: Gruppen " + st->gruppen + "; Skin offen " + std::to_string(st->skinOffen ? 1 : 0) + " '" + st->skinInfo + "', LODs offen " + std::to_string(st->lodOffen ? 1 : 0) + " '" +
+              st->lodInfo + "'; das Modell hat " + std::to_string(st->stufen) + " LODs, " + std::to_string(g_app->modelSkins.size()) + " Skins");
+    }));
+    add(pruefe("MT1811 skinlod " + name + ": es heisst LODs und Skin (nicht Level of detail and skin)",
+               [] { return std::string(tr(Str::MbRLod)) == "LODs" && std::string(tr(Str::MbRSkin)) == "Skin"; }));
+    add(pruefe("MT1811 skinlod " + name + ": zwei Gruppen in dieser Reihenfolge - Skin, dann LODs",
+               [st] { return st->skinDa && st->lodDa && st->gruppen.find(std::string(tr(Str::MbRSkin)) + "|" + tr(Str::MbRLod)) != std::string::npos; }));
+    add(pruefe("MT1811 skinlod " + name + ": Skin ist ab Werk offen und nennt den gewaehlten Skin; LODs ist zu und nennt das LOD und die Zahl der LODs", [st] {
+        char lod[64];
+        std::snprintf(lod, sizeof lod, tr(Str::SlInfoLodVon), mtab().lodJetzt + 1, st->stufen);
+        const bool skinName = g_app->modelSkinIndex >= 0 && uz(g_app->modelSkinIndex) < g_app->modelSkins.size() && st->skinInfo == g_app->modelSkins[uz(g_app->modelSkinIndex)];
+        return st->stufen >= 2 && st->skinOffen && skinName && !st->lodOffen && st->lodInfo == lod;
+    }));
+    // Foto des Zustands ab Werk: Skin offen, LODs zu
+    add(gruppeObenSchritt(Str::MbRSkin));
+    add(pause(0.3));
+    add(foto("mt_skinlod_ab_werk_" + name));
+    add(tu("MT1811 skinlod: LODs aufklappen", [] { ui::rolloutZeigen(tr(Str::MbRLod)); }));
+    add(pause(0.5));
+    add(tu("MT1811 skinlod: Inhalt mit mehreren LODs", [st] {
+        const ui::RolloutProbe* sk = ap3::feldGruppe(Str::MbRSkin);
+        const ui::RolloutProbe* l = ap3::feldGruppe(Str::MbRLod);
+        st->knoepfeViele = modellPr().lodKnoepfe;
+        st->autoViele = imKasten(l, finde(tr(Str::MbLodAuto), "mtrollouts", 0, false));
+        st->picmipInLod = imKasten(l, finde("0##pm", "mtrollouts", 0, false)) && !imKasten(sk, finde("0##pm", "mtrollouts", 0, false));
+        st->skinInSkin = !g_app->modelSkins.empty() && imKasten(sk, finde(g_app->modelSkins[0], "mtrollouts", 0, false)) && !imKasten(l, finde(g_app->modelSkins[0], "mtrollouts", 0, false));
+        // die Knoepfe von Picmip heissen auch 0 bis 3: zaehlen, wie oft die Beschriftung in der Gruppe steht
+        const bool elf = knoepfeIn(l, std::to_string(st->stufen + 1)) > (st->stufen + 1 <= 3 ? 1 : 0);
+        melde("skinlod mehrere LODs: Knoepfe " + std::to_string(st->knoepfeViele) + ", Auto " + std::to_string(st->autoViele ? 1 : 0) + ", Picmip in LODs " + std::to_string(st->picmipInLod ? 1 : 0) +
+              ", Skins in Skin " + std::to_string(st->skinInSkin ? 1 : 0) + ", Knopf ueber dem letzten LOD " + std::to_string(elf ? 1 : 0));
+        if (elf) { st->knoepfeViele = 99; }
+    }));
+    add(gruppeObenSchritt(Str::MbRSkin));
+    add(pause(0.3));
+    add(foto("mt_skinlod_skin_" + name));
+    add(gruppeObenSchritt(Str::MbRLod));
+    add(pause(0.3));
+    add(foto("mt_skinlod_mehrere_" + name));
+    add(pruefe("MT1811 skinlod " + name + ": ein Modell mit mehreren LODs zeigt Auto und genau so viele Knoepfe, wie es LODs hat", [st] { return st->stufen >= 2 && st->autoViele && st->knoepfeViele == st->stufen; }));
+    add(pruefe("MT1811 skinlod " + name + ": die Skins stehen in der Gruppe Skin, Picmip in der Gruppe LODs", [st] { return st->skinInSkin && st->picmipInLod; }));
+    add(tu("MT1811 skinlod: eine Wahl ueber dem letzten LOD (wie aus einer aelteren Szene)", [] { mtab().lodWahl = 10; }));
+    add(pause(0.4));
+    add(tu("MT1811 skinlod: geklemmt?", [st] {
+        st->wahlGeklemmt = mtab().lodWahl;
+        mtab().lodWahl = 0;
+    }));
+    add(pruefe("MT1811 skinlod " + name + ": eine zu hohe Wahl steht sichtbar auf dem letzten vorhandenen LOD", [st] { return st->stufen >= 2 && st->wahlGeklemmt == st->stufen; }));
+    // ein LOD: keine Knopfreihe, kein Auto - die Zahlen des LODs und "Generate LODs ..."
+    add(tu("MT1811 skinlod: die LODs entfernen (ein Modell mit einem LOD)", [] { (void)modellLodEntfernen(); }));
+    add(pause(0.6));
+    add(tu("MT1811 skinlod: Inhalt mit einem LOD", [st] {
+        const ui::RolloutProbe* l = ap3::feldGruppe(Str::MbRLod);
+        st->knoepfeEins = modellPr().lodKnoepfe;
+        st->autoEins = imKasten(l, finde(tr(Str::MbLodAuto), "mtrollouts", 0, false));
+        st->erzeugenEins = imKasten(l, finde(tr(Str::LodZumWerkzeug), "mtrollouts", 0, false));
+        st->lodInfoEins = l != nullptr ? l->kurzinfo : std::string();
+        const bool zwei = knoepfeIn(l, "2") > 1;   // eine "2" gehoert Picmip
+        melde("skinlod ein LOD: Knoepfe " + std::to_string(st->knoepfeEins) + ", Auto " + std::to_string(st->autoEins ? 1 : 0) + ", Generate LODs " + std::to_string(st->erzeugenEins ? 1 : 0) +
+              ", Kurzinfo '" + st->lodInfoEins + "', Knopf 2 " + std::to_string(zwei ? 1 : 0) + ", LODs " + std::to_string(mtab().dok.inhalt().stufenZahl));
+        if (zwei) { st->knoepfeEins = 99; }
+    }));
+    add(gruppeObenSchritt(modus == 0 ? Str::MbRSkin : Str::MbRLod));
+    add(pause(0.3));
+    add(foto("mt_skinlod_ein_lod_" + name));
+    add(pruefe("MT1811 skinlod " + name + ": ein Modell mit einem LOD zeigt keine Knopfreihe und kein Auto, dafuer Generate LODs; die Kurzinfo nennt nur das LOD", [st] {
+        char lod[64];
+        std::snprintf(lod, sizeof lod, tr(Str::MfInfoLod), 1);
+        return mtab().dok.inhalt().stufenZahl == 1 && st->knoepfeEins == 0 && !st->autoEins && st->erzeugenEins && st->lodInfoEins == lod;
+    }));
+    add(tu("MT1811 skinlod: die LODs wieder (Rueckgaengig)", [st] {
+        st->zurueck = mtab().dok.rueckgaengig();
+        mtab().lodWahl = 0;
+        g_app->modelDirty = true;
+    }));
+    add(pause(0.5));
+    add(pruefe("MT1811 skinlod " + name + ": Rueckgaengig bringt die LODs und ihre Knoepfe wieder", [st] { return st->zurueck && mtab().dok.inhalt().stufenZahl == st->stufen && modellPr().lodKnoepfe == st->stufen; }));
+    // die Suche findet beide Gruppen - LODs auch unter den alten Woertern
+    if (modus == 0) {
+        add(pruefe("MT1811 skinlod: die Suchwoerter der Gruppe LODs nennen die alten Namen (Level of detail)", [] {
+            std::string w = tr(Str::SlSuchLod);
+            for (char& c : w) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            return w.find("level of detail") != std::string::npos;
+        }));
+    }
+    add(tu("MT1811 skinlod: erzeugte LODs zuruecknehmen", [st] {
+        if (st->erzeugt) { (void)mtab().dok.rueckgaengig(); }
+        mtab().lodWahl = 0;
+        g_app->modelDirty = true;
+    }));
+    add(pause(0.3));
+    add(klickAn("MT1811 skinlod: LODs wieder zuklappen (Klick auf die Ueberschrift)", [] {
+        const ui::RolloutProbe* l = ap3::feldGruppe(Str::MbRLod);
+        return l != nullptr && l->offen ? l->kopf.GetCenter() : ansichtMitte();
+    }));
+    add(pause(0.3));
+}
+
 // --- vergleich: dieselben Zustaende wie die Fotos vom laufenden 3ds Max 2027 -------------------------------------------------
 void vergleichSchritte(std::vector<Schritt>& s) {
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
@@ -1090,9 +1265,18 @@ void blenderSchritte(std::vector<Schritt>& s) {
         const Element* e = finde("##mzbild", "", 0, false);
         return e != nullptr ? e->rect.GetCenter() : ansichtMitte();
     }));
+    // (am 18.11. einmal rot, ohne dass das Protokoll den Grund nannte: was vor und nach dem Tippen gilt, steht jetzt dort)
+    add(tu("MT1811 blender: Feld aktiv?", [] {
+        const ImGuiContext& g = *GImGui;
+        melde("blender vor dem Tippen: aktives Element " + std::to_string(g.ActiveId != 0 ? 1 : 0) + ", Texteingabe " + std::to_string(g.IO.WantTextInput ? 1 : 0) + ", Fenster " +
+              std::string(g.ActiveIdWindow != nullptr ? g.ActiveIdWindow->Name : "-") + ", Bild " + std::to_string(g_app->animFrame));
+    }));
     add(tippeZahl("501"));
     add(pause(0.3));
-    add(tu("MT1811 blender: Bild nach dem Tippen", [st] { st->nachTippen = g_app->animFrame; }));
+    add(tu("MT1811 blender: Bild nach dem Tippen", [st] {
+        st->nachTippen = g_app->animFrame;
+        melde("blender nach dem Tippen: Bild " + std::to_string(g_app->animFrame) + ", Bildfeld " + std::to_string(zp().bildfeldBild) + ", aktives Element " + std::to_string(GImGui->ActiveId != 0 ? 1 : 0));
+    }));
     add(pruefe("MT1811 blender: 501 im Feld Bild springt auf das GLA-Bild 500 (wie Blender ab 1)", [st] { return st->nachTippen == std::min(500, st->letztes); }));
     add(klickAn("MT1811 blender: in die Skala bei der Haelfte", [] {
         const ModellZeitProbe& p = zp();
@@ -1200,6 +1384,10 @@ std::vector<Schritt> schritte(const char* nur) {
     if (abschnitt("menue")) { menueSchritte(s); }
     if (abschnitt("selbstwahl")) { selbstwahlSchritte(s); }
     if (abschnitt("vergleich")) { vergleichSchritte(s); }
+    if (abschnitt("skinlod")) {
+        skinlodSchritte(s, 0);
+        skinlodSchritte(s, 1);
+    }
     if (abschnitt("blender")) { blenderSchritte(s); }
     if (abschnitt("ohne")) { ohneSchritte(s); }   // nimmt die Animation weg - als letzter Teil
     add(tu("MT1811: zurueck", [=] {

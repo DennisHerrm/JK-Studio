@@ -647,23 +647,25 @@ void musterSchritte(std::vector<Schritt>& s) {
         }));
         add(pause(0.7));
         // AP5: die Gruppen des Entwurfs (Auswahl, Boden und Kamera, Szene dazu)
-        const std::string alle = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRLod) + "|" + tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" +
+        const std::string alle = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRSkin) + "|" + tr(Str::MbRLod) + "|" + tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" +
                                  tr(Str::MbRPruefen) + "|" + tr(Str::PqRSzene);
         // --- F3: Gruppe mit Kurzinfo und Kasten ---
-        add(pruefe(zeile("F3", modus, "im Reiter des Bereichs stehen die Gruppen untereinander: Modell, Auswahl, Detailstufe und Skin, Boden und Kamera, Anbauten, Pruefung, Szene"), [=] {
+        add(pruefe(zeile("F3", modus, "im Reiter des Bereichs stehen die Gruppen untereinander: Modell, Auswahl, Skin, LODs, Boden und Kamera, Anbauten, Pruefung, Szene"), [=] {
             melde("F3 Gruppen: " + feldGruppen());
             return feldFrisch() && feldGruppen() == alle;
         }));
-        add(pruefe(zeile("F3", modus, "jede Gruppe ist ein Kasten mit Ueberschrift und Kurzinfo rechts (Dreiecke, LOD 1, Zahl der Anbauten, Befunde)"), [] {
+        add(pruefe(zeile("F3", modus, "jede Gruppe ist ein Kasten mit Ueberschrift und Kurzinfo rechts (Dreiecke, Skin, Zahl der Anbauten, Befunde); LODs ist ab Werk zu und nennt LOD 1"), [] {
             const ui::RolloutProbe* m = feldGruppe(Str::MbRModell);
-            const ui::RolloutProbe* l = feldGruppe(Str::MbRLod);
+            const ui::RolloutProbe* l = feldGruppe(Str::MbRSkin);   // SKINLOD: Skin (offen) statt der alten Gruppe "Detailstufe und Skin"
+            const ui::RolloutProbe* lods = feldGruppe(Str::MbRLod);
+            if (lods == nullptr) { return false; }
             const ui::RolloutProbe* a = feldGruppe(Str::MbRAnbauten);
             const ui::RolloutProbe* p = feldGruppe(Str::MbRPruefen);
             if (m == nullptr || l == nullptr || a == nullptr || p == nullptr) { return false; }
             char lod[32];
             std::snprintf(lod, sizeof lod, tr(Str::MfInfoLod), g_app->mtab.lodJetzt + 1);
             melde("F3 Kurzinfos: " + m->kurzinfo + " | " + l->kurzinfo + " | " + a->kurzinfo + " | " + p->kurzinfo);
-            bool ok = m->kurzinfo.find_first_of("0123456789") != std::string::npos && l->kurzinfo == lod && a->kurzinfo == "1" && !p->kurzinfo.empty();
+            bool ok = m->kurzinfo.find_first_of("0123456789") != std::string::npos && !l->kurzinfo.empty() && !lods->offen && lods->kurzinfo.rfind(lod, 0) == 0 && a->kurzinfo == "1" && !p->kurzinfo.empty();
             for (const ui::RolloutProbe* g : {m, l, a, p}) {
                 ok = ok && g->offen && g->info.GetWidth() > 0.0F && g->info.Max.x <= g->kopf.Max.x && g->info.Max.x >= g->kopf.Max.x - em() && g->kasten.Max.y > g->kopf.Max.y + em() &&
                      g->kasten.Min.y == g->kopf.Min.y;
@@ -676,6 +678,8 @@ void musterSchritte(std::vector<Schritt>& s) {
             if (m == nullptr) { return false; }
             return modus == 0 ? (m->stil == ui::RolloutStil::Max && m->rundung <= 2.0F) : (m->stil == ui::RolloutStil::Blender && m->rundung >= std::floor(em() * 0.3F));
         }));
+        add(tu("AP3: Gruppe LODs aufklappen (SKINLOD: ab Werk zu)", [] { ui::rolloutZeigen(tr(Str::MbRLod)); }));
+        add(pause(0.4));
         add(insFeld(tr(Str::MbRLod)));   // AP5: mit den neuen Gruppen (Auswahl) steht die Ueberschrift wie Blender tiefer
         add(pause(0.2));
         add(klick(tr(Str::MbRLod), "mtrollouts"));
@@ -768,11 +772,20 @@ void musterSchritte(std::vector<Schritt>& s) {
         }));
         add(pause(0.5));
         // --- F12: Wahl als Segment ---
-        add(pruefe(zeile("F12", modus, "Detailstufe: Haken Auto (dann ist im Segment keine Stufe gewaehlt), darunter 1-10 als eine Reihe ueber die Breite, Picmip 0-3 als Segment hinter der Beschriftung"), [] {
+        // SKINLOD: Auto und die Knoepfe gibt es nur mit mehreren LODs, je vorhandenem einen - hat die Figur des Laufs nur eines, erst erzeugen
+        auto lodsErzeugt = std::make_shared<bool>(false);
+        add(tu("AP3: LODs erzeugen, wenn die Figur nur eines hat", [lodsErzeugt] {
+            *lodsErzeugt = g_app->mtab.dok.inhalt().stufenZahl < 2 && modellLodErzeugen();
+            g_app->mtab.lodWahl = 0;
+            ui::rolloutZeigen(tr(Str::MbRLod));
+        }));
+        add(pause(0.6));
+        add(pruefe(zeile("F12", modus, "LODs: Haken Auto (dann ist im Segment kein LOD gewaehlt), darunter je vorhandenem LOD ein Knopf als eine Reihe ueber die Breite, Picmip 0-3 als Segment hinter der Beschriftung"), [] {
             const ui::RolloutProbe* l = feldGruppe(Str::MbRLod);
             const Element* automatisch = imRoll(tr(Str::MbLodAuto));
             const Element* eins = imRoll("1");
-            const Element* zehn = imRoll("10");
+            const int stufen = std::clamp(g_app->mtab.dok.inhalt().stufenZahl, 1, 10);   // SKINLOD: Knoepfe nur je vorhandenem LOD
+            const Element* zehn = stufen >= 2 ? imRoll(std::to_string(stufen)) : nullptr;
             const Element* p0 = imRoll("0##pm");
             const Element* p3 = imRoll("3##pm");
             if (l == nullptr || automatisch == nullptr || eins == nullptr || zehn == nullptr || p0 == nullptr || p3 == nullptr) { return false; }
@@ -797,12 +810,23 @@ void musterSchritte(std::vector<Schritt>& s) {
         add(klick(tr(Str::MbLodAuto), "mtrollouts"));
         add(pause(0.3));
         add(pruefe(zeile("F12", modus, "der Haken Auto stellt wieder auf wie im Spiel"), [] { return g_app->mtab.lodWahl == 0; }));
+        add(tu("AP3: erzeugte LODs zuruecknehmen", [lodsErzeugt] {
+            if (*lodsErzeugt) { (void)g_app->mtab.dok.rueckgaengig(); }
+            g_app->mtab.lodWahl = 0;
+            g_app->modelDirty = true;
+        }));
+        add(pause(0.4));
+        // die Gruppe LODs wieder zu (wie ab Werk) - der zweite Bedienmodus prueft sie zugeklappt
+        add(insFeld(tr(Str::MbRLod)));
+        add(pause(0.2));
+        add(klick(tr(Str::MbRLod), "mtrollouts"));
+        add(pause(0.3));
         // --- F1 / F2: jede Gruppe gehoert zu einem Reiter ---
         const Str reiterA = modus == 0 ? Str::MfHierarchie : Str::MfConstraints;
         const Str reiterB = modus == 0 ? Str::MfDienste : Str::MfDaten;
         const Str reiterStd = modus == 0 ? Str::MfAnzeige : Str::MfObjekt;
         const std::string sollA = tr(Str::MbRAnbauten);
-        const std::string sollB = modus == 0 ? std::string(tr(Str::MbRPruefen)) + "|" + tr(Str::PqRSzene) : std::string(tr(Str::MbRModell)) + "|" + tr(Str::MbRLod);   // AP5: Szene
+        const std::string sollB = modus == 0 ? std::string(tr(Str::MbRPruefen)) + "|" + tr(Str::PqRSzene) : std::string(tr(Str::MbRModell)) + "|" + tr(Str::MbRSkin) + "|" + tr(Str::MbRLod);   // AP5: Szene; SKINLOD: Skin
         add(klick(tr(reiterA), "mtbefehlsfeld"));
         add(pause(0.4));
         add(pruefe(zeile(modus == 0 ? "F1" : "F2", modus, modus == 0 ? "der Reiter Hierarchie zeigt nur die Anbauten" : "der Reiter Constraints zeigt nur die Anbauten"), [=] {

@@ -354,6 +354,8 @@ std::vector<Schritt> funktionenSchritte() {
         diag::detail("Knopftest: MB1 LOD - Dreiecke " + std::to_string(*dreiecke0) + " -> " + std::to_string(dreieckeAnzeige()));
         return g_app->mtab.lodJetzt == 1 && dreieckeAnzeige() < *dreiecke0;
     }));
+    add(tu("MB1 LOD: Gruppe LODs aufklappen (SKINLOD: ab Werk zu)", [] { ui::rolloutZeigen(tr(Str::MbRLod)); }));
+    add(pause(0.4));
     add(klick(tr(Str::MbLodAuto), "###main"));
     add(pause(0.2));
     add(pruefe("MB1 LOD: automatisch, SP-Figur eingepasst (nah) zeichnet LOD 1", [] { return g_app->mtab.lodWahl == 0 && g_app->mtab.lodJetzt == 0; }));
