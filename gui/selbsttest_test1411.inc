@@ -3495,7 +3495,10 @@ void bSchritte(std::vector<Schritt>& s, const std::string& modellPfad) {
             const auto it = st->ohne.find(k);
             if (it == st->ohne.end()) { return false; }
             const BLage& o = it->second;
-            const bool gleich = m.belegt == o.belegt && m.titel == o.titel && o.offen == 0 && !m.titel.empty();
+            // SKINLOD C1: die Gruppe LODs gibt es nur mit einem Modell, das mehr als ein LOD hat - ohne Modell nie
+            std::vector<std::string> mitTitel = m.titel;
+            mitTitel.erase(std::remove(mitTitel.begin(), mitTitel.end(), std::string(tr(Str::MbRLod))), mitTitel.end());
+            const bool gleich = m.belegt == o.belegt && mitTitel == o.titel && o.offen == 0 && !m.titel.empty();
             if (!gleich) {
                 melde("B Gruppen anders bei " + std::to_string(k) + ": Reiter " + std::to_string(m.belegt) + "/" + std::to_string(o.belegt) + ", Gruppen " +
                       std::to_string(m.titel.size()) + "/" + std::to_string(o.titel.size()) + ", offen " + std::to_string(o.offen));

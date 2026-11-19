@@ -148,8 +148,9 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
     add(pause(0.8));
     // Reihenfolge des Entwurfs
     add(pruefe(zeile("P0", modus, "im Reiter des Bereichs die Gruppen: Modell, Auswahl, Skin, LODs, Boden und Kamera, Anbauten, Pruefung fuer das Spiel, Szene"), [] {
-        const std::string soll = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRSkin) + "|" + tr(Str::MbRLod) + "|" + tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" +
-                                 tr(Str::MbRPruefen) + "|" + tr(Str::PqRSzene);
+        // SKINLOD C1: die Gruppe LODs gibt es nur, wenn das Modell mehr als ein LOD hat
+        const std::string soll = std::string(tr(Str::MbRModell)) + "|" + tr(Str::PqRAuswahl) + "|" + tr(Str::MbRSkin) + (modellLodGruppeDa() ? std::string("|") + tr(Str::MbRLod) : std::string()) + "|" +
+                                 tr(Str::PqRBoden) + "|" + tr(Str::MbRAnbauten) + "|" + tr(Str::MbRPruefen) + "|" + tr(Str::PqRSzene);
         melde("Gruppen: " + feldGruppen() + " - soll " + soll);
         return feldGruppen() == soll;
     }));
@@ -230,8 +231,8 @@ void gruppenSchritte(std::vector<Schritt>& s, int modus) {
     // Wahl (aus einer Szene) steht sichtbar auf dem letzten vorhandenen; gezeichnet wird wie im Spiel das letzte (G2_ComputeLOD)
     auto lodsErzeugt = std::make_shared<bool>(false);
     add(tu("AP5: Gruppe LODs aufklappen (ab Werk zu), LODs erzeugen, wenn die Figur nur eines hat, Wahl 10", [lodsErzeugt] {
-        ui::rolloutZeigen(tr(Str::MbRLod));
         *lodsErzeugt = mtab().dok.inhalt().stufenZahl < 2 && modellLodErzeugen();
+        ui::rolloutZeigen(tr(Str::MbRLod));   // C1: die Gruppe gibt es erst mit den LODs
         mtab().lodWahl = 10;
     }));
     add(pause(0.5));
