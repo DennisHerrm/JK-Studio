@@ -102,6 +102,7 @@
 {"vorschau", "knopf:MapInsertCamera", "ViewMap>MapInsertCamera", "CamNewShotHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
 {"vorschau", "knopf:TlRewind", "ViewMap>TlRewind", "TlRewindHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
 {"vorschau", "knopf:TlLoop", "ViewMap>TlLoop", "TlLoopHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
+{"vorschau", "knopf:KampfVariante", "ViewMap>KampfVariante", "KampfVarianteHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
 {"vorschau", "knopf:TlAudio", "ViewMap>TlAudio", "TlAudioHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
 {"vorschau", "knopf:TlFollow", "ViewMap>TlFollow", "TlFollowHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar", ""},
 {"vorschau", "knopf:CamPilotKey", "ViewMap>ZlOrt>CamPilotKey", "CamPilotKeyHint", "zahl:vorschau.bereit < knopf:ViewMap@modebar && zahl:vorschau.kameragewaehlt < gezeichnet:zeitleiste.kamera", ""},
