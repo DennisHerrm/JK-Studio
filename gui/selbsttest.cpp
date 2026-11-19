@@ -133,6 +133,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "bhed/untertitel.h"   // Zeitleiste 2: Untertitel im Vorschau-Bild
@@ -6031,6 +6032,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_deckung.inc"   // rc609 H2: Kampfpunkt-Vorschlaege hinter Deckung
 #include "selbsttest_modellsetzen.inc"   // rc609 M0: vorhandene Modelle mit einem Klick in die Karte
 #include "selbsttest_kemd.inc"   // rc609 KEMD: Karten-Editor mit Movie-Duels-Daten (Shader, Asset-Browser)
+#include "selbsttest_objbrush.inc"   // OBJBRUSH: Import geometry as brushes an einer ganzen Karte (BHED_EDITORTEST=objbrush)
 #include "selbsttest_figurlicht.inc"   // figurlicht: Lichtgitter gegen r_debuglight im Spiel (rc608)
 #include "selbsttest_teil6.inc"       // teil6: Portale und Schmerz (rc608)
 #include "selbsttest_teil9.inc"       // teil9: Spieler in Cutscenes, Licht der Modelle (rc608)
@@ -6407,6 +6409,7 @@ void selbsttest() {
     static const bool nurDeckung = std::strcmp(modus, "deckung") == 0;   // rc609 H2
     static const bool nurModellSetzen = std::strcmp(modus, "modellsetzen") == 0;   // rc609 M0
     static const bool nurKemd = std::strcmp(modus, "kemd") == 0;   // rc609 KEMD
+    static const bool nurObjbrush = std::strcmp(modus, "objbrush") == 0;   // OBJBRUSH
     static const bool nurModell = std::strcmp(modus, "modell") == 0;
     static const bool nurModellLeistung = std::strcmp(modus, "modellleistung") == 0;   // modell1
     static const bool nurModellBlock = std::strcmp(modus, "modellblock") == 0;   // Modell-Block 1a-1
@@ -6741,6 +6744,10 @@ void selbsttest() {
                 a.teil = 2;
             } else if (nurKemd) {
                 a.schritte = kemdSchritte();
+                for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
+                a.teil = 2;
+            } else if (nurObjbrush) {
+                a.schritte = objbrushSchritte();
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurGeschuetze) {

@@ -197,6 +197,9 @@ for sp in ("ja", "zh-Hans"):
     lauf("cjkweit_" + sp[:2], "karteneditor", 1500, ["BHED_KARTE_NUR=cjkweit"], sprache=sp, bereich="karteneditor")
 lauf("optsicher", "karteneditor", 3600, ["BHED_KARTE_NUR=optsicher", "BHED_OPTSICHER_KARTEN=" + SP + r"\s9c\taris\md_rev_TarisUpper2.bsp"], bereich="karteneditor")
 lauf("kemd", "kemd", 1500, ["BHED_KEMD_NUR=shader", "BHED_KEMD_KARTE=" + os.path.join(TESTDATEN, "bm_duel1.map")], bereich="karteneditor")
+# OBJBRUSH: Import geometry as brushes. Eine ganze Karte von aussen prueft --var BHED_OBJBRUSH_DATEI=<Pfad> (dazu BHED_OBJBRUSH_SKALA,
+# BHED_OBJBRUSH_PHASEN, BHED_OBJBRUSH_KAMERAS; gui/selbsttest_objbrush.inc) - die Datei gehoert nicht zum Repo
+lauf("objbrush", "objbrush", 3600, ["BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
 lauf("wegerzeugung", "wegerzeugung", 1500, ["BHED_WE_SOLID=-320 1920 328"], bereich="vorschau")
 lauf("editorportal", "editorportal", bereich="karteneditor")
 lauf("editorportal_tester", "editorportal", 1500, ["BHED_P_NUR=tester", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor",

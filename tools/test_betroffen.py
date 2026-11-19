@@ -26,7 +26,7 @@ BEREICHE = ("programm", "vorschau", "karteneditor", "menue", "modell", "dock", "
 SELBSTTEST = (
     ("menue", "menue"),
     (("karte", "hilfe1", "hilfe2", "tutgeo", "kreste", "optsicher", "modobj", "r2a", "r3", "aseb", "kemd", "lumpedit", "patchlicht",
-      "texturliste", "bspmerge", "editorportal"), "karteneditor"),
+      "texturliste", "bspmerge", "editorportal", "objbrush"), "karteneditor"),
     (("mb", "ph", "rt", "ai", "uv", "md", "pt", "pfix", "mr", "modell1"), "modell"),
     (("dock", "tabfenster"), "dock"),
     ("rest9", "update"),
