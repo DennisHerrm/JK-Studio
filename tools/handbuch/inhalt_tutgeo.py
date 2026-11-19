@@ -91,6 +91,14 @@ X = {
         "ブラシなしでモデルだけを使うには、ファイルをマップエディターにドラッグします([[karte_werkzeuge9#ziehen]])。Blender に戻すには **{{KeLFile}} > {{KeBlMenue}}**([[karte_werkzeuge9#blender]])。",
         "Solo el modelo, sin brushes: arrastra el archivo al editor de mapas ([[karte_werkzeuge9#ziehen]]). De vuelta a Blender: **{{KeLFile}} > {{KeBlMenue}}** ([[karte_werkzeuge9#blender]]).",
         "Jen model, bez brushů: přetáhněte soubor na editor map ([[karte_werkzeuge9#ziehen]]). Zpět do Blenderu: **{{KeLFile}} > {{KeBlMenue}}** ([[karte_werkzeuge9#blender]])."),
+    # OBJBRUSH (19.11.2026): ein ganzes Level als .obj (an einer aus einem Spiel geholten Stadtkarte geprueft)
+    "tipp_level": (
+        "**A whole level from another game** (an .obj with .mtl and images): set the size with **{{KeObLaengste}}** - at scale 1 such a level is usually far too small - and choose **{{KeGiPinsel}}** for every row at once with **{{KeObAlle}}**. The images of the file are copied into the import folder and named like their shader; tiles that use different fields of a texture atlas stay separate brushes, so every face shows its own field. If the floors point down (geometry ripped from a game), the winding is flipped automatically and the window says so.",
+        "**Ein ganzes Level aus einem anderen Spiel** (eine .obj mit .mtl und Bildern): Stell die Größe mit **{{KeObLaengste}}** ein - mit Maßstab 1 ist so ein Level meist viel zu klein - und wähl mit **{{KeObAlle}}** für alle Zeilen auf einmal **{{KeGiPinsel}}**. Die Bilder der Datei werden in den Import-Ordner kopiert und heißen wie ihr Shader; Kacheln, die verschiedene Felder eines Textur-Atlas nutzen, bleiben getrennte Brushes, damit jede Fläche ihr Feld zeigt. Zeigen die Böden nach unten (aus einem Spiel geholte Geometrie), wird der Umlauf automatisch umgedreht, und das Fenster sagt es.",
+        "**来自其他游戏的整个关卡**(带 .mtl 和图像的 .obj):用 **{{KeObLaengste}}** 设置大小——缩放为 1 时这样的关卡通常太小——并用 **{{KeObAlle}}** 一次为所有行选择 **{{KeGiPinsel}}**。文件的图像会复制到导入文件夹,并以其着色器命名;使用纹理图集中不同区域的地砖保持为独立的画刷,这样每个面都显示自己的区域。如果地面朝下(从游戏中提取的几何体),环绕方向会自动翻转,窗口会给出提示。",
+        "**ほかのゲームのレベル全体**(.mtl と画像付きの .obj): **{{KeObLaengste}}** で大きさを決めます。スケール 1 のままではたいてい小さすぎます。**{{KeObAlle}}** ですべての行をまとめて **{{KeGiPinsel}}** にします。ファイルの画像はインポートフォルダーにコピーされ、シェーダーと同じ名前になります。テクスチャアトラスの別々の領域を使うタイルは別々のブラシのままなので、どの面も自分の領域を表示します。床が下を向いている場合(ゲームから抜き出したジオメトリ)は巻き方向が自動で反転され、ウィンドウに表示されます。",
+        "**Un nivel entero de otro juego** (un .obj con .mtl e imágenes): fija el tamaño con **{{KeObLaengste}}** - con escala 1 un nivel así suele quedar demasiado pequeño - y elige **{{KeGiPinsel}}** para todas las filas a la vez con **{{KeObAlle}}**. Las imágenes del archivo se copian a la carpeta de importación y se llaman como su shader; las baldosas que usan campos distintos de un atlas de texturas siguen siendo brushes separados, para que cada cara muestre su campo. Si los suelos miran hacia abajo (geometría extraída de un juego), el sentido se invierte automáticamente y la ventana lo indica.",
+        "**Celá úroveň z jiné hry** (.obj s .mtl a obrázky): velikost nastavte pomocí **{{KeObLaengste}}** - s měřítkem 1 je taková úroveň obvykle příliš malá - a pomocí **{{KeObAlle}}** zvolte pro všechny řádky najednou **{{KeGiPinsel}}**. Obrázky ze souboru se zkopírují do importní složky a jmenují se jako jejich shader; dlaždice, které používají různá pole atlasu textur, zůstanou samostatnými brushi, aby každá plocha ukazovala své pole. Pokud podlahy míří dolů (geometrie vytažená ze hry), směr vinutí se automaticky obrátí a okno to oznámí."),
     "weiter": (
         "More in [[karte_werkzeuge9#geometrie]].", "Mehr in [[karte_werkzeuge9#geometrie]].", "更多内容见 [[karte_werkzeuge9#geometrie]]。",
         "詳しくは [[karte_werkzeuge9#geometrie]]。", "Más en [[karte_werkzeuge9#geometrie]].", "Více v [[karte_werkzeuge9#geometrie]]."),
@@ -118,7 +126,7 @@ def seite():
     s = inhalt_kurz.tut(
         "k-geometrie", "tut", _t("titel"), _t("kurz"), _t("meta"), "h_tut_geo_5",
         [_t("schritt%d" % i) for i in range(1, 7)],
-        [_t("tipp_bsp"), _t("tipp_spiel"), _t("tipp_ziehen")],
+        [_t("tipp_bsp"), _t("tipp_spiel"), _t("tipp_ziehen"), _t("tipp_level")],
         weiter=_t("weiter"))
     # jeder Schritt mit seinem Bild aus dem Programm: die Tour an diesem Schritt (h_tut_geo_<n>)
     inhalt_hilfe2._schrittbilder(s, "h_tut_geo")
