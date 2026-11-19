@@ -3160,6 +3160,8 @@ from i18n_test1411 import texte as _test1411  # noqa: E402
 TEXTE.update(_test1411("cs"))
 from i18n_objbrush import texte as _objbrush  # noqa: E402
 TEXTE.update(_objbrush("cs"))
+from i18n_tester1811 import texte as _tester1811  # noqa: E402
+TEXTE.update(_tester1811("cs"))
 
 # NetRadiant-Custom-Menues und -Werkzeugleiste: der englische Text von NRC.
 TEXTE.update({_e[0]: _e[1] for _e in _nrc()})

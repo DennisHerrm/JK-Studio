@@ -182,6 +182,17 @@ struct Zustand3 {
     float tcGenVec[6]{0, 0, 0, 0, 0, 0};
     float tcVorn[8]{0, 0, 0, 0, 0, 0, 0, 0};
     float tcHinten[20]{};
+    // TESTER1811: > 0 - die Wolkenstufe eines Himmelsshaders (RB_StageIteratorSky: R_BuildCloudData, tr_sky.cpp): `bild` an den
+    // Koordinaten der Wolkenkuppel aus der Blickrichtung des Bildpunkts (R_InitSkyTexCoords), darauf die tcMod-Kette; unter dem
+    // Horizont nichts (FillCloudBox). Der Wert ist cloudHeight (skyParms) durch radiusWorld (bhed::himmelWolkenRadius).
+    float wolkenHoehe = 0;
+    // TESTER1811: ein Teil, das sich bewegt (func_bobbing ...): `matrix` traegt seine Lage, das Echtzeit-Licht rechnet weiter am Ort
+    // der Ruhelage (die Lightmap wandert im Spiel mit dem Teil). Die Lichter kommen dann nicht aus der Kachel und Tiefenstufe des
+    // Bildpunkts (er steht woanders im Bild), sondern aus der ganzen Lichtliste des Bilds.
+    bool alleLichter = false;
+    // ... und sein Kasten an diesem Platz (mins, maxs): der Zeichner nimmt aus der Lichtliste nur die Lichter, deren Huelle ihn
+    // trifft (je Zeichenaufruf eine Maske) - sonst liefe je Bildpunkt die ganze Liste
+    float lichtKasten[6]{0, 0, 0, 0, 0, 0};
 };
 // Punkte wie punkte(), aber mit Tiefentest gegen die Tiefe der Kamera (fuer
 // $DEEPPOINT: erst die verdeckten mit GL_GREATER, dann die sichtbaren).

@@ -183,6 +183,8 @@ struct Zustand {
     ID3D11Buffer* lichtBuf = nullptr;     // Buffer<float4>: 7 je Licht
     ID3D11ShaderResourceView* lichtSrv = nullptr;
     std::size_t lichtPlatz = 0;           // rc610 LICHT1: Lichter, fuer die der Puffer reicht (waechst)
+    std::vector<float> lichtKugeln;       // TESTER1811: je Licht des Bilds Ort und Huelle (x y z r) - fuer Konstanten3::lichtMaske
+    int lichtSonnen = 0;                  //   ... die ersten sind Sonnen (ueberall, nicht in der Maske)
     ID3D11Buffer* eckenBuf = nullptr;     // Buffer<float4>: Ecken der Flaechenlichter
     ID3D11ShaderResourceView* eckenSrv = nullptr;
     std::size_t eckenPlatz = 0;
@@ -852,8 +854,11 @@ struct Konstanten3 {
     float schnitt[4];      // rc609 P: Schnittebene der Spiegel-/Portalsicht (n, -d); (0 0 0 1) = aus
     float tcVorn[8];       // p_render / FIX4 P33: tcMod-Kette je Schritt (gpu::tcKetteLegen): tcM0, tcO01
     float tcGenS[4];       //   ... tcGen vector s, w: tcGen (0 base, 1 environment, 2 vector)
-    float tcGenT[4];       //   ... tcGen vector t
+    float tcGenT[4];       //   ... tcGen vector t; w TESTER1811: > 0 die Hoehe der Wolkenkuppel (Wolkenstufe eines Himmels, ps3), -1 alle Lichter (ps4)
     float tcHinten[20];    // FIX4 P33: tcM1, tcM2, tcM3, tcO23, tcArt
+    // TESTER1811: fuer ein bewegtes Teil (tcGenT.w = -1) die Lichter des Bilds, deren Huelle seinen Kasten am Platz der Karte
+    // trifft - ein Bit je Licht fuer die ersten 256 (ps4); dahinter laeuft die Liste ganz
+    std::uint32_t lichtMaske[8];
 };
 
 // renderstate.cpp: Licht (abgeleitet aus Cam_Draw: Umgebung 0,2 + 0,4,
@@ -864,6 +869,7 @@ cbuffer B3 : register(b0) {
     float4x4 mvp; float4 farbe; float4 vpnLicht; float4 augeHimmel; float4 alpha; float4 versatz; float4 muster; float4 linie; float4 nebel; float4 extra;
     float4 schnitt; float4 tcM0; float4 tcO01; float4 tcGenS; float4 tcGenT; float4 tcM1;
     float4 tcM2; float4 tcM3; float4 tcO23; float4 tcArt;
+    uint4 lichtMaske[2];
 };
 // p_render: ComputeTexCoords (code/rd-vanilla/tr_shade.cpp) - tcGen environment wie RB_CalcEnvironmentTexCoords
 // (tr_shade_calc.cpp, MD gleich: st = n.xy * d - 0.5 * viewer.xy, viewer per Q_rsqrt), tcGen vector, dann die tcMod-Kette und turb
@@ -924,6 +930,23 @@ bool alphaGut(float a) {
     return true;
 }
 float4 ps3(VO3 i) : SV_Target {
+    if (augeHimmel.w > 2.5) {
+        // TESTER1811: die Wolkenstufe eines Himmelsshaders. R_InitSkyTexCoords (tr_sky.cpp:638-700 OpenJK, :598-650 MD9): der
+        // Blickstrahl trifft die Kugel mit Radius radiusWorld + heightCloud, deren Mitte radiusWorld unter dem Auge liegt
+        // (radiusWorld = MAX_WORLD_COORD = 64 * 1024, q_shared.h:802); vom Schnittpunkt, normiert von der Kugelmitte aus,
+        // st = (acos x, acos y). Darauf die tcMod-Kette der Stufe. FillCloudBox (:516-560) laesst die Unterseite weg und nimmt
+        // von den Seiten nur die obere Haelfte: unter dem Horizont keine Wolken.
+        float3 d = normalize(i.richtung);
+        clip(d.z);
+        float R = 1.0;            // tcGenT.w ist cloudHeight / radiusWorld (himmelWolkenRadius, bhed/himmelbox.h)
+        float h = tcGenT.w;
+        float p = -R * d.z + sqrt(R * R * d.z * d.z + 2.0 * R * h + h * h);
+        float3 v = normalize(d * p + float3(0.0, 0.0, R));
+        float2 wst = float2(acos(clamp(v.x, -1.0, 1.0)), acos(clamp(v.y, -1.0, 1.0)));
+        float4 wc = i.farbe * bild.Sample(abtaster, tcKette(wst, tcM0, tcO01, tcM1, tcM2, tcM3, tcO23, tcArt, float2(0.0, 0.0), false));
+        if (!alphaGut(wc.a)) { discard; }
+        return wc;
+    }
     if (augeHimmel.w > 1.5) {   // Stufe 9d: misc_skyportal - das Portalbild an derselben Bildstelle
         return float4(bild.Sample(abtaster, i.pos.xy / muster.zw).rgb, 1.0);
     }
@@ -1173,7 +1196,7 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     k->augeHimmel[0] = z.auge[0];
     k->augeHimmel[1] = z.auge[1];
     k->augeHimmel[2] = z.auge[2];
-    k->augeHimmel[3] = linie ? 0.0F : z.himmelPortal != nullptr ? 2.0F : z.himmel != nullptr ? 1.0F : 0.0F;
+    k->augeHimmel[3] = linie ? 0.0F : z.wolkenHoehe > 0.0F ? 3.0F : z.himmelPortal != nullptr ? 2.0F : z.himmel != nullptr ? 1.0F : 0.0F;   // 3: TESTER1811
     k->alpha[0] = static_cast<float>(z.alphaFunktion);
     k->alpha[1] = z.alphaRef;
     k->alpha[2] = z.bild != nullptr ? 1.0F : 0.0F;
@@ -1207,7 +1230,23 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     k->tcGenT[0] = z.tcGenVec[3];
     k->tcGenT[1] = z.tcGenVec[4];
     k->tcGenT[2] = z.tcGenVec[5];
-    k->tcGenT[3] = 0.0F;
+    k->tcGenT[3] = linie ? 0.0F : z.wolkenHoehe > 0.0F ? z.wolkenHoehe : z.alleLichter ? -1.0F : 0.0F;   // TESTER1811: Wolkenkuppel (ps3), -1 alle Lichter (ps4)
+    std::memset(k->lichtMaske, 0, sizeof(k->lichtMaske));
+    if (!linie && z.alleLichter) {
+        // die Lichter, deren Huelle (Kugel) den Kasten des Teils trifft: lichtVon endet fuer jedes andere an derselben Huelle
+        const std::size_t zahl = std::min<std::size_t>(g.lichtKugeln.size() / 4U, 256U);
+        for (std::size_t i = static_cast<std::size_t>(std::max(0, g.lichtSonnen)); i < zahl; ++i) {
+            const float* kugel = &g.lichtKugeln[i * 4U];
+            float d2 = 0.0F;
+            for (int a = 0; a < 3; ++a) {
+                const float unter = z.lichtKasten[a] - kugel[a];
+                const float ueber = kugel[a] - z.lichtKasten[a + 3];
+                const float d = unter > 0.0F ? unter : (ueber > 0.0F ? ueber : 0.0F);
+                d2 += d * d;
+            }
+            if (d2 < kugel[3] * kugel[3]) { k->lichtMaske[i >> 5U] |= 1U << (i & 31U); }
+        }
+    }
     c->Unmap(g.cb3, 0);
     const float faktor[4] = {0, 0, 0, 0};
     c->OMSetBlendState(z.mischen == Mischen::Spiel      ? spielMischung(z.mischQuelle, z.mischZiel)
@@ -1454,6 +1493,7 @@ cbuffer B3 : register(b0) {
     float4x4 mvp; float4 farbe; float4 vpnLicht; float4 augeHimmel; float4 alpha; float4 versatz; float4 muster; float4 linie; float4 nebel; float4 extra;
     float4 schnitt; float4 tcM0; float4 tcO01; float4 tcGenS; float4 tcGenT; float4 tcM1;
     float4 tcM2; float4 tcM3; float4 tcO23; float4 tcArt;
+    uint4 lichtMaske[2];
 };
 // p_render: ComputeTexCoords (code/rd-vanilla/tr_shade.cpp) - tcGen environment wie RB_CalcEnvironmentTexCoords
 // (tr_shade_calc.cpp, MD gleich: st = n.xy * d - 0.5 * viewer.xy, viewer per Q_rsqrt), tcGen vector, dann die tcMod-Kette und turb
@@ -1806,6 +1846,8 @@ float himmelSicht(LichtD L, float3 p, float3 n) {
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return 0.0; }
     return sonnenProben(himO, himS, (float)s, uv, -dot(q, L.richtung.xyz), 1.0 / 1024.0, texel * 2.0 + 1.0);
 }
+)"  // TESTER1811: noch ein Literal (MSVC C2026: hoechstens 16380 Zeichen je Literal)
+    R"(
 float3 lichtVon(uint k, float3 p, float3 n) {
     // erst Ort und Huelle (2 von 7 Werten): die meisten Lichter enden hier
     float4 pos = lichtB[k * 7u];
@@ -1837,12 +1879,36 @@ float4 ps4(VO4 i) : SV_Target {
     uint basis = (ky * (uint)anzahl.y + kx) * worte;
     // rc610 LICHT1: erst die Sonnen (ueberall), dann nur die Lichter der Tiefenstufe dieses Bildpunkts [von, bis)
     [loop] for (int s = 0; s < sonnen.x; ++s) { lm += lichtVon((uint)s, i.welt, n); }
+    // TESTER1811: ein bewegtes Teil traegt das Licht seiner Ruhelage (i.welt), steht aber an anderer Bildstelle - Kachel und
+    // Tiefenstufe des Bildpunkts gelten dafuer nicht: alle Lichter des Bilds (lichtVon endet an der Huelle)
+    // Aus der Liste nur die Lichter, deren Huelle den Kasten des Teils trifft (lichtMaske, die ersten 256), dahinter alle.
+    // Ueber die Grenzen statt ueber eine Verzweigung: fuer alles andere laeuft keine der Schleifen ein einziges Mal.
+    bool alleLichter = tcGenT.w < -0.5;
+    uint maskenWorte = alleLichter ? 8u : 0u;
+    [loop] for (uint mw = 0u; mw < maskenWorte; ++mw) {
+        uint mm = lichtMaske[mw >> 2u][mw & 3u];
+#ifdef OHNE_FBL
+        [loop] for (uint mbit = 0u; mbit < 32u && mm != 0u; ++mbit) {
+            if ((mm & (1u << mbit)) == 0u) { continue; }
+            mm &= ~(1u << mbit);
+            lm += lichtVon(mw * 32u + mbit, i.welt, n);
+        }
+#else
+        [loop] while (mm != 0u) {
+            uint mbit = firstbitlow(mm);
+            mm &= mm - 1u;
+            lm += lichtVon(mw * 32u + mbit, i.welt, n);
+        }
+#endif
+    }
+    int alleVon = alleLichter ? max(sonnen.x, 256) : anzahl.x;
+    [loop] for (int a = alleVon; a < anzahl.x; ++a) { lm += lichtVon((uint)a, i.welt, n); }
     int zb = (int)clamp(floor(log2(max(i.tiefe, zbinInfo.x) / zbinInfo.x) * zbinInfo.y), 0.0, zbinInfo.z - 1.0);
     uint4 zq = zbin[zb >> 1];
     uint von = (zb & 1) != 0 ? zq.z : zq.x;
     uint bis = (zb & 1) != 0 ? zq.w : zq.y;
     uint w0 = von >> 5u;
-    uint w1 = von < bis ? ((bis - 1u) >> 5u) + 1u : w0;
+    uint w1 = (von < bis && !alleLichter) ? ((bis - 1u) >> 5u) + 1u : w0;
     [loop] for (uint w = w0; w < w1 && w < worte; ++w) {
         uint m = kachelB[basis + w];
         if (w == w0) { m &= 0xFFFFFFFFu << (von & 31u); }
@@ -2377,6 +2443,14 @@ void lichtSetzen(const std::vector<LichtGpu>& lichter, int sonnen, const std::ve
     k->sonne[3] = g.kaskadeTexel[1];
     k->himmelInfo[0] = g.himmelTexel;
     const std::size_t n = std::min(lichter.size(), g.lichtPlatz);
+    g.lichtSonnen = sonnen;
+    g.lichtKugeln.resize(n * 4U);
+    for (std::size_t i = 0; i < n; ++i) {
+        g.lichtKugeln[i * 4U + 0U] = lichter[i].pos[0];
+        g.lichtKugeln[i * 4U + 1U] = lichter[i].pos[1];
+        g.lichtKugeln[i * 4U + 2U] = lichter[i].pos[2];
+        g.lichtKugeln[i * 4U + 3U] = lichter[i].werte[3];
+    }
     k->anzahl[0] = static_cast<int>(n);
     k->anzahl[1] = kachelnX;
     k->anzahl[2] = kachelnY;

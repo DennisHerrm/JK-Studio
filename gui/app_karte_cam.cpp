@@ -31,11 +31,14 @@
 
 #include "app_internal.h"
 #include "bhed/grasflaechen.h"
+#include "bhed/himmelbox.h"
+#include "bhed/karte/bewegung.h"
 #include "bhed/karte/echtlicht.h"
 #include "bhed/image.h"
 #include "bhed/dxt.h"
 #include "bhed/karte/kameraszene.h"
 #include "bhed/karte/manipulator.h"
+#include "bhed/karte/modell.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/spielkollision.h"
@@ -617,6 +620,7 @@ struct Szene3 {
     std::size_t stand = static_cast<std::size_t>(-1);
     bool mitKanten = false;
     std::size_t nebelStand = 0;   // NEBEL613: nebelTeilerFuer (0: Pinselflaechen nicht an Nebeln geteilt)
+    std::uint64_t bewegtSchl = 0;   // TESTER1811: der Satz bewegter Entities, die nicht in dieser Szene stehen (0: keiner)
     std::vector<Stapel3> stapel;
     std::vector<kartegpu::Punkt3> dreieckDaten;
     std::vector<kartegpu::LinienPunkt> linienDaten;
@@ -799,10 +803,16 @@ void kanteDazu(const karte::KameraKante& k, bool weiss, std::vector<kartegpu::Li
     aus.push_back(b);
 }
 
-void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr) {
+bool bewegtIst(const karte::Entitaet& en);   // app_karte_bewegt.inc
+
+void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr, bool ohneBewegte = false) {
     Editor& ed = e();
     karte::KameraSzenenOptionen o;
     o.teil = teil;
+    // TESTER1811: die Entities, die sich gerade von selbst bewegen, stehen in ihrer eigenen Szene (g_bewegt)
+    if (ohneBewegte) {
+        o.entitaetWahl = [](const karte::Entitaet& x) { return !bewegtIst(x); };
+    }
     o.kanten = mitKanten;
     o.winkel = ed.anzeige.winkel;
     o.namen = ed.anzeige.namen;
@@ -866,6 +876,9 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
 }
 
 }  // namespace
+
+#include "app_karte_bewegt.inc"   // TESTER1811: bewegte Entities in der Echtzeit-Ansicht
+#include "app_karte_echtwetter.inc"   // TESTER1811: das Wetter der Karte in der Echtzeit-Ansicht
 
 std::string kameraSzeneMass() {
     char z[400];
@@ -1479,10 +1492,17 @@ void kameraZeichnen() {
     // Nebelpinsel oder ohne Echtzeit-Licht bleibt sie, wie sie war
     std::size_t nebelStand = 0;
     karte::NebelTeiler* nebelTeiler = echtLichtAktiv() ? nebelTeilerFuer(geoStand, nebelStand) : nullptr;
-    if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten || g_geo.nebelStand != nebelStand) {
-        szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler);
+    // TESTER1811: was sich im Spiel von selbst bewegt, bewegt sich im Echtzeit-Licht (Schalter Show motion) - nicht, solange die
+    // gebaute Karte gezeigt wird (dort stehen die Pinsel nicht im Bild)
+    const bool ohneBewegung = t1811Vorher("bewegung");   // Selbsttest: die Schalter gelten als aus (BHED_T1811_OHNE)
+    const bool ohneWetter = t1811Vorher("wetter");
+    const std::uint64_t bewegtSchl =
+        bewegungPflegen(geoStand, mitKanten, echtLichtAktiv() && ed.echtLicht.bewegung && !ohneBewegung && !ed.echtLicht.gebackenZeigen && !lumpSpielbildGezeigt());
+    if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten || g_geo.nebelStand != nebelStand || g_geo.bewegtSchl != bewegtSchl) {
+        szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler, bewegtSchl != 0);
         g_geo.stand = geoStand;
         g_geo.nebelStand = nebelStand;
+        g_geo.bewegtSchl = bewegtSchl;
         ++ed.geoNeubauten;
         neu = true;
     }
@@ -1538,7 +1558,9 @@ void kameraZeichnen() {
                             ((texturModus && ed.echtLicht.spielbildGezeigt) ? 16U : 0U) | ((echtLichtAktiv() && ed.echtLicht.effekte) ? 32U : 0U) |
                             (spielenAktiv() ? 64U : 0U) | (bauLaeuft() ? 128U : 0U) |
                             ((echtLichtAktiv() && ed.echtLicht.wuerfelAusstehend > 0) ? 256U : 0U) |   // rc610 LICHT1: Schattenwuerfel ausstehend
-                            ((echtLichtAktiv() && ed.echtLicht.grasZeit) ? 512U : 0U);   // rc610 R2a: Halme mit ssWindIdle oder Effekt-Halme
+                            ((echtLichtAktiv() && ed.echtLicht.grasZeit) ? 512U : 0U) |   // rc610 R2a: Halme mit ssWindIdle oder Effekt-Halme
+                            (ed.echtLicht.bewegteTeile > 0 ? 1024U : 0U) |                // TESTER1811: etwas bewegt sich
+                            ((echtLichtAktiv() && ed.echtLicht.wetter && ed.echtLicht.wetterTeilchen > 0) ? 2048U : 0U);   // TESTER1811: Wetter
     std::vector<float> lage(&vp[0], &vp[0] + 16);
     for (const float x : {static_cast<float>(f.breite), static_cast<float>(f.hoehe), static_cast<float>(c.msaa), hinten[0], hinten[1], hinten[2],
                           ed.farben.auswahl3d[0], ed.farben.auswahl3d[1], ed.farben.auswahl3d[2]}) {
@@ -1570,7 +1592,7 @@ void kameraZeichnen() {
         // Das zuletzt gezeichnete Bild bleibt stehen (dasselbe Bild, kein neues im ruhenden Fenster).
         dl->AddImage(reinterpret_cast<ImTextureID>(kartegpu::textur(200)), o, ImVec2{o.x + groesse.x, o.y + groesse.y});
     } else if (kartegpu::verfuegbar() && kartegpu::beginnen(200, f.breite, f.hoehe, c.msaa, hinten, true)) {
-        for (Szene3* q : {&g_geo, &g_szene, &g_spielPatch}) {
+        for (Szene3* q : {&g_geo, &g_szene, &g_spielPatch, &g_bewegt.szene}) {
             if (q->gpuAktuell && ((!q->dreiecke.gueltig() && q->dreieckAnzahl > 0) || (!q->linien.gueltig() && q->linienPunkte > 0))) {
                 q->stand = static_cast<std::size_t>(-1);   // Grafikgeraet neu: im naechsten Bild neu bauen
             }
@@ -1614,11 +1636,29 @@ void kameraZeichnen() {
             const Szene3* q;
             const Stapel3* st;
             bool wegschneiden;
+            const float* matrix;   // TESTER1811: die Sicht mal Lage eines bewegten Teils (sonst die Sicht des Durchgangs)
         };
         std::vector<GluehStapel> gluehStapel;
+        // TESTER1811: die Wolkenschichten der Himmelsshader erst nach allem Deckenden des Durchgangs (wolkenZiehen). Jede Stufe
+        // testet die Tiefe gegen die ihrer Himmelsflaeche (GL_LEQUAL, ohne zu schreiben): was Deckendes spaeter verdeckt, kostet so
+        // keinen Bildpunkt mehr - das Bild bleibt dasselbe.
+        struct WolkenSpaeter {
+            const Szene3* q;
+            const Stapel3* st;
+            kartegpu::Zustand3 z;
+        };
+        std::vector<WolkenSpaeter> wolkenSpaeter;
+        const auto wolkenZiehen = [&] {
+            for (const WolkenSpaeter& w : wolkenSpaeter) {
+                kartegpu::dreiecke(w.q->dreiecke, w.st->dreiecke.erstes, w.st->dreiecke.anzahl, w.z);
+                ++ed.echtLicht.wolkenStufen;
+            }
+            wolkenSpaeter.clear();
+        };
         ed.echtLicht.weitereStufen = 0;
         ed.echtLicht.nebelDurchgaenge = 0;
         ed.echtLicht.bewegteStufen = 0;
+        ed.echtLicht.wolkenStufen = 0;   // TESTER1811
         ed.echtLicht.gluehAufrufe = 0;
         const auto shaderZiehen = [&](const Szene3& q, const Stapel3& st, bool durchsichtig) {
             const karte::ShaderEintrag* se = ed.karteSpiel ? ed.karteSpiel->inventar.shaderFinden(st.shader) : nullptr;
@@ -1676,7 +1716,9 @@ void kameraZeichnen() {
                 kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, z);
                 return;
             }
-            const bool trans = spielBild ? sd.mischQuelle != 0 : (flags & karte::QER_TRANS) != 0U;
+            // TESTER1811: ein Himmelsshader (skyParms) zeichnet deckend, auch wenn seine erste Stufe - eine Wolkenschicht - mischt
+            // (SS_ENVIRONMENT, RB_StageIteratorSky zeichnet die Box mit GL_State( 0 ))
+            const bool trans = spielBild ? (sd.mischQuelle != 0 && sd.wolkenHoehe <= 0.0F) : (flags & karte::QER_TRANS) != 0U;
             if (trans != durchsichtig) { return; }
             kartegpu::Zustand3 z = basis;
             z.keinNebel = se != nullptr && se->q3KeinNebel;   // NEBEL2 Punkt D: q3map_noFog (q3map2: fogNum -1)
@@ -1720,6 +1762,12 @@ void kameraZeichnen() {
                     z.tiefeSchreiben = false;
                     z.echtLicht = false;
                     z.licht = false;
+                    // TESTER1811 Punkt 1d: rgbGen vertex / exactVertex - im Spiel Bild mal Eckfarbe (das Licht aus q3map2 an den
+                    // Ecken), im Echtzeit-Licht Bild mal Licht je Bildpunkt; vorher voll hell
+                    if (echtJetzt && texturen && sd.ersteEckFarbe) {
+                        z.licht = true;
+                        z.echtLicht = true;
+                    }
                     // NEBEL2 Punkt C: die erste Stufe ist gemischt - adjustColorsForFog (nur im Echtzeit-Licht, das den Nebel zeichnet)
                     if (echtJetzt && !z.keinNebel) { z.nebelAnpassung = nebelAnpassungCode(sd.mischQuelle, sd.mischZiel, true); }
                 } else if (trans) {
@@ -1741,6 +1789,8 @@ void kameraZeichnen() {
                         z.klammern = sl.klammern;   // MR9 Punkt 4
                     }
                     farbeSetzen(z, 1, 1, 1, alpha);
+                    // TESTER1811 Punkt 1d: die feste Farbe der gemischten ersten Stufe (rgbGen const, alphaGen const)
+                    if (spielBild && trans && sd.ersteFarbeDa) { farbeSetzen(z, sd.ersteFarbe[0], sd.ersteFarbe[1], sd.ersteFarbe[2], sd.ersteFarbe[3]); }
                     // p_render: die Bildstufe der Grundstufe bewegt sich (tcMod, tcGen, Welle, animMap) - im Echtzeit-Licht wie im
                     // Spiel ihre Koordinaten, ihre Farbe und ihr Bild dieser Zeit (das Bild der Stufe, nicht qer_editorimage: das
                     // Spiel zeichnet die Stufe; das Licht je Bildpunkt steht fuer die Lightmap)
@@ -1769,14 +1819,71 @@ void kameraZeichnen() {
             zaehlen(st.objekte, st.transforms);
             if (fuellen) {
                 kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, z);
+                // TESTER1811: die Wolkenschichten eines Himmelsshaders ueber der Box wie RB_StageIteratorSky (tr_sky.cpp:798-849):
+                // jede Bildstufe mit ihrem blendFunc auf der Wolkenkuppel (R_BuildCloudData), ohne Tiefe zu schreiben. Mit
+                // misc_skyportal zeichnet die Hauptszene keinen Himmel (:803-806: skyboxportal ohne RDF_SKYBOXPORTAL kehrt um) -
+                // dort steht nur das Portalbild, die Wolken traegt die Portalszene.
+                if (himmel && spielBild && echtJetzt && texturen && z.himmelPortal == nullptr) {
+                    for (const SpielStufe& w : sd.wolken) {
+                        const std::string wn = stufeBildJetzt(w, spielbildZeit());
+                        const SpielLaden l = spielLaden(st.shader, wn, w.keinTc);
+                        const Bild* wb = lager().holen(wn, l);
+                        if (wb == nullptr || !wb->fertig || wb->ersatz || wb->srv == nullptr) { continue; }
+                        kartegpu::Zustand3 zw = z;
+                        zw.himmel = nullptr;
+                        zw.wolkenHoehe = sd.wolkenHoehe / himmelWolkenRadius();   // Verhaeltnis zur Kugel des Regelwerks
+                        zw.bild = wb->srv;
+                        zw.klammern = l.klammern;
+                        zw.licht = false;
+                        zw.alphaFunktion = w.alphaFunktion;
+                        zw.alphaRef = w.alphaRef;
+                        zw.mischen = w.mischQuelle != 0 ? kartegpu::Mischen::Spiel : kartegpu::Mischen::Aus;
+                        zw.mischQuelle = w.mischQuelle;
+                        zw.mischZiel = w.mischZiel;
+                        zw.tiefe = kartegpu::TiefenTest::KleinerGleich;
+                        zw.tiefeSchreiben = false;
+                        for (int c = 0; c < 4; ++c) { zw.farbe[c] = w.farbe[c]; }
+                        stufeJetzt(w, spielbildZeit(), zw, true);
+                        zw.tcGen = 0;   // die Koordinaten kommen aus der Blickrichtung (ps3)
+                        wolkenSpaeter.push_back({&q, &st, zw});   // gezeichnet nach dem Deckenden dieses Durchgangs
+                    }
+                }
                 // rc610 R2a: eine Portalflaeche mit allen Stufen ueber der Spiegel- bzw. Portalsicht (RB_StageIteratorGeneric), jede
                 // auf der Tiefe der ersten (GL_LEQUAL), ohne Licht wie die erste gemischte Stufe. rc610 R3: im Echtzeit-Licht jeder
                 // Shader mit seinen weiteren Stufen (spielDarstellung: nach der Grundstufe bzw. Lightmap und Bild)
                 if (spielBild && texturen && (sd.portal || echtJetzt)) {
-                    if (!sd.glueh.empty() && echtJetzt) { gluehStapel.push_back({&q, &st, z.wegschneiden}); }
+                    if (!sd.glueh.empty() && echtJetzt) { gluehStapel.push_back({&q, &st, z.wegschneiden, basis.matrix}); }
                     std::size_t stufenNr = 0;   // NEBEL3 Punkt 4: die Nummer der Stufe hinter der Grundstufe (mGLFogColorOverride fragt sie)
                     for (const SpielStufe& w : sd.weitere) {
                         ++stufenNr;
+                        // TESTER1811 Punkt 1d: { map $lightmap blendFunc ... } hinter den Bildstufen eines Shaders mit gemischter
+                        // erster Stufe - das Licht je Bildpunkt (ohne Bild) mit dem blendFunc der Stufe ueber allem davor. Ohne Nebel:
+                        // GL_DST_COLOR GL_ZERO passt adjustColorsForFog nicht an (FinishShader, tr_shader.cpp: ACFF_NONE).
+                        if (w.lichtkarte) {
+                            if (!echtJetzt) { continue; }
+                            kartegpu::Zustand3 zw = z;
+                            zw.bild = nullptr;
+                            zw.licht = true;
+                            zw.echtLicht = true;
+                            zw.eckLicht = sd.eckLicht;
+                            zw.alphaFunktion = 0;
+                            zw.alphaRef = 0.0F;
+                            zw.portalWeite = 0.0F;
+                            zw.mischen = kartegpu::Mischen::Spiel;
+                            zw.mischQuelle = w.mischQuelle;
+                            zw.mischZiel = w.mischZiel;
+                            zw.keinNebel = true;
+                            zw.nebelAnpassung = 0;
+                            zw.nebelSpaeter = false;   // NEBEL3 Punkt 4: weder Nebel der Pinsel noch GL-Nebel in diesem Durchgang
+                            zw.glNebelStufe = 0;
+                            zw.tiefe = kartegpu::TiefenTest::KleinerGleich;
+                            zw.tiefeSchreiben = false;
+                            zw.tcGen = 0;
+                            for (float& c : zw.farbe) { c = 1.0F; }
+                            kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, zw);
+                            ++ed.echtLicht.weitereStufen;
+                            continue;
+                        }
                         const std::string wn = stufeBildJetzt(w, spielbildZeit());
                         const SpielLaden l = spielLaden(st.shader, wn, w.keinTc);   // MR8 Punkt 1
                         const Bild* wb = lager().holen(wn, l);
@@ -1786,8 +1893,8 @@ void kameraZeichnen() {
                         kartegpu::Zustand3 zw = z;
                         zw.bild = wb->srv;
                         zw.klammern = l.klammern;   // MR9 Punkt 4
-                        zw.licht = false;
-                        zw.echtLicht = false;
+                        zw.licht = w.eckFarbe && echtJetzt;       // TESTER1811 Punkt 1d: rgbGen vertex / exactVertex - Bild mal Licht
+                        zw.echtLicht = w.eckFarbe && echtJetzt;
                         zw.eckLicht = false;
                         zw.alphaFunktion = w.alphaFunktion;
                         zw.alphaRef = w.alphaRef;
@@ -1849,6 +1956,28 @@ void kameraZeichnen() {
             zaehlen(st.objekte, st.transforms);
         };
         const Szene3* const teile[3] = {&g_geo, &g_szene, &g_spielPatch};   // NEBEL2 Punkt E: die Patches im Nebel wie im Spiel
+        // TESTER1811: die bewegten Entities, jede mit ihrer Lage in der Sicht des laufenden Durchgangs (basis.matrix). Das Licht
+        // rechnet der Shader am Ort der Karte (die Ecken stehen dort) mit allen Lichtern des Bilds.
+        const auto bewegteZiehen = [&](bool durchsichtig) {
+            if (g_bewegt.teile.empty() || !g_bewegt.szene.gpuAktuell) { return; }
+            const float* const sicht = basis.matrix;
+            for (BewegtTeil& bt : g_bewegt.teile) {
+                if (bt.bewegtJetzt) {
+                    karte::Matrix4 m;
+                    for (std::size_t i = 0; i < 16; ++i) { m[i] = sicht[i]; }
+                    bt.clip = karte::multipliziert(m, bt.lage);
+                    basis.matrix = &bt.clip[0];
+                    basis.alleLichter = true;
+                    std::copy(bt.kasten, bt.kasten + 6, basis.lichtKasten);
+                }
+                for (std::size_t i = bt.ersterStapel; i < bt.ersterStapel + bt.stapelZahl; ++i) {
+                    const Stapel3& st = g_bewegt.szene.stapel[i];
+                    if (st.art == karte::StapelArt::Shader) { shaderZiehen(g_bewegt.szene, st, durchsichtig); }
+                }
+                basis.matrix = sicht;
+                basis.alleLichter = false;
+            }
+        };
         // Stufe 9d: misc_skyportal wie im Spiel (CG_DrawSkyBoxPortal, cg_view.cpp): erst die Szene vom Ort des
         // Portals aus - derselbe Blick, derselbe Bildwinkel, samt Himmelsbox -, dann die Hauptszene, deren
         // Himmel das Portalbild zeigt (RDF_SKYBOXPORTAL). Mit Echtzeit-Licht (Licht und Schatten fuer den
@@ -1868,6 +1997,7 @@ void kameraZeichnen() {
                         const Bild* wb = lager().holen(wn, l);
                         if (wb == nullptr || !wb->fertig || wb->ersatz || wb->srv == nullptr) { continue; }
                         kartegpu::Zustand3 zg = basis;
+                        zg.matrix = gs.matrix;   // TESTER1811: ein bewegtes Teil glueht an seiner Lage
                         zg.bild = wb->srv;
                         zg.klammern = l.klammern;   // MR9 Punkt 4
                         zg.licht = false;
@@ -1931,6 +2061,8 @@ void kameraZeichnen() {
                                 if (st.art == karte::StapelArt::Shader) { shaderZiehen(*q, st, durch); }
                             }
                         }
+                        bewegteZiehen(durch);   // TESTER1811
+                        if (!durch) { wolkenZiehen(); }
                     }
                     if (!gluehenNurHauptbild()) { gluehenZeichnen(); }   // p_render: RB_DrawSurfs der Spiegel-/Portalsicht
                     ed.echtLicht.spiegelGlueh = gluehStapel.size();
@@ -1974,11 +2106,14 @@ void kameraZeichnen() {
                             if (st.art == karte::StapelArt::Shader) { shaderZiehen(*q, st, false); }
                         }
                     }
+                    bewegteZiehen(false);   // TESTER1811
+                    wolkenZiehen();
                     for (const Szene3* q : teile) {
                         for (const Stapel3& st : q->stapel) {
                             if (st.art == karte::StapelArt::Shader) { shaderZiehen(*q, st, true); }
                         }
                     }
+                    bewegteZiehen(true);   // TESTER1811
                     if (!gluehenNurHauptbild()) { gluehenZeichnen(); }   // p_render: RB_DrawSurfs der Szene des Himmelsportals
                     basis = merk;
                     kartegpu::beenden();
@@ -2011,6 +2146,8 @@ void kameraZeichnen() {
                 }
             }
         }
+        bewegteZiehen(false);   // TESTER1811: die bewegten Entities (deckend)
+        wolkenZiehen();          //   ... und die Wolkenschichten des Himmels
         if (gebacken && fuellen && !spielGebacken) { (void)gebackenZeichnen(&vp[0]); }
         // Stufe 8a Punkt 5c: die fertige Karte als Vorlage (rc608 Teil 11: ohne Schnell-Backen steckt sie im Spielbild)
         if (fuellen && (spielbildSrv == nullptr || gebacken)) { (void)vorlageZeichnen(&vp[0]); }
@@ -2032,8 +2169,16 @@ void kameraZeichnen() {
                 if (st.art == karte::StapelArt::Shader && !(gebacken && fuellen && (q == &g_geo || q == &g_spielPatch))) { shaderZiehen(*q, st, true); }
             }
         }
+        bewegteZiehen(true);   // TESTER1811: die bewegten Entities (durchscheinend)
         // Stufe 9d: fx_runner (Effekte) in der Echtzeit-Ansicht, abschaltbar (Build > Real-time effects)
         if (echtJetzt && texturen && fuellen && ed.echtLicht.effekte) { echtEffekteZeichnen(k, &vp[0], geoStand, basis); }
+        // TESTER1811 Punkt 2: das Wetter der Karte (fx_snow, fx_rain ...) nach allem anderen, wie das Spielbild - abschaltbar
+        // (Show weather); die Texturansicht ohne Echtzeit-Licht bleibt, wie sie ist
+        if (echtJetzt && texturen && fuellen && ed.echtLicht.wetter && !ohneWetter) {
+            echtWetterZeichnen(k, f.breite, f.hoehe, geoStand, basis);
+        } else {
+            ed.echtLicht.wetterTeilchen = 0;
+        }
         // rc610 R3: das Gluehen wie RB_DrawSurfs (tr_backend.cpp:1335-1389): die Stufen mit glow noch einmal in einen schwarzen
         // Puffer mit der Tiefe der Szene (g_bRenderGlowingObjects: RB_IterateStagesGeneric laesst Stufen ohne glow weg, jede mit
         // ihrem blendFunc, ohne Tiefe zu schreiben), weichzeichnen mit demselben Code wie das Spielbild (RB_BlurGlowTexture) und

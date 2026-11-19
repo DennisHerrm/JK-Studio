@@ -1197,6 +1197,17 @@ struct Editor {
         double lichtMs = 0;                // Lichtliste + Schatten im letzten Bild (Prozessor)
         std::size_t nebel = 0;             // Stufe 9d: Nebel der Karte (Pinsel mit fogParms, globaler Nebel)
         bool effekte = true;               // Stufe 9d: fx_runner in der Echtzeit-Ansicht ("RealtimeEffects")
+        // TESTER1811: was sich im Spiel von selbst bewegt (func_bobbing, func_rotating START_ON, func_pendulum, func_train ohne
+        // targetname), bewegt sich in der Echtzeit-Ansicht ("BhedRealtimeMotion", Vorgabe an); bewegteTeile: wie viele Entities
+        // im letzten Bild an ihrer bewegten Lage standen, bewegungMoeglich: wie viele sich von selbst bewegen
+        bool bewegung = true;
+        std::size_t bewegteTeile = 0;
+        std::size_t bewegungMoeglich = 0;
+        double bewegungMs = 0;             // level.time der Bewegung im letzten Bild (ab 0 beim Einschalten)
+        // TESTER1811: das Wetter der Karte (fx_snow, fx_rain ...) in der Echtzeit-Ansicht ("BhedRealtimeWeather", Vorgabe an);
+        // wetterTeilchen: Teilchen im letzten Bild
+        bool wetter = true;
+        std::size_t wetterTeilchen = 0;
         // DXR (rc612): Schattenart des Echtzeit-Lichts - Schattenstrahlen (Raytracing, nur Direct3D 12 mit DXR 1.1) statt
         // Schattenkarten ("BhedRaytracedShadows", Vorgabe aus); strahlenAktiv: das letzte Bild rechnete so
         bool schattenStrahlen = false;
@@ -1225,6 +1236,7 @@ struct Editor {
         std::size_t weitereStufen = 0;     // Zeichenaufrufe weiterer Stufen (ohne Portalflaechen)
         std::size_t nebelDurchgaenge = 0;  // NEBEL3 Punkt 4: RB_FogPass als eigener Durchgang nach den weiteren Stufen (Zeichenaufrufe)
         std::size_t effektNebelTeile = 0;  // NEBEL3 Punkt 3: Abschnitte des Effektnetzes im Nebel (adjustColorsForFog) im letzten Bild
+        std::size_t wolkenStufen = 0;      // TESTER1811: Zeichenaufrufe der Wolkenschichten von Himmelsshadern (alle Sichten des Bilds)
         std::size_t bewegteStufen = 0;     // p_render: davon Stufen mit tcMod, tcGen, Welle oder animMap
         std::size_t gluehAufrufe = 0;      // Zeichenaufrufe der Stufen mit glow in den Gluehpuffer
         std::size_t spiegelGlueh = 0;      // p_render: Stapel mit glow in der Spiegel-/Portalsicht
@@ -1941,6 +1953,15 @@ void lumpBspSpeichern(const std::string& bytes, const std::function<void()>& ges
 [[nodiscard]] bool lumpSpielbildAn();        // die bearbeitete Karte im Spielbild statt der Pinsel
 void lumpSpielbildSetzen(bool an);
 [[nodiscard]] bool lumpSpielbildGezeigt();   // in diesem Bild aus der bearbeiteten Karte gezeichnet
+// TESTER1811: die Schalter "Show motion" und "Show weather" der Echtzeit-Ansicht als Menuepunkte (app_karte_bau.cpp)
+void echtAnsichtSchalter(const char* kennung);
+// TESTER1811 (Selbsttest): die Zeit der bewegten Entities in der Echtzeit-Ansicht festhalten (ms, level.time ab 0); < 0: die Uhr
+void bewegungZeitFest(double ms);
+// TESTER1811 (Selbsttest): die Zeit des Wetters in der Echtzeit-Ansicht festhalten (ms); < 0: die Uhr
+void echtWetterZeitFest(double ms);
+// TESTER1811, Selbsttest (Zeitvergleich): Teile dieses Auftrags im laufenden Programm wie vorher (Liste wie BHED_T1811_OHNE:
+// wolken, stufen, sonne, sonne4, bewegung, wetter; leer: alles neu) - siehe t1811Vorher, karte_echtlicht.h
+void t1811VorherSetzen(const std::string& teile);
 // rc609 K: das Fenster "Texturen der Karte" (app_karte_texturliste.cpp, Logik texturliste.h)
 void texturListeOeffnen();
 void texturListeZeichnen();

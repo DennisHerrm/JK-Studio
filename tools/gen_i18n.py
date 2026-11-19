@@ -2406,6 +2406,8 @@ from i18n_kampf import zeilen_vier as _kampf  # noqa: E402  (KAMPF: Kaempfe in Z
 S += _kampf()
 from i18n_objbrush import zeilen_vier as _objbrush  # noqa: E402  (OBJBRUSH: Import geometry as brushes - Bilder der Datei, Umlauf, alle Teile)
 S += _objbrush()
+from i18n_tester1811 import zeilen_vier as _tester1811  # noqa: E402  (TESTER1811: Bewegung und Wetter in der Echtzeit-Ansicht)
+S += _tester1811()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

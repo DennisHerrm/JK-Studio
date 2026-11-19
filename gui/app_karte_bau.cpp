@@ -3678,4 +3678,33 @@ void imSpielTesten(const std::string& exeWahl) {
     };
 }
 
+// TESTER1811 (eigene Funktionen, nicht in NetRadiant-Custom): die Schalter der Echtzeit-Ansicht "Show motion" (was sich im Spiel
+// von selbst bewegt) und "Show weather" (das Wetter der Karte) - im View-Menue und, mit Echtzeit-Licht, im Rechtsklick-Menue.
+// `kennung` haelt die ImGui-Kennungen der beiden Orte auseinander.
+void echtAnsichtSchalter(const char* kennung) {
+    Editor& ed = e();
+    const std::string bw = std::string(trK(Str::KeEchtBewegung)) + "###echtbewegung" + kennung;
+    QtPunkt b;
+    b.id = bw.c_str();
+    b.art = QtArt::Pruefbar;
+    b.haken = ed.echtLicht.bewegung;
+    b.tooltip = trK(Str::KeEchtBewegungTip);
+    if (qtPunkt(b)) {
+        ed.echtLicht.bewegung = !ed.echtLicht.bewegung;
+        neuZeichnen();
+        einstellungenSpeichern();
+    }
+    const std::string wt = std::string(trK(Str::KeEchtWetter)) + "###echtwetter" + kennung;
+    QtPunkt w;
+    w.id = wt.c_str();
+    w.art = QtArt::Pruefbar;
+    w.haken = ed.echtLicht.wetter;
+    w.tooltip = trK(Str::KeEchtWetterTip);
+    if (qtPunkt(w)) {
+        ed.echtLicht.wetter = !ed.echtLicht.wetter;
+        neuZeichnen();
+        einstellungenSpeichern();
+    }
+}
+
 }  // namespace bhed::gui::karteneditor

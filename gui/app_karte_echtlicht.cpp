@@ -441,6 +441,44 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
         }
     };
     const auto welt = ed().karte.welt();
+    // TESTER1811 Punkt 1c: eine Himmelsseite, vor der Leere liegt (die Aussenseite eines Himmelspinsels, der ringsum den Himmelsshader
+    // traegt), gibt es in der gebauten Karte nicht: q3map2 fuellt alles, was kein Entity erreicht (FloodEntities portals.cpp:529,
+    // FillOutside :787), und legt nur die sichtbaren Teile der Seiten an (ClipSidesIntoTree surface.cpp:1378). Der Editor hat
+    // keinen BSP-Baum - als Leere gilt eine Stelle, von der aus ein Strahl entlang einer der sechs Achsen keinen Pinsel mehr
+    // trifft (dicht umschlossen ist nur das Innere der Karte). Ohne das zaehlte die Aussenseite der gegenueberliegenden Himmelswand
+    // als "Himmel ueber der Stelle" (die tiefste von der Sonne abgewandte Himmelsflaeche der Sonnenspalte): bei tiefer Sonne
+    // blieben die oberen Teile hoher Bauten schwarz, nur der Boden bekam Sonne (Bild des Testers).
+    const bool leereVorher = t1811Vorher("sonne");   // Selbsttest (Rot): wie vor TESTER1811
+    // Selbsttest (Zeitvergleich): die Seiten zur Leere als Volumen in der Schattengeometrie wie im Stand bis 19.11. Sie koennen
+    // nichts im Inneren der Karte verschatten, machten aber die Schattengeometrie der Punktlichter groesser.
+    const bool leereAlsVolumen = t1811Vorher("sonne4");
+    std::vector<std::array<Vektor3f, 2>> pinselKaesten;
+    bool himmelDa = false;
+    for (const auto& ep : ed().karte.entitaeten()) {
+        for (const auto& prim : ep->kinder()) {
+            if (prim->art() != karte::Primitiv::Art::Pinsel) { continue; }
+            const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
+            const karte::Kasten b = pinsel.grenzen(ed().karte.kontext);
+            pinselKaesten.push_back({b.origin - b.extents, b.origin + b.extents});
+            for (const auto& fl : pinsel.flaechen()) { himmelDa = himmelDa || skript(fl->shader()).himmel; }
+        }
+    }
+    const auto vorLeere = [&pinselKaesten](const Vektor3f& q) {
+        for (int achse = 0; achse < 3; ++achse) {
+            const int a1 = (achse + 1) % 3;
+            const int a2 = (achse + 2) % 3;
+            bool plus = false;
+            bool minus = false;
+            for (const auto& k : pinselKaesten) {
+                if (q[a1] < k[0][a1] || q[a1] > k[1][a1] || q[a2] < k[0][a2] || q[a2] > k[1][a2]) { continue; }
+                plus = plus || k[1][achse] >= q[achse];
+                minus = minus || k[0][achse] <= q[achse];
+                if (plus && minus) { break; }
+            }
+            if (!plus || !minus) { return true; }
+        }
+        return false;
+    };
     for (const auto& ep : ed().karte.entitaeten()) {
         const karte::Entitaet& ent = *ep;
         const bool istWelt = ep == welt || ent.klassenname() == "func_group";
@@ -465,6 +503,16 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
                     int art = -1;
                     if (s.himmel) {
                         art = 2;
+                        // TESTER1811: vor der Seite liegt Leere - kein Himmel und kein Teil der Schattengeometrie (fuer Punkt- und
+                        // Flaechenlichter zaehlte eine Himmelsseite auch vorher nicht)
+                        if (himmelDa && !leereVorher) {
+                            const karte::Vektor3d& hn = fl->ebene().normal();
+                            Vektor3f mitte(0, 0, 0);
+                            for (std::size_t i = 0; i < wk.numpoints; ++i) { mitte = mitte + Vektor3f(wk[i].vertex); }
+                            mitte = mitte / static_cast<float>(wk.numpoints);
+                            const Vektor3f davor(mitte[0] + static_cast<float>(hn[0]), mitte[1] + static_cast<float>(hn[1]), mitte[2] + static_cast<float>(hn[2]));
+                            if (vorLeere(davor)) { art = (volumen && leereAlsVolumen) ? 4 : -1; }
+                        }
                     } else if (s.nichtZeichnen || wirft <= 0 || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) {
                         art = volumen ? (himmel ? 4 : 1) : -1;
                     } else {
@@ -928,6 +976,29 @@ const ShaderInfo* echtShaderInfo(const std::string& shader) {
     return it == d->second.end() ? nullptr : &it->second;
 }
 
+namespace {
+std::string& t1811Teile() {
+    static std::string teile = [] {
+        const char* v = std::getenv("BHED_T1811_VORHER");
+        std::string s = (v != nullptr && v[0] == '1') ? ",wolken,stufen,sonne," : ",";
+        if (const char* o = std::getenv("BHED_T1811_OHNE")) { s += std::string(o) + ","; }
+        return s;
+    }();
+    return teile;
+}
+}  // namespace
+
+bool t1811Vorher(const char* teil) { return t1811Teile().find("," + std::string(teil) + ",") != std::string::npos; }
+
+void t1811VorherSetzen(const std::string& teile) {
+    const bool sonne = t1811Vorher("sonne");
+    const bool sonne4 = t1811Vorher("sonne4");
+    t1811Teile() = "," + teile + ",";
+    g_darstellungen.clear();   // die Stufen der Shader neu
+    // die Himmelsseiten zur Leere stehen in der Schattengeometrie: nur neu, wenn sich daran etwas aendert
+    if (sonne != t1811Vorher("sonne") || sonne4 != t1811Vorher("sonne4")) { g_schatten.geoStand = static_cast<std::size_t>(-1); }
+}
+
 SpielStufe spielStufe(const ShaderInfo::Stage& st) {
     SpielStufe s;
     // GL_-Faktoren wie ShaderSkript::mischQuelle (1 ONE ... 10 ONE_MINUS_DST_ALPHA); GL_SRC_ALPHA_SATURATE wie der Leser als SRC_ALPHA
@@ -1032,9 +1103,12 @@ std::size_t basisStufen(const ShaderInfo& si) {
 // identityLighting, beide am Schirm 1 - gpustate.h, Licht), alphaGen aus dem Bild, identity oder const; sonst bleibt sie weg.
 // p_render: dazu animMap, tcGen environment/vector, jede tcMod-Kette und rgbGen/alphaGen wave (stufeJetzt); weiter nicht: Video,
 // rgbGen vertex/lightingDiffuse/entity, alphaGen entity/vertex/specular.
-bool stufeDarstellbar(const ShaderInfo::Stage& s) {
+// TESTER1811 Punkt 1d: mit eckFarbe auch rgbGen vertex / exactVertex (nur in Shadern mit gemischter erster Stufe, siehe
+// spielDarstellungRechnen) - das Echtzeit-Licht je Bildpunkt steht dann fuer die Eckfarbe.
+bool eckFarbStufe(const ShaderInfo::Stage& s) { return s.rgbArt == RgbGenArt::Vertex || s.rgbArt == RgbGenArt::ExactVertex; }
+bool stufeDarstellbar(const ShaderInfo::Stage& s, bool eckFarbe = false) {
     const bool farbe = s.rgbArt == RgbGenArt::Keins || s.rgbArt == RgbGenArt::Identity || s.rgbArt == RgbGenArt::IdentityLighting ||
-                       s.rgbArt == RgbGenArt::Const || s.rgbArt == RgbGenArt::Wave;
+                       s.rgbArt == RgbGenArt::Const || s.rgbArt == RgbGenArt::Wave || (eckFarbe && eckFarbStufe(s));
     const bool alpha = s.alphaGen == AlphaGen::FromImage || s.alphaGen == AlphaGen::Identity || s.alphaGen == AlphaGen::Const;
     return !s.lightmap && !s.weiss && !s.image.empty() && s.video.empty() && !s.ss.aktiv() && farbe && alpha && !s.alphaEntity;
 }
@@ -1075,6 +1149,22 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
     // rc609 P: SS_PORTAL; ohne jede Stufe setzt FinishShader (tr_shader.cpp) sort auf SS_FOG - dann ist es kein Portal
     d.portal = s.portal && s.stufeGefunden;
     d.portalWeite = static_cast<float>(s.portalWeite);
+    // Nur fuer den Selbsttest (t1811Vorher: Vergleich mit dem Stand vor TESTER1811 im selben Programm, je Teil).
+    const bool vorherStufen = t1811Vorher("stufen");
+    const bool vorherWolken = t1811Vorher("wolken");
+    // TESTER1811 Punkt 1d: ein Shader mit gemischter erster Stufe (eine Fluessigkeit, ein Glas). RB_StageIteratorGeneric
+    // (tr_shade.cpp) zeichnet jede seiner Stufen - auch eine spaete { map $lightmap blendFunc GL_DST_COLOR GL_ZERO }
+    // (textures/common/water2: zwei Wasserstufen, dann die Lightmap ueber allem, dann Sterne) und Stufen mit rgbGen vertex /
+    // exactVertex (textures/bespin/water2: die Eckfarben aus q3map2). Vorher blieb es bei der ersten Stufe ohne Licht, sobald
+    // irgendwo eine Lightmap-Stufe stand (basisStufen 0), und Stufen mit Eckfarbe fielen weg. Das Licht je Bildpunkt steht im
+    // Echtzeit-Licht fuer Lightmap und Eckfarbe.
+    const auto gemischtErste = [&](const ShaderInfo& si) {
+        return !vorherStufen && !d.portal && d.mischQuelle != 0 && !si.stages.empty() && !si.stages[0].lightmap;
+    };
+    const auto basisAb = [&](const ShaderInfo& si) {
+        const std::size_t ab = basisStufen(si);
+        return ab == 0U && gemischtErste(si) ? std::size_t{1} : ab;
+    };
     // rc610 R2a: eine Portalflaeche zeichnet das Spiel mit RB_StageIteratorGeneric - alle Stufen ueber der Spiegel- bzw.
     // Portalsicht (Spiegel-Shader des Testers: die zweite Stufe ist der Boden darueber)
     if (d.portal) {
@@ -1087,10 +1177,21 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
     } else if (const ShaderInfo* si = echtShaderInfo(shader); si != nullptr && si->stages.size() > 1U) {
         // rc610 R3 (Tester: "glow texture should be seeable too"): RB_StageIteratorGeneric zeichnet jede weitere Stufe ueber die
         // Grundstufe - im Shader des Testers die dritte ({ _glw GL_ONE GL_ONE glow }); die Stufen mit glow gehen dazu ins Gluehen
-        const std::size_t ab = basisStufen(*si);
+        const std::size_t ab = basisAb(*si);
+        const bool gemischt = gemischtErste(*si);
         for (std::size_t i = ab; ab > 0 && i < si->stages.size(); ++i) {
-            if (!stufeDarstellbar(si->stages[i])) { continue; }
+            if (gemischt && si->stages[i].lightmap) {   // TESTER1811 Punkt 1d: die Lightmap ueber den Stufen davor
+                SpielStufe l = spielStufe(si->stages[i]);
+                if (l.mischQuelle == 0) { continue; }   // deckend ueber allem: bleibt weg wie bisher
+                l.lichtkarte = true;
+                l.bild.clear();
+                l.bilder.clear();
+                d.weitere.push_back(l);
+                continue;
+            }
+            if (!stufeDarstellbar(si->stages[i], gemischt)) { continue; }
             d.weitere.push_back(spielStufe(si->stages[i]));
+            d.weitere.back().eckFarbe = gemischt && eckFarbStufe(si->stages[i]);
             if (si->stages[i].glow) { d.glueh.push_back(d.weitere.back()); }
         }
     }
@@ -1101,14 +1202,38 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
     }
     // p_render: die Bildstufe der Grundstufe (ohne Lightmap die erste, sonst die des Paars) mit tcMod, tcGen, Welle oder animMap
     if (const ShaderInfo* si = echtShaderInfo(shader)) {
-        const std::size_t ab = basisStufen(*si);
+        const std::size_t ab = basisAb(*si);
         const ShaderInfo::Stage* g = ab == 1U ? &si->stages[0] : ab == 2U ? (si->stages[0].lightmap ? &si->stages[1] : &si->stages[0]) : nullptr;
-        if (g != nullptr && stufeDarstellbar(*g) && !d.portal) {
+        if (g != nullptr && stufeDarstellbar(*g, gemischtErste(*si)) && !d.portal) {
             d.grund = spielStufe(*g);
             d.grundBewegt = d.grund.bewegt();
         }
         // REST2 P2: ihr Bild auch fuer das ruhende Spielbild (sonst lud es qer_editorimage)
         if (g != nullptr && d.bild.empty() && !g->lightmap && !g->weiss && !g->image.empty() && g->video.empty()) { d.grundBild = "?" + g->image; }
+    }
+    // TESTER1811: ein Himmelsshader zeichnet seine Stufen als Wolkenschichten (RB_StageIteratorSky) - nicht als weitere Stufen auf
+    // der Flaeche. Vorher ging jede Stufe nach der ersten noch einmal mit dem Himmelswuerfel bzw. dem Portalbild ueber den Himmel
+    // (zwei Stufen GL_DST_COLOR GL_ZERO: Himmel mal Himmel, mit misc_skyportal hoch 4 - das Bild des Testers).
+    // Mit BHED_T1811_VORHER=1 (siehe oben) ohne diesen Zweig.
+    // TESTER1811 Punkt 1d: rgbGen const / alphaGen const der gemischten ersten Stufe (die Grundstufe einer Fluessigkeit, eines
+    // Glases), und ob sie Eckfarbe traegt (rgbGen vertex / exactVertex)
+    if (const ShaderInfo* si = echtShaderInfo(shader); si != nullptr && gemischtErste(*si)) {
+        const ShaderInfo::Stage& e0 = si->stages[0];
+        d.ersteEckFarbe = eckFarbStufe(e0);
+        if (e0.rgbConst[0] >= 0.0F || e0.alphaConst >= 0.0F) {
+            const SpielStufe ss = spielStufe(e0);
+            d.ersteFarbeDa = true;
+            for (int c = 0; c < 4; ++c) { d.ersteFarbe[c] = ss.farbe[c]; }
+        }
+    }
+    if (const ShaderInfo* si = echtShaderInfo(shader); !vorherWolken && si != nullptr && si->wolkenHoehe > 0.0F) {
+        d.weitere.clear();
+        d.glueh.clear();
+        d.grundBewegt = false;
+        d.wolkenHoehe = si->wolkenHoehe;
+        for (const ShaderInfo::Stage& st : si->stages) {
+            if (stufeDarstellbar(st)) { d.wolken.push_back(spielStufe(st)); }
+        }
     }
     return d;
 }

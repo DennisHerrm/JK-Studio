@@ -604,6 +604,7 @@ void listeZeichnen(const std::string& name) {
             p.tooltip = trK(Str::KeUlMenueTip);
             if (qtPunkt(p)) { undoListeZeigen(); }
         }
+        echtAnsichtSchalter("view");   // TESTER1811: Show motion / Show weather (Echtzeit-Ansicht der Kamera)
         qtTrenner();
         if (qtMenueAnfang((std::string(trK(Str::ViewTarget)) + "###progziel").c_str())) {
             QtPunkt sp;
@@ -1776,6 +1777,8 @@ void einstellungenLaden() {
         for (std::size_t i = 0; i < 3; ++i) { ed.leistenPlaetze[i] = l[i].second; }
         ed.echtLicht.patchSchatten = zahl("BhedPatchShadows", 0) != 0.0F;
         ed.echtLicht.effekte = zahl("BhedRealtimeEffects", 1) != 0.0F;   // Stufe 9d
+        ed.echtLicht.bewegung = zahl("BhedRealtimeMotion", 1) != 0.0F;   // TESTER1811
+        ed.echtLicht.wetter = zahl("BhedRealtimeWeather", 1) != 0.0F;    // TESTER1811
         ed.echtLicht.schattenStrahlen = zahl("BhedRaytracedShadows", 0) != 0.0F;   // DXR (rc612)
         ed.echtLicht.spielbild = zahl("BhedBuiltAsInGame", 1) != 0.0F;   // rc608 Teil 11
     }
@@ -2038,6 +2041,8 @@ void einstellungenSpeichern() {
     k["BhedToolbarDock"] = karte::leistenText({{"haupt", ed.leistenPlaetze[0]}, {"filter", ed.leistenPlaetze[1]}, {"plugin", ed.leistenPlaetze[2]}});
     k["BhedPatchShadows"] = ed.echtLicht.patchSchatten ? "1" : "0";
     k["BhedRealtimeEffects"] = ed.echtLicht.effekte ? "1" : "0";   // Stufe 9d
+    k["BhedRealtimeMotion"] = ed.echtLicht.bewegung ? "1" : "0";   // TESTER1811
+    k["BhedRealtimeWeather"] = ed.echtLicht.wetter ? "1" : "0";    // TESTER1811
     k["BhedRaytracedShadows"] = ed.echtLicht.schattenStrahlen ? "1" : "0";   // DXR (rc612)
     k["BhedBuiltAsInGame"] = ed.echtLicht.spielbild ? "1" : "0";   // rc608 Teil 11
     g_app->settings.karteTasten.clear();

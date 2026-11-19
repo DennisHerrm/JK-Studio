@@ -18,7 +18,12 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
+
+namespace bhed::gpu {
+struct KlingenQuad;   // gpumap.h (TESTER1811: echtWetterTeilchen)
+}
 
 namespace bhed::karte {
 class NebelTeiler;
@@ -70,6 +75,10 @@ struct SpielStufe {
     bool tiefeSchreiben = true;
     float portalWeite = 0;
     bool keinTc = false;   // MR7 P40: noTC beim Lesen der Stufe (ShaderInfo::Stage::keinTc) - ihr Bild bleibt unkomprimiert
+    // TESTER1811 Punkt 1d, nur in Shadern mit gemischter erster Stufe: lichtkarte - die Stufe { map $lightmap } hinter den
+    // Bildstufen (ohne Bild, das Licht je Bildpunkt mit ihrem blendFunc); eckFarbe - rgbGen vertex / exactVertex (Bild mal Licht)
+    bool lichtkarte = false;
+    bool eckFarbe = false;
     // p_render: was sich mit der Zeit bzw. dem Ort aendert (tr_shade.cpp ComputeTexCoords/ComputeColors, tr_shade_calc.cpp):
     // animMap mit allen Bildern ("?" + Pfad; R_BindAnimatedImage), tcGen environment/vector, die tcMod-Kette, rgbGen/alphaGen wave
     std::vector<std::string> bilder;
@@ -86,6 +95,12 @@ struct SpielStufe {
     }
 };
 [[nodiscard]] SpielStufe spielStufe(const ShaderInfo::Stage& st);
+// TESTER1811, nur fuer den Selbsttest: ein Teil dieses Auftrags wie vorher, im selben Programm. BHED_T1811_VORHER=1 nimmt die Teile
+// der Anzeige zusammen zurueck (wolken, stufen, sonne - dazu an ihren Stellen Wolkenradius und Wetterbild der Vorschau),
+// BHED_T1811_OHNE=<teil>[,<teil>] einzelne: wolken (Wolkenschichten des Himmels), stufen (Stufen gemischter Shader), sonne
+// (Himmelsseiten zur Leere), bewegung, wetter (die beiden Schalter gelten als aus); sonne4 legt die Himmelsseiten zur Leere als
+// Volumen in die Schattengeometrie (Stand bis 19.11., nur fuer den Zeitvergleich).
+[[nodiscard]] bool t1811Vorher(const char* teil);
 // p_render: das Bild der Stufe zu dieser Zeit (animMap) und Koordinaten (tcGen, tcMod) samt Farbwelle (farbeAuch) in z
 [[nodiscard]] std::string stufeBildJetzt(const SpielStufe& w, double zeit);
 void stufeJetzt(const SpielStufe& w, double zeit, kartegpu::Zustand3& z, bool farbeAuch);
@@ -120,7 +135,24 @@ struct SpielDarstellung {
     // Wellen, animMap) - das Echtzeit-Licht nimmt ihre Koordinaten, ihre Farbwelle und ihr Bild der Zeit
     bool grundBewegt = false;
     SpielStufe grund;
+    // TESTER1811: ein Himmelsshader (skyParms) - seine Bildstufen sind Wolkenschichten ueber der Himmelsbox (RB_StageIteratorSky,
+    // tr_sky.cpp:798-849: DrawSkyBox, R_BuildCloudData, RB_StageIteratorGeneric), jede mit ihrem blendFunc auf der Wolkenkuppel
+    // der Hoehe wolkenHoehe (skyParms cloudheight); `weitere` und `glueh` bleiben dann leer
+    std::vector<SpielStufe> wolken;
+    float wolkenHoehe = 0;
+    // TESTER1811 Punkt 1d: die feste Farbe einer gemischten ersten Stufe (rgbGen const, alphaGen const - ComputeColors,
+    // tr_shade.cpp): eine Fluessigkeit mit alphaGen const 0.5 deckte sonst ganz. ersteFarbeDa: die Stufe traegt eine.
+    bool ersteFarbeDa = false;
+    float ersteFarbe[4]{1, 1, 1, 1};
+    // rgbGen vertex / exactVertex der gemischten ersten Stufe: im Spiel die Eckfarbe aus q3map2 (das Licht an den Ecken einer
+    // Flaeche ohne Lightmap) - im Echtzeit-Licht das Licht je Bildpunkt. Vorher zeichnete die Stufe ohne Licht (voll hell).
+    bool ersteEckFarbe = false;
 };
+// TESTER1811 Punkt 2: das Wetter der offenen Karte fuer die Echtzeit-Ansicht (app_karte_spielbild.cpp) - die Teilchen dieses Bilds
+// aus den Entities der Karte (fx_snow, fx_rain, fx_wind, fx_spacedust, unter Movie Duels fx_lava und Weather/<karte>.cfg), ohne
+// Bauen; `abschnitte`: je Teilchenwolke das erste Quad und ihr Bild. Zurueck: die Zahl der Teilchen.
+int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_t geoStand, std::vector<bhed::gpu::KlingenQuad>& aus,
+                       std::vector<std::pair<std::size_t, std::string>>& abschnitte);
 // FIX2 P11 (Code-Pruefung seit rc610): je Shader einmal gerechnet und behalten - neu nach Flush & Reload Shaders
 // (Editor::neuGeladen), einem anderen Spielkontext und dem Leeren der Shader-Skripte (weltAktualisieren). Die Referenz
 // gilt bis zum naechsten dieser Ereignisse (nicht ueber Bilder hinweg merken).
