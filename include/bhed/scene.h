@@ -38,6 +38,7 @@
 #include "bhed/abwurf.h"   // Pruefung 3: was ein Tod fallen laesst
 #include "bhed/pmanim.h"   // Zeitleiste 5: PmFigur (pmFigurVon)
 #include "bhed/gesicht.h"   // Pruefung 4a: Blinzeln und Mimik
+#include "bhed/kampf.h"   // KAMPF: der Kampfplan einer Figur (KampfPlan)
 #include "bhed/bsp.h"
 #include "bhed/navlauf.h"
 #include "bhed/roff.h"
@@ -223,6 +224,15 @@ struct ActorState {
     std::string torsoAnimation;
     double torsoStartMs = 0.0;
     bool torsoHold = false;
+    // KAMPF (19.11.2026): das Tempo der Oberkoerperanimation als Vielfaches der animation.cfg
+    // (PM_SaberStartTransAnim: Zuege des Lichtschwerts laufen je nach Stil und Schwert schneller
+    // oder langsamer). 1: wie bisher.
+    float torsoTempo = 1.0F;
+    // KAMPF: ein Zug aus dem Kampfplan der Figur (bhed/kampf.h, Actor::kampf) spielt gerade -
+    // sein Name ("TL2BR Att"), leer: keiner; ps.weaponstate == WEAPON_FIRING (die Klinge
+    // schneidet: Bedingung fuer den Klingenkontakt, wp_saber.cpp:5074 OJ).
+    std::string kampfZug;
+    bool kampfFeuert = false;
     bool visible = true;
     // SET_MORELIGHT: der groessere Mindestzuschlag in R_SetupEntityLighting.
     bool mehrLicht = false;
@@ -688,6 +698,12 @@ struct SaberArt {
     int stilGelernt = 0;
     int stilVerboten = 0;
     int stilEineKlinge = 0;
+    // KAMPF: was die Zugwahl vom Schwert liest (saberInfo_t) - swingSound1..3, animSpeedScale,
+    // maxChain, lungeAtkMove der .sab (wp_saberLoad.cpp).
+    std::array<std::string, 3> schwungKlang{};
+    float tempoSkala = 1.0F;
+    int maxKette = 0;
+    std::string ausfallZug;
     std::string bereitAnim;      // readyAnim (PM_SetSaberMove LS_READY)
     // Laenge, Radius und Farbe je Klinge; `an` bleibt hier immer aus.
     std::array<KlingenZustand, kMaxKlingen> klinge{};
@@ -952,6 +968,10 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // Stuecke in steps und der Zustand der Figur fuer NAV/STEER/Pmove, der
     // ueber die Plaene hinweg bleibt (Timer, Wegpunkte, Geschwindigkeit).
     std::shared_ptr<const LaufPlan> laufPlan;
+    // KAMPF (19.11.2026): der Kampf dieser Figur im Kinomodus - SET_FIRE_WEAPON mit dem
+    // Lichtschwert in BS_CINEMATIC (bhed/kampf.h, kampfPlaeneRechnen). Leer: keiner. Actor::at
+    // legt seine Zuege ueber Oberkoerper und Beine.
+    std::shared_ptr<const KampfPlan> kampf;
     std::vector<std::size_t> laufStuecke;
     LaufZustand laufZustand;
     bool laufZustandDa = false;
@@ -1063,6 +1083,10 @@ struct Scene {
     std::vector<std::pair<double, float>> schwerkraftAb;
 
     [[nodiscard]] const Actor* find(const std::string& name) const;
+    // KAMPF: die Saat, mit der die Kaempfe dieser Szene gewuerfelt sind, und wie viele Figuren
+    // einen gewuerfelten Kampf haben (0: der Knopf "Andere Variante" hat nichts zu tun).
+    std::uint64_t kampfSaat = 0;
+    int kampfFiguren = 0;
 };
 
 // Aus Skript und Karte die Bahnen aller Figuren bauen.
@@ -1136,6 +1160,11 @@ struct SzenenHilfe {
     // PM_HasAnimation: hat die Animationsdatei der Figur diese Animation mit
     // Bildern (numFrames != 0)? Leer: keine.
     std::function<bool(const std::string& figur, const std::string& anim)> hatAnim;
+    // KAMPF: alle Animationen der Figur auf einmal (die animation.cfg ihres Skeletts) - die Zugwahl
+    // der Engine fragt Hunderte davon ab. nullptr: unbekannt, dann gibt es keinen Kampfplan.
+    std::function<const std::vector<struct AnimEntry>*(const std::string& figur)> animSatz;
+    // KAMPF: die Saat der Kaempfe (Einstellung der Vorschau, Knopf "Andere Variante").
+    std::uint64_t kampfSaat = 0;
     // renderInfo.torsoAngles zur Zeit ms - aus dem Bolzen chestBolt des
     // gezeichneten Skeletts (cg_players.cpp:7516-7527 OJ). Leer oder false:
     // VectorClear wie ohne chestBolt.
@@ -1167,6 +1196,15 @@ struct SzenenHilfe {
     std::function<bool(const struct Actor& figur, double ms, float links[3], float rechts[3])> fussPunkte;
 };
 
+// KAMPF (src/kampfszene.cpp): je Figur, die im Kinomodus mit dem Lichtschwert feuert, den Kampfplan
+// rechnen (nach dem Aufbau aller Schritte), und was Actor::at daraus ueber den Zustand legt.
+void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe);
+// Zum Vergleichen (Selbsttest "kampf" rot/gruen, Bilder vorher/nachher): BHED_KAMPF=0 schaltet den Kampf ab - die
+// Figuren laufen dann wie vor KAMPF. Ohne die Variable ist er an.
+[[nodiscard]] bool kampfAn() noexcept;
+// ps.weapon == WP_SABER: die Waffe aus SET_WEAPON, sonst die der .npc.
+[[nodiscard]] bool kampfHatSchwert(const Actor& a, const ActorState& st);
+void kampfEinrechnen(const Actor& a, ActorState& st, double ms);
 [[nodiscard]] Scene buildScene(const Script& s, const MapData& map,
                                const SzenenHilfe* hilfe = nullptr);
 
@@ -1414,6 +1452,11 @@ struct SaberDef {
     int stylesLearned = 0;
     int stylesForbidden = 0;
     int singleBladeStyle = 0;
+    // KAMPF: swingSound1..3, animSpeedScale, maxChain, lungeAtkMove (wp_saberLoad.cpp)
+    std::array<std::string, 3> swingSound{};
+    float animSpeedScale = 1.0F;
+    int maxChain = 0;
+    std::string lungeAtkMove;
     std::string readyAnim;     // Zeitleiste 6: readyAnim (gross), leer = -1
     // Je Klinge, in der Reihenfolge der Datei ausgewertet: saberColor
     // setzt ALLE acht, saberColor2 nur die zweite (wp_saberLoad.cpp:878

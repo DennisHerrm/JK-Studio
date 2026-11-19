@@ -3168,6 +3168,8 @@ from i18n_e2 import texte as _e2  # noqa: E402
 TEXTE.update(_e2("es"))
 from i18n_modelltab import texte as _modelltab  # noqa: E402
 TEXTE.update(_modelltab("es"))
+from i18n_kampf import texte as _kampf  # noqa: E402
+TEXTE.update(_kampf("es"))
 
 # Die Menue- und Werkzeugleistennamen von NetRadiant-Custom bleiben englisch
 # wie in NRC (das nur Englisch kennt) - so passen die JKHub-Tutorials auch auf

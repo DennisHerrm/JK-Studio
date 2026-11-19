@@ -234,7 +234,7 @@ BEREICH = {
     "programm": "ablage original eigenstaendig einzel icons pruefung reiter vergleich f78 fundef spielordnerfehlt",
     "vorschau": """figurleistung figurlicht gegenstaende geschuetze gras holo jk2 karte lava mission
         missionsliste modellimfesten laserfalle ort pruefung3 rest605 roff spulen teil10 teil10b teil11 teil13 teil13b teil13c teil13d teil6 teil9
-        tuerlauf wegpunkte zeitleiste1 deckung kampfpunkte modellsetzen wegmalen wegpunkte2 enttext dateiort""",
+        tuerlauf wegpunkte zeitleiste1 deckung kampfpunkte modellsetzen wegmalen wegpunkte2 enttext dateiort kampf""",
     "karteneditor": "bspmerge kartemission lumpedit patchlicht texturliste",
     "modell": "modell modellleistung",
     "dock": "dock1 dock2mass dock4 dock5 tabfenster",

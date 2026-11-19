@@ -1149,6 +1149,13 @@ void drawTimeline() {
     untertitelSchalter();
     ImGui::SameLine();
     aufnahmeKnopf();
+    // KAMPF (19.11.2026): die Kaempfe der Szene neu wuerfeln - nur da, wenn die Szene einen gewuerfelten Kampf hat
+    // (SET_FIRE_WEAPON mit dem Lichtschwert im Kinomodus, bhed/kampf.h). Auch in den Einstellungen der Ansicht.
+    if (kampfInDerSzene()) {
+        ImGui::SameLine();
+        if (ImGui::Button(tr(Str::KampfVariante))) { kampfAndereVariante(); }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) { ImGui::SetTooltip("%s", tr(Str::KampfVarianteHint)); }
+    }
     trenner();
     // --- Zoom: verkleinern, Alles, vergroessern (Entwurf zeitleiste1) ------
     //

@@ -181,6 +181,11 @@ struct SaberFigur {
     bool unsichtbar = false;     // EF_NODRAW (SET_INVISIBLE)
     std::string verhalten;       // NPC->behaviorState, leer = BS_DEFAULT
     bool saberKollisionen = false;   // client->saberCollisions (nur Movie Duels)
+    // KAMPF (19.11.2026): die Figur fuehrt einen Zug aus dem Kampfplan (bhed/kampf.h) -
+    // ps.weaponstate == WEAPON_FIRING (das Tor von wp_saber.cpp:5074 OJ, :8768 MD) und
+    // weaponTime > 0 bzw. Jedi_SaberBusy (dann steht der Kasten um die Klingen, nicht um den Koerper).
+    bool feuert = false;
+    bool zug = false;
     std::string torsoAnim;       // ps.torsoAnim
     std::string klasse;          // NPC_class, z.B. CLASS_SHADOWTROOPER (gross)
     std::string team;            // playerTeam, z.B. TEAM_PLAYER (gross)

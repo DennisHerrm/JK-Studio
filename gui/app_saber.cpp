@@ -281,6 +281,8 @@ bool figurProbe(std::size_t ai, double ms, FigurProbe& out) {
     f.npc = !a.npcType.empty() && gross(a.npcType) != "PLAYER";
     f.verhalten = st.verhalten;
     f.saberKollisionen = st.saberKollisionen;
+    f.feuert = st.kampfFeuert;        // KAMPF: Zug aus dem Kampfplan (Actor::kampf)
+    f.zug = !st.kampfZug.empty();
     f.torsoAnim = gross(st.torsoAnimation.empty() ? st.animation : st.torsoAnimation);
     for (int k = 0; k < 3; ++k) { f.ort[k] = st.pos[k]; }
     f.gier = st.angles[1];
@@ -1191,6 +1193,24 @@ void saberTonEreignisse(double vonMs, double bisMs) {
             (void)spieleRaumKlang(k.klang, k.klangOrt, sound::Kanal::Auto, k.ms, true);
             // Der Effekt kommt als EV_PLAY_EFFECT ueber den Snapshot.
             effektKlaenge(k.effekt, k.ort, k.ms, saatVon(k.ms, k.ort), true);
+        }
+    }
+    // KAMPF (19.11.2026): der Klang des Schwungs aus dem Kampfplan (WP_SaberSwingSound, wp_saber.cpp:2008 MD, :684 OJ):
+    // G_SoundOnEnt( ent, CHAN_WEAPON, ... ) - auf der Figur, ein neuer Schwung schneidet den vorigen ab.
+    for (const Actor& a : g_app->scene.actors) {
+        if (!a.kampf) { continue; }
+        for (const KampfKlang& k : a.kampf->klaenge) {
+            if (k.ms <= vonMs || k.ms > bisMs) { continue; }
+            const ActorState st = a.at(k.ms);
+            KlangWunsch w;
+            w.datei = k.name;
+            w.quelle = "saberhup";
+            w.figur = a.name;
+            w.kanal = sound::Kanal::Weapon;
+            for (int i = 0; i < 3; ++i) { w.ort[i] = st.pos[i]; }
+            w.schluessel = tonKanalSchluessel(a.name, sound::Kanal::Weapon);
+            w.abMs = (k.ms < g_app->audioUpTo) ? std::max(0.0, g_app->playMs - k.ms) : 0.0;
+            (void)tonStarte(w);
         }
     }
 }

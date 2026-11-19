@@ -6052,6 +6052,8 @@ struct LaufRechner {
         takt.ort = z.ort;
         takt.tempo = z.tempo;
         takt.bewegt = bewegt;
+        takt.vor = l.ucmdVor;      // KAMPF
+        takt.seit = l.ucmdSeit;
         takt.gehTaste = gehTaste;
         // rc604 fix604 (JK2): BUTTON_WALKING aus ClientThink_real (currentSpeed <=
         // walkSpeed) - nach NPC_ApplyScriptFlags (g_active.cpp:2421-2428).

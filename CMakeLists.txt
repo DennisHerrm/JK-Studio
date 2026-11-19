@@ -147,6 +147,12 @@ add_library(bhed_core STATIC
   # gekuerzte Klinge) wie WP_SaberDamageTrace/CG_AddSaberBladeGo. Siehe
   # bhed/saberkontakt.h.
   src/saberkontakt.cpp
+  # KAMPF (19.11.2026): Kaempfe in Zwischensequenzen wie im Spiel - die Zugwahl des Lichtschwerts als
+  # woertlich geschnittene Engine-Scheibe je Regelwerk (tools/kampf_scheibe.py). Siehe bhed/kampf.h.
+  src/kampfszene.cpp
+  src/kampf/kampf.cpp
+  src/kampf/kampf_md.cpp
+  src/kampf/kampf_oj.cpp
   # rc601 integ: der zentrale Schalter OpenJK / Movie Duels. Siehe
   # bhed/regelwerk.h.
   src/regelwerk.cpp
@@ -903,7 +909,7 @@ if(BEHAVED_TESTS)
   # Die Proben des GPU-Wegs und des Gluehens. Sie lagen in tests/, wurden
   # aber nicht gebaut - Aenderungen an Konstantenlagen, Shadertext und
   # Zeichenliste liefen damit ungeprueft durch (rc568, gDeformSpread).
-  foreach(t gpuconst gpudraw gpushader gpustate gpucam gpuskin wavetest efxtest ersetzen mover leiche schmerz himmelbox arbeiter saberkontakt saberspuren npcklasse kartenpruefung figurstufen grasflaechen fenster tabfenster)
+  foreach(t gpuconst gpudraw gpushader gpustate gpucam gpuskin wavetest efxtest ersetzen mover leiche schmerz himmelbox arbeiter saberkontakt saberspuren kampf npcklasse kartenpruefung figurstufen grasflaechen fenster tabfenster)
     add_executable(${t}_probe tests/${t}.cpp)
     target_link_libraries(${t}_probe PRIVATE bhed_core)
     add_test(NAME ${t} COMMAND ${t}_probe)

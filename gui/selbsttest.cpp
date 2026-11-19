@@ -6025,6 +6025,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_geschuetze.inc"   // geschuetze: Sentry und Turm mit Feind und Schaden (rc608)
 #include "selbsttest_wegerzeugung.inc"   // rc609 W3a: Erzeugung in Innenraeumen und auf Treppen
 #include "selbsttest_wegmalen.inc"   // rc609 W3b: Bereich und Pfad malen, Startpunkt per Klick
+#include "selbsttest_kampf.inc"   // KAMPF Stufe 1: Kaempfe in Zwischensequenzen (md_afif/cutscene2_sith)
 #include "selbsttest_kampfpunkte.inc"   // rc609 W4: Kampfpunkte von Hand, Testroute, Abdeckung, Versetzen
 #include "selbsttest_bspmerge.inc"   // rc609 B1: Brush-Entities in fertige Karten einfuegen
 #include "selbsttest_deckung.inc"   // rc609 H2: Kampfpunkt-Vorschlaege hinter Deckung
@@ -6402,6 +6403,7 @@ void selbsttest() {
     static const bool nurWegErzeugung = std::strcmp(modus, "wegerzeugung") == 0;   // rc609 W3a
     static const bool nurWegMalen = std::strcmp(modus, "wegmalen") == 0;   // rc609 W3b
     static const bool nurKampfpunkte = std::strcmp(modus, "kampfpunkte") == 0;   // rc609 W4
+    static const bool nurKampf = std::strcmp(modus, "kampf") == 0;   // KAMPF Stufe 1
     static const bool nurDeckung = std::strcmp(modus, "deckung") == 0;   // rc609 H2
     static const bool nurModellSetzen = std::strcmp(modus, "modellsetzen") == 0;   // rc609 M0
     static const bool nurKemd = std::strcmp(modus, "kemd") == 0;   // rc609 KEMD
@@ -6723,6 +6725,10 @@ void selbsttest() {
                 a.teil = 2;
             } else if (nurKampfpunkte) {
                 a.schritte = kampfpunkteSchritte();
+                for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
+                a.teil = 2;
+            } else if (nurKampf) {
+                a.schritte = kampfSchritte();
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurDeckung) {

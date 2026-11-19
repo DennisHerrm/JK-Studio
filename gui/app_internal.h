@@ -3657,6 +3657,11 @@ bool missionUngespeichert();
 // Kopfzeile der Kartenansicht (gui/app_view3d.cpp)
 void kartenNetzNeu();
 void ansichtEinstellungen();
+// KAMPF (19.11.2026): die Kaempfe in Zwischensequenzen (bhed/kampf.h) - Saat setzen, neu wuerfeln ("Andere Variante"),
+// und ob die gebaute Szene ueberhaupt einen gewuerfelten Kampf hat.
+void kampfSaatSetzen(int saat);
+void kampfAndereVariante();
+bool kampfInDerSzene();
 float ansichtsSchalter(bool nurMessen);
 void drawKartenStatistik();
 bool entityFokus();

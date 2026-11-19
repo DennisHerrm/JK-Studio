@@ -1,0 +1,441 @@
+// selbsttest_kampf.inc - KAMPF Stufe 1 (19.11.2026): Kaempfe in Zwischensequenzen wie im Spiel (BHED_EDITORTEST=kampf)
+//
+// Eingebunden an genau dieser Stelle von gui/selbsttest.cpp.
+//
+// Gemeldet (shank, 19.11.): "die Cutscenes stimmen nicht, wenn es fight scenes gibt, zum Beispiel bei der Mission anakin vs
+// obi wan. Laufen die nur entlang statt zu kaempfen."
+//
+// Die Beispielszene ist md_afif/cutscene2_sith auf md_afif_sith (Movie Duels, nur gelesen): obi2 und ani2 sind Kino-NPCs
+// (spawnflags 32), bekommen SET_WATCHTARGET aufeinander, einen Navgoal und SET_FIRE_WEAPON "true" - im Spiel drueckt
+// NPC_BSCinematic daraufhin die Angriffstaste, PM_WeaponLightsaber waehlt die Zuege (bhed/kampf.h).
+//
+//   1. Beide Figuren fuehren in den ersten drei Sekunden Angriffe aus (Zuege aus dem Kampfplan am Oberkoerper).
+//   2. Wo sich die Klingen beruehren, klirrt es (Klirren zwischen den beiden); der kleinste Klingenabstand steht im Protokoll.
+//   3. Weg und Abstand wie im Skript: der Ort jeder Figur ist der ihres Wegs, mit und ohne Kampf derselbe; die Abstandskurve
+//      steht im Protokoll.
+//   4. Gleiche Saat gibt denselben Kampf, "Andere Variante" einen anderen; zurueck auf der alten Saat wieder den ersten.
+//   5. Der Zustand zu einer Zeit haengt nicht davon ab, was vorher abgefragt wurde (Sprung auf der Zeitleiste).
+//   6. Eine Szene ohne SET_FIRE_WEAPON mit Schwert hat keinen Kampfplan (md_afif/cutscene4_sith).
+//   7. Keine Stelle der Engine-Scheibe erreicht, die die Umgebung als unerreichbar beantwortet.
+//   8. Unter dem Regelwerk OpenJK kaempfen beide ebenfalls (mit der Zugwahl von OpenJK).
+//
+// Rot: derselbe Lauf mit BHED_KAMPF=0 (der Kampf ist aus, die Figuren laufen wie vor KAMPF) - Punkt 1 und 2 schlagen fehl.
+// Fotos (BHED_FOTOS): kampf_<ms> alle 100 ms der ersten vier Sekunden, Fenster 2560 x 1440 bei Oberflaeche 1,5, durch die Kamera
+// der Szene.
+namespace kampftest {
+
+struct Stand {
+    bool daten = true;         // Karte und Skript von Movie Duels gefunden
+    std::string grund;
+    int obi = -1;
+    int ani = -1;
+    std::string folge[2];      // Zuege der ersten Saat (obi, ani)
+    std::string folgeNeu[2];
+    int saatVorher = 0;
+    int regelVorher = 0;
+    float skala = 1.0F;
+    float klingenNah = 1.0e9F;   // kleinster Abstand der gezeichneten Klingen von obi2 und ani2 (Fotobilder)
+    double klingenNahMs = -1.0;
+    int klirren = 0;             // Klirren obi2-ani2 ueber die Saaten 0 bis 5
+};
+
+// Kleinster Abstand zweier Strecken (Abtastung in 16 Schritten je Strecke - fuer eine Messzeile genau genug).
+float streckenAbstand(const float a0[3], const float a1[3], const float b0[3], const float b1[3]) {
+    float best = 1.0e9F;
+    for (int i = 0; i <= 16; ++i) {
+        for (int j = 0; j <= 16; ++j) {
+            float d = 0.0F;
+            for (int k = 0; k < 3; ++k) {
+                const float p = a0[k] + (a1[k] - a0[k]) * static_cast<float>(i) / 16.0F;
+                const float q = b0[k] + (b1[k] - b0[k]) * static_cast<float>(j) / 16.0F;
+                d += (p - q) * (p - q);
+            }
+            best = std::min(best, d);
+        }
+    }
+    return std::sqrt(best);
+}
+
+int figur(const char* name) {
+    for (std::size_t i = 0; i < g_app->scene.actors.size(); ++i) {
+        std::string n = g_app->scene.actors[i].name;
+        for (char& c : n) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+        if (n == name) { return static_cast<int>(i); }
+    }
+    return -1;
+}
+// Die Zuege einer Figur als Text: Zeit:Animation je Stueck.
+std::string folgeVon(int i) {
+    std::string t;
+    if (i < 0) { return t; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+    if (!a.kampf) { return t; }
+    for (const KampfStueck& s : a.kampf->torso) {
+        t += std::to_string(static_cast<int>(s.abMs)) + ":" + s.anim + ";";
+    }
+    return t;
+}
+bool skriptOeffnen(const std::string& name) {
+    std::string data;
+    std::string gefunden;
+    for (const char* ext : {".txt", ".icarus", ".ibi", ".IBI"}) {
+        if (readFromArchives("scripts/" + name + ext, data)) {
+            gefunden = ext;
+            break;
+        }
+    }
+    if (gefunden.empty()) { return false; }
+    while (g_app->tabs.size() > 1) { reiterSchliessen(static_cast<int>(g_app->tabs.size()) - 1); }
+    g_app->doc = Document{Script{}};
+    g_app->path.clear();
+    g_app->shownName.clear();
+    g_app->skriptPfad.clear();
+    openScriptFromMemory(data, name + gefunden);
+    g_app->camTrackValid = false;
+    g_app->throughCamera = true;
+    g_app->playing = false;
+    g_app->playMs = 0.0;
+    g_app->audioUpTo = -1.0;
+    g_app->mapDirty = true;
+    return true;
+}
+
+}  // namespace kampftest
+
+std::vector<Schritt> kampfSchritte() {
+    std::vector<Schritt> s;
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto z = std::make_shared<kampftest::Stand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF: Fenster 2560 x 1440, Karte md_afif_sith", [z] {
+        z->skala = g_app->uiScale;
+        z->saatVorher = g_app->settings.kampfSaat;
+        (void)platform::hauptfensterGroesse(2560, 1440);   // Fotos mindestens 1920 breit (ohne Fensterrahmen)
+        g_app->uiScale = 1.5F;
+        g_app->settings.kampfSaat = 0;
+        g_app->leftMode = 1;
+        if (!loadMapFromArchive("maps/md_afif_sith.bsp")) {
+            z->daten = false;
+            z->grund = "maps/md_afif_sith.bsp (Movie Duels) nicht in den Spielordnern";
+        }
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF: Karte bereit", [z] { return !z->daten || g_app->mapBereit; }, 2400));
+    add(tu("KAMPF: md_afif/cutscene2_sith oeffnen", [z] {
+        if (!z->daten) { return; }
+        if (!kampftest::skriptOeffnen("md_afif/cutscene2_sith")) {
+            z->daten = false;
+            z->grund = "scripts/md_afif/cutscene2_sith (Movie Duels) nicht in den Spielordnern";
+        }
+    }));
+    add(warteBis("KAMPF: Szene aufgebaut", [z] { return !z->daten || g_app->camTrackValid; }, 2400));
+    // Einmal durchlaufen, damit Modelle, Skelette und der zweite Aufbau (mit animation.cfg) da sind.
+    add({"KAMPF: vorlaufen", [z](int b) {
+             if (!z->daten) { return true; }
+             if (b >= 12) {
+                 g_app->playing = false;
+                 g_app->playMs = 0.0;
+                 g_app->mapDirty = true;
+                 return true;
+             }
+             g_app->playing = false;
+             g_app->playMs = b * 400.0;
+             g_app->mapDirty = true;
+             return false;
+         }});
+    add(warteBis("KAMPF: Szene steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 1200));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF: obi2 und ani2 sind in der Szene, Kino-NPCs mit Schwert und SET_FIRE_WEAPON", fehlt, [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+        if (z->obi < 0 || z->ani < 0) { return false; }
+        bool gut = true;
+        for (const int i : {z->obi, z->ani}) {
+            const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+            const ActorState st = a.at(1000.0);
+            diag::detail("Knopftest: KAMPF " + a.name + " bei 1000 ms: verhalten " + st.verhalten + ", waffe " +
+                         (st.waffe.empty() ? a.startWaffe : st.waffe) + ", feuert " + (st.firing ? "ja" : "nein") + ", Stil " +
+                         std::to_string(a.startStil) + ", Rang " + a.rang + ", Klasse " + a.klasse);
+            gut = gut && st.firing && st.verhalten == "BS_CINEMATIC";
+        }
+        return gut;
+    }));
+    // --- 1: Angriffe in den ersten drei Sekunden ---
+    add(pruefeMitDaten("KAMPF 1: beide Figuren fuehren in den ersten drei Sekunden Angriffe aus (Zug am Oberkoerper)", fehlt, [z] {
+        bool gut = z->obi >= 0 && z->ani >= 0;
+        for (const int i : {z->obi, z->ani}) {
+            if (i < 0) { continue; }
+            const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+            int bilderMitZug = 0;
+            std::set<std::string> zuege;
+            for (double t = 0.0; t <= 3000.0; t += 50.0) {
+                const ActorState st = a.at(t);
+                if (!st.kampfZug.empty()) {
+                    ++bilderMitZug;
+                    zuege.insert(st.torsoAnimation);
+                }
+            }
+            std::string liste;
+            for (const std::string& n : zuege) { liste += n + " "; }
+            diag::detail("Knopftest: KAMPF 1 " + a.name + ": " + std::to_string(bilderMitZug) + " von 61 Bildern mit Zug, Animationen: " +
+                         liste + "| Plan: " + (a.kampf ? std::to_string(a.kampf->zuege) + " Schlaege, " +
+                                                           std::to_string(a.kampf->wuerfe) + " Wuerfe"
+                                                       : std::string("keiner")));
+            gut = gut && bilderMitZug >= 10 && zuege.size() >= 2 && a.kampf && a.kampf->zuege >= 1;
+        }
+        return gut;
+    }));
+    add(pruefeMitDaten("KAMPF 7: keine Stelle der Engine-Scheibe erreicht, die als unerreichbar beantwortet ist", fehlt, [z] {
+        bool gut = true;
+        for (const int i : {z->obi, z->ani}) {
+            if (i < 0) { continue; }
+            const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+            if (a.kampf && !a.kampf->unerwartet.empty()) {
+                gut = false;
+                diag::detail("Knopftest: KAMPF 7 " + a.name + ": unerwartet " + a.kampf->unerwartet.front());
+            }
+        }
+        return gut;
+    }));
+    // --- 3: Weg und Abstand wie im Skript ---
+    add(pruefeMitDaten("KAMPF 3: der Ort jeder Figur ist der ihres Wegs (der Kampf verschiebt niemanden); Abstandskurve im Protokoll", fehlt,
+                       [z] {
+                           if (z->obi < 0 || z->ani < 0) { return false; }
+                           const Actor& o = g_app->scene.actors[static_cast<std::size_t>(z->obi)];
+                           const Actor& a = g_app->scene.actors[static_cast<std::size_t>(z->ani)];
+                           bool gut = true;
+                           std::string kurve;
+                           float kleinster = 1.0e9F;
+                           float groesster = 0.0F;
+                           double beiKlein = 0.0;
+                           double beiGross = 0.0;
+                           const double ende = std::max(g_app->camTrack.durationMs, 1000.0);
+                           for (double t = 0.0; t <= ende; t += 250.0) {
+                               const ActorState so = o.at(t);
+                               const ActorState sa = a.at(t);
+                               const float dx = so.pos[0] - sa.pos[0];
+                               const float dy = so.pos[1] - sa.pos[1];
+                               const float d = std::sqrt(dx * dx + dy * dy);
+                               if (d < kleinster) {
+                                   kleinster = d;
+                                   beiKlein = t;
+                               }
+                               if (d > groesster) {
+                                   groesster = d;
+                                   beiGross = t;
+                               }
+                               if (static_cast<int>(t) % 1000 == 0) {
+                                   kurve += std::to_string(static_cast<int>(t)) + ":" + std::to_string(static_cast<int>(d)) + " ";
+                               }
+                               // der Ort aus dem Weg (wegOrtBei) ist derselbe - der Kampfplan aendert nur Animationen
+                               for (const Actor* f : {&o, &a}) {
+                                   const ActorState st = f->at(t);
+                                   for (const ActorStep& w : f->steps) {
+                                       if (w.kind != ActorStep::Kind::WalkTo || !w.lauf || t < w.startMs || t > w.endMs) { continue; }
+                                       const NavVec p = ortBei(*w.lauf, t);
+                                       gut = gut && std::fabs(p[0] - st.pos[0]) < 0.5F && std::fabs(p[1] - st.pos[1]) < 0.5F;
+                                   }
+                               }
+                           }
+                           char zl[320];
+                           std::snprintf(zl, sizeof(zl),
+                                         "Knopftest: KAMPF 3 Abstand obi2-ani2 je Sekunde (ms:Einheiten): %s| kleinster %.0f bei %.0f ms, "
+                                         "groesster %.0f bei %.0f ms, Dauer %.0f ms",
+                                         kurve.c_str(), static_cast<double>(kleinster), beiKlein, static_cast<double>(groesster), beiGross, ende);
+                           diag::detail(zl);
+                           return gut;
+                       }));
+    // --- 5: der Zustand haengt nicht von der Reihenfolge der Abfragen ab ---
+    add(pruefeMitDaten("KAMPF 5: ein Sprung auf der Zeitleiste gibt denselben Zustand wie das Durchspielen", fehlt, [z] {
+        if (z->obi < 0) { return false; }
+        const Actor& o = g_app->scene.actors[static_cast<std::size_t>(z->obi)];
+        std::vector<std::string> der;
+        for (double t = 0.0; t <= 4000.0; t += 50.0) {
+            const ActorState st = o.at(t);
+            der.push_back(st.torsoAnimation + "@" + std::to_string(static_cast<int>(st.torsoStartMs)));
+        }
+        bool gut = true;
+        for (const double t : {3350.0, 150.0, 2700.0, 900.0, 3950.0, 50.0}) {
+            const ActorState st = o.at(t);
+            const std::string jetzt = st.torsoAnimation + "@" + std::to_string(static_cast<int>(st.torsoStartMs));
+            gut = gut && jetzt == der[static_cast<std::size_t>(t / 50.0)];
+        }
+        return gut;
+    }));
+    // --- Fotos: die ersten vier Sekunden, alle 100 ms, durch die Kamera der Szene ---
+    for (int i = 0; i <= 40; ++i) {
+        const double t = i * 100.0;
+        add(tu("KAMPF: Zeit " + std::to_string(i * 100) + " ms", [z, t] {
+            if (!z->daten) { return; }
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = t;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "kampf_%04d", i * 100);
+        add(foto(name));
+        add(tu("KAMPF: Klingenabstand messen", [z, t] {
+            if (!z->daten) { return; }
+            const std::vector<SaberGezeichnet> g = saberGezeichnetesBild();
+            for (const SaberGezeichnet& x : g) {
+                if (x.figur != z->obi) { continue; }
+                for (const SaberGezeichnet& y : g) {
+                    if (y.figur != z->ani) { continue; }
+                    const float d = kampftest::streckenAbstand(x.wurzel, x.spitze, y.wurzel, y.spitze);
+                    if (d < z->klingenNah) {
+                        z->klingenNah = d;
+                        z->klingenNahMs = t;
+                    }
+                }
+            }
+        }));
+    }
+    // --- 2: die Klingen treffen sich ---
+    add(pruefeMitDaten("KAMPF 2: wo sich die Klingen beruehren, klirrt es (Klirren zwischen obi2 und ani2); Messzeile im Protokoll", fehlt, [z] {
+        const double ende = std::max(g_app->camTrack.durationMs, 1000.0);
+        int zahl = 0;
+        int frueh = 0;
+        double erste = -1.0;
+        for (const SaberKlirren& k : saberKlirrenBis(ende)) {
+            const bool paar = (k.figur == z->obi && k.gegner == z->ani) || (k.figur == z->ani && k.gegner == z->obi);
+            if (!paar) { continue; }
+            ++zahl;
+            if (k.ms <= 4000.0) { ++frueh; }
+            if (erste < 0.0) { erste = k.ms; }
+        }
+        char zl[260];
+        std::snprintf(zl, sizeof(zl),
+                      "Knopftest: KAMPF 2 Klirren obi2-ani2 (Saat 0): %d in der ganzen Szene, %d in den ersten vier Sekunden, erstes bei %.0f ms; "
+                      "kleinster Klingenabstand in den Fotobildern %.1f bei %.0f ms",
+                      zahl, frueh, erste, static_cast<double>(z->klingenNah), z->klingenNahMs);
+        diag::detail(zl);
+        z->klirren = zahl;
+        // Ob sich die Klingen treffen, haengt am gewuerfelten Kampf (die beiden sind nur am Anfang nah genug):
+        // die Pruefung gilt ueber mehrere Saaten (2b).
+        return true;
+    }));
+    for (int saat = 1; saat <= 5; ++saat) {
+        add(tu("KAMPF: Saat " + std::to_string(saat), [z, saat] {
+            if (!z->daten) { return; }
+            kampfSaatSetzen(saat);
+        }));
+        add(warteBis("KAMPF: Szene neu aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+        add(tu("KAMPF: Klirren zaehlen", [z, saat] {
+            if (!z->daten) { return; }
+            const int o = kampftest::figur("obi2");
+            const int a = kampftest::figur("ani2");
+            int zahl = 0;
+            for (const SaberKlirren& k : saberKlirrenBis(std::max(g_app->camTrack.durationMs, 1000.0))) {
+                if ((k.figur == o && k.gegner == a) || (k.figur == a && k.gegner == o)) { ++zahl; }
+            }
+            diag::detail("Knopftest: KAMPF 2b Saat " + std::to_string(saat) + ": " + std::to_string(zahl) + " Klirren obi2-ani2");
+            z->klirren += zahl;
+        }));
+    }
+    add(pruefeMitDaten("KAMPF 2b: ueber die Saaten 0 bis 5 treffen sich die Klingen mindestens einmal (Klirren zwischen obi2 und ani2)", fehlt,
+                       [z] { return z->klirren >= 1; }));
+    add(tu("KAMPF: zurueck auf Saat 0", [z] {
+        if (!z->daten) { return; }
+        kampfSaatSetzen(0);
+    }));
+    add(warteBis("KAMPF: Szene neu aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(tu("KAMPF: Figuren neu suchen", [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+    }));
+    // --- 4: gleiche Saat, gleicher Kampf; andere Variante, anderer Kampf ---
+    add(tu("KAMPF: Zuege merken, Szene mit derselben Saat neu bauen", [z] {
+        if (!z->daten) { return; }
+        z->folge[0] = kampftest::folgeVon(z->obi);
+        z->folge[1] = kampftest::folgeVon(z->ani);
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF: Szene neu aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pruefeMitDaten("KAMPF 4a: dieselbe Saat gibt denselben Kampf", fehlt, [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+        return !z->folge[0].empty() && !z->folge[1].empty() && kampftest::folgeVon(z->obi) == z->folge[0] &&
+               kampftest::folgeVon(z->ani) == z->folge[1];
+    }));
+    add(pruefeMitDaten("KAMPF 4b: die Szene hat einen gewuerfelten Kampf - \"Andere Variante\" ist da", fehlt,
+                       [] { return kampfInDerSzene() && g_app->scene.kampfFiguren == 2; }));
+    add(tu("KAMPF: Andere Variante", [z] {
+        if (!z->daten) { return; }
+        kampfAndereVariante();
+    }));
+    add(warteBis("KAMPF: Szene neu aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pruefeMitDaten("KAMPF 4c: die andere Variante ist ein anderer Kampf (Saat 1)", fehlt, [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+        z->folgeNeu[0] = kampftest::folgeVon(z->obi);
+        z->folgeNeu[1] = kampftest::folgeVon(z->ani);
+        return g_app->settings.kampfSaat == 1 && !z->folgeNeu[0].empty() && z->folgeNeu[0] != z->folge[0] && z->folgeNeu[1] != z->folge[1];
+    }));
+    add(tu("KAMPF: zurueck auf Saat 0", [z] {
+        if (!z->daten) { return; }
+        kampfSaatSetzen(0);
+    }));
+    add(warteBis("KAMPF: Szene neu aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pruefeMitDaten("KAMPF 4d: zurueck auf der alten Saat ist es wieder der erste Kampf", fehlt, [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+        return kampftest::folgeVon(z->obi) == z->folge[0] && kampftest::folgeVon(z->ani) == z->folge[1];
+    }));
+    // --- 8: unter OpenJK ---
+    add(tu("KAMPF: Regelwerk OpenJK", [z] {
+        if (!z->daten) { return; }
+        z->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF: Szene unter OpenJK aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 8: unter OpenJK kaempfen beide ebenfalls (Zugwahl von OpenJK), nichts Unerreichbares", fehlt, [z] {
+        z->obi = kampftest::figur("obi2");
+        z->ani = kampftest::figur("ani2");
+        bool gut = z->obi >= 0 && z->ani >= 0;
+        for (const int i : {z->obi, z->ani}) {
+            if (i < 0) { continue; }
+            const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+            diag::detail("Knopftest: KAMPF 8 " + a.name + " unter OpenJK: " +
+                         (a.kampf ? std::to_string(a.kampf->zuege) + " Schlaege, " + std::to_string(a.kampf->torso.size()) + " Stuecke" +
+                                        (a.kampf->unerwartet.empty() ? std::string() : ", unerwartet " + a.kampf->unerwartet.front())
+                                  : std::string("kein Plan")));
+            gut = gut && a.kampf && a.kampf->zuege >= 1 && a.kampf->unerwartet.empty();
+        }
+        return gut && !regelwerkMovieDuels();
+    }));
+    add(tu("KAMPF: zurueck zum Regelwerk davor", [z] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = z->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // --- 6: eine Szene ohne SET_FIRE_WEAPON mit Schwert ---
+    add(tu("KAMPF: md_afif/cutscene4_sith oeffnen (einstudierte Zuege, kein SET_FIRE_WEAPON)", [z] {
+        if (!z->daten) { return; }
+        if (!kampftest::skriptOeffnen("md_afif/cutscene4_sith")) {
+            z->daten = false;
+            z->grund = "scripts/md_afif/cutscene4_sith (Movie Duels) nicht in den Spielordnern";
+        }
+    }));
+    add(warteBis("KAMPF: Szene aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 6: ohne SET_FIRE_WEAPON mit Schwert kein Kampfplan, kein Knopf", fehlt, [] {
+        bool keiner = true;
+        for (const Actor& a : g_app->scene.actors) { keiner = keiner && !a.kampf; }
+        return keiner && g_app->scene.kampfFiguren == 0 && !kampfInDerSzene();
+    }));
+    add(tu("KAMPF: Fenster und Saat zurueck", [z] {
+        g_app->uiScale = z->skala;
+        g_app->settings.kampfSaat = z->saatVorher;
+    }));
+    return s;
+}

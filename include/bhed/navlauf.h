@@ -874,6 +874,10 @@ struct LaufTakt {
     NavVec ort{};                 // nach dem Pmove dieses Denkbilds
     int tempo = 0;                // ps.speed nach STEER::DeActivate
     bool bewegt = false;          // ucmd.forwardmove/rightmove != 0
+    // KAMPF (19.11.2026): ucmd.forwardmove und rightmove dieses Denkbilds - PM_SaberAttackForMovement
+    // waehlt den Zug des Lichtschwerts aus der Laufrichtung (bhed/kampf.h).
+    signed char vor = 0;
+    signed char seit = 0;
     bool gehTaste = false;        // BUTTON_WALKING aus STEER::DeActivate
     // ... und nach NPC_ApplyScriptFlags: PM_Footsteps waehlt damit BOTH_WALK1
     // oder BOTH_RUN1 (R7 der Durchsicht).

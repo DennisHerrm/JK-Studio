@@ -728,7 +728,8 @@ void saberKastenSetzen(SaberFigur& f) {
     // "|| (self->s.number == 0 && saberBlocking == BLK_WIDE && (g_saberAutoBlocking
     // ->integer || ...))" - g_saberAutoBlocking ist "1" (g_main.cpp:662 OJ, :785 MD),
     // LS_READY blockt BLK_WIDE, und ohne NPC gilt G_InCinematicSaberAnim nie.
-    if (((f.npc && saberRealistisch() == 0) || !f.npc) && !kino) {
+    // KAMPF: "&& self->client->ps.weaponTime <= 0" und !Jedi_SaberBusy - nicht mitten in einem Zug.
+    if (((f.npc && saberRealistisch() == 0) || !f.npc) && !kino && !f.zug) {
         float vorn[3];
         const float ang[3] = {0.0F, f.gier, 0.0F};
         vorwaerts(ang, vorn);
@@ -1014,7 +1015,8 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     // Ohne G_InCinematicSaberAnim (und ohne WEAPON_FIRING, das ein Skript-NPC
     // nie hat: PM_WeaponLightsaber, bg_pmove.cpp) faellt jedes Klirren durch
     // das Tor unten - die Spuren aendern dann nichts Sichtbares.
-    if (!kinoSchwertAnim(ent)) { return; }
+    // KAMPF: mit einem Zug aus dem Kampfplan ist die Figur in WEAPON_FIRING - das Tor ist offen.
+    if (!kinoSchwertAnim(ent) && !ent.feuert) { return; }
     float mp1[3];
     float md1[3];
     float mp2[3];

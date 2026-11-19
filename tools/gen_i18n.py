@@ -2402,6 +2402,8 @@ from i18n_e2 import zeilen_vier as _e2  # noqa: E402  (E2: Werkzeugleiste wie Bl
 S += _e2()
 from i18n_modelltab import zeilen_vier as _modelltab  # noqa: E402  (MODELLTAB: Zeitleiste wie 3ds Max ohne Sequenz, aktives Zeitsegment, Skin und LODs)
 S += _modelltab()
+from i18n_kampf import zeilen_vier as _kampf  # noqa: E402  (KAMPF: Kaempfe in Zwischensequenzen wie im Spiel - Saat, Andere Variante)
+S += _kampf()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

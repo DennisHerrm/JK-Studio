@@ -1814,6 +1814,7 @@ ActorState Actor::at(double ms) const {
             st.prevAnimation.clear();
         }
     }
+    kampfEinrechnen(*this, st, ms);   // KAMPF: die Zuege des Kampfplans ueber Oberkoerper und Beine
     return st;
 }
 
@@ -2420,6 +2421,21 @@ void parseSaberFile(const std::string& text, SaberMap& out) {
             }
         }
         else if (key == "sabercolor") { def.color = val; }
+        // KAMPF: was die Zugwahl liest (wp_saberLoad.cpp: Saber_ParseSwingSound1..3, Saber_ParseAnimSpeedScale,
+        // Saber_ParseMaxChain, Saber_ParseLungeAtkMove).
+        else if (key == "swingsound1") { def.swingSound[0] = val; }
+        else if (key == "swingsound2") { def.swingSound[1] = val; }
+        else if (key == "swingsound3") { def.swingSound[2] = val; }
+        else if (key == "animspeedscale") {
+            try { def.animSpeedScale = std::stof(val); } catch (...) {}
+        }
+        else if (key == "maxchain") {
+            try { def.maxChain = std::stoi(val); } catch (...) {}
+        }
+        else if (key == "lungeatkmove") {
+            def.lungeAtkMove = val;
+            for (char& ch : def.lungeAtkMove) { ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch))); }
+        }
         // Zeitleiste 6: Saber_ParseReadyAnim (wp_saberLoad.cpp) - GetIDForString(animTable), gross
         else if (key == "readyanim") {
             def.readyAnim = val;
@@ -6130,6 +6146,9 @@ Scene buildScene(const Script& s, const MapData& map, const SzenenHilfe* hilfe) 
             }
         }
     }
+    // KAMPF (19.11.2026): Figuren, die im Kinomodus mit dem Lichtschwert feuern, bekommen ihren Kampfplan -
+    // nach allen Schritten (er liest Wege und Animationen), vor den Blickspuren (die den Ort lesen, nicht den Zug).
+    kampfPlaeneRechnen(sc, hilfe);
     // --- Blickziel ist eine andere Figur (rc597) -------------------------
     //
     // Vader in md_dd/cin1_jedi schaut auf obi2, waehrend der um ihn

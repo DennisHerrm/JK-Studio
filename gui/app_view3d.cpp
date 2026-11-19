@@ -4936,7 +4936,10 @@ void figurBilderSetzen(const Actor& a, const App::ActorAssets& assets, const Act
         // Skript: die Engine setzt sie im Bewegungsschritt,
         // also nach allem, was ICARUS gesetzt hat.
         bool schussBild = false;
-        if (st.firing && assets.skeleton != nullptr) {
+        // KAMPF (19.11.2026): nicht mit dem Lichtschwert - dort setzt PM_WeaponLightsaber die Zuege (bhed/kampf.h),
+        // BOTH_ATTACK3 spielt die Engine fuer ein Schwert nie.
+        const bool feuertMitSchwert = st.firing && kampfAn() && kampfHatSchwert(a, st);
+        if (st.firing && !feuertMitSchwert && assets.skeleton != nullptr) {
             // Seit dem FEUERBEGINN, nicht seit dem
             // Animationsbeginn - siehe firingSinceMs.
             const double seit =
@@ -4992,7 +4995,7 @@ void figurBilderSetzen(const Actor& a, const App::ActorAssets& assets, const Act
         if (!st.torsoAnimation.empty() && d.torsoFrame < 0) {
             d.torsoFrame = frameForAnimationIn(
                 assets.skeleton->sections, st.torsoAnimation,
-                ms - st.torsoStartMs, st.torsoHold, 1.0F,
+                ms - st.torsoStartMs, st.torsoHold, st.torsoTempo,   // KAMPF: Zuege laufen im Tempo von PM_SaberStartTransAnim
                 &d.torsoFraction, &d.torsoNext);
             if (d.torsoFrame < 0) {
                 const std::string schluessel =
@@ -7329,6 +7332,14 @@ void prepareScene() {
         };
         // Pruefung 2 (Todesanimation, bhed/todesanim.h): PM_HasAnimation -
         // animations[anim].numFrames != 0 (bg_panimate.cpp:4325 OJ).
+        // KAMPF: die ganze animation.cfg der Figur und die Saat der Kaempfe (bhed/kampf.h).
+        hilfe.animSatz = [index](const std::string& f) -> const std::vector<AnimEntry>* {
+            const auto it = index.find(f);
+            if (it == index.end() || it->second >= g_app->actorAssets.size()) { return nullptr; }
+            const App::Skeleton* sk = g_app->actorAssets[it->second]->skeleton;
+            return sk == nullptr ? nullptr : &sk->sections;
+        };
+        hilfe.kampfSaat = static_cast<std::uint64_t>(g_app->settings.kampfSaat);
         hilfe.hatAnim = [eintrag](const std::string& f, const std::string& a) {
             const AnimEntry* e = eintrag(f, a);
             return e != nullptr && e->numFrames != 0;
@@ -8555,6 +8566,16 @@ void animStilWechseln() {
     g_app->mapDirty = true;
 }
 
+// KAMPF (19.11.2026): die Kaempfe der Szene neu wuerfeln - die naechste Saat (bhed/kampf.h), die Szene wird neu gebaut.
+// Erreichbar: Einstellungen der Ansicht (neben der Saat), Rechtsklick der Vorschau, Leiste der Zeitleiste.
+void kampfSaatSetzen(int saat) {
+    g_app->settings.kampfSaat = std::clamp(saat, 0, 999999);
+    g_app->camTrackValid = false;
+    g_app->mapDirty = true;
+}
+void kampfAndereVariante() { kampfSaatSetzen(g_app->settings.kampfSaat >= 999999 ? 0 : g_app->settings.kampfSaat + 1); }
+bool kampfInDerSzene() { return g_app->camTrackValid && g_app->scene.kampfFiguren > 0; }
+
 // Im Klappfenster der Ansicht: Licht, Detail, Schatten, Figuren.
 void ansichtEinstellungen() {
     ImGui::BeginDisabled(g_app->geo.empty());
@@ -8648,6 +8669,19 @@ void ansichtEinstellungen() {
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapMotionBoneHint)); }
     if (ImGui::Checkbox(tr(Str::MapTurnAnims), &g_app->settings.cgTurnAnims)) { g_app->mapDirty = true; }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapTurnAnimsHint)); }
+    // KAMPF (19.11.2026): die Saat der Kaempfe in Zwischensequenzen; "Andere Variante" nur, wenn die Szene einen
+    // gewuerfelten Kampf hat.
+    {
+        int saat = g_app->settings.kampfSaat;
+        ImGui::SetNextItemWidth(feld);
+        if (ImGui::InputInt(tr(Str::KampfSaat), &saat, 1, 10) && saat != g_app->settings.kampfSaat) { kampfSaatSetzen(saat); }
+        if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::KampfSaatHint)); }
+        if (kampfInDerSzene()) {
+            ImGui::SameLine();
+            if (ImGui::Button(tr(Str::KampfVariante))) { kampfAndereVariante(); }
+            if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::KampfVarianteHint)); }
+        }
+    }
     ImGui::BeginDisabled(!regelwerkMovieDuels());
     if (ImGui::Checkbox(tr(Str::MapAnimStyle), &g_app->settings.gActivateAnimationStyle)) { animStilWechseln(); }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) { ImGui::SetTooltip("%s", tr(Str::MapAnimStyleHint)); }

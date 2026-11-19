@@ -518,6 +518,10 @@ int saberArtIndex(Actor& a, const std::string& name, int fach,
             art.stilGelernt = d.stylesLearned;
             art.stilVerboten = d.stylesForbidden;
             art.stilEineKlinge = d.singleBladeStyle;
+            art.schwungKlang = d.swingSound;   // KAMPF
+            art.tempoSkala = d.animSpeedScale;
+            art.maxKette = d.maxChain;
+            art.ausfallZug = d.lungeAtkMove;
             art.bereitAnim = d.readyAnim;
             for (std::size_t b = 0; b < art.klinge.size(); ++b) {
                 if (!d.bladeColor[b].empty()) {

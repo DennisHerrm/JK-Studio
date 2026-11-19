@@ -3173,3 +3173,5 @@ from i18n_e2 import texte as _e2  # noqa: E402
 TEXTE.update(_e2("cs"))
 from i18n_modelltab import texte as _modelltab  # noqa: E402
 TEXTE.update(_modelltab("cs"))
+from i18n_kampf import texte as _kampf  # noqa: E402
+TEXTE.update(_kampf("cs"))

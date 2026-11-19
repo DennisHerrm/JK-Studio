@@ -189,6 +189,9 @@ struct Settings {
     // rc608: die Figuren-Einstellungen des Spiels, Vorgaben wie dort (cg_main.cpp:445-446 OJ,
     // :654-655 MD; g_main.cpp:990 MD). Sie aendern nur das Bild der Vorschau.
     int cgMotionBoneComp = 2;
+    // KAMPF (19.11.2026): die Saat der Kaempfe in Zwischensequenzen (bhed/kampf.h) - gleiche Szene und gleiche
+    // Saat geben denselben Kampf. Der Knopf "Andere Variante" der Vorschau zaehlt sie weiter.
+    int kampfSaat = 0;
     bool cgTurnAnims = false;
     bool gActivateAnimationStyle = false;
     // rc608 Teil 10b: nur Movie Duels (Update 9), nicht in SP/mdgit: Licht und Reichweite des Schwertlichts.

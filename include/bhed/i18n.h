@@ -7170,6 +7170,10 @@ enum class Str {
     SlSkinGruppeHint,
     SlLodGruppeHint,
     SlSuchLod,
+    KampfSaat,
+    KampfSaatHint,
+    KampfVariante,
+    KampfVarianteHint,
     Count,
 };
 

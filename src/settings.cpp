@@ -134,6 +134,7 @@ std::string writeSettings(const Settings& s) {
     put(o, "dynLicht", s.dynLicht);
     put(o, "spielerInCutscene", s.spielerInCutscene);
     put(o, "cgMotionBoneComp", std::to_string(s.cgMotionBoneComp));
+    put(o, "kampfSaat", std::to_string(s.kampfSaat));
     put(o, "cgTurnAnims", s.cgTurnAnims);
     put(o, "gActivateAnimationStyle", s.gActivateAnimationStyle);
     std::snprintf(buf, sizeof(buf), "%.6f", static_cast<double>(s.cgSaberLightIntensity));
@@ -510,6 +511,7 @@ const SchluesselLeser kLeser[] = {
     {"dynLicht", [](const Zeile& z) { z.out.dynLicht = toBool(z.value); }},
     {"spielerInCutscene", [](const Zeile& z) { z.out.spielerInCutscene = toBool(z.value); }},
     {"cgMotionBoneComp", [](const Zeile& z) { z.out.cgMotionBoneComp = std::clamp(std::atoi(z.value.c_str()), 0, 3); }},
+    {"kampfSaat", [](const Zeile& z) { z.out.kampfSaat = std::clamp(std::atoi(z.value.c_str()), 0, 999999); }},
     {"cgTurnAnims", [](const Zeile& z) { z.out.cgTurnAnims = toBool(z.value); }},
     {"gActivateAnimationStyle", [](const Zeile& z) { z.out.gActivateAnimationStyle = toBool(z.value); }},
     {"mpZiel", [](const Zeile& z) { z.out.mpZiel = toBool(z.value); }},
