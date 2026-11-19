@@ -7174,6 +7174,17 @@ enum class Str {
     KampfSaatHint,
     KampfVariante,
     KampfVarianteHint,
+    KeObBilder,
+    KeObBilderTip,
+    KeObBilderFehlen,
+    KeObUmlauf,
+    KeObAlle,
+    KeObAlleTip,
+    KeObSumme,
+    KeObSkalaTip,
+    KeObLaengste,
+    KeObLaengsteTip,
+    KeObVorschauOben,
     Count,
 };
 

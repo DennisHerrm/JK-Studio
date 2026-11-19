@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 namespace bhed::gui::karteneditor {
@@ -130,6 +131,7 @@ karte::NetzOptionen netzOptionen() {
 
 karte::ZerlegOptionen optionen() {
     karte::ZerlegOptionen o;
+    o.umgebung = e().geoImport.umgebung;   // OBJBRUSH: Gehrung an Aussenkanten
     o.shaderVorsatz = e().geoImport.vorsatz;
     if (!o.shaderVorsatz.empty() && o.shaderVorsatz.back() != '/') { o.shaderVorsatz += '/'; }
     return o;
@@ -138,6 +140,10 @@ karte::ZerlegOptionen optionen() {
 void vorschauRechnen() {
     GeoImportZustand& z = e().geoImport;
     const karte::ZerlegOptionen o = optionen();
+    if (z.bilderVorsatz != o.shaderVorsatz) {   // OBJBRUSH: der Vorsatz gilt auch fuer die Bilder der Datei
+        karte::importBilderBenennen(z.netz, z.bilder, o);
+        z.bilderVorsatz = o.shaderVorsatz;
+    }
     z.vorschau.clear();
     for (std::size_t i = 0; i < z.netz.teile.size(); ++i) {
         z.vorschau.push_back(karte::teilUmwandeln(z.netz.teile[i], static_cast<karte::TeilArt>(z.wahl[i]), o));
@@ -156,6 +162,8 @@ std::string importOrdner() {
 
 bool geoImportLaden(const std::string& pfad) {
     GeoImportZustand& z = e().geoImport;
+    // OBJBRUSH: eine Datei wird geoeffnet (nicht: das offene Fenster liest sie mit anderem Massstab neu) - dann den Umlauf erkennen
+    const bool geoeffnet = !z.offen || z.datei != pfad;
     const std::string x = endungVon(pfad);
     char t[1400];
     if (x == "glm") {   // ASEB: Ghoul2 - weder q3map2 noch assimp lesen es als Geometrie
@@ -181,19 +189,46 @@ bool geoImportLaden(const std::string& pfad) {
             if (!ok) { grund = "no triangles"; }
         }
     } else {
-        std::string bytes;
-        (void)dateiLesen(pfad, bytes);
-        ok = karte::netzLesen(bytes, x, netzOptionen(), netz, &grund);   // CW-IMPORT Punkt 2: mit Vorlage und Umlauf
+        // OBJBRUSH: von der Platte, damit die .mtl und die Bilder neben der Datei mitkommen (bis dahin aus dem Speicher: ohne
+        // .mtl, kein Bild kam an). CW-IMPORT Punkt 2: mit Vorlage und Umlauf
+        ok = karte::netzLesenDatei(pfad, netzOptionen(), netz, &grund);
+        // nennt die Datei eine Textur, die es nicht gibt, bleibt es beim Namen des Materials (Vorsatz + Material, wie bisher)
+        for (karte::ImportTeil& teil : netz.teile) {
+            if (teil.texturDaten.empty() && !teil.materialName.empty()) { teil.material = teil.materialName; }
+        }
+        // ein Koerper mit mehreren Materialien kommt als mehrere Netze gleichen Namens: die Zeilen der Tabelle am Bild bzw. Material
+        // unterscheiden (an der grossen Karte trugen 57 von 84 Zeilen einen Namen, den es mehrfach gab)
+        std::map<std::string, int> namen;
+        for (const karte::ImportTeil& teil : netz.teile) { ++namen[teil.name]; }
+        for (karte::ImportTeil& teil : netz.teile) {
+            if (namen[teil.name] < 2) { continue; }
+            std::string zusatz = teil.textur.empty() ? teil.materialName : teil.textur;
+            if (const std::size_t sl = zusatz.find_last_of("/\\"); sl != std::string::npos) { zusatz = zusatz.substr(sl + 1); }
+            if (!zusatz.empty()) { teil.name += " - " + zusatz; }
+        }
     }
     if (!ok) {
         std::snprintf(t, sizeof(t), trK(Str::KeGiFehler), pfad.c_str(), grund.c_str());
         fehler(t);
         return false;
     }
+    // OBJBRUSH: laufen die Dreiecke verkehrt herum (aus einem Spiel geholte Karten: die Boeden zeigen nach unten), das Kaestchen
+    // "Umlauf umdrehen" setzen bzw. zuruecknehmen - nur beim Oeffnen; danach gilt, was der Nutzer waehlt
+    if (geoeffnet) {
+        z.umlaufErkannt = karte::umlaufRichtung(netz) < 0;
+        if (z.umlaufErkannt) {
+            z.umdrehen = !z.umdrehen;
+            karte::umlaufUmdrehen(netz);
+        }
+    }
     z.datei = pfad;
     z.modellNamen = modellNamen;
     z.ersetzt.clear();
     z.netz = std::move(netz);
+    z.umgebung = karte::importUmgebung(z.netz);
+    // OBJBRUSH: die Bilder der Datei als Texturen (ein Modell wie q3map2 hat seine Shader schon)
+    z.bilder = modellNamen ? karte::ImportBilder{} : karte::importBilder(z.netz, stammVon(pfad), optionen());
+    z.bilderVorsatz = optionen().shaderVorsatz;
     z.wahl.assign(z.netz.teile.size(), static_cast<int>(karte::TeilArt::Auto));
     z.offen = true;
     vorschauRechnen();
@@ -253,7 +288,39 @@ void geoImportEinfuegen() {
     // CW-IMPORT Punkt 6: mit dem Pruefprofil Clone-Wars-Kette kommen die Clip-Brushes von Modell + Clip in die Ebene Collision
     int clipEbene = -1;
     if (ed.optimierer.clonewars && !modellTeile.empty()) { clipEbene = karte::kollisionsEbeneHolen(ed.karte); }
-    z.letztes = karte::importEinfuegen(ed.karte, z.vorschau, modell, weg, clipEbene);
+    // OBJBRUSH: die Bilder der Datei in den Import-Ordner (nie in einen Spielordner), unter ihrem Shadernamen - Editor, q3map2
+    // (-fs_pakpath) und das Paket fuer das Spiel finden sie dort. Gleiches bleibt liegen (kein neuer Stand fuer die Live-Wache).
+    z.bilderGeschrieben = 0;
+    const karte::BildGroessen groessen = z.bilder.groessen();
+    {
+        const fs::path wurzel = pfadVon(platform::settingsDirectory() + "\\import");
+        const auto ablegen = [&](const std::string& rel, const std::string& inhalt) {
+            const fs::path ziel = wurzel / pfadVon(rel);
+            std::string alt;
+            {
+                std::ifstream f(ziel, std::ios::binary);
+                std::ostringstream o2;
+                o2 << f.rdbuf();
+                alt = o2.str();
+            }
+            if (alt == inhalt) { return; }
+            std::error_code ec;
+            fs::create_directories(ziel.parent_path(), ec);
+            std::ofstream f(ziel, std::ios::binary);
+            f.write(inhalt.data(), static_cast<std::streamsize>(inhalt.size()));
+            if (f) { ++z.bilderGeschrieben; }
+        };
+        for (const karte::ImportBild& b : z.bilder.bilder) {
+            ablegen(b.pfad, b.inhalt);
+            // das Bild noch einmal unter dem Namen des Shaders mit alphaFunc: q3map2 liest nur Skripte, die eine shaderlist.txt nennt,
+            // und findet das Bild so am Namen. Eine eigene shaderlist.txt im Import-Ordner waere falsch - der Editor laedt alle
+            // Skripte nur, solange es keine Liste gibt (mit ihr blieben die Skripte des Spiels weg).
+            if (b.ausschnitt) { ablegen(b.shader + "_a." + b.endung, b.inhalt); }
+        }
+        if (!z.bilder.skriptPfad.empty()) { ablegen(z.bilder.skriptPfad, z.bilder.skript); }
+    }
+    z.letztes = karte::importEinfuegen(ed.karte, z.vorschau, modell, weg, clipEbene, &groessen);
+    if (z.bilderGeschrieben > 0) { ed.spielKennung.clear(); }   // den Suchpfad neu lesen: die neuen Dateien (EnginePath_Realise)
     z.ersetzt.clear();
     ++ed.sichtStand;
     auswahlGeaendert();
@@ -323,6 +390,9 @@ void modellZuBrushesOeffnen() {
     z.datei = namen;
     z.modellNamen = true;
     z.netz = std::move(netz);
+    z.umgebung = karte::importUmgebung(z.netz);
+    z.bilder = karte::ImportBilder{};
+    z.umlaufErkannt = false;
     z.ersetzt.assign(modelle.begin(), modelle.end());
     z.wahl.assign(z.netz.teile.size(), static_cast<int>(karte::TeilArt::Auto));
     z.offen = true;
@@ -613,15 +683,67 @@ bool groesseUndVorschau(float sk) {
             neu = true;
         }
         ImGui::SetItemTooltip("%s", trK(Str::KeCwAufFigurTip));
+        // OBJBRUSH: die laengste Seite in Karteneinheiten vorgeben - fuer ganze Karten ("Hoehe = Testfigur" passt nur fuer Figuren)
+        const double laengste = std::max({b, t, h});
+        float soll = static_cast<float>(laengste);
+        ImGui::SetNextItemWidth(std::round(110.0F * sk));
+        if (ImGui::InputFloat((std::string(trK(Str::KeObLaengste)) + "##gilaengste").c_str(), &soll, 0.0F, 0.0F, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue) &&
+            soll > 0.0F && laengste > 0.001) {
+            z.skala = static_cast<float>(static_cast<double>(z.skala) * static_cast<double>(soll) / laengste);
+            neu = true;
+        }
+        ImGui::SetItemTooltip("%s", trK(Str::KeObLaengsteTip));
     }
+    // OBJBRUSH: eine flache Karte (viel breiter und tiefer als hoch) waere von vorn ein Strich
+    const bool flach = h < 0.25 * std::max(b, t);
     // die Vorderansicht: X nach rechts, Z nach oben; rechts daneben die Figur (32 x 64), die Fuesse auf der Unterkante des Modells
-    const float hoehePx = std::round(170.0F * sk);
+    // OBJBRUSH: bei vielen Teilen (eine ganze Karte) braucht die Tabelle den Platz - bei grosser Schrift blieben zwei Zeilen sichtbar
+    const float hoehePx = std::round((z.netz.teile.size() > 8 ? 100.0F : 170.0F) * sk);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float breitePx = ImGui::GetContentRegionAvail().x;
     ImGui::InvisibleButton("##givorschau", ImVec2(breitePx, hoehePx));
-    ImGui::SetItemTooltip("%s", trK(Str::KeCwVorschauTip));
+    ImGui::SetItemTooltip("%s", trK(flach ? Str::KeObVorschauOben : Str::KeCwVorschauTip));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(o, ImVec2(o.x + breitePx, o.y + hoehePx), IM_COL32(28, 30, 34, 255), 3.0F);
+    if (flach) {
+        // von oben (X nach rechts, Y nach oben): nach Hoehe geschichtet (tiefe Flaechen zuerst) und nach Hoehe gefaerbt; unten links ein
+        // Massbalken (eine Zweierpotenz, hoechstens ein Viertel der Breite) und der Grundriss der Testfigur
+        const double randO = 10.0 * static_cast<double>(sk);
+        const double mO = std::min((static_cast<double>(breitePx) - 2 * randO) / std::max(b, 1e-6), (static_cast<double>(hoehePx) - 2 * randO) / std::max(t, 1e-6));
+        const double xO = static_cast<double>(o.x) + (static_cast<double>(breitePx) - b * mO) * 0.5;
+        const double yO = static_cast<double>(o.y) + (static_cast<double>(hoehePx) + t * mO) * 0.5;
+        const auto PO = [&](double x, double y) { return ImVec2(static_cast<float>(xO + (x - mn[0]) * mO), static_cast<float>(yO - (y - mn[1]) * mO)); };
+        dl->PushClipRect(o, ImVec2(o.x + breitePx, o.y + hoehePx), true);
+        constexpr int kSchichten = 8;
+        std::size_t oben = 0;
+        for (int schicht = 0; schicht < kSchichten; ++schicht) {
+            for (const karte::ImportTeil& teil : z.netz.teile) {
+                for (const auto& d : teil.dreiecke) {
+                    if (d[0] >= teil.punkte.size() || d[1] >= teil.punkte.size() || d[2] >= teil.punkte.size()) { continue; }
+                    const karte::ImportPunkt& a = teil.punkte[d[0]];
+                    const karte::ImportPunkt& c = teil.punkte[d[1]];
+                    const karte::ImportPunkt& e2 = teil.punkte[d[2]];
+                    const double hz = std::clamp(((a.z + c.z + e2.z) / 3.0 - mn[2]) / std::max(h, 1e-6), 0.0, 1.0);
+                    if (std::min(static_cast<int>(hz * kSchichten), kSchichten - 1) != schicht || oben >= 120000) { continue; }
+                    const int g = static_cast<int>(std::lround(70.0 + 160.0 * hz));
+                    dl->AddTriangleFilled(PO(a.x, a.y), PO(c.x, c.y), PO(e2.x, e2.y), IM_COL32(g, g, std::min(255, g + 15), 255));
+                    ++oben;
+                }
+            }
+        }
+        double balken = 1.0;
+        while (balken * 2.0 <= b / 4.0) { balken *= 2.0; }
+        const float bx = o.x + static_cast<float>(randO);
+        const float by = o.y + hoehePx - static_cast<float>(randO) * 0.6F;
+        const ImU32 hell = IM_COL32(235, 235, 235, 255);
+        dl->AddLine(ImVec2(bx, by), ImVec2(bx + static_cast<float>(balken * mO), by), hell, 2.0F);
+        dl->AddText(ImVec2(bx + static_cast<float>(balken * mO) + 6.0F, by - ImGui::GetFontSize() * 0.6F), hell, karte::zahlText(static_cast<float>(balken)).c_str());
+        const float fq = std::max(2.0F, static_cast<float>(fig.halb * 2.0 * mO));
+        dl->AddRectFilled(ImVec2(bx, by - 6.0F - fq), ImVec2(bx + fq, by - 6.0F), IM_COL32(255, 158, 38, 255));
+        dl->PopClipRect();
+        ++z.vorschauGezeichnet;
+        return neu;
+    }
     const double luecke = std::max(16.0, b * 0.1);
     const double figB = fig.halb * 2.0;
     const double spanX = b + luecke + figB;
@@ -686,6 +808,7 @@ void geoImportDialogZeichnen() {
         if (z.ersetzt.empty()) {
             ImGui::SetNextItemWidth(std::round(120.0F * sk));
             neuLesen |= ImGui::InputFloat((std::string(trK(Str::KeGiSkala)) + "##giskala").c_str(), &z.skala, 0.0F, 0.0F, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SetItemTooltip("%s", trK(Str::KeObSkalaTip));   // OBJBRUSH: ein ganzes Level ist mit 1 meist viel zu klein
         }
         if (!z.modellNamen) {
             ImGui::SameLine();
@@ -706,6 +829,25 @@ void geoImportDialogZeichnen() {
         ImGui::SetItemTooltip("%s", trK(Str::KeCwUmdrehenTip));
         ImGui::SameLine();
         ImGui::Checkbox((std::string(trK(Str::KeGiOptimierer)) + "##gioptimierer").c_str(), &z.optimierer);
+        // OBJBRUSH: der beim Oeffnen erkannte Umlauf und die Bilder, die die Datei mitbringt
+        if (z.umlaufErkannt) { cjkTextWrapped("%s", trK(Str::KeObUmlauf)); }
+        if (!z.modellNamen && z.ersetzt.empty()) {
+            if (!z.bilder.bilder.empty()) {
+                char bt[512];
+                std::snprintf(bt, sizeof(bt), trK(Str::KeObBilder), static_cast<int>(z.bilder.bilder.size()), (optionen().shaderVorsatz + z.bilder.stamm + "/").c_str());
+                cjkTextWrapped("%s", bt);
+                if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", trK(Str::KeObBilderTip)); }
+            }
+            std::vector<std::string> fehlt;   // genannte Bilder, die nicht neben der Datei liegen
+            for (const karte::ImportTeil& teil : z.netz.teile) {
+                if (!teil.textur.empty() && teil.texturDaten.empty() && std::find(fehlt.begin(), fehlt.end(), teil.textur) == fehlt.end()) { fehlt.push_back(teil.textur); }
+            }
+            if (!fehlt.empty()) {
+                char bt[512];
+                std::snprintf(bt, sizeof(bt), trK(Str::KeObBilderFehlen), static_cast<int>(fehlt.size()));
+                cjkTextWrapped("%s", bt);
+            }
+        }
         neuLesen |= groesseUndVorschau(sk);
         if (neuLesen && z.skala > 0.0F && z.ersetzt.empty() && !z.datei.empty()) {
             const std::vector<int> alt = z.wahl;
@@ -723,6 +865,32 @@ void geoImportDialogZeichnen() {
         float teilBreite = ImGui::CalcTextSize(trK(Str::KeGiTeil)).x;
         for (const karte::ImportTeil& t : z.netz.teile) { teilBreite = std::max(teilBreite, ImGui::CalcTextSize(t.name.c_str()).x); }
         teilBreite = std::min(teilBreite + ImGui::GetStyle().CellPadding.x * 2.0F, ImGui::GetContentRegionAvail().x * 0.4F);
+        // OBJBRUSH: eine ganze Karte hat Dutzende Teile - die Wahl aller Zeilen auf einmal, dazu was insgesamt entsteht
+        if (z.wahl.size() > 1) {
+            int alle = z.wahl.front();
+            for (const int w : z.wahl) {
+                if (w != alle) { alle = -1; }
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(trK(Str::KeObAlle));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(artBreite);
+            if (ImGui::Combo("##gialle", &alle, arten, 3) && alle >= 0) {
+                for (int& w : z.wahl) { w = alle; }
+                z.neu = true;
+            }
+            e().klappOrte.push_back({"##gialle", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y});
+            ImGui::SetItemTooltip("%s", trK(Str::KeObAlleTip));
+            std::size_t pinsel = 0, modelle = 0;
+            for (const karte::TeilErgebnis& r : z.vorschau) {
+                pinsel += r.pinsel.size();
+                modelle += r.art == karte::TeilArt::ModellClip ? 1 : 0;
+            }
+            char st[256];
+            std::snprintf(st, sizeof(st), trK(Str::KeObSumme), static_cast<int>(pinsel), static_cast<int>(modelle));
+            ImGui::SameLine();
+            ImGui::TextUnformatted(st);
+        }
         // die Tabelle fuellt das Fenster bis ueber die Knoepfe; Dreiecke und Geschlossen so breit wie ihr Inhalt
         if (ImGui::BeginTable("##giteile", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                               ImVec2(0.0F, std::max(ImGui::GetFrameHeightWithSpacing() * 3.0F, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing())))) {
@@ -746,7 +914,8 @@ void geoImportDialogZeichnen() {
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-1);
                 const std::string id = "##giart" + std::to_string(i);
-                if (ImGui::Combo(id.c_str(), &z.wahl[i], arten, 3)) { z.neu = true; }
+                // OBJBRUSH: nur diese Zeile neu rechnen (vorher alle Teile - bei einer ganzen Karte stand das Fenster bei jeder Wahl)
+                if (ImGui::Combo(id.c_str(), &z.wahl[i], arten, 3)) { z.vorschau[i] = karte::teilUmwandeln(z.netz.teile[i], static_cast<karte::TeilArt>(z.wahl[i]), optionen()); }
                 // die Lage fuer den Selbsttest (ImGui meldet eine Klappliste nicht unter ihrer Kennung, wie klappe())
                 e().klappOrte.push_back({id, ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y});
                 ImGui::TableNextColumn();

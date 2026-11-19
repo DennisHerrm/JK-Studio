@@ -3158,6 +3158,8 @@ from i18n_ap11 import texte as _ap11  # noqa: E402
 TEXTE.update(_ap11("es"))
 from i18n_test1411 import texte as _test1411  # noqa: E402
 TEXTE.update(_test1411("es"))
+from i18n_objbrush import texte as _objbrush  # noqa: E402
+TEXTE.update(_objbrush("es"))
 from i18n_cwpruef import texte as _cwpruef  # noqa: E402
 TEXTE.update(_cwpruef("es"))
 from i18n_cwimport import texte as _cwimport  # noqa: E402

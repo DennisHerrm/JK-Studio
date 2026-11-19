@@ -257,6 +257,13 @@ struct GeoImportZustand {
     std::array<int, 3> vorzeichen{1, 1, 1};
     bool umdrehen = false;
     std::size_t vorschauGezeichnet = 0;   // Selbsttest
+    // OBJBRUSH: die Bilder der Datei (karte::importBilder; Einfuegen legt sie in den Import-Ordner) und der Vorsatz, mit dem sie
+    // benannt sind; umlaufErkannt: beim Oeffnen liefen die Dreiecke verkehrt herum, das Kaestchen wurde gesetzt (Hinweis im Fenster)
+    karte::ImportBilder bilder;
+    std::string bilderVorsatz;
+    std::shared_ptr<const karte::ImportUmgebung> umgebung;   // die Kanten des ganzen Netzes (Gehrung der Prismen)
+    bool umlaufErkannt = false;
+    std::size_t bilderGeschrieben = 0;    // Selbsttest: Dateien, die das letzte Einfuegen in den Import-Ordner schrieb
 };
 
 struct TerrainZustand {

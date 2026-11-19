@@ -2404,6 +2404,8 @@ from i18n_modelltab import zeilen_vier as _modelltab  # noqa: E402  (MODELLTAB: 
 S += _modelltab()
 from i18n_kampf import zeilen_vier as _kampf  # noqa: E402  (KAMPF: Kaempfe in Zwischensequenzen wie im Spiel - Saat, Andere Variante)
 S += _kampf()
+from i18n_objbrush import zeilen_vier as _objbrush  # noqa: E402  (OBJBRUSH: Import geometry as brushes - Bilder der Datei, Umlauf, alle Teile)
+S += _objbrush()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

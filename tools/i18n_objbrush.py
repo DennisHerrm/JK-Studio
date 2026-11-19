@@ -1,0 +1,111 @@
+# -*- coding: utf-8 -*-
+"""Oberflaechentexte von OBJBRUSH (19.11.2026: "Import geometry as brushes" an einer ganzen Karte geprueft).
+
+Das Fenster "Geometry to brushes": die Bilder der Datei als Texturen, der erkannte Umlauf, alle Teile auf einmal waehlen,
+die Summe. Begriffe wie die vorhandenen Texte des Fensters (KeGi*: Brushes, Model + clip, Shader prefix).
+Je Zeile: Kennung, English, Deutsch, 中文, 日本語, Español, Čeština.
+"""
+
+ZEILEN = [
+    ("KeObBilder",
+     "Textures from the file: %d - Insert stores them as %s",
+     "Texturen aus der Datei: %d - Einfügen legt sie ab als %s",
+     "文件中的纹理: %d - 插入时保存为 %s",
+     "ファイルのテクスチャ: %d - 挿入時に %s として保存します",
+     "Texturas del archivo: %d - Insertar las guarda como %s",
+     "Textury ze souboru: %d - Vložit je uloží jako %s"),
+    ("KeObBilderTip",
+     "The images the file names (.mtl of an .obj, embedded in .glb/.fbx) are copied into the import folder of the program under their shader "
+     "name - the editor, q3map2 and the map package find them there. An image with cut-outs (alpha) that a face really uses gets a shader "
+     "with alphaFunc. Nothing is written into a game folder.",
+     "Die Bilder, die die Datei nennt (.mtl einer .obj, eingebettet in .glb/.fbx), werden unter ihrem Shadernamen in den Import-Ordner des "
+     "Programms kopiert - dort finden sie Editor, q3map2 und das Kartenpaket. Ein Bild mit Ausschnitten (Alpha), die eine Fläche wirklich "
+     "nutzt, bekommt einen Shader mit alphaFunc. In einen Spielordner wird nichts geschrieben.",
+     "文件引用的图像 (.obj 的 .mtl、嵌入 .glb/.fbx 的图像) 会以其着色器名称复制到程序的导入文件夹 - 编辑器、q3map2 和地图包都能在那里找到。"
+     "带镂空 (Alpha) 且确实被某个面用到的图像会得到带 alphaFunc 的着色器。不会向游戏文件夹写入任何内容。",
+     "ファイルが指定する画像 (.obj の .mtl、.glb/.fbx に埋め込まれた画像) は、シェーダー名でプログラムのインポートフォルダーにコピーされます - "
+     "エディター、q3map2、マップパッケージはそこから見つけます。切り抜き (アルファ) があり、面が実際に使っている画像には alphaFunc 付きの"
+     "シェーダーが作られます。ゲームフォルダーには何も書き込みません。",
+     "Las imágenes que nombra el archivo (.mtl de un .obj, incrustadas en .glb/.fbx) se copian a la carpeta de importación del programa con "
+     "su nombre de shader; allí las encuentran el editor, q3map2 y el paquete del mapa. Una imagen con recortes (alfa) que una cara usa de "
+     "verdad recibe un shader con alphaFunc. No se escribe nada en una carpeta de juego.",
+     "Obrázky, které soubor uvádí (.mtl u .obj, vložené v .glb/.fbx), se zkopírují do importní složky programu pod názvem svého shaderu - "
+     "tam je najde editor, q3map2 i balíček mapy. Obrázek s výřezy (alfa), které některá plocha opravdu používá, dostane shader s alphaFunc. "
+     "Do složky hry se nic nezapisuje."),
+    ("KeObBilderFehlen",
+     "Images named by the file but not found: %d (those parts use shader prefix + material name)",
+     "Von der Datei genannte, aber nicht gefundene Bilder: %d (diese Teile nehmen Shader-Vorsatz + Materialname)",
+     "文件引用但未找到的图像: %d (这些部件使用着色器前缀 + 材质名称)",
+     "ファイルが指定しているが見つからない画像: %d (その部品はシェーダーの接頭辞 + マテリアル名を使います)",
+     "Imágenes nombradas por el archivo pero no encontradas: %d (esas partes usan prefijo de shader + nombre del material)",
+     "Obrázky uvedené v souboru, ale nenalezené: %d (tyto části použijí předponu shaderu + název materiálu)"),
+    ("KeObUmlauf",
+     "Winding flipped automatically: the floors pointed down (typical for geometry ripped from a game).",
+     "Umlauf automatisch umgedreht: die Böden zeigten nach unten (typisch für Geometrie, die aus einem Spiel geholt wurde).",
+     "已自动翻转环绕方向: 地面原本朝下 (从游戏中提取的几何体常见)。",
+     "巻き方向を自動で反転しました: 床が下を向いていました (ゲームから抜き出したジオメトリによくあります)。",
+     "Sentido invertido automáticamente: los suelos miraban hacia abajo (típico de geometría extraída de un juego).",
+     "Směr vinutí byl automaticky obrácen: podlahy mířily dolů (typické pro geometrii vytaženou ze hry)."),
+    ("KeObAlle", "All parts as", "Alle Teile als", "所有部件作为", "すべての部品を", "Todas las partes como", "Všechny části jako"),
+    ("KeObAlleTip",
+     "Sets the choice of every row at once - a whole map has dozens of parts.",
+     "Setzt die Wahl aller Zeilen auf einmal - eine ganze Karte hat Dutzende Teile.",
+     "一次设置所有行的选择 - 整张地图有几十个部件。",
+     "すべての行の選択を一度に設定します - マップ全体には数十の部品があります。",
+     "Fija la elección de todas las filas a la vez: un mapa entero tiene decenas de partes.",
+     "Nastaví volbu všech řádků najednou - celá mapa má desítky částí."),
+    ("KeObSumme",
+     "Result: %d brushes, %d parts as model + clip",
+     "Ergebnis: %d Brushes, %d Teile als Modell + Clip",
+     "结果: %d 个画刷, %d 个部件作为模型 + 碰撞",
+     "結果: ブラシ %d 個、モデル + クリップの部品 %d 個",
+     "Resultado: %d brushes, %d partes como modelo + colisión",
+     "Výsledek: %d brushů, %d částí jako model + clip"),
+    ("KeObSkalaTip",
+     "Units of the map per unit of the file. A whole level from another game is usually far too small at 1: the player is 64 units tall, "
+     "a door about 100 - compare with the test figure in the preview.",
+     "Karteneinheiten je Einheit der Datei. Ein ganzes Level aus einem anderen Spiel ist mit 1 meist viel zu klein: die Spielfigur ist 64 "
+     "Einheiten hoch, eine Tür rund 100 - mit der Testfigur in der Vorschau vergleichen.",
+     "文件每个单位对应的地图单位。来自其他游戏的整个关卡用 1 通常太小: 玩家高 64 单位, 门约 100 - 请与预览中的测试人物比较。",
+     "ファイルの 1 単位あたりのマップ単位です。他のゲームのレベル全体は 1 のままだと小さすぎることが多いです: プレイヤーの高さは 64 単位、"
+     "ドアは約 100 - プレビューのテスト人物と比べてください。",
+     "Unidades del mapa por unidad del archivo. Un nivel entero de otro juego suele quedar demasiado pequeño con 1: el jugador mide 64 "
+     "unidades de alto y una puerta unas 100; compare con la figura de prueba de la vista previa.",
+     "Jednotky mapy na jednotku souboru. Celá úroveň z jiné hry je s hodnotou 1 obvykle příliš malá: hráč je vysoký 64 jednotek, dveře "
+     "asi 100 - porovnejte s testovací figurou v náhledu."),
+    ("KeObLaengste", "Longest side", "Längste Seite", "最长边", "最長辺", "Lado más largo", "Nejdelší strana"),
+    ("KeObLaengsteTip",
+     "Type the length the longest side should have in map units and press Enter - the scale follows. For a whole level: a street tile "
+     "of the level should end up around 64 to 128 units wide.",
+     "Die Länge eintippen, die die längste Seite in Karteneinheiten haben soll, und Enter drücken - der Maßstab folgt. Für ein ganzes "
+     "Level: eine Straßenkachel des Levels sollte am Ende etwa 64 bis 128 Einheiten breit sein.",
+     "输入最长边应有的地图单位长度并按 Enter - 缩放随之改变。对于整个关卡: 关卡中的一块街道地砖最终应约 64 到 128 单位宽。",
+     "最長辺をマップ単位でどの長さにするかを入力して Enter を押します - スケールがそれに合わせて変わります。レベル全体の場合: "
+     "通りのタイル 1 枚が最終的に 64 から 128 単位ほどの幅になるのが目安です。",
+     "Escriba la longitud que debe tener el lado más largo en unidades del mapa y pulse Intro: la escala se ajusta. Para un nivel entero: "
+     "una baldosa de la calle debería quedar entre 64 y 128 unidades de ancho.",
+     "Zadejte délku, kterou má mít nejdelší strana v jednotkách mapy, a stiskněte Enter - měřítko se přizpůsobí. U celé úrovně: jedna "
+     "dlaždice ulice by nakonec měla být široká asi 64 až 128 jednotek."),
+    ("KeObVorschauOben",
+     "Top view (X to the right, Y up): the model is flat like a map. The bar shows a length in map units, the small orange square is "
+     "the test figure (32 x 32).",
+     "Draufsicht (X nach rechts, Y nach oben): das Modell ist flach wie eine Karte. Der Balken zeigt eine Länge in Karteneinheiten, "
+     "das kleine orange Quadrat ist die Testfigur (32 x 32).",
+     "俯视图 (X 向右, Y 向上): 模型像地图一样扁平。横条表示以地图单位计的长度, 橙色小方块是测试人物 (32 x 32)。",
+     "上面図 (X が右、Y が上): モデルはマップのように平らです。バーはマップ単位での長さ、小さなオレンジ色の四角はテスト人物 (32 x 32) です。",
+     "Vista superior (X a la derecha, Y arriba): el modelo es plano como un mapa. La barra muestra una longitud en unidades del mapa; "
+     "el pequeño cuadrado naranja es la figura de prueba (32 x 32).",
+     "Pohled shora (X doprava, Y nahoru): model je plochý jako mapa. Pruh ukazuje délku v jednotkách mapy, malý oranžový čtverec je "
+     "testovací figura (32 x 32)."),
+]
+
+
+def zeilen_vier():
+    """(Kennung, en, de, zh, ja) fuer tools/gen_i18n.py"""
+    return [z[:5] for z in ZEILEN]
+
+
+def texte(sprache):
+    """Kennung -> Text fuer tools/i18n_sprache_es.py und _cs.py"""
+    nr = {"es": 5, "cs": 6}[sprache]
+    return {z[0]: z[nr] for z in ZEILEN}
