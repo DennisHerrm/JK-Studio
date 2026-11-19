@@ -120,34 +120,34 @@ X = {
         "In the area **{{MbBereichAnsehen}}** the group **{{MbRLod}}** lists every level with vertices, triangles and surfaces; the tooltip "
         "of a row names the largest surface and every limit it passes (red: over SHADER_MAX_VERTEXES, yellow: shadow limit of the lowest "
         "level, MD3_MAX_VERTS 4096, MD3_MAX_SURFACES 64). For a .md3 of the game the files name_1.md3 and name_2.md3 next to it are counted "
-        "too. Without levels the button **{{LodZumWerkzeug}}** opens the group above. With the Clone Wars profile the optimizer of the map "
+        "too. Without levels the group is missing: the numbers stand in the group **{{MbRPruefen}}**, and the button **{{LodZumWerkzeug}}** there opens the group above. With the Clone Wars profile the optimizer of the map "
         "editor also reports run-time .md3 models with more vertices than one surface carries and no _1.md3, and a _2.md3 without _1.md3 "
         "(the game stops there).",
         "Im Bereich **{{MbBereichAnsehen}}** nennt die Gruppe **{{MbRLod}}** jede Stufe mit Ecken, Dreiecken und Teilflächen; der Tooltip "
         "einer Zeile nennt die größte Teilfläche und jede Grenze, die sie überschreitet (rot: über SHADER_MAX_VERTEXES, gelb: Schattengrenze "
         "der niedrigsten Stufe, MD3_MAX_VERTS 4096, MD3_MAX_SURFACES 64). Bei einer .md3 des Spiels zählen die Dateien name_1.md3 und "
-        "name_2.md3 daneben mit. Ohne Stufen öffnet der Knopf **{{LodZumWerkzeug}}** die Gruppe oben. Mit dem Clone-Wars-Profil meldet der "
+        "name_2.md3 daneben mit. Ohne Stufen gibt es die Gruppe nicht: die Zahlen stehen in der Gruppe **{{MbRPruefen}}**, und der Knopf **{{LodZumWerkzeug}}** dort öffnet die Gruppe oben. Mit dem Clone-Wars-Profil meldet der "
         "Optimierer des Karten-Editors außerdem Laufzeit-.md3 mit mehr Ecken, als eine Fläche trägt, ohne _1.md3, und eine _2.md3 ohne _1.md3 "
         "(das Spiel bricht dort ab).",
         "在 **{{MbBereichAnsehen}}** 区域, 组 **{{MbRLod}}** 列出每一级的顶点、三角形和表面数; 一行的提示给出最大的表面以及它超过的每项限制(红色: 超过 "
         "SHADER_MAX_VERTEXES, 黄色: 最低级别的阴影限制、MD3_MAX_VERTS 4096、MD3_MAX_SURFACES 64)。对于游戏的 .md3, 旁边的 name_1.md3 和 name_2.md3 "
-        "也会计入。没有级别时, 按钮 **{{LodZumWerkzeug}}** 打开上面的组。使用 Clone Wars 配置时, 地图编辑器的优化器还会报告顶点数超过一个表面承载量但没有 "
+        "也会计入。没有级别时没有这个组: 数值显示在 **{{MbRPruefen}}** 组中, 那里的按钮 **{{LodZumWerkzeug}}** 打开上面的组。使用 Clone Wars 配置时, 地图编辑器的优化器还会报告顶点数超过一个表面承载量但没有 "
         "_1.md3 的运行时 .md3, 以及有 _2.md3 却没有 _1.md3 的情况(游戏会在那里终止)。",
         "**{{MbBereichAnsehen}}** 領域のグループ **{{MbRLod}}** は各レベルの頂点・三角形・サーフェス数を示します。行のツールチップは最大の"
         "サーフェスと超えている上限を示します(赤: SHADER_MAX_VERTEXES 超過、黄: 最低レベルの影の上限、MD3_MAX_VERTS 4096、MD3_MAX_SURFACES 64)。"
-        "ゲームの .md3 では横の name_1.md3 と name_2.md3 も数えます。レベルがないときはボタン **{{LodZumWerkzeug}}** が上のグループを開きます。"
+        "ゲームの .md3 では横の name_1.md3 と name_2.md3 も数えます。レベルがないときはこのグループはありません。数値はグループ **{{MbRPruefen}}** に表示され、そこのボタン **{{LodZumWerkzeug}}** が上のグループを開きます。"
         "Clone Wars プロファイルでは、マップエディターの最適化ツールも、1 面の上限より頂点が多く _1.md3 のない実行時 .md3 と、_1.md3 のない "
         "_2.md3(ゲームはそこで止まります)を報告します。",
         "En el área **{{MbBereichAnsehen}}** el grupo **{{MbRLod}}** lista cada nivel con vértices, triángulos y superficies; el tooltip de "
         "una fila nombra la superficie más grande y cada límite que supera (rojo: por encima de SHADER_MAX_VERTEXES, amarillo: límite de "
         "sombra del nivel más bajo, MD3_MAX_VERTS 4096, MD3_MAX_SURFACES 64). Para un .md3 del juego cuentan también name_1.md3 y name_2.md3 "
-        "a su lado. Sin niveles, el botón **{{LodZumWerkzeug}}** abre el grupo de arriba. Con el perfil Clone Wars el optimizador del editor "
+        "a su lado. Sin niveles el grupo no existe: las cifras están en el grupo **{{MbRPruefen}}**, y el botón **{{LodZumWerkzeug}}** de allí abre el grupo de arriba. Con el perfil Clone Wars el optimizador del editor "
         "de mapas informa además de .md3 de ejecución con más vértices de los que lleva una superficie y sin _1.md3, y de un _2.md3 sin "
         "_1.md3 (el juego se detiene ahí).",
         "V oblasti **{{MbBereichAnsehen}}** uvádí skupina **{{MbRLod}}** každou úroveň s vrcholy, trojúhelníky a plochami; tooltip řádku "
         "jmenuje největší plochu a každý limit, který překračuje (červeně: nad SHADER_MAX_VERTEXES, žlutě: limit stínu nejnižší úrovně, "
-        "MD3_MAX_VERTS 4096, MD3_MAX_SURFACES 64). U .md3 ze hry se započtou i soubory name_1.md3 a name_2.md3 vedle něj. Bez úrovní otevře "
-        "tlačítko **{{LodZumWerkzeug}}** skupinu výše. S profilem Clone Wars hlásí optimalizátor editoru map navíc běhové .md3 s více vrcholy, "
+        "MD3_MAX_VERTS 4096, MD3_MAX_SURFACES 64). U .md3 ze hry se započtou i soubory name_1.md3 a name_2.md3 vedle něj. Bez úrovní skupina "
+        "chybí: čísla jsou ve skupině **{{MbRPruefen}}** a tamní tlačítko **{{LodZumWerkzeug}}** otevře skupinu výše. S profilem Clone Wars hlásí optimalizátor editoru map navíc běhové .md3 s více vrcholy, "
         "než unese jedna plocha, bez _1.md3, a _2.md3 bez _1.md3 (tam hra skončí)."),
     "bild_stufen": ("Vertices per level", "Ecken je Stufe", "每级顶点数", "レベルごとの頂点数", "Vértices por nivel", "Vrcholy po úrovních"),
     "h_bolts": ("Bolts for seats and muzzles", "Bolts für Sitze und Mündungen", "座位和枪口的挂点", "座席と銃口のボルト", "Bolts para asientos y bocas de fuego",

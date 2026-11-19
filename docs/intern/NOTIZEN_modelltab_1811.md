@@ -332,3 +332,67 @@ mb_mbv, mb_pfix, mb_modelltab.
   botón por cada LOD del modelo y, con un solo LOD, solo sus cifras y Generate LODs. En todas partes se llama LOD / LODs.
 - cs: Karta Model: Skin a LODs jsou nyní dvě skupiny. Skin je první a otevřený; LODs je sbalená a jen tak velká, jak je třeba - tlačítko
   pro každý LOD modelu, u jediného LOD jen jeho čísla a Generate LODs. Všude se používá LOD / LODs.
+
+## Teil C1: die Gruppe LODs nur bei mehr als einem LOD
+
+### Was gewünscht wurde (19.11.)
+- Zu den Fotos von Teil B: „ja wenn es keine LODS gibt braucht man auch keine anzeigen“.
+
+### Umsetzung
+- **Die Gruppe „LODs“ gibt es nur, wenn das Modell mehr als ein LOD hat** – im Dokument oder, bei einer .md3, als Dateien
+  name_1.md3 / name_2.md3 daneben (`modellLodGruppeDa()`, `gui/app_modelltab_lod.cpp`). Mit einem LOD steht sie weder im
+  Befehlsfeld noch in der Liste der Gruppen ohne Modell (`leereGruppenListe`), und die Aktionssuche nennt sie nicht.
+- **Picmip** steht unten in der Gruppe „Skin“ (die gibt es immer; ohne .skin-Dateien steht dort der Satz und Picmip).
+- **Die Zahlen des Modells** mit einem LOD stehen am Ende der Gruppe „Check for the game“, bei den Grenzen des Zielspiels: zwei
+  Zeilen „Vertices drawn“ und „Triangles drawn“ (gezählt wie in der Tabelle der LODs; die Ecken in der Farbe des Befunds, der Tooltip nennt die größte Teilfläche
+  und jede Grenze, die sie überschreitet), darunter die Warnungen des Clone-Wars-Profils (`modellLodEinLodWerte`,
+  `modellLodEinLodWarnungen`). Die Teilflächen nennt die Gruppe Model („Surfaces“). Mit mehreren LODs bleibt die Tabelle je LOD in der
+  Gruppe LODs. Das Sammeln der Zahlen und Befunde ist ein eigener Schritt (`lodZahlenSammeln`), beide Anzeigen nehmen ihn.
+- **„Generate LODs …“** steht mit einem LOD als Knopf unter diesen Zahlen (`modellLodEinLodKnopf`), wie bisher im Menü des
+  Model-Tabs und in der Aktionssuche – dort finden sich die drei Einträge des Werkzeugs jetzt auch unter den alten Wörtern
+  („level of detail“, „Detailstufe“ …, `SlSuchLod`). Nach dem Erzeugen erscheint die Gruppe LODs, zugeklappt wie ab Werk (wer sie
+  in der Sitzung schon offen hatte, bekommt sie offen wieder).
+- Texte: die Tooltips der beiden Gruppen in der Aktionssuche (`SlSkinGruppeHint` nennt Picmip, `SlLodGruppeHint` nicht mehr
+  „Generate LODs und Picmip“), keine neue Kennung.
+
+### Rot/Grün Teil C1 (Lauf `mb_modelltab`, Teil `skinlod`, je Bedienmodus)
+- **Rot** auf dem Stand von Teil B (`laeufe/rotC_mb_modelltab`): 15 OK, 8 FEHLER. Protokoll: „mehrere LODs: … Picmip in LODs 1“,
+  „Gruppe Skin: Picmip 0“, „ein LOD: Gruppen Model|Selection|Skin|LODs|Floor and camera|…; Gruppe LODs 1, … Generate LODs in Model 0“.
+- **Erster Grün-Stand** (Zahlen und Knopf in der Gruppe „Model“, `laeufe/gruenC_*`): mb_modelltab 80/0, aber vier andere Läufe rot –
+  die Gruppe Model stand drei Zeilen höher: die Skins rutschten aus dem Feld (hilfe2, Tour k-skins: 4 FEHLER) und ihr Knopfraster
+  hatte einen fünften Knopf (ap3 F5, ap5 P1). Deshalb stehen Zahlen und Knopf jetzt am Ende von „Check for the game“; die Gruppe
+  Model ist unverändert. Zwei Tests folgen der Änderung: ap3 F12 klickt den Knopf 1 der LODs (Picmip in Skin steht jetzt davor und hat
+  auch einen Knopf 1), test1411 B vergleicht die leere Szene ohne die Gruppe LODs.
+- **Grün** auf karte1 9aa04d261 (`laeufe/endC_mb_modelltab`): 80 OK, 0 FEHLER. Protokoll: „Gruppe Skin: Picmip 1, Skins 1“, „ein LOD:
+  Gruppen Model|Selection|Skin|Floor and camera|Attachments|Check for the game|Scene; Gruppe LODs 0, Knoepfe 0, Auto 0, Generate
+  LODs in Check for the game 1, Zeilen der Zahlen 1“.
+
+### Gegenprobe Teil C1
+- D3D12 (`laeufe/endC_*`, 8 Läufe, 0 rot): mb_modelltab 80/0, mb_ap3 108/0, mb_ap5 121/0, mb_test1411 101/0, mb_cwmodell 32/0,
+  mb_ap4 106/0, mb_ap14 45/0, hilfe2 57/0 (20 übersprungen, Daten fehlen). Aus dem ersten Grün-Stand (`laeufe/gruenC_*`, danach nicht
+  wiederholt): mb_funktionen 63/0, mb_ap11 70/0, mb_zustand 17/0.
+- D3D11 (`laeufe/endD11C_*`, `BHED_D3D12=0`): mb_modelltab 79/0, mb_ap3 107/0, mb_ap5 120/0.
+- Lints (`hauptchat_lints.py`): 0 von 33 rot. ctest -j8: 291 von 291 grün.
+- Der Lauf `laeufe/fotoC_mb_modelltab` (letzter Bau, nur ein Fotoschritt anders) liefert die Fotos für den Nutzer.
+
+### Handbuch
+- Texte in sechs Sprachen: `tools/handbuch/inhalt_ap5.py` (der Absatz zu Skin und LODs: Picmip unter den Skins; LODs nur bei mehr
+  als einem LOD; mit einem LOD stehen die gezeichneten Ecken und Dreiecke und „Generate LODs …“ in der Gruppe Check for the game; die
+  Aufzählung der Gruppen), `inhalt_cwmodell.py` (ohne Stufen gibt es die Gruppe nicht).
+- Bilder (nicht aufgenommen): alle Bilder des Bereichs Ansehen/Prüfen mit dem Befehlsfeld – bei einem Modell mit einem LOD fehlt
+  die Gruppe LODs, Picmip steht in Skin, die Gruppe Check for the game hat am Ende zwei Zeilen und einen Knopf mehr. Der Bildschritt `h_cwmodell_stufen`
+  (`gui/selbsttest_cwmodell.inc`) klappt die Gruppe LODs auf; hat das Modell dort nur ein LOD, fehlt die Gruppe im Bild (die Zahlen stehen dann in Check for the game).
+  Für `gui/selbsttest_handbuch.inc` gilt weiter die Notiz aus Teil B (`hbModellGruppeOben`).
+
+### Changelog (nur Notiz, sechs Sprachen)
+- en: Model tab: the group LODs is shown only when the model has more than one LOD. Picmip moved to the group Skin; with a single
+  LOD the vertices and triangles drawn and Generate LODs are at the end of the group Check for the game.
+- de: Model-Tab: die Gruppe LODs erscheint nur, wenn das Modell mehr als ein LOD hat. Picmip steht jetzt in der Gruppe Skin; mit
+  einem LOD stehen die gezeichneten Ecken und Dreiecke und „Generate LODs“ am Ende der Gruppe Check for the game.
+- zh: 模型选项卡: 只有模型有多个 LOD 时才显示 LODs 组。Picmip 移到皮肤组; 只有一个 LOD 时, 绘制的顶点和三角形以及 Generate LODs 位于 Check for the game 组的末尾。
+- ja: モデルタブ: LODs グループはモデルに LOD が複数あるときだけ表示されます。Picmip はスキン グループに移動し、LOD が 1 つだけのときは
+  描画頂点・描画三角形と Generate LODs が Check for the game グループの末尾にあります。
+- es: Pestaña Model: el grupo LODs solo aparece cuando el modelo tiene más de un LOD. Picmip pasa al grupo Skin; con un solo LOD,
+  los vértices y triángulos dibujados y Generate LODs están al final del grupo Check for the game.
+- cs: Karta Model: skupina LODs se zobrazí jen tehdy, má-li model více než jeden LOD. Picmip je nyní ve skupině Skin; s jedním LOD
+  jsou vykreslené vrcholy a trojúhelníky a Generate LODs na konci skupiny Check for the game.
