@@ -831,6 +831,7 @@ bool modellPrAktionenSuche(const std::string& such) {
          true, Str::SlSuchLod},
     };
     for (const Eintrag& e : kListe) {
+        if (e.text == Str::MbRLod && !modellLodGruppeDa()) { continue; }   // C1: die Gruppe gibt es nur mit mehr als einem LOD
         std::string text = tr(e.text);
         // die Taste nur im Bedienmodus, in dem sie gilt (Z und Umschalt+Alt+Z wie Blender)
         const bool blTaste = e.taste[0] != '\0';

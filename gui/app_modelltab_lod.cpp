@@ -401,52 +401,112 @@ void drawModellLodGruppe() {
     ui::rolloutEnde();
 }
 
-void modellLodZahlen() {
-    ModellTab& t = mt();
-    const modell::Inhalt& in = t.dok.inhalt();
-    if (in.leer()) { return; }
+namespace {
+
+// Die Zahlen je LOD (bei einer .md3 mit einem LOD auch die Dateien name_1.md3 / name_2.md3 daneben) und ihre Befunde
+struct LodZahlen {
     std::vector<modell::StufenZahlen> zahlen;
     std::vector<std::string> namen;
-    for (int s = 0; s < std::max(in.stufenZahl, 1); ++s) { zahlen.push_back(modell::stufenZahlen(in, s)); }
-    std::vector<modell::StufenBefund> befunde = modellLodBefunde();
+    std::vector<modell::StufenBefund> befunde;
     bool waehlbar = true;
+};
+
+LodZahlen lodZahlenSammeln() {
+    LodZahlen z;
+    const modell::Inhalt& in = mt().dok.inhalt();
+    for (int s = 0; s < std::max(in.stufenZahl, 1); ++s) { z.zahlen.push_back(modell::stufenZahlen(in, s)); }
+    z.befunde = modellLodBefunde();
     if (in.herkunft == modell::Herkunft::Md3 && in.stufenZahl <= 1) {
         // die Dateien name_1.md3 / name_2.md3 daneben (nur Anzeige - das Dokument traegt sie nicht)
         md3DateienAbgleichen();
         if (!g_lod.md3Dateien.empty()) {
-            namen.emplace_back();
+            z.namen.emplace_back();
             for (std::size_t i = 0; i < g_lod.md3Dateien.size(); ++i) {
-                zahlen.push_back(g_lod.md3Dateien[i]);
-                namen.push_back(g_lod.md3Namen[i]);
+                z.zahlen.push_back(g_lod.md3Dateien[i]);
+                z.namen.push_back(g_lod.md3Namen[i]);
             }
-            waehlbar = false;
+            z.waehlbar = false;
         }
         // Grenzen der Dateien und der Richtwert gelten fuer alle Stufen (die letzte ist die letzte Datei)
         const int richtwert = richtwertJetzt();
         if (richtwert > 0) {
-            befunde.erase(std::remove_if(befunde.begin(), befunde.end(), [](const modell::StufenBefund& b) {
-                              return b.art == modell::StufenBefundArt::Richtwert || b.art == modell::StufenBefundArt::KeineStufen;
-                          }),
-                          befunde.end());
-            if (zahlen.size() < 2U) { befunde.push_back({modell::StufenBefundArt::KeineStufen, 0, 1, 3, {}}); }
-            if (zahlen.back().ecken > richtwert) {
-                befunde.push_back({modell::StufenBefundArt::Richtwert, static_cast<int>(zahlen.size()) - 1, zahlen.back().ecken, richtwert, {}});
+            z.befunde.erase(std::remove_if(z.befunde.begin(), z.befunde.end(), [](const modell::StufenBefund& b) {
+                                return b.art == modell::StufenBefundArt::Richtwert || b.art == modell::StufenBefundArt::KeineStufen;
+                            }),
+                            z.befunde.end());
+            if (z.zahlen.size() < 2U) { z.befunde.push_back({modell::StufenBefundArt::KeineStufen, 0, 1, 3, {}}); }
+            if (z.zahlen.back().ecken > richtwert) {
+                z.befunde.push_back({modell::StufenBefundArt::Richtwert, static_cast<int>(z.zahlen.size()) - 1, z.zahlen.back().ecken, richtwert, {}});
             }
         }
         const int grenze = modell::grenzen(zielspiel()).eckenJeFlaeche;
         for (std::size_t i = 0; i < g_lod.md3Dateien.size(); ++i) {
             if (g_lod.md3Dateien[i].groesste >= grenze) {
-                befunde.push_back({modell::StufenBefundArt::Ecken, static_cast<int>(i) + 1, g_lod.md3Dateien[i].groesste, grenze - 1, g_lod.md3Dateien[i].groessteName});
+                z.befunde.push_back({modell::StufenBefundArt::Ecken, static_cast<int>(i) + 1, g_lod.md3Dateien[i].groesste, grenze - 1, g_lod.md3Dateien[i].groessteName});
             }
         }
     }
+    return z;
+}
+
+}  // namespace
+
+void modellLodZahlen() {
+    if (mt().dok.inhalt().leer()) { return; }
+    const LodZahlen z = lodZahlenSammeln();
     g_lod.probeZeilen.clear();
-    stufenTabelle(zahlen, nullptr, &namen, befunde, waehlbar, "##lodzahlen");
-    // ohne Stufen: der Weg dorthin (Werkzeug "Detailstufen erzeugen")
-    if (zahlen.size() < 2U && ui::werkzeugKnopf(tr(Str::LodZumWerkzeug), {.icon = UiIcon::MbLod, .hinweis = tr(Str::LodZumWerkzeugHint)})) { modellLodZeigen(); }
-    for (const modell::StufenBefund& b : befunde) {
+    stufenTabelle(z.zahlen, nullptr, &z.namen, z.befunde, z.waehlbar, "##lodzahlen");
+    for (const modell::StufenBefund& b : z.befunde) {
         if (b.art == modell::StufenBefundArt::Richtwert || b.art == modell::StufenBefundArt::KeineStufen) { ui::absatz(befundText(b).c_str(), ui::Ton::Warnung); }
     }
+}
+
+// SKINLOD C1 (shank 19.11.: "ja wenn es keine LODS gibt braucht man auch keine anzeigen"): die Gruppe "LODs" gibt es nur, wenn das
+// Modell mehr als ein LOD hat - im Dokument oder, bei einer .md3, als Dateien name_1.md3 / name_2.md3 daneben (RE_RegisterModel).
+bool modellLodGruppeDa() {
+    const modell::Inhalt& in = mt().dok.inhalt();
+    if (in.leer()) { return false; }
+    if (in.stufenZahl > 1) { return true; }
+    if (in.herkunft != modell::Herkunft::Md3) { return false; }
+    md3DateienAbgleichen();
+    return !g_lod.md3Dateien.empty();
+}
+
+// Ein Modell mit einem LOD hat die Gruppe nicht. Was dort ueber das Modell stand, steht am Ende der Gruppe "Check for the game":
+// die gezeichneten Ecken und Dreiecke als Zeilen einer Tabelle (gezaehlt wie in der Tabelle der LODs, die Ecken mit der Farbe und
+// dem Befund der Grenzen des Zielspiels), darunter die Warnungen und der Weg zum Werkzeug "Generate LODs ...".
+void modellLodEinLodWerte(std::vector<ui::WertZeile>& werte) {
+    if (mt().dok.inhalt().leer()) { return; }
+    const LodZahlen z = lodZahlenSammeln();
+    if (z.zahlen.empty()) { return; }
+    const modell::StufenZahlen& a = z.zahlen.front();
+    std::string befund;
+    ui::Ton ton = ui::Ton::Normal;
+    for (const modell::StufenBefund& b : z.befunde) {
+        if (b.stufe != 0) { continue; }
+        befund += (befund.empty() ? "" : "\n") + befundText(b);
+        const bool fehler = b.art == modell::StufenBefundArt::Ecken;
+        ton = fehler ? ui::Ton::Fehler : (ton == ui::Ton::Fehler ? ton : ui::Ton::Warnung);
+    }
+    std::string hinweis = tr(Str::LodSpHint);
+    if (!a.groessteName.empty()) { hinweis += "\n" + format(Str::LodGroesste, a.groessteName.c_str(), a.groesste); }
+    if (!befund.empty()) { hinweis += "\n\n" + befund; }
+    werte.push_back({tr(Str::LodSpEcken), std::to_string(a.ecken), ton, hinweis});
+    werte.push_back({tr(Str::LodSpDreiecke), std::to_string(a.dreiecke), ui::Ton::Normal, tr(Str::LodSpHint)});
+    // Selbsttest: dieselbe Zeile wie die Tabelle der Gruppe LODs
+    g_lod.probeZeilen.clear();
+    g_lod.probeZeilen.push_back("LOD 1|" + std::to_string(a.ecken) + "|" + std::to_string(a.dreiecke) + "|" + std::to_string(a.flaechen) + "|" + std::to_string(static_cast<int>(ton)));
+}
+
+void modellLodEinLodWarnungen() {
+    if (mt().dok.inhalt().leer()) { return; }
+    for (const modell::StufenBefund& b : lodZahlenSammeln().befunde) {
+        if (b.art == modell::StufenBefundArt::Richtwert || b.art == modell::StufenBefundArt::KeineStufen) { ui::absatz(befundText(b).c_str(), ui::Ton::Warnung); }
+    }
+}
+
+void modellLodEinLodKnopf() {
+    if (ui::werkzeugKnopf(tr(Str::LodZumWerkzeug), {.icon = UiIcon::MbLod, .hinweis = tr(Str::LodZumWerkzeugHint)})) { modellLodZeigen(); }
 }
 
 void modellLodMenueZeilen() {
@@ -475,11 +535,15 @@ bool modellLodAktionenSuche(const std::string& such) {
         {tr(Str::LodErzeugen), tr(Str::LodErzeugenHint), [] { return modellLodErzeugen(); }},
         {tr(Str::LodEntfernen), tr(Str::LodEntfernenHint), [] { return modellLodEntfernen(); }},
     };
+    // C1: auch unter den Woertern, unter denen die LODs bis rc613 hiessen (Level of detail, Detailstufe ...) - ein Modell mit einem
+    // LOD hat keine Gruppe LODs, das Werkzeug muss sich trotzdem finden lassen
+    std::string alt = tr(Str::SlSuchLod);
+    for (char& c : alt) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
     bool ausgeloest = false;
     for (const Eintrag& e : liste) {
         std::string k = e.text;
         for (char& c : k) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
-        if (!such.empty() && k.find(such) == std::string::npos) { continue; }
+        if (!such.empty() && k.find(such) == std::string::npos && alt.find(such) == std::string::npos) { continue; }
         if (modellAktionZeile(e.text.c_str(), static_cast<int>(ModellBereich::Modellieren))) {
             (void)e.tun();
             ++mt().tastenZaehler;

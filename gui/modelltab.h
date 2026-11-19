@@ -2009,7 +2009,16 @@ struct ModellLod {
 // Pruefprofil "Clone-Wars-Kette" (Einstellung OptimizerCloneWars des Karten-Editors, ab Werk aus)
 [[nodiscard]] bool modellCloneWarsAn();
 void drawModellLodGruppe();
-void modellLodZahlen();                  // in "Detailstufe und Skin"
+void modellLodZahlen();                  // die Tabelle der Gruppe "LODs" (Ansehen/Pruefen)
+// SKINLOD C1: die Gruppe "LODs" nur mit mehr als einem LOD (im Dokument oder als name_1.md3 daneben); sonst stehen die gezeichneten
+// Ecken und Dreiecke, die Warnungen und "Generate LODs ..." am Ende der Gruppe "Check for the game"
+bool modellLodGruppeDa();
+namespace ui {
+struct WertZeile;   // gui/ui_rollout.h
+}
+void modellLodEinLodWerte(std::vector<ui::WertZeile>& werte);
+void modellLodEinLodWarnungen();
+void modellLodEinLodKnopf();
 bool modellLodErzeugen();                // ein Rueckgaengig-Schritt; false: nichts geaendert
 bool modellLodEntfernen();
 void modellLodZeigen();

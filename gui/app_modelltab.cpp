@@ -626,6 +626,15 @@ void rolloutSkin() {
     } else {
         modellPrHaeute();
     }
+    // Picmip wie die Vorschau (r_picmip, Einstellung): die Aufloesung der Texturen. C1: hier, weil es diese Gruppe immer gibt
+    // (die Gruppe LODs nur mit mehr als einem LOD).
+    static const char* const kPicmip[4] = {"0##pm", "1##pm", "2##pm", "3##pm"};
+    int picmip = std::clamp(g_app->settings.bildPicmip, 0, 3);
+    ui::zeile(tr(Str::MbPicmip));
+    if (ui::segment("##mtpicmip", kPicmip, 4, &picmip, 4, -1, nullptr, ImGui::GetFontSize() * 8.0F)) {
+        g_app->settings.bildPicmip = picmip;
+        modellTexturenNeuLaden();
+    }
     ui::rolloutEnde();
 }
 
@@ -652,6 +661,10 @@ void rolloutLod() {
     std::snprintf(text, sizeof text, trN(Str::PqLodZahl, in.stufenZahl, dreiecke), in.stufenZahl, dreiecke);
     modellPr().lodText = text;   // Selbsttest ap5 (auch bei zugeklappter Gruppe)
     modellPr().lodKnoepfe = 0;   // Selbsttest modelltab: Knoepfe der LODs im letzten Bild (0: zu oder ein LOD)
+    // C1 (shank 19.11.: "ja wenn es keine LODS gibt braucht man auch keine anzeigen"): die Gruppe gibt es nur mit mehr als einem LOD
+    // (im Dokument oder als name_1.md3 daneben). Sonst stehen die Zahlen und "Generate LODs ..." in der Gruppe "Check for the game",
+    // Picmip in Skin.
+    if (!modellLodGruppeDa()) { return; }
     if (!ui::rolloutBeginn(tr(Str::MbRLod), {.kurzinfo = info, .zu = true, .reiter = modellReiter(MbReiter::Anzeige, MbReiterBl::Daten)})) { return; }
     if (stufen > 1) {
         // "Auto" wie im Spiel (G2_ComputeLOD) als Haken, darunter je vorhandenem LOD ein Knopf wie ModView (F1-F10 dort)
@@ -668,15 +681,7 @@ void rolloutLod() {
         modellPr().lodKnoepfe = stufen;
         ui::absatz(text);
     }
-    modellLodZahlen();   // CW-MODELL: Ecken, Dreiecke und Teilflaechen je LOD mit den Grenzen (bei einer .md3 auch name_1/_2.md3 daneben), Generate LODs
-    // Picmip wie die Vorschau (r_picmip, Einstellung).
-    static const char* const kPicmip[4] = {"0##pm", "1##pm", "2##pm", "3##pm"};
-    int picmip = std::clamp(g_app->settings.bildPicmip, 0, 3);
-    ui::zeile(tr(Str::MbPicmip));
-    if (ui::segment("##mtpicmip", kPicmip, 4, &picmip, 4, -1, nullptr, ImGui::GetFontSize() * 8.0F)) {
-        g_app->settings.bildPicmip = picmip;
-        modellTexturenNeuLaden();
-    }
+    modellLodZahlen();   // CW-MODELL: Ecken, Dreiecke und Teilflaechen je LOD mit den Grenzen (bei einer .md3 auch name_1/_2.md3 daneben)
     ui::rolloutEnde();
 }
 
@@ -793,6 +798,17 @@ void rolloutPruefen() {
         }
         ui::absatz(z, ui::Ton::Warnung);
     }
+    // SKINLOD C1: ein Modell mit einem LOD hat keine Gruppe "LODs" - was dort ueber das Modell stand, steht hier bei den Grenzen
+    // des Zielspiels: die gezeichneten Ecken und Dreiecke (Farbe und Tooltip nach den Grenzen), die Warnungen des Clone-Wars-Profils
+    // und der Weg zum Werkzeug "Generate LODs ...". (Nicht in der Gruppe Model: sie stuende drei Zeilen hoeher, und die Skins
+    // rutschten aus dem Feld.)
+    if (!modellLodGruppeDa()) {
+        std::vector<ui::WertZeile> werte;
+        modellLodEinLodWerte(werte);
+        if (!werte.empty()) { ui::wertTabelle(werte.data(), static_cast<int>(werte.size())); }
+        modellLodEinLodWarnungen();
+        modellLodEinLodKnopf();
+    }
     ui::rolloutEnde();
 }
 
@@ -818,8 +834,7 @@ const std::vector<LeereGruppe>& leereGruppenListe(ModellBereich b) {
     static const std::vector<LeereGruppe> kAnsehen = {
         {Str::MbRModell, Str::MbRModell, [] { return modellReiter(R::Anzeige, B::Daten); }},
         {Str::PqRAuswahl, Str::PqRAuswahl, [] { return modellReiter(R::Anzeige, B::Objekt); }},
-        {Str::MbRSkin, Str::MbRSkin, [] { return modellReiter(R::Anzeige, B::Daten); }},   // SKINLOD: zwei Gruppen
-        {Str::MbRLod, Str::MbRLod, [] { return modellReiter(R::Anzeige, B::Daten); }},
+        {Str::MbRSkin, Str::MbRSkin, [] { return modellReiter(R::Anzeige, B::Daten); }},   // SKINLOD; C1: LODs nur mit einem Modell, das welche hat
         {Str::PqRBoden, Str::PqRBoden, [] { return modellReiter(R::Anzeige, B::Objekt); }},
         {Str::MbRAnbauten, Str::MbRAnbauten, [] { return modellReiter(R::Hierarchie, B::Constraints); }},
         {Str::MbRPruefen, Str::MbRPruefen, [] { return modellReiter(R::Dienste, B::Objekt); }},
