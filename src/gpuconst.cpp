@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "bhed/himmelbox.h"
 #include "bhed/wave.h"
 
 namespace bhed::gpu {
@@ -272,7 +273,8 @@ void packeKonstanten(const BatchState& bs, float* ziel,
         std::copy(v.d + 8, v.d + 12, ziel + kBulgeAt);
         std::copy(v.d + 12, v.d + 16, ziel + kDeformMoveAt);
     }
-    ziel[kWolkenAt] = bs.wolkenHoehe;
+    // TESTER1811: cloudHeight durch radiusWorld des Regelwerks (himmelbox.h) - der Shader rechnet auf der Einheitskugel
+    ziel[kWolkenAt] = bs.wolkenHoehe / himmelWolkenRadius();
     ziel[kPortalWeiteAt] = bs.portalWeite;
     // rc605: tcGen vector (ComputeTexCoords TCGEN_VECTOR, tr_shade.cpp:1675-1680 MD).
     if (bs.texGen == TexGen::Vector) {

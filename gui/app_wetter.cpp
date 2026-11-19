@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <sstream>
 #include <set>
@@ -86,6 +87,8 @@ struct WetterSatz {
 };
 WetterSatz g_satzVorschau;
 WetterSatz g_satzEditor;
+WetterSatz g_satzEcht;                 // TESTER1811: die Echtzeit-Ansicht des Karten-Editors (WetterQuelle::echtzeit)
+std::uint64_t g_satzEchtGeo = ~0ULL;   //   ... die Kollision, zu der sein Draussen-Speicher gehoert
 WetterSatz* g_satz = &g_satzVorschau;
 const WetterQuelle* g_quelle = nullptr;
 
@@ -247,9 +250,12 @@ void wetterSatz(int nummer) {
 // IT_LoadWeatherParms: execq Weather/<mapname>
 void wetterDerKarte() {
     std::string name = g_quelle->karte;
-    const std::size_t st = name.find_last_of('/');
+    const std::size_t st = name.find_last_of("/\\");   // TESTER1811: der Karten-Editor nennt die offene Karte mit ihrem Pfad
     if (st != std::string::npos) { name.erase(0, st + 1); }
-    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bsp") == 0) { name.resize(name.size() - 4); }
+    // TESTER1811: auch die Endung .map (der Karten-Editor nennt die offene Karte) - das Spiel fragt nach dem Namen ohne Endung
+    if (name.size() > 4 && (name.compare(name.size() - 4, 4, ".bsp") == 0 || name.compare(name.size() - 4, 4, ".map") == 0)) {
+        name.resize(name.size() - 4);
+    }
     std::string text;
     if (name.empty() || !readFromArchives("Weather/" + name + ".cfg", text)) { return; }
     std::istringstream zeilen(text);
@@ -269,7 +275,12 @@ void wetterBauen() {
     const std::string schl = g_quelle->karte + "|" + std::to_string(g_quelle->entities->size()) + "|" +
                              std::to_string(g_quelle->stand) + (regelwerkJediOutcast() ? "|jk2" : regelwerkMovieDuels() ? "|md" : "");
     if (schl == g_satz->wetter.schluessel) { return; }
-    if (g_satz->geoStand != g_quelle->geo->surfaces.data() || g_satz->geoFlaechen != g_quelle->geo->surfaces.size()) {
+    if (g_quelle->echtzeit) {   // TESTER1811: ohne .bsp - der Draussen-Speicher haengt an der Kollision der Karte des Editors
+        if (g_satzEchtGeo != g_quelle->geoNummer) {
+            g_satzEchtGeo = g_quelle->geoNummer;
+            g_satz->draussen.clear();
+        }
+    } else if (g_satz->geoStand != g_quelle->geo->surfaces.data() || g_satz->geoFlaechen != g_quelle->geo->surfaces.size()) {
         g_satz->geoStand = g_quelle->geo->surfaces.data();
         g_satz->geoFlaechen = g_quelle->geo->surfaces.size();
         g_satz->draussen.clear();
@@ -385,7 +396,17 @@ void wetterBauen() {
 }
 
 const TextureSet::Tex* bild(const std::string& pfad) {
-    const auto have = g_app->texCache.find(pfad);
+    // TESTER1811 Punkt 2: das Bild der Teilchen wie das Spiel es laedt - CWeatherParticleCloud::Initialize:
+    // R_FindImageFile( texturePath, qfalse, qfalse, qfalse, GL_CLAMP ) (OpenJK code/rd-vanilla/tr_WorldEffects.cpp:1035, Movie
+    // Duels 9 :1042): ohne Mipmaps, ohne picmip, ohne Kompression. Vorher mit Bildpyramide und (unter Jedi Academy) als DXT5 -
+    // ferne Flocken (wenige Bildpunkte gross) zeichneten aus einer kleinen Stufe: flaechig grau statt mit hellem Kern.
+    // Eigener Schluessel: dasselbe Bild kann ein Effekt mit Pyramide laden. BHED_T1811_VORHER=1 (Selbsttest): wie vorher.
+    static const bool vorher = [] {
+        const char* v = std::getenv("BHED_T1811_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    const std::string schluessel = vorher ? pfad : "?wetter:" + pfad;
+    const auto have = g_app->texCache.find(schluessel);
     if (have != g_app->texCache.end()) { return have->second.empty() ? nullptr : &have->second; }
     TextureSet::Tex t;
     for (const std::string& versuch : textureCandidates(pfad)) {
@@ -394,9 +415,13 @@ const TextureSet::Tex* bild(const std::string& pfad) {
         const image::Image im = image::decode(reinterpret_cast<const unsigned char*>(data.data()), data.size());
         if (!im.ok || im.width <= 0 || im.height <= 0) { continue; }
         t = shrink(im, 128);
+        if (!vorher) {
+            t.keinTc = true;
+            t.keinMip = true;
+        }
         break;
     }
-    const auto put = g_app->texCache.emplace(pfad, std::move(t));
+    const auto put = g_app->texCache.emplace(schluessel, std::move(t));
     return put.first->second.empty() ? nullptr : &put.first->second;
 }
 
@@ -410,7 +435,13 @@ bool draussen(const KollisionsKarte* k, bool nurAussenBrushes, const float p[3])
     const std::int64_t schl = (zelle(p[0]) & 0xFFFFF) | ((zelle(p[1]) & 0xFFFFF) << 20) | ((zelle(p[2]) & 0xFFFFF) << 40);
     const auto it = g_satz->draussen.find(schl);
     if (it != g_satz->draussen.end()) { return it->second; }
-    const float a[3] = {std::floor(p[0] / 32.0F) * 32.0F, std::floor(p[1] / 32.0F) * 32.0F, std::floor(p[2] / 32.0F) * 32.0F};
+    float a[3] = {std::floor(p[0] / 32.0F) * 32.0F, std::floor(p[1] / 32.0F) * 32.0F, std::floor(p[2] / 32.0F) * 32.0F};
+    // TESTER1811: die Echtzeit-Ansicht fragt die Mitte der Zelle wie COutside::Cache (tr_WorldEffects.cpp:693-760: Mins +=
+    // POINTCACHE_CELL_SIZE / 2) - an der Ecke lag die unterste Zelle ueber einem Boden auf dessen Oberseite und galt in der
+    // Kollision der Karte des Editors als fest (keine Flocken in den untersten 32 Einheiten)
+    if (g_quelle != nullptr && g_quelle->echtzeit) {
+        for (float& v : a) { v += 16.0F; }
+    }
     const std::uint32_t c = kollisionsInhalt(*k, a);
     bool aus = (c & (kInhaltWasser | kInhaltFest)) == 0U;
     if (aus) { aus = nurAussenBrushes ? (c & kInhaltDraussen) != 0U : (c & kInhaltDrinnen) == 0U; }
@@ -470,9 +501,10 @@ int wetterTeilchen(std::vector<gpu::KlingenQuad>& aus, const Camera& cam) {
     return g_app->wetterTeilchenZahl;
 }
 
-int wetterTeilchenFuer(const WetterQuelle& quelle, bool editor, std::vector<gpu::KlingenQuad>& aus, const Camera& cam) {
-    if (quelle.entities == nullptr || quelle.geo == nullptr || quelle.geo->empty()) { return 0; }
-    g_satz = editor ? &g_satzEditor : &g_satzVorschau;
+int wetterTeilchenFuer(const WetterQuelle& quelle, bool editor, std::vector<gpu::KlingenQuad>& aus, const Camera& cam,
+                       std::vector<std::pair<std::size_t, std::string>>* abschnitte) {
+    if (quelle.entities == nullptr || (!quelle.echtzeit && (quelle.geo == nullptr || quelle.geo->empty()))) { return 0; }
+    g_satz = quelle.echtzeit ? &g_satzEcht : editor ? &g_satzEditor : &g_satzVorschau;
     g_quelle = &quelle;
     wetterBauen();
     if (g_satz->wetter.wolken.empty()) { return 0; }
@@ -491,7 +523,8 @@ int wetterTeilchenFuer(const WetterQuelle& quelle, bool editor, std::vector<gpu:
     int n = 0;
     for (std::size_t wi = 0; wi < g_satz->wetter.wolken.size(); ++wi) {
         const Wolke& w = g_satz->wetter.wolken[wi];
-        const TextureSet::Tex* tex = bild(w.bild);
+        if (abschnitte != nullptr) { abschnitte->emplace_back(aus.size(), w.bild); }   // TESTER1811: der Zeichner laedt das Bild
+        const TextureSet::Tex* tex = abschnitte != nullptr ? nullptr : bild(w.bild);
         const float B = w.bereich * 2.0F;
         const float BZ = w.unten + w.oben;
         const float kraft[3] = {g_satz->wetter.wind[0], g_satz->wetter.wind[1], g_satz->wetter.wind[2] - w.fall};

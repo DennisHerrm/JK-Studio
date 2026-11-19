@@ -1900,7 +1900,7 @@ float4 main(VSOut ein) : SV_TARGET {
         float b = (gHalb.y - sp.y) / (gFokus * gHalb.y);
         float3 d = normalize(gVorn + gRechts * a + gHoch * b);
         clip(d.z);
-        float R = 4096.0;
+        float R = 1.0;            // TESTER1811: gWolkenHoehe ist cloudHeight / radiusWorld (gpuconst.cpp, himmelWolkenRadius)
         float h = gWolkenHoehe;
         float p = -R * d.z + sqrt(R * R * d.z * d.z + 2.0 * R * h + h * h);
         float3 v = normalize(d * p + float3(0.0, 0.0, R));

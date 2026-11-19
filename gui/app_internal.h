@@ -3386,8 +3386,15 @@ struct WetterQuelle {
     std::uint64_t stand = 0;    // aendert sich mit den Entities
     std::shared_ptr<const KollisionsKarte> kollision;   // ContentsOutside; ohne gilt alles als draussen
     double ms = 0.0;            // Zeit der Teilchen
+    // TESTER1811: die Echtzeit-Ansicht des Karten-Editors - die Entities der offenen Karte ohne gebaute .bsp (geo bleibt leer),
+    // eigener Satz; geoNummer aendert sich mit der Kollision (dann gilt der Draussen-Speicher nicht mehr)
+    bool echtzeit = false;
+    std::uint64_t geoNummer = 0;
 };
-int wetterTeilchenFuer(const WetterQuelle& q, bool editor, std::vector<bhed::gpu::KlingenQuad>& aus, const Camera& cam);
+// abschnitte (TESTER1811): je Teilchenwolke das erste ihrer Quads in `aus` und ihr Bild - fuer einen Zeichner, der die Bilder
+// selbst laedt (die Quads tragen dann kein Bild)
+int wetterTeilchenFuer(const WetterQuelle& q, bool editor, std::vector<bhed::gpu::KlingenQuad>& aus, const Camera& cam,
+                       std::vector<std::pair<std::size_t, std::string>>* abschnitte = nullptr);
 int wetterWolkenMitBild(const std::string& bild);   // rc604 fix604b (B6), Selbsttest
 int flareSchilde(std::vector<bhed::gpu::KlingenQuad>& aus, const Camera& cam, float aspekt);
 // rc604 surfaceSprites: regnet es (R_IsRaining, tr_WorldEffects.cpp:2360 -

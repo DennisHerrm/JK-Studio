@@ -104,6 +104,16 @@ private:
     std::vector<int> imBild_;                    // in der Reihenfolge von R_AddWorldSurface
 };
 
+// TESTER1811: radiusWorld aus R_InitSkyTexCoords - der Radius der Kugel, auf der die Wolkenschichten eines Himmelsshaders liegen
+// (ihre Mitte liegt so weit unter dem Auge, die Kuppel cloudHeight darueber). Nach dem Regelwerk:
+//   OpenJK (Einzelspieler) und Jedi Outcast (derselbe Renderer mit JK2_MODE)  MAX_WORLD_COORD = 64 * 1024
+//       (code/rd-vanilla/tr_sky.cpp:641, code/qcommon/q_shared.h:802)
+//   Movie Duels 9                                                              MAX_WORLD_COORD = 64 * 1024
+//       (code/rd-vanilla/tr_sky.cpp:602, code/qcommon/q_shared.h:926)
+// Nur der Mehrspieler-Renderer rechnet mit 4096 (codemp/rd-vanilla/tr_sky.cpp:635) - dafuer hat das Programm kein Regelwerk.
+// Die Koordinaten haengen nur vom Verhaeltnis cloudHeight / radiusWorld ab; die Zeichner bekommen dieses Verhaeltnis.
+[[nodiscard]] float himmelWolkenRadius();
+
 // MakeSkyVec: Punkt auf der Box, relativ zum Auge.
 void himmelEcke(int seite, float s, float t, float boxGroesse, float aus[3]);
 

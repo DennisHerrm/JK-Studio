@@ -1,6 +1,7 @@
 // himmelbox.cpp - siehe bhed/himmelbox.h
 #include "bhed/himmelbox.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -166,6 +167,17 @@ void himmelEcke(int seite, float s, float t, float boxGroesse, float aus[3]) {
         const int k = kStZuVec[seite][j];
         aus[j] = k < 0 ? -b[-k - 1] : b[k - 1];
     }
+}
+
+float himmelWolkenRadius() {
+    // Nur fuer den Selbsttest (BHED_T1811_VORHER=1, Vergleich mit dem Stand vor TESTER1811): 4096 wie bis rc613
+    static const bool vorher = [] {
+        const char* v = std::getenv("BHED_T1811_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    if (vorher) { return 4096.0F; }
+    // OpenJK, Movie Duels und Jedi Outcast: MAX_WORLD_COORD (siehe himmelbox.h) - in allen drei Regelwerken derselbe Wert
+    return 65536.0F;
 }
 
 bool himmelDeckt(const std::vector<HimmelRechteck>& rechtecke, const float richtung[3]) {
