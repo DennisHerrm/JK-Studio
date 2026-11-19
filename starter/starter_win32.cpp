@@ -40,12 +40,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -216,10 +218,16 @@ Antwort holen(const std::wstring& url, const std::vector<std::wstring>& kopf, co
                 gesamt = std::wcstoull(laenge, nullptr, 10);
             }
             std::ofstream datei;
-            if (ziel != nullptr && a.status == 200) { datei.open(fs::path(*ziel), std::ios::binary | std::ios::trunc); }
+            if (ziel != nullptr && a.status == 200) {
+                datei.open(fs::path(*ziel), std::ios::binary | std::ios::trunc);
+                // Laesst sich die Datei nicht anlegen (TEMP voll, schreibgeschuetzt, kein Ordner), ist das der Fehler - wie im
+                // Programm (gui/update_win32.cpp, GitHubQuelle::laden). Bis rc613 kam das Paket dann ganz in den Speicher,
+                // laden meldete Erfolg, und das Einspielen scheiterte mit einem anderen Grund.
+                if (!datei.is_open()) { a.fehler = fmt(T::UpdErrWrite, schmal(*ziel)); }
+            }
             std::uint64_t da = 0;
             std::string stueck;
-            for (;;) {
+            while (a.fehler.empty()) {
                 if (g_abbruch.load()) {
                     a.fehler = fmt(T::UpdErrAbort);
                     break;
@@ -238,6 +246,10 @@ Antwort holen(const std::wstring& url, const std::vector<std::wstring>& kopf, co
                 }
                 if (datei.is_open()) {
                     datei.write(stueck.data(), gelesen);
+                    if (!datei) {   // die Platte ist voll: nicht den Rest laden
+                        a.fehler = fmt(T::UpdErrWrite, schmal(*ziel));
+                        break;
+                    }
                 } else {
                     a.body.append(stueck.data(), gelesen);
                 }
@@ -399,6 +411,19 @@ void ende(int code) {
     if (g_fenster != nullptr) { PostMessageW(g_fenster, kEnde, 0, 0); }
 }
 
+// Ein Fehler, nach dem es weitergehen kann: "Noch einmal" und, wenn eine Fassung im Ordner liegt, "JK Studio starten".
+void zeigeFehler(const std::string& text, bool startbar) {
+    protokoll(std::string("Fehler, angeboten: ") + (startbar ? "Starten" : "Schliessen"));
+    zeige([&](Anzeige& x) {
+        x.art = Art::Fehler;
+        x.text = text;
+        x.anteil = 0.0;
+        x.links = Knopf::Nochmal;
+        x.rechts = startbar ? Knopf::Starten : Knopf::Schliessen;
+    });
+    if (g_test) { ende(1); }
+}
+
 void ablauf() {
     g_abbruch = false;
     const Ort o = ortWaehlen();
@@ -447,7 +472,13 @@ void ablauf() {
     }
     if (!grund.empty()) {
         protokoll("offline: " + grund);
-        if (!lokal.empty() || fs::exists(o.exe)) {
+        // Mit Fehlercode: laesst sich jkstudio.exe nicht einmal pruefen (kein Zugriff, getrenntes Netzlaufwerk), gilt sie als
+        // nicht da, wie in installiert() und ortWaehlen(). Bis rc613 warf fs::exists hier, und der Starter endete mit
+        // std::terminate - gerade ohne Verbindung.
+        std::error_code pruefung;
+        const bool exeDa = !lokal.empty() || fs::exists(o.exe, pruefung);
+        if (pruefung) { protokoll("jkstudio.exe nicht pruefbar: " + pruefung.message()); }
+        if (exeDa) {
             zeige([&](Anzeige& x) { x.text = fmt(T::StOffline, grund); });
             ende(programmStarten(o, lokal) ? 0 : 1);
             return;
@@ -516,9 +547,14 @@ void ablauf() {
     const fs::path ablage = fs::path(temp) / L"behaved_update" / std::to_wstring(GetCurrentProcessId());
     StarterQuelle quelle;
     bhed::update::meldungstexteSetzen(&meldungstext);
-    const bhed::update::Ablaufergebnis e = bhed::update::aktualisieren(
-        r, lokal, o.exe.wstring(), quelle, ablage.wstring(), bhed::update::kSignaturSchluessel, &g_abbruch, fortschritt,
-        bhed::update::Umfang::Alles);
+    bhed::update::Ablaufergebnis e;
+    try {
+        e = bhed::update::aktualisieren(r, lokal, o.exe.wstring(), quelle, ablage.wstring(), bhed::update::kSignaturSchluessel,
+                                        &g_abbruch, fortschritt, bhed::update::Umfang::Alles);
+    } catch (...) {
+        fs::remove_all(ablage, ec);   // was geladen ist, auch dann weg; die Meldung macht arbeitsfaden
+        throw;
+    }
     fs::remove_all(ablage, ec);
     protokoll(std::string("Ergebnis: ") + (e.mitDelta ? "Delta" : "voll") + ", " + std::to_string(e.einspielen.dateien) +
               " Dateien, " + std::to_string(e.einspielen.geloescht) + " weg" +
@@ -544,17 +580,34 @@ void ablauf() {
     }
     if (!fertig) {
         const std::string warum = !e.ladeFehler.empty() ? e.ladeFehler : e.einspielen.problem;
-        zeige([&](Anzeige& x) {
-            x.art = Art::Fehler;
-            x.text = fmt(T::StFehler, warum);
-            x.anteil = 0.0;
-            x.links = Knopf::Nochmal;
-            x.rechts = (!lokal.empty() && fs::exists(o.exe)) ? Knopf::Starten : Knopf::Schliessen;
-        });
-        if (g_test) { ende(1); }
+        // Mit Fehlercode (wie oben): ist jkstudio.exe nicht pruefbar, gibt es "JK Studio starten" nicht.
+        zeigeFehler(fmt(T::StFehler, warum), !lokal.empty() && fs::exists(o.exe, ec));
         return;
     }
     ende(programmStarten(o, neu) ? 0 : 1);
+}
+
+void ausnahmeMelden(const char* was) {
+    protokoll(std::string("Ausnahme: ") + was);
+    zeigeFehler(fmt(T::StFehler, was), !installiert(ortWaehlen()).empty());
+}
+
+// Der Arbeitsfaden. ablauf nimmt bei std::filesystem ueberall die Fassung mit std::error_code. Was trotzdem wirft - kein
+// Speicher, oder ein Name, der kein UTF-8 ist und darum kein Pfad wird (der Name des Pakets aus der Antwort des Servers, eine
+// Zeile in neu_angelegt.txt, ein Eintrag im Paket; src/update_*.cpp) -, wird eine Meldung mit "Noch einmal" und, wenn eine
+// Fassung installiert ist, "JK Studio starten". Bis rc613 endete der Starter dann mit std::terminate.
+void arbeitsfaden() {
+    try {
+        try {
+            ablauf();
+        } catch (const std::exception& e) {
+            ausnahmeMelden(e.what());
+        } catch (...) {
+            ausnahmeMelden("?");
+        }
+    } catch (...) {
+        ende(1);   // nicht einmal die Meldung geht (kein Speicher): der Starter schliesst
+    }
 }
 
 // --- Das Fenster -------------------------------------------------------------------
@@ -795,7 +848,7 @@ bool fotoZeitpunkt(const Anzeige& a) {
 
 void starteFaden() {
     if (g_faden.joinable()) { g_faden.join(); }
-    g_faden = std::thread(ablauf);
+    g_faden = std::thread(arbeitsfaden);
 }
 
 LRESULT CALLBACK fensterProc(HWND h, UINT m, WPARAM w, LPARAM l) {

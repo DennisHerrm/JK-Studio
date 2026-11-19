@@ -17,9 +17,19 @@ die nur aufschreibt, dass sie lief. Der Starter laeuft mit BHED_UPDATE_API (nur 
   G  Abbrechen beim Laden: mit Installation bleibt sie und startet (2), ohne Installation nichts (2)
   H  der Ordner laesst sich nicht anlegen: Rueckgabe 3
   I  der Starter liegt im Programmordner selbst: er nimmt diesen Ordner
+  J  die Ablage in TEMP laesst sich nicht anlegen (TEMP zeigt auf eine Datei): die Meldung nennt das Schreiben, das Paket
+     wird nicht weiter geladen (bis rc613 lud der Starter es ganz in den Speicher und meldete danach etwas anderes)
+  K  ohne Server, und jkstudio.exe laesst sich nicht pruefen (eine Verknuepfung im Kreis, fuer Windows wie ein Ordner ohne
+     Zugriff oder ein getrenntes Netzlaufwerk): Rueckgabe 1 (bis rc613 endete der Starter dort mit std::terminate)
+  L  das Update scheitert: mit Installation bietet der Starter sie an; laesst sich jkstudio.exe dann nicht mehr pruefen,
+     nur "Schliessen" (bis rc613 std::terminate)
+  M  der Name des Pakets in der Antwort ist kein UTF-8 und wird kein Pfad: eine Meldung, die Installation bleibt und wird
+     angeboten (bis rc613 std::terminate) - der Arbeitsfaden des Starters faengt jede Ausnahme
 
   starter_test.py <JK-Studio-Starter.exe> <starter_attrappe.exe>
 """
+import _winapi
+import ctypes
 import hashlib
 import http.server
 import importlib.util
@@ -68,8 +78,26 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
 
+def kreis_anlegen(pfad, zurueck):
+    """`pfad` wird eine Verzeichnisverknuepfung im Kreis (pfad -> zurueck -> pfad). Es gibt sie, aber Windows kann sie nicht
+    aufloesen (Fehler 1921) - das ist weder "nicht gefunden" noch eine Datei, so wie bei einem Ordner ohne Zugriff oder einem
+    getrennten Netzlaufwerk. Verknuepfungen dieser Art brauchen keine besonderen Rechte."""
+    os.makedirs(zurueck)
+    _winapi.CreateJunction(zurueck, pfad)
+    os.rmdir(zurueck)
+    _winapi.CreateJunction(pfad, zurueck)
+
+
+def kreis_loesen(pfad, zurueck):
+    for p in (pfad, zurueck):
+        if os.path.lexists(p):
+            os.rmdir(p)
+
+
 def server_starten(stand):
-    """stand: {'latest': marke, 'dateien': {marke: {name: bytes}}, 'kaputt': name|None, 'langsam': bool, 'anfragen': []}"""
+    """stand: {'latest': marke, 'dateien': {marke: {name: bytes}}, 'kaputt': name|None, 'langsam': bool, 'anfragen': [],
+    'gesendet': {pfad: bytes} (so viel ging je Anfrage hinaus), 'dl_status': code|None (jeder Download antwortet damit),
+    'bei_dl': aufruf|None (einmal, vor der Antwort auf den naechsten Download), 'namen': {name: name in der Antwort}}"""
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -80,22 +108,27 @@ def server_starten(stand):
             self.send_header("Content-Type", art)
             self.send_header("Content-Length", str(len(inhalt)))
             self.end_headers()
+            hinaus = 0
             try:
                 if stand.get("langsam") and len(inhalt) > 4096:
                     for i in range(0, len(inhalt), 4096):
                         self.wfile.write(inhalt[i:i + 4096])
+                        hinaus = min(i + 4096, len(inhalt))
                         time.sleep(0.02)
                 else:
                     self.wfile.write(inhalt)
+                    hinaus = len(inhalt)
             except (ConnectionError, OSError):
                 pass
+            stand["gesendet"][self.path] = hinaus
 
         def do_GET(self):
             stand["anfragen"].append(self.path)
             basis = "http://127.0.0.1:%d" % self.server.server_port
             if self.path == "/repos/DennisHerrm/JK-Studio/releases/latest":
                 marke = stand["latest"]
-                assets = [{"url": basis + "/api/assets/%d" % i, "name": n, "size": len(b),
+                namen = stand.get("namen") or {}
+                assets = [{"url": basis + "/api/assets/%d" % i, "name": namen.get(n, n), "size": len(b),
                            "browser_download_url": basis + "/dl/%s/%s" % (marke, n)}
                           for i, (n, b) in enumerate(sorted(stand["dateien"][marke].items()))]
                 text = json.dumps({"tag_name": marke, "name": "JK Studio 1.0.0-" + marke[7:], "body": "test",
@@ -104,6 +137,15 @@ def server_starten(stand):
                 self.senden(200, text, "application/json")
                 return
             if self.path.startswith("/dl/"):
+                haken = stand.pop("bei_dl", None)
+                if haken is not None:
+                    try:
+                        haken()
+                    except OSError as e:
+                        stand["bei_dl_fehler"] = str(e)
+                if stand.get("dl_status"):
+                    self.senden(stand["dl_status"], b"")
+                    return
                 _, _, marke, name = self.path.split("/", 3)
                 b = stand["dateien"].get(marke, {}).get(name)
                 if b is None:
@@ -144,6 +186,9 @@ def main():
         print(("ok    " if gut else "FEHL  ") + text)
         fehler += 0 if gut else 1
 
+    # Endet der Starter mit einem Absturz (K, L, M vor der Behebung), bleibt das eine Rueckgabe - kein Fenster von Windows
+    # (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX, die Kindprozesse erben es).
+    ctypes.windll.kernel32.SetErrorMode(0x8003)
     groesse = os.path.getsize(starter)
     melde(groesse <= RP.STARTER_MAX, "Starter %d KB (hoechstens %d KB)" % (groesse // 1024, RP.STARTER_MAX // 1024))
     with tempfile.TemporaryDirectory(prefix="bhed_starter_") as t:
@@ -168,7 +213,8 @@ def main():
             dateien["v1.0.0-" + rc] = rel
         print("Delta rc9001 -> rc9002: %d Bytes, volles Paket %d Bytes" %
               (len(dateien["v1.0.0-rc9002"]["JK-Studio-rc9002-from-rc9001.delta"]), len(dateien["v1.0.0-rc9002"]["JK-Studio-rc9002-windows-x64.zip"])))
-        stand = {"latest": "v1.0.0-rc9001", "dateien": dateien, "kaputt": None, "langsam": False, "anfragen": []}
+        stand = {"latest": "v1.0.0-rc9001", "dateien": dateien, "kaputt": None, "langsam": False, "anfragen": [], "gesendet": {},
+                 "dl_status": None, "namen": {}}
         server = server_starten(stand)
         api = "http://127.0.0.1:%d/repos/" % server.server_port
 
@@ -189,6 +235,7 @@ def main():
             if not env["BHED_UPDATE_API"].startswith("http://127.0.0.1:"):
                 raise SystemExit("starter_test: BHED_UPDATE_API zeigt nicht auf 127.0.0.1")
             stand["anfragen"].clear()
+            stand["gesendet"].clear()
             gestartet_vorher = set()
             for o, _, fs in os.walk(ordner):
                 if "gestartet.txt" in fs:
@@ -222,6 +269,14 @@ def main():
 
         def keine_reste(ordner):
             return not os.path.exists(os.path.join(ordner, "jkstudio-update.tmp"))
+
+        def gesendet(pfad):
+            """So viele Bytes schickte der Server fuer die Anfrage `pfad` (wartet, bis die Antwort zu Ende oder abgerissen ist)."""
+            for _ in range(600):
+                if pfad in stand["gesendet"]:
+                    return stand["gesendet"][pfad]
+                time.sleep(0.05)
+            return -1
 
         try:
             # --- A: erster Start ------------------------------------------------------------------
@@ -301,6 +356,77 @@ def main():
             ok, fremd, falsch = installiert_wie(i, dict(v2, **{RP.STARTER: open(starter, "rb").read()}))
             melde(code == 0 and ok and not os.path.exists(os.path.join(i, OBER)),
                   "I: Starter neben jkstudio.exe -> dieser Ordner wird aktuell, kein Unterordner (fremd %s, falsch %s)" % (sorted(fremd), falsch))
+            # --- J: die Ablage in TEMP laesst sich nicht anlegen (TEMP zeigt auf eine Datei) ------------
+            j = os.path.join(t, "J")
+            kein_ordner = os.path.join(t, "kein_ordner")
+            open(kein_ordner, "wb").write(b"eine Datei")
+            voll = RP.NAME + "-rc9002-windows-x64.zip"
+            stand["langsam"] = True
+            code, text, gest, anfr = lauf(j, "J", extra={"TEMP": kein_ordner, "TMP": kein_ordner})
+            pakete = [x for x in anfr if x.endswith(".zip")]
+            hinaus = gesendet(pakete[0]) if pakete else -1
+            stand["langsam"] = False
+            melde(code == 1 and not gest and "Laden: " in text and "cannot be written" in text and
+                  not os.path.exists(os.path.join(j, OBER, "jkstudio.exe")) and open(kein_ordner, "rb").read() == b"eine Datei",
+                  "J: TEMP nicht beschreibbar -> Rueckgabe 1, die Meldung nennt das Schreiben, nichts installiert")
+            melde(len(pakete) == 1 and not any(x.endswith("SHA256SUMS.txt") for x in anfr) and
+                  0 <= hinaus < len(dateien["v1.0.0-rc9002"][voll]),
+                  "J: das Paket wird nicht weiter geladen (%d von %d Bytes gingen hinaus), danach keine Anfrage mehr" %
+                  (hinaus, len(dateien["v1.0.0-rc9002"][voll])))
+            # --- K: ohne Server, jkstudio.exe laesst sich nicht pruefen ----------------------------------
+            k = os.path.join(t, "K")
+            os.makedirs(os.path.join(k, OBER))
+            kreis = (os.path.join(k, OBER, "jkstudio.exe"), os.path.join(k, "kreis_zurueck"))
+            kreis_anlegen(*kreis)
+            try:
+                code, text, gest, anfr = lauf(k, "K", api_=tot)
+            finally:
+                kreis_loesen(*kreis)
+            melde(code == 1 and not gest and "offline" in text and "nicht pruefbar" in text,
+                  "K: ohne Verbindung, jkstudio.exe nicht pruefbar -> Rueckgabe 1 (%d), kein Absturz" % code)
+            # --- L: das Update scheitert (jeder Download 404) ---------------------------------------------
+            l0 = os.path.join(t, "L0")
+            shutil.copytree(sicherung, l0)
+            vorher = bild(os.path.join(l0, OBER), True)
+            stand["dl_status"] = 404
+            code, text, gest, anfr = lauf(l0, "L0")
+            melde(code == 1 and not gest and "HTTP 404" in text and "angeboten: Starten" in text and
+                  bild(os.path.join(l0, OBER), True) == vorher,
+                  "L: Update scheitert -> Rueckgabe 1, die installierte Fassung bleibt und wird angeboten")
+            l1 = os.path.join(t, "L1")
+            shutil.copytree(sicherung, l1)
+            kreis = (os.path.join(l1, OBER, "jkstudio.exe"), os.path.join(l1, "kreis_zurueck"))
+
+            def exe_unpruefbar():
+                os.remove(kreis[0])
+                kreis_anlegen(*kreis)
+
+            stand["bei_dl"] = exe_unpruefbar
+            try:
+                code, text, gest, anfr = lauf(l1, "L1")
+            finally:
+                stand.pop("bei_dl", None)
+                stand["dl_status"] = None
+                kreis_loesen(*kreis)
+            melde(code == 1 and not gest and "HTTP 404" in text and "angeboten: Schliessen" in text and "bei_dl_fehler" not in stand,
+                  "L: Update scheitert, jkstudio.exe danach nicht pruefbar -> Rueckgabe 1 (%d), nur Schliessen, kein Absturz" % code)
+            # --- M: der Name des Pakets wird kein Pfad (kein UTF-8) ----------------------------------------
+            m = os.path.join(t, "M")
+            shutil.copytree(sicherung, m)
+            vorher = bild(os.path.join(m, OBER), True)
+            m_temp = os.path.join(t, "M_temp")
+            os.makedirs(m_temp)
+            stand["kaputt"] = "JK-Studio-rc9002-from-rc9001.delta"   # so kommt nach dem Delta das volle Paket an die Reihe
+            stand["namen"] = {voll: RP.NAME + "-rc9002-windows-x64\ud800.zip"}   # ein halbes Ersatzpaar: kein gueltiges UTF-8
+            code, text, gest, anfr = lauf(m, "M", extra={"TEMP": m_temp, "TMP": m_temp})
+            stand["kaputt"] = None
+            stand["namen"] = {}
+            ablage = os.path.join(m_temp, "behaved_update")
+            reste = os.listdir(ablage) if os.path.isdir(ablage) else []
+            melde(code == 1 and not gest and "Ausnahme: " in text and "angeboten: Starten" in text and
+                  bild(os.path.join(m, OBER), True) == vorher,
+                  "M: Name des Pakets wird kein Pfad -> Rueckgabe 1 (%d) mit Meldung, die Installation bleibt und wird angeboten" % code)
+            melde(not reste, "M: die Ablage in TEMP ist danach leer (%s)" % reste)
         finally:
             server.shutdown()
     print("starter_test: %d Fehler" % fehler)
