@@ -1,0 +1,447 @@
+// kampf_md_umgebung.inc - die Umgebung der Engine-Scheibe von Movie Duels 9.
+//
+// Die Scheibe (kampf_md_scheibe.inc) ist woertlicher Quelltext von Movie Duels.
+// Hier steht, was sie von der Welt braucht: die Strukturen, so weit sie gelesen
+// werden (playerState_t, gentity_t ...), die cvars mit ihren Vorgaben und die
+// Zeiger, ueber die sie arbeitet (pm, level, cg). Felder, die hier fehlen, liest
+// die Scheibe nicht.
+//
+// Eingebunden in namespace bhed::kampf_md, zwischen Teil A (Aufzaehlungen) und
+// Teil B (Tabellen, Funktionen) der Scheibe.
+
+// --- Grundtypen (q_shared.h) --------------------------------------------------
+using byte = unsigned char;
+typedef float vec_t;
+typedef vec_t vec3_t[3];
+
+struct cvar_t {
+    const char* string = "";
+    float value = 0.0F;
+    int integer = 0;
+};
+struct vmCvar_t {
+    float value = 0.0F;
+    int integer = 0;
+};
+
+// usercmd_t (q_shared.h): was der NPC in diesem Denkbild "drueckt".
+struct usercmd_t {
+    int serverTime = 0;
+    int buttons = 0;
+    byte weapon = 0;
+    int angles[3]{};
+    byte generic_cmd = 0;
+    signed char forwardmove = 0;
+    signed char rightmove = 0;
+    signed char upmove = 0;
+};
+
+// trajectory_t (q_shared.h) - nur der Typ (TR_STATIONARY: das geworfene Schwert liegt).
+struct trajectory_t {
+    int trType = 0;
+    vec3_t trDelta{};
+};
+struct entityState_t {
+    int number = 0;
+    int clientNum = 0;
+    int legsAnim = 0;
+    int legsAnimTimer = 0;
+    int torsoAnim = 0;
+    int torsoAnimTimer = 0;
+    int weapon = 0;
+    trajectory_t pos;
+    int loopSound = 0;
+};
+
+// --- saberInfo_t (q_shared.h) --------------------------------------------------
+struct bladeInfo_t {
+    qboolean active = qfalse;
+    float length = 0.0F;
+    float lengthMax = 0.0F;
+};
+struct saberInfo_t {
+    saberType_t type = SABER_SINGLE;
+    int numBlades = 1;
+    int singleBladeStyle = SS_NONE;
+    int saberFlags = 0;
+    int saberFlags2 = 0;
+    float animSpeedScale = 1.0F;
+    int lungeAtkMove = LS_INVALID;
+    int jumpAtkUpMove = LS_INVALID;
+    int jumpAtkFwdMove = LS_INVALID;
+    int jumpAtkBackMove = LS_INVALID;
+    int jumpAtkRightMove = LS_INVALID;
+    int jumpAtkLeftMove = LS_INVALID;
+    int kataMove = LS_INVALID;
+    int readyAnim = -1;
+    int drawAnim = -1;
+    int putawayAnim = -1;
+    int tauntAnim = -1;
+    int bowAnim = -1;
+    int meditateAnim = -1;
+    int flourishAnim = -1;
+    int gloatAnim = -1;
+    int parryBonus = 0;
+    int breakParryBonus = 0;
+    int breakParryBonus2 = 0;
+    int disarmBonus = 0;
+    int disarmBonus2 = 0;
+    int trailStyle = 0;
+    int bladeStyle2Start = 0;
+    int stylesLearned = 0;
+    int stylesForbidden = 0;
+    int maxChain = 0;
+    int holsterPlace = 0;
+    const char* swingSound[3]{nullptr, nullptr, nullptr};
+    bladeInfo_t blade[8];
+    [[nodiscard]] qboolean Active() const {
+        for (int i = 0; i < numBlades; i++) {
+            if (blade[i].active) { return qtrue; }
+        }
+        return qfalse;
+    }
+    void Activate() {
+        for (int i = 0; i < numBlades; i++) { blade[i].active = qtrue; }
+    }
+    [[nodiscard]] float Length() const {
+        float len = 0.0F;
+        for (int i = 0; i < numBlades; i++) {
+            if (blade[i].length > len) { len = blade[i].length; }
+        }
+        return len;
+    }
+};
+
+// --- playerState_t (q_shared.h): der Bewegungs- und Waffenzustand der Figur ---
+// Die Felder sind groesser als in der Engine (dort STAT_MAX, WP_NUM_WEAPONS, NUM_FORCE_POWERS ...): so bleibt jeder
+// Index der Scheibe in den Grenzen, auch wenn eine spaetere Fassung Eintraege dazubekommt.
+struct playerState_t {
+    int commandTime = 0;
+    int pm_type = 0;
+    int pm_flags = 0;
+    int pm_time = 0;
+    vec3_t origin{};
+    vec3_t velocity{};
+    vec3_t viewangles{};
+    int speed = 0;
+    int groundEntityNum = 0;
+    int eFlags = 0;
+    int clientNum = 1;
+    int weapon = WP_SABER;
+    int weaponstate = WEAPON_READY;
+    int weaponTime = 0;
+    int legsAnim = BOTH_STAND1;
+    int legsAnimTimer = 0;
+    int torsoAnim = BOTH_STAND1;
+    int torsoAnimTimer = 0;
+    int stats[64]{};
+    int weapons[256]{};   // ps.weapons[WP_...]: nur WP_SCEPTER wird gefragt
+    int damageTime = 0;
+    int forcePower = 100;
+    int forcePowersActive = 0;
+    int forcePowerLevel[128]{};
+    int forcePowerDebounce[128]{};
+    float forceJumpZStart = 0.0F;
+    int saberMove = LS_READY;
+    int saberMoveNext = LS_NONE;
+    int saberBounceMove = LS_NONE;
+    int saberBlocking = BLK_NO;
+    int saberBlocked = BLOCKED_NONE;
+    int saberBlockingTime = 0;
+    int saberAnimLevel = SS_MEDIUM;
+    int saberAttackChainCount = 0;
+    int saberFatigueChainCount = 0;
+    int BlasterAttackChainCount = 0;
+    int saberAttackSequence = 0;
+    int saberRiposteTime = 0;
+    int saberLockTime = 0;
+    int saberLockEnemy = ENTITYNUM_NONE;
+    int saberEventFlags = 0;
+    int saberEntityNum = ENTITYNUM_NONE;   // ps.saberEntityNum: das Schwert ist da (nicht 0), aber kein eigenes Entity in der Vorschau
+    int saberEntityState = 0;
+    qboolean saberInFlight = qfalse;
+    qboolean dualSabers = qfalse;
+    saberInfo_t saber[2];
+    int blockPoints = 100;
+    int userInt3 = 0;
+    int ManualBlockingFlags = 0;
+    int communicatingflags = 0;
+    int stasisTime = 0;
+    int stasisJediTime = 0;
+    int forceLowerAnimTimer = 0;
+    int forceUpperAnimTimer = 0;
+    int m_iVehicleNum = 0;
+    int forceRageRecoveryTime = 0;
+    float forceLowerAnimSpeed = 0.0F;
+    float forceUpperAnimSpeed = 0.0F;
+    int lastOnGround = 0;
+    int ammo[64]{};
+    int forceDrainEntityNum = ENTITYNUM_NONE;
+    int lastShotTime = 0;
+    int powerups[128]{};
+    int taunting = 0;
+    int useTime = 0;
+    int lastStationary = 0;
+    int legsAnimTimerDummy = 0;
+    [[nodiscard]] qboolean SaberActive() const { return (saber[0].Active() || (dualSabers && saber[1].Active())) ? qtrue : qfalse; }
+    void SaberActivate() {
+        saber[0].Activate();
+        if (dualSabers) { saber[1].Activate(); }
+    }
+    void SaberBladeActivate(int s, int b, qboolean an = qtrue) { saber[s].blade[b].active = an; }
+    [[nodiscard]] float SaberLength() const {
+        const float a = saber[0].Length();
+        const float b = dualSabers ? saber[1].Length() : 0.0F;
+        return a > b ? a : b;
+    }
+    [[nodiscard]] qboolean SaberStaff() const {
+        return (saber[0].type == SABER_STAFF || (dualSabers && saber[1].type == SABER_STAFF)) ? qtrue : qfalse;
+    }
+    void SaberActivateTrail(float) {}
+    void SaberDeactivateTrail(float) {}
+};
+
+// --- Ghoul2: die Knochenanimationen, wie PM_SetAnimFinal sie setzt und abfragt ----------------------
+// Drei Knochen: 0 model_root (Beine), 1 lower_lumbar (Oberkoerper), 2 Motion.
+struct KnochenAnim {
+    bool gesetzt = false;
+    int anfang = 0;
+    int ende = 0;
+    int flags = 0;
+    float tempo = 1.0F;
+    int zeit = 0;            // currentTime beim Setzen
+    float setzBild = -1.0F;  // setFrame (-1: ab anfang)
+};
+struct CGhoul2Info {
+    KnochenAnim knochen[3];
+};
+struct CGhoul2Info_v {
+    CGhoul2Info info;
+    CGhoul2Info& operator[](int) { return info; }
+    const CGhoul2Info& operator[](int) const { return info; }
+};
+
+// --- gentity_t, gclient_t, gNPC_t (g_shared.h, b_public.h) ---------------------
+struct gNPC_t {
+    int rank = RANK_CREWMAN;
+    int behaviorState = BS_CINEMATIC;
+    int scriptFlags = 0;
+    int aiFlags = 0;
+    int shotTime = 0;
+    int burstCount = 0;
+    int burstMin = 0;
+    int burstMax = 0;
+    int burstSpacing = 0;
+    int currentAmmo = 0;
+    int attackHold = 0;
+    int attackHoldTime = 0;
+    int rotaryCannonCooldownTime = 0;
+    int rotaryCannonShotsFired = 0;
+};
+struct gentity_t;
+struct gclient_t {
+    playerState_t ps;
+    int enemyTeam = 0;
+    int NPC_class = CLASS_NONE;
+    int animationstyle = CS_DEFAULT;
+    int fireDelay = 0;
+    int playerTeam = 0;
+    int moveType = 0;
+    struct {
+        int animFileIndex = 0;
+    } clientInfo;
+    int friendlyfaction = 0;
+    qboolean saberCollisions = qfalse;
+    struct {
+        vec3_t eyePoint{};
+        float torsoFpsMod = 1.0F;
+        float legsFpsMod = 1.0F;
+    } renderInfo;
+    qboolean IsAiming = qfalse;
+};
+struct gentity_t {
+    entityState_t s;
+    gclient_t* client = nullptr;
+    gNPC_t* NPC = nullptr;
+    gentity_t* enemy = nullptr;
+    qboolean inuse = qtrue;
+    int health = 100;
+    int flags = 0;
+    int spawnflags = 0;
+    float angle = 0.0F;
+    int weaponModel[2]{0, -1};
+    int attackDebounceTime = 0;
+    vec3_t currentOrigin{};
+    vec3_t currentAngles{};
+    vec3_t absmin{};
+    vec3_t absmax{};
+    vec3_t mins{-15.0F, -15.0F, -24.0F};
+    vec3_t maxs{15.0F, 15.0F, 40.0F};
+    qboolean bmodel = qfalse;
+    char* targetname = nullptr;
+    char* NPC_targetname = nullptr;
+    char* NPC_type = nullptr;
+    const char* classname = "NPC";
+    CGhoul2Info_v ghoul2;
+    int playerModel = 0;
+    int rootBone = 0;
+    int lowerLumbarBone = 1;
+    int motionBone = 2;
+    float resultspeed = 0.0F;
+    int waterlevel = 0;
+    int userInt3 = 0;
+    int taskID[64]{};
+    qboolean alt_fire = qfalse;
+    int e_UseFunc = 0;
+    gentity_t* owner = nullptr;
+    float random = 0.0F;
+};
+
+// --- pmove_t, pml_t (bg_public.h, bg_local.h) -----------------------------------
+struct trace_t;
+struct pmove_t {
+    playerState_t* ps = nullptr;
+    usercmd_t cmd;
+    gentity_t* gent = nullptr;
+    int watertype = 0;
+    int waterlevel = 0;
+    void (*trace)(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int passEntityNum,
+                  int contentMask, int eG2TraceType, int useLod) = nullptr;
+};
+struct pml_t {
+    int msec = 50;
+    float frametime = 0.05F;
+};
+struct animFileSet_t;
+struct level_locals_t {
+    int time = 0;
+    animFileSet_t* knownAnimFileSets = nullptr;
+};
+struct cg_t {
+    int time = 0;
+    int zoomMode = 0;
+    int saberAnimLevelPending = 0;
+    qboolean renderingThirdPerson = qtrue;
+    int zoomTime = 0;
+    int blockHUDTotalFlashTime = 0;
+    int forceHUDTotalFlashTime = 0;
+    int mishapHUDTotalFlashTime = 0;
+};
+
+// Vehicle_t (g_vehicles.h): nur als Zeiger (PM_RidingVehicle gibt nullptr).
+struct Vehicle_t;
+
+// weaponData[] (weapons.h): fuer den Schluss von PM_WeaponLightsaber, den ein NPC nicht erreicht
+// (bg_pmove.cpp:31126-31132 kehrt vorher zurueck).
+struct weaponData_t {
+    int fireTime = 0;
+    int altFireTime = 0;
+    int ammoIndex = 0;
+    int energyPerShot = 0;
+    int altEnergyPerShot = 0;
+};
+
+// --- Rechnen (q_math.c) ---------------------------------------------------------
+inline void VectorCopy(const vec3_t a, vec3_t b) {
+    b[0] = a[0];
+    b[1] = a[1];
+    b[2] = a[2];
+}
+inline void VectorScale(const vec3_t a, float s, vec3_t b) {
+    b[0] = a[0] * s;
+    b[1] = a[1] * s;
+    b[2] = a[2] * s;
+}
+// AngleVectors (q_math.c:563 ff.)
+inline void AngleVectors(const vec3_t angles, vec3_t forward, vec3_t right, vec3_t up) {
+    constexpr float kGrad = 3.14159265358979323846F / 180.0F;
+    const float sy = std::sin(angles[YAW] * kGrad);
+    const float cy = std::cos(angles[YAW] * kGrad);
+    const float sp = std::sin(angles[PITCH] * kGrad);
+    const float cp = std::cos(angles[PITCH] * kGrad);
+    const float sr = std::sin(angles[ROLL] * kGrad);
+    const float cr = std::cos(angles[ROLL] * kGrad);
+    if (forward != nullptr) {
+        forward[0] = cp * cy;
+        forward[1] = cp * sy;
+        forward[2] = -sp;
+    }
+    if (right != nullptr) {
+        right[0] = (-1 * sr * sp * cy + -1 * cr * -sy);
+        right[1] = (-1 * sr * sp * sy + -1 * cr * cy);
+        right[2] = -1 * sr * cp;
+    }
+    if (up != nullptr) {
+        up[0] = (cr * sp * cy + -sr * -sy);
+        up[1] = (cr * sp * sy + -sr * cy);
+        up[2] = cr * cp;
+    }
+}
+// Com_Printf: Meldungen der Engine (nur mit Debug-cvars) - hier still.
+inline void Com_Printf(const char*, ...) {}
+inline void VectorSubtract(const vec3_t a, const vec3_t b, vec3_t c) {
+    c[0] = a[0] - b[0];
+    c[1] = a[1] - b[1];
+    c[2] = a[2] - b[2];
+}
+inline void VectorMA(const vec3_t a, float s, const vec3_t b, vec3_t c) {
+    c[0] = a[0] + b[0] * s;
+    c[1] = a[1] + b[1] * s;
+    c[2] = a[2] + b[2] * s;
+}
+inline int VectorCompare(const vec3_t a, const vec3_t b) { return (a[0] == b[0] && a[1] == b[1] && a[2] == b[2]) ? 1 : 0; }
+inline float DotProduct(const vec3_t a, const vec3_t b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+inline float VectorNormalize(vec3_t v) {
+    const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l != 0.0F) {
+        v[0] /= l;
+        v[1] /= l;
+        v[2] /= l;
+    }
+    return l;
+}
+inline float DistanceSquared(const vec3_t a, const vec3_t b) {
+    const float x = a[0] - b[0];
+    const float y = a[1] - b[1];
+    const float z = a[2] - b[2];
+    return x * x + y * y + z * z;
+}
+static const vec3_t vec3_origin = {0.0F, 0.0F, 0.0F};
+
+// --- Spuren (q_shared.h trace_t; die Scheibe spurt nur mit einem Gegner, den ein Kino-NPC nicht hat) ----
+typedef int EG2_Collision;
+struct cplane_t {
+    vec3_t normal{};
+};
+struct trace_t {
+    qboolean allsolid = qfalse;
+    qboolean startsolid = qfalse;
+    float fraction = 1.0F;
+    vec3_t endpos{};
+    cplane_t plane;
+    int contents = 0;
+    int entityNum = ENTITYNUM_NONE;
+};
+
+// animation_t (bg_public.h) und die Tabelle der Figur (level.knownAnimFileSets[...].animations).
+struct animation_t {
+    int firstFrame = 0;      // in der Engine unsigned short; hier breiter, weil jede Animation ihren eigenen Bereich bekommt
+    int numFrames = 0;
+    short frameLerp = 50;
+    signed char loopFrames = -1;
+    unsigned char glaIndex = 0;
+};
+struct animFileSet_t {
+    animation_t* animations = nullptr;
+};
+inline qboolean ValidAnimFileIndex(int) { return qtrue; }   // die Figur hat ihre animation.cfg (sonst gaebe es keinen Kampfplan)
+inline int G_AnimGLAOffset(int, int) { return 0; }
+// animTable[anim].name: nur fuer Meldungen mit cg_debuganim (hier 0).
+struct AnimTabelle {
+    struct Eintrag {
+        const char* name;
+    };
+    Eintrag operator[](int) const { return {""}; }
+};
+static const AnimTabelle animTable;
+
