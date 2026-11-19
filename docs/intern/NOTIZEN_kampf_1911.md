@@ -1,6 +1,6 @@
 # NOTIZEN KAMPF (19.11.2026): Kämpfe in Cutscenes der Mission-Vorschau wie im Spiel
 
-Zweig `p_kampf`, Basis karte1 = ea86e2434 (begonnen auf 5baff037d). Auftrag: `auftraege/auftrag_kampf.md`. Werkzeuge: `Y:/werkzeuge/kampf`.
+Zweig `p_kampf`, Basis karte1 = 748e28386 (begonnen auf 5baff037d). Auftrag: `auftraege/auftrag_kampf.md`. Werkzeuge: `Y:/werkzeuge/kampf`.
 
 Quellen (nur gelesen):
 - Movie Duels 9: `Y:/werkzeuge/md9od/md9_neu/code/game` (Stand 03e8c88, 17.11.), unten **MD**.
@@ -240,7 +240,7 @@ Neu gelesen (wp_saberLoad.cpp): `swingSound1..3`, `animSpeedScale`, `maxChain`, 
 - `SET_SABER_OFFENSE` / `SET_SABER_DEFENSE` zur Laufzeit: der Plan nimmt die Werte der .npc.
 - G_CheckEnemyPresence (siehe 8.3).
 - `G_CheckClampUcmd` (ClientThink): nimmt bei Sonderzügen die Bewegung weg; die Wege der Vorschau kennen das nicht.
-- Eine Aktionssuche gibt es in der Mission-Ansicht nicht (nur im Model-Tab). „Andere Variante“ steht in der Leiste der Zeitleiste und in den Einstellungen der Ansicht.
+- Eine Aktionssuche gibt es in der Mission-Ansicht nicht (nur im Model-Tab). „Andere Variante“ steht als Würfel in der Leiste der Zeitleiste und als Textknopf in den Einstellungen der Ansicht.
 
 ### 8.7a Rot/Grün und Messwerte (Selbsttest `kampf`, md_afif/cutscene2_sith auf md_afif_sith)
 
@@ -297,7 +297,8 @@ Gegen die Karten geprüft (`md/maps/*.ent`, spawnflags des NPC_spawner, dazu `SE
 - `tools/handbuch/inhalt_szene.py`, `inhalt_es.py`, `inhalt_cs.py`: eine Notiz „Fights in cutscenes“ nach „Figure settings of the game“ (6 Sprachen). Keine Handbuchbilder, keine erzeugten HTML-Dateien.
 - `tools/testrunde.py` (Modus `kampf` im Bereich vorschau), `tools/test_betroffen.py`.
 - `CMakeLists.txt`: vier Quellen, Test `kampf`.
-- `include/bhed/scene.h`, `navlauf.h`, `saberkontakt.h`, `settings.h`; `src/scene.cpp`, `navlauf.cpp`, `saberkontakt.cpp`, `settings.cpp`, `ausruestung.cpp`; `gui/app_view3d.cpp`, `app_view3d_bedienung.inc`, `app_saber.cpp`, `app_internal.h`, `selbsttest.cpp`.
+- `include/bhed/scene.h`, `navlauf.h`, `saberkontakt.h`, `settings.h`; `src/scene.cpp`, `navlauf.cpp`, `saberkontakt.cpp`, `settings.cpp`, `ausruestung.cpp`; `gui/app_view3d.cpp`, `app_view3d_bedienung.inc`, `app_saber.cpp`, `app_internal.h` (dazu `UiIcon::Wuerfel` am Ende der Aufzählung), `uiicons.cpp`, `selbsttest.cpp`.
+- `README.md`, `THIRD-PARTY.md` (Herkunft der geschnittenen Quellen, 8.11).
 
 ### 8.10 Changelog (nur wenn Nutzer etwas merken)
 
@@ -307,3 +308,25 @@ Gegen die Karten geprüft (`md/maps/*.ent`, spawnflags des NPC_spawner, dazu `SE
 - ja: ミッションプレビュー:カットシーンのライトセーバー戦がゲームと同じように再生されるようになりました。スクリプトが攻撃させるキャラクター(シネマティックモードの SET_FIRE_WEAPON、たとえば Movie Duels のアナキン対オビ=ワン)は、ただ歩くだけでなく、エンジン自身の技選択で斬りかかります。戦闘は表示設定のシードで決まり、「別のバリエーション」で振り直せます。
 - es: Vista previa de misión: los combates con sable de luz de las escenas se reproducen ahora como en el juego. Las figuras a las que el script hace atacar (SET_FIRE_WEAPON en modo cinemático, por ejemplo Anakin contra Obi-Wan en Movie Duels) golpean con la selección de movimientos del propio motor en lugar de limitarse a caminar. El combate se sortea con una semilla de los ajustes de la vista; «Otra variante» sortea uno nuevo.
 - cs: Náhled mise: souboje se světelnými meči ve filmových scénách teď probíhají jako ve hře. Postavy, které skript nechá útočit (SET_FIRE_WEAPON ve filmovém režimu, například Anakin proti Obi-Wanovi v Movie Duels), útočí s výběrem tahů samotného enginu, místo aby jen procházely. Souboj se losuje ze semínka v nastavení pohledu; „Jiná varianta“ vylosuje nový.
+
+### 8.11 Nachträge zu Stufe 1 (Abnahme des Hauptchats, 19.11.)
+
+**Nachtrag 1 - Herkunft der geschnittenen Quellen.** `kampf_md_scheibe.inc` und `kampf_oj_scheibe.inc` sind wörtlicher GPL-v2-Quelltext; `THIRD-PARTY.md` und `README.md` nannten Movie Duels als Quelle nicht und OpenJK nur als „ported“.
+
+- Jede Liste trägt jetzt eine Zeile `quelle <Projekt> | <Adresse> | <Stand>`; ohne sie schneidet `tools/kampf_scheibe.py` nicht. Movie Duels: https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master, Commit 03e8c88d137e vom 17.11.2026. OpenJK: https://github.com/JACoders/OpenJK, Commit 260c59c29071 vom 29.09.2026.
+- Der Kopf beider Scheiben nennt Projekt, Adresse, Stand, Lizenz, die Dateien, aus denen geschnitten ist, und - wörtlich aus deren Dateiköpfen - die Urheberrechtszeilen (Id Software, Raven Software, Activision, OpenJK contributors, ioquake3 contributors) samt Lizenzhinweis. Beim neuen Schneiden hat sich nur dieser Kopf geändert (Zeilen 2-3 werden 2-32), der geschnittene Quelltext ist Byte für Byte derselbe.
+- `kampf_md.cpp`, `kampf_oj.cpp` und die beiden Umgebungen nennen Stand und Lizenz; die Umgebungen sagen, dass ihre Strukturen den Kopfdateien der Quelle folgen.
+- `THIRD-PARTY.md`: Zeile OpenJK ergänzt (wörtlicher Auszug, Stand, was enthalten ist), neue Zeile Movie Duels. `README.md`: Absatz unter „Code ported from OpenJK“ und der Satz unter „License“.
+- Geprüft: Kein Lint verlangt dazu etwas (33 von 33 grün). Das Release-Paket legt die Lizenztexte aus `LIZENZEN` (`tools/release_paket.py`) bei, darunter `GPL-2.0.txt`; beide Quellen stehen unter derselben Lizenz wie JK Studio, ein weiterer Lizenztext ist nicht nötig. Das About-Fenster nennt nur Teile, deren Lizenz einen Hinweis im Programm verlangt (BSD, CC BY); für GPL-Quellen gibt es dort keine Zeile.
+
+**Nachtrag 2 - Leiste der Zeitleiste.** Der Textknopf „Another variant“ schob bei 2538 Breite und Oberfläche 1,5 den Knopf „Insert camera here“ ganz aus dem Fenster (vorher war er angeschnitten zu sehen).
+
+- Jetzt ein Würfel (`UiIcon::Wuerfel`, `gui/uiicons.cpp`) bei Schleife und Tempo, mit Namen und Erklärung im Tooltip. In den Ansichtseinstellungen bleibt der Textknopf neben der Kampf-Saat.
+- Selbsttest `kampf`, Punkt 9: Alles, was in der Leiste ohne Kampf zu sehen ist (mindestens eine Icon-Breite im sichtbaren Bereich), ist es mit Kampf auch - bei Fenster 2560 mit Oberfläche 1,5 (Foto 2538 breit) und bei Fenster 1942 mit Oberfläche 1,0 (Foto 1920 breit); „Another variant“ steht nur mit Kampf in der Leiste. Fotos `kampf_leiste_<2538|1920>_<mit|ohne>`.
+- Rot (Bau mit dem Textknopf): 15 OK, 1 FEHLER - bei 2538 verschwindet „Insert camera here“, bei 1920 nichts. Grün (Würfel): 16 OK, 0 FEHLER - bei beiden Breiten verschwindet nichts.
+- Bei 2538 Breite ist „Insert camera here“ weiter angeschnitten, jetzt um die Breite des Würfels (rund 55 Bildpunkte) mehr: zu sehen sind das Kamerasymbol und „Insert c“. Bei 1920 Breite und Oberfläche 1,0 passt die ganze Leiste.
+- Die Handbuchnotiz nennt den Würfel (6 Sprachen).
+
+**Zweite Bildfolge.** Für Fotos mit größerer 3D-Ansicht liest der Selbsttest `BHED_KAMPF_FOTO_SKALA` (Oberfläche nur für die Fotos der ersten vier Sekunden) und `BHED_KAMPF_FOTO_SAAT`; ohne die Variablen ändert sich nichts. `Y:/werkzeuge/kampf/bilder2/`: Oberfläche 1,0 im Fenster 2560 (die 3D-Ansicht ist rund 1350 statt 1030 Bildpunkte breit), vorher = `BHED_KAMPF=0`, nachher = Saat 4 (fünf Klirren).
+
+**Stand nach den Nachträgen:** umgesetzt auf karte1 = 748e28386 (NEBEL3 Teil 2), ohne Konflikte; i18n neu erzeugt ohne Unterschied. Bau (jkstudio, kampf_probe) Rückgabe 0, Unit-Test `kampf` in Ordnung, Selbsttest `kampf` unter Direct3D 12 16 OK, 0 FEHLER, Lints 0 von 33 rot. Den vollen ctest und `missionsbau` fährt der Hauptchat in der Abnahme.
