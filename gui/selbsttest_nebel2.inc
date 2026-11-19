@@ -11,6 +11,7 @@
 // Punkte (a, b, c, d, e hier; 1 ... dort).
 namespace nebel3 {
 std::vector<Schritt> punkte(const std::function<bool(const char*)>& will);   // selbsttest_nebel3.inc
+void quelleDazu(std::vector<Pk3Datei>& pk3);                                   // ... seine Dateien im .pk3 des Tests
 }  // namespace nebel3
 
 namespace nebel2 {
@@ -20,6 +21,12 @@ namespace ke = karteneditor;
 // Shader und Bilder des Tests als .pk3 im Laufordner: der Editor liest sie als Extra Resource Path, das Spielbild (Zeichner der
 // Vorschau) als Spielordner dieser Sitzung - wie ein Mod-Ordner (Vorlage: editorportal R2a).
 std::string quelle() { return stufe2::laufDatei("nebel2_quelle"); }
+// Die feste Zeit (s) von Spielbild und Echtzeit-Licht in den Messungen (ke::spielbildZeitFest); NEBEL3 Punkt 3 stellt sie vor,
+// damit sein Effekt schon laeuft
+double& testZeit() {
+    static double z = 0.0;
+    return z;
+}
 std::string karte() { return karteTestPfad("nebel2_raum.map"); }
 
 // Die Spielordner der Sitzung vor dem Test (ohne den Extra Resource Path des Tests) - fuer Movie Duels wieder diese
@@ -103,6 +110,7 @@ void quelleSchreiben() {
     pk3[3].inhalt = editorportal::tga32(16, 16, [](int, int) {
         return std::array<unsigned char, 4>{static_cast<unsigned char>(kGrau), static_cast<unsigned char>(kGrau), static_cast<unsigned char>(kGrau), 255};
     });
+    nebel3::quelleDazu(pk3);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(quelle()), ec);
     std::string err;
@@ -249,7 +257,7 @@ std::vector<Schritt> gebaut(const std::string& was, std::vector<Kasten> kaesten,
         e.echtLicht.pauseSekunden = 0.2;
         e.echtLicht.backen = true;
         e.echtLicht.spielbild = true;
-        ke::spielbildZeitFest(0.0);
+        ke::spielbildZeitFest(testZeit());
         ++e.sichtStand;
     }));
     s.push_back(stufe9c::langeWarten("NEBEL2: gebacken (" + was + ")", [] {
@@ -420,7 +428,7 @@ std::vector<Schritt> echt(const std::string& was, std::vector<Kasten> kaesten, c
         e.echtLicht.an = true;
         e.kamera.ursprung = auge;
         e.kamera.winkel = winkel;
-        ke::spielbildZeitFest(0.0);
+        ke::spielbildZeitFest(testZeit());
         ++e.sichtStand;
     }));
     s.push_back(stufe9c::langeWarten("NEBEL2: Echtzeit-Licht gerechnet (" + was + ")", [] {
@@ -526,9 +534,10 @@ std::string schnellBsp() {
 
 // Eine gebaute Karte in der Mission-Vorschau (derselbe Zeichner und Lader wie das Spielbild, mit den Einstellungen der Vorschau),
 // Kamera wie im Editor (Nicken: die Vorschau positiv nach unten); das Bild (RGBA, Zeilen von oben; leer: nicht lesbar) nach `ziel`
+// NEBEL3 Punkt 2: `bereit` (wenn gesetzt) wartet nach dem Zeichnen, bis es gilt (eine Figur ist geladen und gezeichnet)
 std::vector<Schritt> vorschauBild(const std::string& was, std::shared_ptr<std::string> bsp, const karte::Vektor3f& auge,
                                   const karte::Vektor3f& winkel, std::function<void(const std::vector<std::uint8_t>&, int, int)> ziel,
-                                  const std::string& foto) {
+                                  const std::string& foto, std::function<bool()> bereit = {}) {
     std::vector<Schritt> s;
     s.push_back(tu("NEBEL2: Mission-Vorschau laden (" + was + ")", [bsp] {
         if (bsp->empty()) {
@@ -556,6 +565,10 @@ std::vector<Schritt> vorschauBild(const std::string& was, std::shared_ptr<std::s
     }));
     s.push_back(stufe9c::langeWarten("NEBEL2: Mission-Vorschau gezeichnet (" + was + ")", [] { return g_app->mapBereit && !g_app->mapDirty; }, 20000));
     s.push_back(pause(1.0));
+    if (bereit) {
+        s.push_back(stufe9c::langeWarten("NEBEL2: Mission-Vorschau bereit (" + was + ")", bereit, 30000));
+        s.push_back(pause(0.5));
+    }
     s.push_back(tu("NEBEL2: Mission-Vorschau messen (" + was + ")", [ziel, foto] {
         std::vector<std::uint8_t> px;
         int w = 0;

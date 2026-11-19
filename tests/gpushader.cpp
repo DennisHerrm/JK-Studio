@@ -488,6 +488,17 @@ int main() {
     // war unsichtbar.
     //
     // `kRohEcke` ist genau die Aussage "diese Eckenfarbe ist fertig".
+    // NEBEL3 Punkt 2: der Figuren-Shader mit Nebel traegt die Glieder des Nebels wie der Pixelshader, der ohne bleibt ohne
+    {
+        const std::string ohne = figurVertexShaderHlsl(kNichts);
+        const std::string mit = figurVertexShaderHlsl(kGlNebel | kNebelEcke);
+        erwarte("Figuren-Shader ohne Nebel: keine Nebelglieder", ohne.find("nebelZ") == std::string::npos && ohne.find("nebelMod") == std::string::npos);
+        erwarte("Figuren-Shader mit Nebel: nebelZ und nebelMod vor SV_ClipDistance0",
+                mit.find("    float  nebelZ   : TEXCOORD2;\n    float2 nebelMod : TEXCOORD3;\n    float  clip   : SV_ClipDistance0;") != std::string::npos);
+        erwarte("Figuren-Shader mit Nebel: die Rechnung steht vor dem Ende", mit.find("aus.nebelZ = aus.pos.w;") != std::string::npos &&
+                                                                               mit.find("nebelFaktor(nebelStV(w4.xyz))") != std::string::npos);
+        erwarte("Figuren-Shader mit Nebel: sonst derselbe Text", mit.size() > ohne.size() && mit.find("cbuffer JeNebel") != std::string::npos);
+    }
     {
         const std::string figur = pixelShaderHlsl(kRohEcke);
         erwarte("mit kRohEcke wird die Eckenfarbe nicht aufgehellt",
