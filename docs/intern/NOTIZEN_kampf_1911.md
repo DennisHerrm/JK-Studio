@@ -330,3 +330,120 @@ Gegen die Karten geprüft (`md/maps/*.ent`, spawnflags des NPC_spawner, dazu `SE
 **Zweite Bildfolge.** Für Fotos mit größerer 3D-Ansicht liest der Selbsttest `BHED_KAMPF_FOTO_SKALA` (Oberfläche nur für die Fotos der ersten vier Sekunden) und `BHED_KAMPF_FOTO_SAAT`; ohne die Variablen ändert sich nichts. `Y:/werkzeuge/kampf/bilder2/`: Oberfläche 1,0 im Fenster 2560 (die 3D-Ansicht ist rund 1350 statt 1030 Bildpunkte breit), vorher = `BHED_KAMPF=0`, nachher = Saat 4 (fünf Klirren).
 
 **Stand nach den Nachträgen:** umgesetzt auf karte1 = 748e28386 (NEBEL3 Teil 2), ohne Konflikte; i18n neu erzeugt ohne Unterschied. Bau (jkstudio, kampf_probe) Rückgabe 0, Unit-Test `kampf` in Ordnung, Selbsttest `kampf` unter Direct3D 12 16 OK, 0 FEHLER, Lints 0 von 33 rot. Den vollen ctest und `missionsbau` fährt der Hauptchat in der Abnahme.
+
+## 9. Stufe 2: die Folgen des Klingenkontakts (in Arbeit)
+
+Stufe 1 ließ die Figuren schlagen; berührten sich die Klingen, klirrte es, aber niemand reagierte. Im Spiel schreibt der Server nach dem Kontakt eine Folge in den Zustand der Figuren (WP_SaberDamageTrace), und der nächste Pmove spielt sie (PM_SaberBlocking).
+
+### 9.1 Zuschnitt
+
+| Teil | Inhalt | Stand |
+|---|---|---|
+| 2.2 | PM_SaberBlocking geschnitten (Abpraller, Parade, gebrochene Parade, Knockaway) | fertig, Unit-Test rot/grün |
+| 2.3 | Die Entscheidung des Servers geschnitten (zwei Stücke aus WP_SaberDamageTrace), zwei Figuren in der Umgebung, `KampfFigur::kontakt` | fertig, Unit-Test rot/grün |
+| 2.4 | Kopplung in der Vorschau: Kontakt aus den Spuren (saberkontakt), Folge in den Plan, Plan ab dort neu | offen |
+| 2.5 | Saber-Sperre unter OpenJK (WP_SabersCheckLock, PM_SaberLocked) | offen; bis dahin antwortet die Umgebung „keine Sperre“ |
+| 2.6 | Treffer am Körper (Schaden, Schmerz, Tod; nur ohne SET_INVINCIBLE) | offen |
+
+Im Programm ist bis einschließlich 2.3 nichts zu sehen; das kommt mit 2.4.
+
+### 9.2 Teil 2.2: PM_SaberBlocking
+
+- Beide Listen: `funktion PM_SaberBlocking` statt `kopf`; dazu PM_SaberBounceForAttack, PM_BrokenParryForParry, PM_SaberMoveQuadrantForMovement, Jedi_ReCalcParryTime, die Tabelle parryDebounce; Movie Duels zusätzlich InSaberDelayAnimation, FP_TableLevel (inline in wp_saber.h - der Schneider sucht Funktionen jetzt auch in Kopfdateien) und die cvar g_saberAIDefend „1“ (g_main.cpp:1045).
+- `KampfFigur::kontaktFolge(geblockt, prallZug)` setzt ps.saberBlocked und ps.saberBounceMove über die Namen der Aufzählungen; `geblockt()` liest saberBlocked.
+- Unit-Test, je Regelwerk: nach BLOCKED_ATK_BOUNCE mitten im Schlag spielt der nächste Pmove den Abpraller (BOTH_B2_T____) und setzt saberBlocked zurück; nach BLOCKED_PARRY_BROKEN mit LS_H1_T_ die gebrochene Parade (BOTH_H1_S1_T_); nach BLOCKED_TOP ohne eigenen Angriff die Parade (BOTH_P1_S1_T_); danach greift die Figur weiter an.
+- Rot (der Ersatz von Stufe 1): 38 OK, 10 FEHLER. Grün: 48 OK, 0 FEHLER.
+- `scene.h` bindet `kampf.h` nicht mehr ein, sondern nennt nur `struct KampfPlan;`. Wer den Plan liest (kampfszene.cpp, app_saber.cpp, selbsttest.cpp), bindet `kampf.h` ein. Eine Änderung an `kampf.h` übersetzt damit nur noch wenige Dateien neu.
+
+### 9.3 Teil 2.3: die Entscheidung des Servers
+
+- Neue Art im Schneider: `abschnitt <Funktion> <Name> <Anker> [||| <Endanker>]` schneidet ein Stück aus dem Rumpf einer Funktion. Es steht in einem eigenen Teil `KAMPF_SCHEIBE_ABSCHNITT_<Name>`, den eine Funktion der Umgebung in ihren Rumpf einbindet; sie stellt die örtlichen Variablen der Quelle.
+- Geschnitten sind zwei Stücke aus WP_SaberDamageTrace (OpenJK wp_saber.cpp:4499; Movie Duels die klassische Fassung :8312, die im Kameramodus läuft):
+  - „schaden“ (OpenJK :4575-4905, Movie Duels :8394-8778): bestimmt Stärke des Zugs und Grundschaden wie vor den Spuren.
+  - „mano“ (OpenJK :5074-5681, Movie Duels :8945 ff.): „The saber (in-hand) hit another saber“ - Abpraller, Ablenkung, Parade, Knockaway, gebrochene Parade, Sperre.
+- Die Spuren selbst rechnet weiter `saberkontakt.cpp`; ihr Ergebnis (saberHitFraction, sabersCrossed, saberHitLocation, saberHitNormal) geht über `KampfKontaktEingabe` hinein.
+- Dazu geschnitten: WP_GetSaberDeflectionAngle, WP_SaberParry, WP_SaberBlockNonRandom (Movie Duels auch _MD), WP_BrokenParryKnockDown, PM_KnockawayForParry, PM_BrokenParryForAttack, PM_PowerLevelForSaberAnim, PM_InAnimForSaberMove, PM_VelocityForSaberMove und weitere; Movie Duels dazu G_NPCCinematicNoBlock.
+- Die Umgebung kennt jetzt mehrere Figuren: jede hat eine Nummer (`KampfFigurWerte::nummer`), `g_entities` ist ein Verzeichnis; im Kontakt stehen beide Figuren darin und die Schwert-Entity des Getroffenen (Nummer 512 + Nummer der Figur).
+- `KampfFigur::lageSetzen(KampfLage)` gibt Ort, Blick und Klingenlage hinein; `KampfFigur::kontakt(gegner, Eingabe, Ausgabe)` ruft die Entscheidung und meldet Klang (Block oder Abprall), Effekt und sofort gestartete Animationen beider Figuren.
+- `g_cinematicblocking` (Movie Duels, „1“, g_main.cpp:833) kommt aus `KampfRegeln::kinoOhneParade`. Im Kameramodus gibt es in Movie Duels keine Sperre (wp_saber.cpp:6807).
+
+**Was die Quelle tut (im Unit-Test festgehalten):**
+
+- Beide im Schlag: der Treffende bekommt BLOCKED_ATK_BOUNCE, der Getroffene nichts; Klang des Blocks, Effekt am Ort. Im nächsten Pmove spielt der Treffende die Ablenkung (BOTH_D2_TL___), der Getroffene schlägt weiter. Gleich unter beiden Regelwerken.
+- Gegen einen Stehenden, OpenJK: er wehrt ab (saberBlocked BLOCKED_TOP, danach der Knockaway BOTH_K1_S1_T_).
+- Gegen einen Stehenden, Movie Duels im Kinomodus: keine Parade. Mit `kinoOhneParade = false` pariert er (BOTH_P1_S1_B_). Movie Duels spielt die Parade sofort über NPC_SetAnim (WP_SaberBlockNonRandom, wp_saber.cpp:18571 ff.), nicht über ps.saberBlocked wie OpenJK; sie steht deshalb in `KampfKontaktAusgabe::startsGegner`.
+- Rot (kontakt kehrt sofort zurück): 49 OK, 8 FEHLER. Grün: 57 OK, 0 FEHLER.
+
+**Offen aus 2.3:**
+
+- WP_SabersCheckLock antwortet unter OpenJK „keine Sperre“ (Teil 2.5).
+- WP_SaberLose (das Schwert fliegt aus der Hand, nur mit Abwehr unter 2): gemeldet, die Vorschau lässt das Schwert in der Hand.
+- G_SetEnemy nach einer Parade gegen ein anderes Team: gemeldet; in BS_CINEMATIC führt die Vorschau keinen Feind (Stufe 4).
+- Die Spur „push enemies away“ im Stück „schaden“ (OpenJK :4823-4870) antwortet frei: der Gegner wird nicht weggeschoben, die Orte bleiben die des Skripts.
+- `kampfszene.cpp` gibt bisher allen Figuren die Nummer 1; für den Kontakt braucht jede eine eigene (Teil 2.4).
+
+### 9.4 Teil 2.4: die Kopplung in der Vorschau
+
+- **Wo der Kontakt entsteht:** Die Lage der Klingen rechnet der Speicher der Takte in `gui/app_saber.cpp` (Clientbilder alle 8 ms, Serverbilder alle 50 ms, Schnappschüsse je Sekunde). Dort läuft jetzt je Kämpfer ein `KampfLauf` mit - die Figur samt Plan bis hierher, kopierbar.
+- **Reihenfolge wie im Spiel:** `saberServerTakt` ruft für jede Figur der Reihe nach erst ihren Pmove dieses Serverbilds (`SaberKampf::denken`), dann die Spuren ihres Schwerts. Trifft eine Klinge ein Schwert, ruft `klingenSpur` die Entscheidung des Servers (`SaberKampf::kontakt` → `KampfFigur::kontakt`). Sie schreibt die Folgen in beide Figuren; der nächste Pmove spielt sie.
+- **Der Plan der Szene:** Nach einer Folge wird der Rest des Kampfs dieser Figur von ihrem Stand aus zu Ende gerechnet und als `Actor::kampf` veröffentlicht. Bis zum gerechneten Serverbild ist er endgültig, dahinter so, wie er ohne weiteren Kontakt weiterginge. Ohne Kontakt entsteht genau der Plan vom Aufbau der Szene (Unit-Test: KampfLauf gleich kampfPlanRechnen).
+- **Was der Aufbau der Szene dafür merkt:** `Actor::kampfQuelle` - die Figur vor dem ersten Denkbild und die Eingabe jedes Denkbilds (Weg, Skriptanimationen, SET_FIRE_WEAPON). Jede Figur bekommt ihre eigene Nummer (Index + 1).
+- **Springen auf der Zeitleiste:** Die Kampfläufe stehen in den Schnappschüssen des Speichers; nach einem Sprung beginnt die Rechnung dort neu und kommt zu denselben Kontakten und Plänen.
+- **Klang:** Sagt die Entscheidung „Abprall“, fällt `saberbounce<1-3>.wav` statt des Blockklangs (WP_SaberBounceSound, wp_saber.cpp:808 OpenJK, :2265 Movie Duels).
+- **Ohne Kämpfer** bekommt `saberServerTakt` keinen Rückruf; der Ablauf ist der bisherige.
+- `BHED_KAMPF_KONTAKT=0` schaltet die Kopplung ab (Rot-Lauf: der Stand von Stufe 1).
+
+**Selbsttest `kampf`, Punkt 10** (md_afif/cutscene2_sith, Saaten 1 bis 5): Nach einem Klirren spielt der Treffende den Abpraller oder die Ablenkung.
+
+| Saat | Rot (BHED_KAMPF_KONTAKT=0) | Grün |
+|---|---|---|
+| 1 | 3 Klirren, 0 mit Folge | 3 Klirren, 3 mit Folge (BOTH_D2_TR___, BOTH_D2_BR___, BOTH_B2_T____) |
+| 2 | 4 Klirren, 0 | 2 Klirren, 2 (beide BOTH_D2__R___) |
+| 3 | 0 | 0 |
+| 4 | 5 Klirren, 0 | 2 Klirren, 2 (BOTH_D2_TR___, BOTH_B2_T____) |
+| 5 | 4 Klirren, 0 | 2 Klirren, 2 (BOTH_D2__R___, BOTH_D2_BR___) |
+| Summe | 16 OK, 1 FEHLER (Punkt 10) | 17 OK, 0 FEHLER |
+
+Mit den Folgen klirrt es seltener: Nach dem Abpraller steht die Klinge nicht mehr im gegnerischen Schwert, die Wiederholungen in den folgenden Serverbildern fallen weg. Saat 0 hat kein Klirren; ihr Kampf ist der von Stufe 1 (kleinster Klingenabstand weiter 12,5 bei 400 ms).
+
+**Offen aus 2.4:**
+
+- Die Entscheidung läuft im Spiel auch, wenn sich die Schwerter nur kreuzen (sabersCrossed 0 bis 32) ohne Treffer; `klingenSpur` kehrt dort zurück. Ohne Sperre hat das keine Folge - für Teil 2.5 nötig.
+- Ein Kämpfer, dessen Kampf noch nicht begonnen hat, wird im Kontakt als Stehender behandelt; eine Folge für ihn spielt erst sein erstes Denkbild.
+- Wer die Szene ohne die Vorschau liest (Tests ohne Fenster), sieht den Plan ohne Kontakt.
+
+### 9.5 Abgabe „Stufe 2 Teil A“ (2.2 bis 2.4)
+
+Der Hauptchat hat den Zuschnitt entschieden: 2.2 bis 2.4 gehen als Teil A; danach folgen 2.6 (Treffer am Körper) und 2.5 (Sperre, nur OpenJK - während der Sperre stehen die Figuren dort, wo die Engine sie hinstellt; vorher ein Plan, wie der Ort wieder auf den Weg des Skripts kommt).
+
+**Gegenproben mit dem Bau von Teil A:**
+
+| Lauf | Ergebnis |
+|---|---|
+| Selbsttest `kampf`, Direct3D 12 | 17 OK, 0 FEHLER |
+| Selbsttest `kampf`, Direct3D 11 | 16 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die Zeitprüfung „academy1_intro - Filmdurchgang“ wie in 8.7b (26,8 / 11,6 ms; die Basis 26,7 / 10,7 ms) |
+| Unit-Test `kampf` | 63 OK, 0 FEHLER |
+| Lints | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (keine neuen Texte, keine neuen Knöpfe) |
+
+**Handbuch:** Die Notiz „Fights in cutscenes“ sagt jetzt, was geschieht, wenn sich die Klingen treffen (6 Sprachen). Handbuchbilder ändern sich nicht: Teil A bringt keinen neuen Knopf, und kein Handbuchbild zeigt einen Kampf.
+
+**Bilder für den Nutzer:** `Y:/werkzeuge/kampf/bilder3/` - Fenster 2560 mit Oberfläche 1,0 (die 3D-Ansicht rund 1350 Bildpunkte breit), Saat 1 (drei Klirren bei 0,5 s, 1,05 s und 1,35 s). Vorher = `BHED_KAMPF_KONTAKT=0` (der Stand von Stufe 1 mit derselben Saat), nachher = Teil A. Bei 0,6 s führt Obi-Wan vorher seinen Schlag weiter nach links; nachher ist seine Klinge nach oben abgelenkt (BOTH_D2_TR___).
+
+**Geänderte gemeinsame Dateien:** `include/bhed/scene.h` (nur noch die Namen KampfPlan und KampfQuelle statt `kampf.h`; `Actor::kampfQuelle`), `include/bhed/saberkontakt.h` und `src/saberkontakt.cpp` (SaberKampf, SaberKontakt, ein weiterer Parameter von saberServerTakt mit Vorgabe), `gui/app_saber.cpp`, `gui/selbsttest.cpp` (eine Einbindung), `tools/handbuch/inhalt_szene.py`, `inhalt_es.py`, `inhalt_cs.py`. Eigene Dateien: `include/bhed/kampf.h`, `src/kampf/*`, `src/kampfszene.cpp`, `tests/kampf.cpp`, `gui/selbsttest_kampf.inc`, `tools/kampf_scheibe.py`.
+
+**Changelog (Teil A):**
+
+- en: Mission preview: when the lightsabers meet in a cutscene fight, the fighters now react as in the game - the one who strikes bounces off or is deflected. Under OpenJK a figure that is not striking parries; in Movie Duels figures in cutscenes do not parry by themselves.
+- de: Mission-Vorschau: Treffen sich in einem Kampf einer Zwischensequenz die Lichtschwerter, reagieren die Kämpfer jetzt wie im Spiel - der Schlagende prallt ab oder wird abgelenkt. Unter OpenJK pariert eine Figur, die gerade nicht schlägt; in Movie Duels parieren Figuren in Zwischensequenzen nicht von selbst.
+- zh: 任务预览:过场动画的战斗中光剑相碰时,角色现在会像游戏中一样作出反应:出招者被弹开或被偏转。在 OpenJK 下,当时没有出招的角色会格挡;在 Movie Duels 中,过场动画里的角色不会自动格挡。
+- ja: ミッションプレビュー:カットシーンの戦闘でライトセーバーがぶつかると、キャラクターがゲームと同じように反応するようになりました。斬りかかった側は弾かれるか、そらされます。OpenJK では、そのとき斬っていないキャラクターは受け流します。Movie Duels ではカットシーン中のキャラクターは自動では受け流しません。
+- es: Vista previa de misión: cuando los sables de luz se encuentran en un combate de una escena, los combatientes reaccionan ahora como en el juego: el que golpea rebota o es desviado. Bajo OpenJK, una figura que no está golpeando para el golpe; en Movie Duels las figuras de las escenas no paran por sí solas.
+- cs: Náhled mise: když se v souboji ve filmové scéně setkají světelné meče, bojovníci teď reagují jako ve hře - útočník se odrazí nebo je odkloněn. Pod OpenJK postava, která právě neútočí, úder vykryje; v Movie Duels postavy ve filmových scénách samy nekryjí.
+
+**Offen nach Teil A** (für den Nachfolger, Einzelheiten in `Y:/werkzeuge/kampf/UEBERGABE.md`): Treffer am Körper (2.6; in md_afif/cutscene2_sith sind beide Kämpfer während des Kampfs `SET_SOLID false` und `SET_INVINCIBLE true`, dort gibt es keine), Saber-Sperre unter OpenJK (2.5), das Schwert aus der Hand (WP_SaberLose), der neue Feind nach einer Parade (G_SetEnemy), das Wegschieben des Gegners („push enemies away“).
+
+**Stand der Abgabe:** umgesetzt auf karte1 = 45958daa9 (ohne Konflikte). Auf genau diesem Stand: Bau (jkstudio, kampf_probe) Rückgabe 0, Unit-Test `kampf` 63 OK / 0 FEHLER, Selbsttest `kampf` unter Direct3D 12 grün 17 OK / 0 FEHLER und rot mit `BHED_KAMPF_KONTAKT=0` 16 OK / 1 FEHLER (Punkt 10), Lints 0 von 33 rot. `missionsbau`, `spulen`, `zeitleiste1` und der Lauf unter Direct3D 11 liefen auf dem Stand zwei Umsetzungen davor (748e28386); den vollen ctest und `missionsbau` fährt der Hauptchat in der Abnahme.
