@@ -5719,7 +5719,8 @@ std::vector<Schritt> karteneditorFotoSchritte() {
         // "Camera view modes", "Logic view...", "Mirror mode", "Undo history..." je 24 (der laengste
         // Text "Play: start at info_player_start" mit Hakenspalte: 262 -> 292)
         // CW-IMPORT Punkt 1 (Abweichung): + das Untermenue "Test figure" 24 (eigene Funktion, ab Werk aus; kuerzer als 292)
-        {"View", {"View"}, 292, 333 + 7 + 5 * 24 + 7 + 6 * 24 + 24 + 24},   // Stufe 9 Punkte 4-9: ein Untermenue "Map tools"
+        // TESTER1811 (Abweichung): + "Show motion" und "Show weather" 2 * 24 (eigene Schalter der Echtzeit-Ansicht; kuerzer als 292)
+        {"View", {"View"}, 292, 333 + 7 + 5 * 24 + 7 + 6 * 24 + 24 + 24 + 2 * 24},   // Stufe 9 Punkte 4-9: ein Untermenue "Map tools"
         {"View__Camera", {"View", "Camera"}, 255, 216},
         {"View__Orthographic", {"View", "Orthographic"}, 307, 240},
         {"View__Show", {"View", "Show"}, 253, 401},

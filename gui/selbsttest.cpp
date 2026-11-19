@@ -6099,6 +6099,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_kartenruhe.inc"   // rc610 R1: der Karten-Editor zeichnet nur bei Bedarf
 #include "selbsttest_nebel2.inc"   // NEBEL2: Nebel in den spielnahen Ansichten wie im Spiel
 #include "selbsttest_nebel3.inc"   // NEBEL3: Nebel-Reste und Licht unter Movie Duels (laeuft in BHED_KARTE_NUR=nebel2, BHED_NEBEL_NUR=1 ...)
+#include "selbsttest_tester1811.inc"   // TESTER1811: Himmel, Wetter und bewegte Entities in der Echtzeit-Ansicht (karteneditor, BHED_KARTE_NUR=tester1811)
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster
@@ -7178,7 +7179,10 @@ void selbsttest() {
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurKarteneditor) {
-                a.schritte = karteneditorSchritte();
+                // TESTER1811: die Gruppe tester1811 allein (BHED_KARTE_NUR=tester1811) - hier gewaehlt, nicht in karteneditorSchritte
+                // (gui/selbsttest_handbuch.inc gehoert am 18.11. dem Agenten der Handbuchbilder)
+                const char* const karteNur = std::getenv("BHED_KARTE_NUR");
+                a.schritte = karteNur != nullptr && std::strcmp(karteNur, "tester1811") == 0 ? tester1811::schritte() : karteneditorSchritte();
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurAblage) {

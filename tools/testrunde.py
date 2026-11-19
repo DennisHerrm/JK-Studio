@@ -338,6 +338,9 @@ for sp_ in ("de", "ja", "es"):
 lauf("mb_modelltab", "modellblock", 1800, MB + ["BHED_MODELL_NUR=modelltab", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 # FIX612 R3: Bauen fortsetzen startet nichts aus dem Zwischenstand, Verwerfen/Fortsetzen nach dem Verschieben des Kartenordners
 lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="karteneditor")
+# TESTER1811: Himmel, Portalhimmel und deren Licht, Wetter und bewegte Entities in der Echtzeit-Ansicht gegen die gebaute Karte
+# (gui/selbsttest_tester1811.inc; Teile mit BHED_T1811=himmel,licht,...)
+lauf("ke_tester1811", "karteneditor", 3600, ["BHED_KARTE_NUR=tester1811", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11
 # und mit jeder gespielten Fehlerstelle des Starts (Rueckfall auf Direct3D 11), dazu der abgestuerzte Start (Startmarke) und der
 # Neuaufbau ohne Direct3D-12-Geraet
