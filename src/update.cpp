@@ -103,6 +103,64 @@ std::string gemeinsamerOrdner(const std::vector<std::string>& eintraege) {
     return ober;
 }
 
+// --- P4 (Codepruefung 19.11.): Namen, bevor sie Pfade werden -----------------
+//
+// Streng wie MultiByteToWideChar mit MB_ERR_INVALID_CHARS, damit ein Name, der
+// hier durchgeht, beim Umwandeln in einen Pfad (fs::path aus std::u8string)
+// nicht mehr werfen kann.
+bool nameSauber(const std::string& s) {
+    if (s.empty()) { return false; }
+    const std::size_t n = s.size();
+    std::size_t i = 0;
+    while (i < n) {
+        const unsigned c = static_cast<unsigned char>(s[i]);
+        if (c < 0x20U || c == 0x7FU || c == 0x3AU) { return false; }   // Steuerzeichen; ':' = Laufwerk oder Datenstrom
+        if (c < 0x80U) {
+            ++i;
+            continue;
+        }
+        std::size_t folge = 0;
+        unsigned zeichen = 0;
+        if (c >= 0xC2U && c <= 0xDFU) {
+            folge = 1;
+            zeichen = c & 0x1FU;
+        } else if (c >= 0xE0U && c <= 0xEFU) {
+            folge = 2;
+            zeichen = c & 0x0FU;
+        } else if (c >= 0xF0U && c <= 0xF4U) {
+            folge = 3;
+            zeichen = c & 0x07U;
+        } else {
+            return false;   // Folgebyte ohne Anfang, ueberlange Form (C0, C1), ueber U+10FFFF (F5 bis FF)
+        }
+        if (n - i <= folge) { return false; }   // abgeschnitten
+        for (std::size_t k = 1; k <= folge; ++k) {
+            const unsigned f = static_cast<unsigned char>(s[i + k]);
+            if ((f & 0xC0U) != 0x80U) { return false; }
+            zeichen = (zeichen << 6U) | (f & 0x3FU);
+        }
+        if ((folge == 2 && zeichen < 0x800U) || (folge == 3 && zeichen < 0x10000U) || zeichen > 0x10FFFFU ||
+            (zeichen >= 0xD800U && zeichen <= 0xDFFFU) || zeichen < 0xA0U) {
+            return false;   // ueberlang, ausserhalb, Haelfte eines Ersatzpaars, Steuerzeichen U+0080 bis U+009F
+        }
+        i += folge + 1;
+    }
+    return true;
+}
+
+bool istDateiName(const std::string& s) {
+    return nameSauber(s) && s.find_first_of("/\\") == std::string::npos && s != "." && s != "..";
+}
+
+std::string nameZumZeigen(const std::string& s) {
+    std::string aus;
+    for (std::size_t i = 0; i < s.size() && i < 120; ++i) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        aus.push_back(c >= 0x20U && c < 0x7FU ? s[i] : '?');
+    }
+    return aus;
+}
+
 std::string zielImOrdner(const std::string& eintrag, const std::string& oberOrdner) {
     std::string p = eintrag;
     for (char& c : p) {
@@ -113,12 +171,15 @@ std::string zielImOrdner(const std::string& eintrag, const std::string& oberOrdn
     }
     if (p.empty() || p.back() == '/') { return {}; }                    // ein Ordner
     if (p.front() == '/' || (p.size() > 1 && p[1] == ':')) { return {}; }   // absolut
-    // Kein ".." als Teil: ein Archiv darf nichts ausserhalb anfassen.
+    // P4: nur, was sicher ein Pfad wird - gueltiges UTF-8, keine Steuerzeichen, kein ':' (auch weiter hinten nicht:
+    // "x.txt:strom" schriebe einen Datenstrom).
+    if (!nameSauber(p)) { return {}; }
+    // Kein ".." als Teil: ein Archiv darf nichts ausserhalb anfassen. P4: auch kein "." als Teil.
     std::size_t a = 0;
     while (a <= p.size()) {
         const std::size_t b = p.find('/', a);
         const std::string teil = p.substr(a, (b == std::string::npos ? p.size() : b) - a);
-        if (teil == ".." || teil.empty()) { return {}; }
+        if (teil == ".." || teil == "." || teil.empty()) { return {}; }
         if (b == std::string::npos) { break; }
         a = b + 1;
     }

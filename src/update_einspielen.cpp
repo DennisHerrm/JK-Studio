@@ -71,6 +71,7 @@ const char* englisch(Meldung m) {
     case Meldung::Abbruch: return "Download interrupted%s";
     case Meldung::Schreiben: return "%s cannot be written";
     case Meldung::Ersetzen: return "%s cannot be replaced (error %lld)";
+    case Meldung::Antwort: return "Unexpected answer from GitHub: %s (HTTP %lld)";
     }
     return "%s";
 }
@@ -442,6 +443,17 @@ Einspielergebnis einspielen(const std::wstring& zipPfad, const std::string& zipN
     std::vector<std::string> namen;
     for (const Pk3Entry& e : archiv.entries) { namen.push_back(e.name); }
     const std::string ober = gemeinsamerOrdner(namen);
+    // P4 (Codepruefung 19.11.): jeder Eintrag muss ein sicherer Pfad im Programmordner sein (zielImOrdner: kein "..",
+    // nicht absolut, gueltiges UTF-8, keine Steuerzeichen, kein ':'). Einer, der es nicht ist, macht das ganze Paket
+    // ungueltig, bevor etwas entpackt ist - bis rc613 wurde er uebergangen (der Rest kam trotzdem), und ein Name, der
+    // kein UTF-8 ist, warf in utf8Pfad.
+    for (const Pk3Entry& e : archiv.entries) {
+        if (zielImOrdner(e.name, ober).empty()) {
+            erg.problem = meldungText(Meldung::ZipUnlesbar, nameZumZeigen(e.name));
+            diag::detail("Update: Eintrag im Paket abgelehnt (kein sicherer Pfad): " + nameZumZeigen(e.name));
+            return erg;
+        }
+    }
     // rc601 release: WAS mit einem Eintrag geschieht, entscheidet einspielenAls.
     // Ohne data\base neben der .exe laeuft das Programm eigenstaendig.
     // REL-TEMPO: der Starter (Umfang::Alles) spielt immer alles ein, auch in einen leeren Ordner.
@@ -517,7 +529,15 @@ int resteAufraeumen(const std::wstring& exeW) {
         std::ifstream neu(zwischen / kNeuAngelegt, std::ios::binary);
         std::string rel;
         while (std::getline(neu, rel)) {
-            if (!rel.empty()) { fs::remove(exe.parent_path() / utf8Pfad(rel), ec); }
+            if (rel.empty()) { continue; }
+            // P4 (Codepruefung 19.11.): nur Zeilen, wie tauschen sie schreibt - ein sicherer Pfad im Programmordner. Eine
+            // beschaedigte oder fremde Zeile loescht nichts (bis rc613 loeschte "../x" neben dem Programmordner, und eine
+            // Zeile, die kein UTF-8 ist, warf in utf8Pfad).
+            if (zielImOrdner(rel, "") != rel) {
+                diag::detail("Update: Zeile in neu_angelegt.txt uebergangen (kein sicherer Pfad): " + nameZumZeigen(rel));
+                continue;
+            }
+            fs::remove(exe.parent_path() / utf8Pfad(rel), ec);
         }
     }
     diag::detail("Update: Reste eines unterbrochenen Updates - " + std::to_string(zurueck) + " Dateien zurueckgestellt" +

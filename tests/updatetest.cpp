@@ -6,6 +6,7 @@
 
 void echtheitsproben(void (*expect)(const char*, bool));   // updatetest_echtheit.cpp (Stufe 8d)
 void deltaproben(void (*expect)(const char*, bool));      // updatetest_delta.cpp (REL-TEMPO)
+void namenproben(void (*expect)(const char*, bool));      // updatetest_delta.cpp (P4: Namen, bevor sie Pfade werden)
 
 namespace {
 
@@ -84,6 +85,28 @@ int main() {
     expect("zielImOrdner: absolute Pfade werden abgewiesen",
            zielImOrdner("/abs/x", "").empty() && zielImOrdner("C:/Windows/x.dll", "").empty());
     expect("zielImOrdner: Backslashes werden zu /", zielImOrdner("data\\base\\x.h", "") == "data/base/x.h");
+    // P4 (Codepruefung 19.11.): was kein sicherer Pfad wird, ist kein Ziel - der Name wird geprueft, bevor er ein Pfad wird
+    expect("zielImOrdner: kein UTF-8, halbe Ersatzpaare und ueberlange Formen werden abgewiesen",
+           zielImOrdner(std::string("data/kein\xff") + "utf8.txt", "").empty() &&
+               zielImOrdner(std::string("data/halb\xed\xa0\x80") + ".txt", "").empty() &&
+               zielImOrdner(std::string("data/lang\xc0\xaf") + ".txt", "").empty());
+    expect("zielImOrdner: Steuerzeichen, ':' (Laufwerk, Datenstrom) und '.' als Teil werden abgewiesen",
+           zielImOrdner("data/steuer\x01.txt", "").empty() && zielImOrdner("data/x.txt:strom", "").empty() &&
+               zielImOrdner("data/C:/x.txt", "").empty() && zielImOrdner("data/./x.txt", "").empty());
+    expect("istDateiName: reine Dateinamen, auch mit Leerzeichen, Umlaut und CJK",
+           istDateiName("JK-Studio-rc613-windows-x64.zip") && istDateiName("SHA256SUMS.txt.sig") &&
+               istDateiName(std::string("JK Studio \xc3\xbc") + "ber.zip") && istDateiName(std::string("\xe6\x97\xa5\xe6\x9c\xac") + ".zip"));
+    expect("istDateiName weist ab: leer, '.', '..', Trenner, Laufwerk, Datenstrom, Steuerzeichen, kein UTF-8",
+           !istDateiName("") && !istDateiName(".") && !istDateiName("..") && !istDateiName("a/b.zip") && !istDateiName("a\\b.zip") &&
+               !istDateiName("..\\b.zip") && !istDateiName("C:b.zip") && !istDateiName("b.zip:strom") && !istDateiName("b\n.zip") &&
+               !istDateiName(std::string("b\x7f") + ".zip") && !istDateiName(std::string("b\xc2\x85") + ".zip") &&
+               !istDateiName(std::string("b\xff") + ".zip") && !istDateiName(std::string("b\xed\xa0\x80") + ".zip") &&
+               !istDateiName(std::string("b\xe2\x82")) && !istDateiName(std::string("b\xf4\x90\x80\x80") + ".zip"));
+    expect("nameZumZeigen: nur druckbares ASCII, hoechstens 120 Zeichen",
+           nameZumZeigen(std::string("a\x01") + "b\xff" + "c") == "a?b?c" && nameZumZeigen(std::string(300, 'x')).size() == 120);
+    expect("zielImOrdner: Umlaute, CJK und Leerzeichen in gueltigem UTF-8 bleiben",
+           zielImOrdner(std::string("data/\xc3\xbc") + "ber uns.txt", "") == std::string("data/\xc3\xbc") + "ber uns.txt" &&
+               zielImOrdner(std::string("data/\xe6\x97\xa5\xe6\x9c\xac") + ".txt", "") == std::string("data/\xe6\x97\xa5\xe6\x9c\xac") + ".txt");
 
     // --- rc601 release: die Dateien eines Releases aus der CI -------------
     //
@@ -164,6 +187,7 @@ int main() {
 
     echtheitsproben(expect);
     deltaproben(expect);
+    namenproben(expect);
 
     std::printf(fehler == 0 ? "\nalle Updateproben bestanden\n" : "\nFEHLGESCHLAGEN (%d)\n", fehler);
     return fehler == 0 ? 0 : 1;

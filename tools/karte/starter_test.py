@@ -23,8 +23,13 @@ die nur aufschreibt, dass sie lief. Der Starter laeuft mit BHED_UPDATE_API (nur 
      Zugriff oder ein getrenntes Netzlaufwerk): Rueckgabe 1 (bis rc613 endete der Starter dort mit std::terminate)
   L  das Update scheitert: mit Installation bietet der Starter sie an; laesst sich jkstudio.exe dann nicht mehr pruefen,
      nur "Schliessen" (bis rc613 std::terminate)
-  M  der Name des Pakets in der Antwort ist kein UTF-8 und wird kein Pfad: eine Meldung, die Installation bleibt und wird
-     angeboten (bis rc613 std::terminate) - der Arbeitsfaden des Starters faengt jede Ausnahme
+  M  der Name des Pakets in der Antwort ist kein reiner Dateiname (kein UTF-8; mit "..\\" aus der Ablage hinaus): abgelehnt
+     mit Meldung, bevor etwas geladen oder geschrieben wird, die Installation bleibt und wird angeboten (bis rc613
+     std::terminate bzw. der Download lag ausserhalb der Ablage)
+  W  wirft der Ablauf doch einmal (BHED_STARTER_AUSNAHME), wird es eine Meldung - der Arbeitsfaden faengt jede Ausnahme
+  N  jkstudio.exe laesst sich nicht starten: die Meldung nennt dieselbe Fehlernummer wie das Protokoll (bis rc613 eine
+     beliebige Zahl)
+  O  SHA256SUMS.txt steht im Release, kommt aber nicht an: der Grund ist der Fehler des Ladens, nicht "has no SHA256SUMS.txt"
 
   starter_test.py <JK-Studio-Starter.exe> <starter_attrappe.exe>
 """
@@ -35,6 +40,7 @@ import http.server
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -147,6 +153,9 @@ def server_starten(stand):
                     self.senden(stand["dl_status"], b"")
                     return
                 _, _, marke, name = self.path.split("/", 3)
+                if name in (stand.get("status_fuer") or {}):
+                    self.senden(stand["status_fuer"][name], b"")
+                    return
                 b = stand["dateien"].get(marke, {}).get(name)
                 if b is None:
                     self.senden(404, b"")
@@ -410,23 +419,55 @@ def main():
                 kreis_loesen(*kreis)
             melde(code == 1 and not gest and "HTTP 404" in text and "angeboten: Schliessen" in text and "bei_dl_fehler" not in stand,
                   "L: Update scheitert, jkstudio.exe danach nicht pruefbar -> Rueckgabe 1 (%d), nur Schliessen, kein Absturz" % code)
-            # --- M: der Name des Pakets wird kein Pfad (kein UTF-8) ----------------------------------------
-            m = os.path.join(t, "M")
-            shutil.copytree(sicherung, m)
-            vorher = bild(os.path.join(m, OBER), True)
-            m_temp = os.path.join(t, "M_temp")
-            os.makedirs(m_temp)
-            stand["kaputt"] = "JK-Studio-rc9002-from-rc9001.delta"   # so kommt nach dem Delta das volle Paket an die Reihe
-            stand["namen"] = {voll: RP.NAME + "-rc9002-windows-x64\ud800.zip"}   # ein halbes Ersatzpaar: kein gueltiges UTF-8
-            code, text, gest, anfr = lauf(m, "M", extra={"TEMP": m_temp, "TMP": m_temp})
-            stand["kaputt"] = None
-            stand["namen"] = {}
-            ablage = os.path.join(m_temp, "behaved_update")
-            reste = os.listdir(ablage) if os.path.isdir(ablage) else []
-            melde(code == 1 and not gest and "Ausnahme: " in text and "angeboten: Starten" in text and
-                  bild(os.path.join(m, OBER), True) == vorher,
-                  "M: Name des Pakets wird kein Pfad -> Rueckgabe 1 (%d) mit Meldung, die Installation bleibt und wird angeboten" % code)
-            melde(not reste, "M: die Ablage in TEMP ist danach leer (%s)" % reste)
+            # --- M: der Name des Pakets ist kein reiner Dateiname ------------------------------------------
+            # (kein UTF-8; mit "..\" aus der Ablage hinaus) - abgelehnt, bevor etwas geladen oder geschrieben wird
+            for kurz, falsch_name in (("M", RP.NAME + "-rc9002-windows-x64\ud800.zip"),   # ein halbes Ersatzpaar: kein UTF-8
+                                      ("M2", "..\\..\\" + RP.NAME + "-rc9002-windows-x64.zip")):
+                m = os.path.join(t, kurz)
+                shutil.copytree(sicherung, m)
+                vorher = bild(os.path.join(m, OBER), True)
+                m_wurzel = os.path.join(t, kurz + "_temp")
+                m_temp = os.path.join(m_wurzel, "tief", "temp")
+                os.makedirs(m_temp)
+                stand["kaputt"] = "JK-Studio-rc9002-from-rc9001.delta"   # so kommt nach dem Delta das volle Paket an die Reihe
+                stand["namen"] = {voll: falsch_name}
+                code, text, gest, anfr = lauf(m, kurz, extra={"TEMP": m_temp, "TMP": m_temp})
+                stand["kaputt"] = None
+                stand["namen"] = {}
+                reste = [os.path.relpath(os.path.join(o, f), m_wurzel) for o, _, fs in os.walk(m_wurzel) for f in fs]
+                melde(code == 1 and not gest and "Laden: Unexpected answer from GitHub" in text and "Ausnahme" not in text and
+                      "angeboten: Starten" in text and not any(x.endswith(".zip") for x in anfr) and
+                      bild(os.path.join(m, OBER), True) == vorher,
+                      "%s: Name des Pakets ist kein reiner Dateiname -> Rueckgabe 1 (%d) mit Meldung, das Paket wird nicht geladen, "
+                      "die Installation bleibt und wird angeboten" % (kurz, code))
+                melde(not reste, "%s: in TEMP liegt danach nichts, auch nicht ausserhalb der Ablage (%s)" % (kurz, reste))
+            # --- W: der Arbeitsfaden faengt jede Ausnahme (BHED_STARTER_AUSNAHME: ablauf wirft) -------------
+            w = os.path.join(t, "W")
+            shutil.copytree(sicherung, w)
+            vorher = bild(os.path.join(w, OBER), True)
+            code, text, gest, anfr = lauf(w, "W", extra={"BHED_STARTER_AUSNAHME": "Probe"})
+            melde(code == 1 and not gest and "Ausnahme: Probe" in text and "angeboten: Starten" in text and not anfr and
+                  bild(os.path.join(w, OBER), True) == vorher,
+                  "W: eine Ausnahme im Arbeitsfaden -> Rueckgabe 1 (%d) mit Meldung, die Installation wird angeboten" % code)
+            # --- N: jkstudio.exe laesst sich nicht starten - die Meldung nennt die Fehlernummer von Windows ----
+            n = os.path.join(t, "N")
+            shutil.copytree(sicherung, n)
+            open(os.path.join(n, OBER, "jkstudio.exe"), "wb").write(b"kein Programm")
+            code, text, gest, anfr = lauf(n, "N", api_=tot)
+            nummer = re.search(r"Start fehlgeschlagen (\d+)", text)
+            gezeigt = re.search(r"Meldung: JK Studio could not be started \(error (-?\d+)\)\.", text)
+            melde(code == 1 and not gest and nummer is not None and gezeigt is not None and nummer.group(1) == gezeigt.group(1) and
+                  int(nummer.group(1)) > 0,
+                  "N: Start scheitert -> Rueckgabe 1, die Meldung nennt die Fehlernummer aus dem Protokoll (Protokoll %s, Meldung %s)" %
+                  (nummer.group(1) if nummer else "-", gezeigt.group(1) if gezeigt else "-"))
+            # --- O: SHA256SUMS.txt steht im Release, kommt aber nicht an (HTTP 500) --------------------------
+            o_ = os.path.join(t, "O")
+            stand["status_fuer"] = {"SHA256SUMS.txt": 500}
+            code, text, gest, anfr = lauf(o_, "O")
+            stand["status_fuer"] = {}
+            melde(code == 1 and not gest and "Laden: SHA256SUMS.txt: HTTP 500" in text and "has no SHA256SUMS.txt" not in text and
+                  not os.path.exists(os.path.join(o_, OBER, "jkstudio.exe")),
+                  "O: SHA256SUMS.txt kommt nicht an -> Rueckgabe 1, der Grund ist HTTP 500 (nicht 'has no SHA256SUMS.txt'), nichts installiert")
         finally:
             server.shutdown()
     print("starter_test: %d Fehler" % fehler)

@@ -26,6 +26,8 @@
 //   BHED_STARTER_TEST=<protokoll>   kein sichtbares Fenster, keine Rueckfragen; Ende mit 0 (gestartet),
 //                                   1 (Fehler), 2 (abgebrochen), 3 (Ordner nicht beschreibbar)
 //   BHED_STARTER_ABBRUCH_NACH=<n>   wie "Abbrechen", sobald n Bytes geladen sind
+//   BHED_STARTER_AUSNAHME=<text>    nur mit BHED_STARTER_TEST: der Ablauf wirft gleich zu Beginn (der Arbeitsfaden
+//                                   faengt jede Ausnahme und meldet sie)
 //   BHED_STARTER_SPRACHE=en|de|zh|ja|es|cs, BHED_STARTER_SKALA=<f>, BHED_STARTER_FOTO=<bmp>,
 //   BHED_STARTER_FOTO_BEI=<zustand>[:<prozent>]   fuer die Handbuchbilder: das Fenster ausserhalb des
 //                                   Schirms, mit PrintWindow als BMP abgelegt
@@ -46,6 +48,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -128,6 +131,7 @@ const char* meldungstext(bhed::update::Meldung m) {
     case Meldung::Abbruch: return tx(T::UpdErrAbort);
     case Meldung::Schreiben: return tx(T::UpdErrWrite);
     case Meldung::Ersetzen: return tx(T::UpdErrReplace);
+    case Meldung::Antwort: return tx(T::UpdErrBadAnswer);
     }
     return nullptr;
 }
@@ -392,9 +396,15 @@ bool programmStarten(const Ort& o, const std::string& fassung) {
     if (!CreateProcessW(o.exe.c_str(), zeile.data(), nullptr, nullptr, FALSE, 0, nullptr, o.ordner.c_str(), &si, &pi)) {
         const DWORD fehler = GetLastError();
         protokoll("Start fehlgeschlagen " + std::to_string(fehler));
+        // P5 (Codepruefung 19.11.): der Text hat nur %d. Ueber fmt() bekam er als erstes Argument den Zeiger auf den
+        // leeren Text - die gezeigte Nummer war beliebig, im Protokoll stand die richtige.
+        char z[256];
+        std::snprintf(z, sizeof(z), tx(T::StStartFehler), static_cast<int>(fehler));
+        const std::string text = z;
+        protokoll("Meldung: " + text);
         zeige([&](Anzeige& a) {
             a.art = Art::Fehler;
-            a.text = fmt(T::StStartFehler, {}, static_cast<long long>(fehler));
+            a.text = text;
             a.links = Knopf::Keiner;
             a.rechts = Knopf::Schliessen;
         });
@@ -426,6 +436,11 @@ void zeigeFehler(const std::string& text, bool startbar) {
 
 void ablauf() {
     g_abbruch = false;
+    // Nur Test (BHED_STARTER_AUSNAHME): der Ablauf wirft - arbeitsfaden muss daraus eine Meldung machen.
+    if (g_test) {
+        const std::wstring wurf = umgebung(L"BHED_STARTER_AUSNAHME");
+        if (!wurf.empty()) { throw std::runtime_error(schmal(wurf)); }
+    }
     const Ort o = ortWaehlen();
     protokoll("Ordner " + schmal(o.ordner.wstring()));
     zeige([&](Anzeige& a) {

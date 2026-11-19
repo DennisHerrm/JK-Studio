@@ -339,6 +339,14 @@ Ablaufergebnis aktualisieren(const Release& r, const std::string& lokaleFassung,
     const std::string neu = rcVon(r.tag);
     // Eine Datei des Releases laden; mit `gross` zaehlt der Fortschritt (sonst still).
     const auto laden = [&](const Asset& as, fs::path& ziel, bool gross, std::string& fehler) {
+        // P4 (Codepruefung 19.11.): der Name kommt aus der Antwort des Servers. Nur ein reiner Dateiname wird ein Ziel in
+        // der Ablage - sonst wird nichts geladen und nichts geschrieben. Bis rc613 schrieb "..\x.zip" oder "C:\x.zip" den
+        // Download ausserhalb der Ablage, und ein Name, der kein UTF-8 ist, warf in utf8Pfad.
+        if (!istDateiName(as.name)) {
+            fehler = meldungText(Meldung::Antwort, nameZumZeigen(as.name), 200);
+            diag::detail("Update: Name einer Release-Datei abgelehnt (kein reiner Dateiname): " + nameZumZeigen(as.name));
+            return false;
+        }
         ziel = ablage / utf8Pfad(as.name);
         const auto f = [&](std::uint64_t n, std::uint64_t gesamt) {
             if (gross && fortschritt) {
@@ -352,20 +360,33 @@ Ablaufergebnis aktualisieren(const Release& r, const std::string& lokaleFassung,
     bool mitSummen = false;
     bool mitSignatur = false;
     bool kleineGeladen = false;
+    // P6 (Codepruefung 19.11.): eine Pflichtdatei steht im Release, kam aber nicht an (Netz, Schreiben) - der Grund der
+    // Quelle. Bis rc613 fiel er weg, und einspielen meldete "The release has no SHA256SUMS.txt".
+    std::string kleinFehler;
     // Stufe 8d: SHA256SUMS.txt (Pflicht) und SHA256SUMS.txt.sig (Pflicht, sobald ein Schluessel im
-    // Programm steht) - klein, ohne Fortschritt, erst nach der grossen Datei.
+    // Programm steht) - klein, ohne Fortschritt, erst nach der grossen Datei. Einmal; nach einem Fehler beim Laden
+    // (P6) versucht es der naechste Aufruf noch einmal (das volle Paket nach dem Delta).
     const auto kleine = [&] {
-        if (kleineGeladen) { return; }
+        if (kleineGeladen && kleinFehler.empty()) { return; }
         kleineGeladen = true;
-        for (const auto& [name, inhalt, mit] : {std::tuple<const char*, std::string*, bool*>{kSummenDatei, &summen, &mitSummen},
-                                                 {kSignaturDatei, &signatur, &mitSignatur}}) {
+        kleinFehler.clear();
+        for (const auto& [name, inhalt, mit, pflicht] :
+             {std::tuple<const char*, std::string*, bool*, bool>{kSummenDatei, &summen, &mitSummen, true},
+              {kSignaturDatei, &signatur, &mitSignatur, !schluesselHex.empty()}}) {
+            *mit = false;
             const Asset* d = assetNamens(r, name);
+            if (d == nullptr) { continue; }   // fehlt im Release wirklich: einspielen sagt es (OhneSummen, Signatur)
             fs::path p;
             std::string fehler;
-            if (d != nullptr && laden(*d, p, false, fehler)) { *mit = intern::liesDatei(p, *inhalt); }
+            if (!laden(*d, p, false, fehler)) {
+                if (pflicht && kleinFehler.empty()) { kleinFehler = d->name + ": " + fehler; }
+                continue;
+            }
+            *mit = intern::liesDatei(p, *inhalt);
+            if (!*mit && pflicht && kleinFehler.empty()) { kleinFehler = meldungText(Meldung::Schreiben, d->name); }
         }
         diag::detail(std::string("Update: ") + kSummenDatei + (mitSummen ? " geladen" : " FEHLT") + ", " + kSignaturDatei +
-                     (mitSignatur ? " geladen" : " fehlt"));
+                     (mitSignatur ? " geladen" : " fehlt") + (kleinFehler.empty() ? "" : " - " + kleinFehler));
     };
 
     // 1. Das Delta fuer diese Fassung, wenn es eins gibt (und ein Manifest).
@@ -388,15 +409,20 @@ Ablaufergebnis aktualisieren(const Release& r, const std::string& lokaleFassung,
                 a.ladeFehler = meldungText(Meldung::Abbruch);
                 return a;
             }
-            a.einspielen = einspielenDelta(dPfad.wstring(), delta->name, mPfad.wstring(), manifest->name, mitSummen ? &summen : nullptr,
-                                           mitSignatur ? &signatur : nullptr, schluesselHex, exe, lokaleFassung, neu, abbrechen, umfang);
-            if (a.einspielen.problem.empty()) {
-                a.mitDelta = true;
-                return a;
+            if (!kleinFehler.empty()) {
+                a.deltaGrund = kleinFehler;   // P6: der wahre Grund; das volle Paket versucht die Summen noch einmal
+            } else {
+                a.einspielen = einspielenDelta(dPfad.wstring(), delta->name, mPfad.wstring(), manifest->name,
+                                               mitSummen ? &summen : nullptr, mitSignatur ? &signatur : nullptr, schluesselHex, exe,
+                                               lokaleFassung, neu, abbrechen, umfang);
+                if (a.einspielen.problem.empty()) {
+                    a.mitDelta = true;
+                    return a;
+                }
+                a.deltaGrund = a.einspielen.problem;
+                // Geaendert ist nichts - ausser die Sicherung blieb (dann nicht noch ein Paket darueber).
+                if (a.einspielen.sicherungBleibt || a.einspielen.dateien > 0 || abgebrochen()) { return a; }
             }
-            a.deltaGrund = a.einspielen.problem;
-            // Geaendert ist nichts - ausser die Sicherung blieb (dann nicht noch ein Paket darueber).
-            if (a.einspielen.sicherungBleibt || a.einspielen.dateien > 0 || abgebrochen()) { return a; }
         }
         fs::remove(dPfad, ec);
         if (abgebrochen()) {
@@ -430,6 +456,10 @@ Ablaufergebnis aktualisieren(const Release& r, const std::string& lokaleFassung,
     kleine();
     if (abgebrochen()) {
         a.ladeFehler = meldungText(Meldung::Abbruch);
+        return a;
+    }
+    if (!kleinFehler.empty()) {   // P6: nicht "has no SHA256SUMS.txt" - sie steht im Release und kam nicht an
+        a.ladeFehler = kleinFehler;
         return a;
     }
     a.einspielen = einspielen(zPfad.wstring(), zip->name, mitSummen ? &summen : nullptr, mitSignatur ? &signatur : nullptr,

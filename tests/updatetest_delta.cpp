@@ -15,6 +15,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bhed/pk3.h"
@@ -111,9 +112,14 @@ public:
     std::vector<std::string> anfragen;
     std::atomic<bool>* abbruchBei = nullptr;   // beim Laden dieser Datei "Abbrechen" druecken
     std::string abbruchName;
+    std::map<std::string, std::string> scheitert;   // diese Datei kommt nicht an: Name -> Fehlertext der Quelle (P6)
     bool laden(const Asset& a, const std::wstring& ziel, const std::function<void(std::uint64_t, std::uint64_t)>& f,
                std::string& fehler) override {
         anfragen.push_back(a.name);
+        if (const auto s = scheitert.find(a.name); s != scheitert.end()) {
+            fehler = s->second;
+            return false;
+        }
         const auto it = dateien.find(a.name);
         if (it == dateien.end()) {
             fehler = "HTTP 404";
@@ -128,6 +134,25 @@ public:
         if (f) { f(it->second.size(), it->second.size()); }
         return true;
     }
+};
+
+// Wie `q`, nur scheitert das erste Laden der Datei `name` mit "HTTP 500" (P6: ein zweiter Versuch gelingt).
+class EinmalQuelle final : public Quelle {
+public:
+    EinmalQuelle(SpeicherQuelle& q, std::string name) : q_(q), name_(std::move(name)) {}
+    int versuche = 0;
+    bool laden(const Asset& a, const std::wstring& ziel, const std::function<void(std::uint64_t, std::uint64_t)>& f,
+               std::string& fehler) override {
+        if (a.name == name_ && versuche++ == 0) {
+            fehler = "HTTP 500";
+            return false;
+        }
+        return q_.laden(a, ziel, f, fehler);
+    }
+
+private:
+    SpeicherQuelle& q_;
+    std::string name_;
 };
 
 Release releaseAus(const std::string& tag, const std::map<std::string, std::string>& dateien) {
@@ -406,6 +431,174 @@ void deltaproben(Expect expect) {
         q.abbruchBei = nullptr;
         expect("aktualisieren: Abbrechen beim Delta -> nichts weiter geladen (kein .zip, keine Summen), nichts geaendert",
                !a.ladeFehler.empty() && q.anfragen.size() == 1 && bildVon(inst) == vorher);
+
+        // --- P6 (Codepruefung 19.11.): SHA256SUMS.txt steht im Release, kommt aber nicht an -----------------
+        // Dann ist das der Grund (der Text der Quelle: Netz- oder Schreibfehler) - nicht "The release has no SHA256SUMS.txt".
+        const auto hat = [](const std::string& s, const char* teil) { return s.find(teil) != std::string::npos; };
+        q.anfragen.clear();
+        q.scheitert[kSummenDatei] = "ablage/SHA256SUMS.txt cannot be written";
+        a = aktualisieren(r, "rc900", exe.wstring(), q, ablage.wstring(), "", nullptr, fortschritt);
+        std::printf("      (P6 mit Delta: Delta '%s', Laden '%s', Problem '%s')\n", a.deltaGrund.c_str(), a.ladeFehler.c_str(),
+                    a.einspielen.problem.c_str());
+        expect("P6 aktualisieren: SHA256SUMS.txt kommt nicht an (Delta, dann volles Paket) -> der Grund der Quelle, nichts geaendert",
+               hat(a.deltaGrund, "cannot be written") && hat(a.ladeFehler, "cannot be written") && hat(a.ladeFehler, kSummenDatei) &&
+                   a.einspielen.problem.empty() && bildVon(inst) == vorher);
+        q.anfragen.clear();
+        a = aktualisieren(r, "", exe.wstring(), q, ablage.wstring(), "", nullptr, fortschritt);
+        expect("P6 aktualisieren: SHA256SUMS.txt kommt nicht an (volles Paket) -> der Grund der Quelle, nichts geaendert",
+               hat(a.ladeFehler, "cannot be written") && a.einspielen.problem.empty() && bildVon(inst) == vorher);
+        // Kommt sie beim Delta nicht an und beim vollen Paket doch: das volle Paket wird eingespielt.
+        q.scheitert.clear();
+        q.anfragen.clear();
+        EinmalQuelle einmal(q, kSummenDatei);
+        a = aktualisieren(r, "rc900", exe.wstring(), einmal, ablage.wstring(), "", nullptr, fortschritt);
+        std::printf("      (P6 einmal: Delta '%s', Laden '%s', Problem '%s', %d Versuche)\n", a.deltaGrund.c_str(), a.ladeFehler.c_str(),
+                    a.einspielen.problem.c_str(), einmal.versuche);
+        expect("P6 aktualisieren: SHA256SUMS.txt scheitert einmal (beim Delta) -> das volle Paket holt sie noch einmal und spielt ein",
+               hat(a.deltaGrund, "HTTP 500") && a.ladeFehler.empty() && a.einspielen.problem.empty() && !a.mitDelta &&
+                   einmal.versuche == 2 && lies(exe) == "NEUES PROGRAMM");
+        // Fehlt sie im Release wirklich, bleibt es bei "has no SHA256SUMS.txt".
+        aufbauen();
+        Release ohne = r;
+        ohne.assets.erase(std::remove_if(ohne.assets.begin(), ohne.assets.end(), [](const Asset& x) { return x.name == kSummenDatei; }),
+                          ohne.assets.end());
+        a = aktualisieren(ohne, "", exe.wstring(), q, ablage.wstring(), "", nullptr, fortschritt);
+        expect("P6 aktualisieren: SHA256SUMS.txt fehlt im Release -> weiter 'has no SHA256SUMS.txt', nichts geaendert",
+               a.ladeFehler.empty() && a.einspielen.echtheit == Echtheit::OhneSummen && hat(a.einspielen.problem, "has no SHA256SUMS.txt") &&
+                   bildVon(inst) == vorher);
+    }
+    fs::remove_all(wurzel, ec);
+}
+
+// --- P4 (Codepruefung 19.11.): Namen vom Server und aus Paketen werden geprueft, BEVOR sie ein Pfad werden -------------
+// Eine gefaelschte Quelle bzw. ein gefaelschtes Paket nennt Namen mit "..\", mit Laufwerk, mit Unterordner, mit Datenstrom,
+// mit Steuerzeichen und ohne gueltiges UTF-8. Bis rc613 landete der Download dann ausserhalb der Ablage (oder der Pfad warf),
+// ein solcher Eintrag im Paket wurde uebergangen (oder warf), und eine Zeile "../x" in neu_angelegt.txt loeschte ausserhalb.
+void namenproben(Expect expect) {
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const fs::path wurzel = fs::path(temp) / (L"jkstudio_namentest_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    fs::remove_all(wurzel, ec);
+    const fs::path inst = wurzel / L"inst";
+    const fs::path exe = inst / L"jkstudio.exe";
+    const fs::path ablage = wurzel / L"tief" / L"ablage";
+    const std::map<std::string, std::string> alt = {{"jkstudio.exe", "ALTES PROGRAMM"}, {"data/x.txt", "x alt"}, {"version.txt", "rc900\n"}};
+    const auto aufbauen = [&] {
+        fs::remove_all(wurzel, ec);
+        for (const auto& [p, b] : alt) { schreibe(inst / fs::path(p), b); }
+    };
+    // Alles unter der Wurzel, das weder in der Installation noch in der Ablage liegt.
+    const auto draussen = [&] {
+        std::vector<std::string> d;
+        for (const auto& [p, b] : bildVon(wurzel)) {
+            if (p.rfind("inst/", 0) != 0 && p.rfind("tief/ablage/", 0) != 0) { d.push_back(p); }
+        }
+        return d;
+    };
+    Bild soll;
+    for (const auto& [p, b] : alt) { soll[p] = b; }
+    const std::string zipName = "JK-Studio-rc901-windows-x64.zip";
+    const std::vector<bhed::Pk3Datei> paket = {{"JK-Studio/jkstudio.exe", "NEUES PROGRAMM"}, {"JK-Studio/data/x.txt", "x neu"},
+                                               {"JK-Studio/version.txt", "rc901\n"}};
+    aufbauen();
+    const fs::path zPfad = wurzel / L"paket.zip";
+    std::string fe;
+    expect("P4: Testpaket geschrieben", bhed::writePk3(zPfad.string(), paket, &fe));
+    const std::string zip = lies(zPfad);
+
+    // 1. Der Name der Release-Datei aus der Antwort des Servers.
+    const std::string absolut = (wurzel / L"absolut.zip").string();
+    const std::vector<std::pair<const char*, std::string>> namen = {
+        {"..\\ nach oben", "..\\..\\nach_oben.zip"},
+        {"../ nach oben", "../../nach_oben2.zip"},
+        {"Laufwerk (absolut)", absolut},
+        {"Unterordner", "unter/ordner.zip"},
+        {"Datenstrom", "paket.zip:strom.zip"},
+        {"Steuerzeichen", "steuer\x01zeichen.zip"},
+        {"kein UTF-8", std::string("kein\xff\xfe") + "utf8.zip"},
+        {"halbes Ersatzpaar", std::string("halb\xed\xa0\x80") + ".zip"},
+    };
+    for (const auto& [was, name] : namen) {
+        aufbauen();
+        SpeicherQuelle q;
+        q.dateien[name] = zip;
+        q.dateien[kSummenDatei] = sha256Hex(zip) + "  " + name + "\n";
+        const Release r = releaseAus("v1.0.0-rc901", q.dateien);
+        bool geworfen = false;
+        Ablaufergebnis a;
+        try {
+            a = aktualisieren(r, "", exe.wstring(), q, ablage.wstring(), "", nullptr, {});
+        } catch (const std::exception& e) {
+            geworfen = true;
+            std::printf("      (%s: Ausnahme %s)\n", was, e.what());
+        }
+        const std::vector<std::string> d = draussen();
+        std::printf("      (%s: Laden '%s', %zu Anfragen, draussen %zu%s%s)\n", was, a.ladeFehler.c_str(), q.anfragen.size(), d.size(),
+                    d.empty() ? "" : ": ", d.empty() ? "" : d[0].c_str());
+        const std::string titel = std::string("P4 aktualisieren: Name der Release-Datei mit ") + was +
+                                  " -> abgelehnt mit Meldung, nichts geladen, nichts ausserhalb der Ablage, nichts geaendert";
+        expect(titel.c_str(), !geworfen && !a.ladeFehler.empty() && q.anfragen.empty() && d.empty() && bildVon(inst) == soll);
+    }
+    // Gegenprobe: ein gewoehnlicher Name mit Leerzeichen geht weiter (Umlaute und anderes UTF-8: die Proben zu zielImOrdner
+    // und istDateiName in updatetest.cpp - der Zip-Leser dieses Testprogramms oeffnet Pfade nach der Codepage von Windows).
+    {
+        aufbauen();
+        const std::string name = "JK-Studio rc901 mit Leerzeichen.zip";
+        SpeicherQuelle q;
+        q.dateien[name] = zip;
+        q.dateien[kSummenDatei] = sha256Hex(zip) + "  " + name + "\n";
+        const Ablaufergebnis a = aktualisieren(releaseAus("v1.0.0-rc901", q.dateien), "", exe.wstring(), q, ablage.wstring(), "", nullptr, {});
+        expect("P4 aktualisieren: ein reiner Dateiname mit Leerzeichen wird geladen und eingespielt",
+               a.ladeFehler.empty() && a.einspielen.problem.empty() && lies(exe) == "NEUES PROGRAMM" && draussen().empty());
+    }
+
+    // 2. Die Eintraege im Paket: ein unsicherer Name macht das ganze Paket ungueltig, geaendert ist nichts.
+    const std::vector<std::pair<const char*, std::string>> eintraege = {
+        {"..", "JK-Studio/../nach_oben.txt"},
+        {"Datenstrom", "JK-Studio/data/x.txt:strom"},
+        {"Steuerzeichen", "JK-Studio/data/steuer\x01zeichen.txt"},
+        {"kein UTF-8", std::string("JK-Studio/data/kein\xff") + "utf8.txt"},
+    };
+    for (const auto& [was, name] : eintraege) {
+        aufbauen();
+        std::vector<bhed::Pk3Datei> boese = paket;
+        boese.insert(boese.begin() + 1, bhed::Pk3Datei{name, "gehoert nicht hierher"});
+        const fs::path bPfad = wurzel / L"tief" / L"ablage" / L"boese.zip";
+        fs::create_directories(bPfad.parent_path(), ec);
+        const bool geschrieben = bhed::writePk3(bPfad.string(), boese, &fe);
+        const std::string summe = sha256Hex(lies(bPfad)) + "  " + zipName + "\n";
+        bool geworfen = false;
+        Einspielergebnis e;
+        try {
+            e = einspielen(bPfad.wstring(), zipName, &summe, nullptr, "", exe.wstring(), nullptr, Umfang::Alles);
+        } catch (const std::exception& x) {
+            geworfen = true;
+            std::printf("      (%s: Ausnahme %s)\n", was, x.what());
+        }
+        std::printf("      (%s: Problem '%s', %d Dateien)\n", was, e.problem.c_str(), e.dateien);
+        const std::string titel = std::string("P4 einspielen: Eintrag im Paket mit ") + was +
+                                  " -> das Paket ist ungueltig (Meldung), nichts geaendert, nichts ausserhalb";
+        expect(titel.c_str(), geschrieben && !geworfen && !e.problem.empty() && e.dateien == 0 && bildVon(inst) == soll && draussen().empty());
+    }
+
+    // 3. neu_angelegt.txt im Zwischenordner (Rest eines unterbrochenen Updates): nur sichere Zeilen loeschen etwas.
+    {
+        aufbauen();
+        schreibe(wurzel / L"nachbar.txt", "liegt neben dem Programmordner");
+        schreibe(inst / L"neu.txt", "beim unterbrochenen Update neu angelegt");
+        schreibe(inst / kZwischenOrdner / L"neu_angelegt.txt",
+                 std::string("../nachbar.txt\nkein\xff") + "utf8.txt\nsteuer\x01.txt\nneu.txt\n");
+        bool geworfen = false;
+        try {
+            (void)resteAufraeumen(exe.wstring());
+        } catch (const std::exception& x) {
+            geworfen = true;
+            std::printf("      (resteAufraeumen: Ausnahme %s)\n", x.what());
+        }
+        expect("P4 resteAufraeumen: Zeilen '../x', ohne UTF-8 und mit Steuerzeichen loeschen nichts und werfen nicht; die sichere Zeile wirkt",
+               !geworfen && lies(wurzel / L"nachbar.txt") == "liegt neben dem Programmordner" && !fs::exists(inst / L"neu.txt", ec) &&
+                   !fs::exists(inst / kZwischenOrdner, ec));
     }
     fs::remove_all(wurzel, ec);
 }

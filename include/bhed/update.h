@@ -71,9 +71,30 @@ struct Release {
 
 // Wohin ein Archiveintrag neben der .exe gehoert. Ein gemeinsamer oberster
 // Ordner ("BehavEd-Remake/") wird abgestreift - `oberOrdner` ist er, oder
-// leer. Leer zurueck heisst: ueberspringen (Ordner selbst, absolute Pfade,
+// leer. Leer zurueck heisst: kein Ziel (Ordner selbst, absolute Pfade,
 // ".." - ein Archiv soll nichts ausserhalb des Programmordners anfassen).
+// P4 (Codepruefung 19.11.): ebenso alles, was nameSauber abweist, und "." als
+// Teil. einspielen behandelt einen solchen Eintrag als Fehler des Pakets.
 [[nodiscard]] std::string zielImOrdner(const std::string& eintrag, const std::string& oberOrdner);
+
+// --- P4 (Codepruefung 19.11.): Namen, bevor sie Pfade werden -----------------
+//
+// Ein Name aus der Antwort des Servers (die Dateien des Releases) oder aus einem
+// Paket (Archiveintrag, Manifest, delta.txt, neu_angelegt.txt) wird geprueft,
+// BEVOR er ein Pfad wird. Bis rc613 schrieb ein Release-Name wie "..\x.zip" oder
+// "C:\x.zip" den Download ausserhalb der Ablage, und ein Name, der kein UTF-8
+// ist, warf beim Umwandeln in einen Pfad (std::system_error).
+//
+// nameSauber: nicht leer, gueltiges UTF-8 (keine ueberlangen Formen, keine
+// Haelften von Ersatzpaaren), keine Steuerzeichen, kein ':' (Laufwerk,
+// Datenstrom "x.txt:strom").
+[[nodiscard]] bool nameSauber(const std::string& s);
+// Dazu ein reiner Dateiname: kein '/' und kein '\', nicht "." und nicht "..".
+// So muss die Datei eines Releases heissen (aktualisieren laedt sonst nichts).
+[[nodiscard]] bool istDateiName(const std::string& s);
+// Fuer Meldungen und das Protokoll: hoechstens 120 Zeichen, alles ausser
+// druckbarem ASCII als '?'.
+[[nodiscard]] std::string nameZumZeigen(const std::string& s);
 
 // Der gemeinsame oberste Ordner aller Eintraege ("BehavEd-Remake/"), oder
 // leer, wenn es keinen gibt.
@@ -203,7 +224,9 @@ void testHakenSetzen(std::function<void(TestPhase, const std::string& rel)> hake
 // Uebersetzungen (gui/update_win32.cpp), der Starter seine kleine Tabelle - so braucht der
 // Starter die grosse Uebersetzungstabelle nicht. Ohne Tabelle: Englisch. Jeder Text bekommt wie
 // bisher (const char* name, long long zahl) fuer printf.
-enum class Meldung { ZipUnlesbar, OhneSummen, NichtGelistet, Pruefsumme, Signatur, Abbruch, Schreiben, Ersetzen };
+// Antwort (P4): die Antwort des Servers nennt etwas Unbrauchbares - der Text "Unexpected answer
+// from GitHub: %s (HTTP %lld)", den Programm und Starter schon haben (UpdErrBadAnswer).
+enum class Meldung { ZipUnlesbar, OhneSummen, NichtGelistet, Pruefsumme, Signatur, Abbruch, Schreiben, Ersetzen, Antwort };
 using Meldungstexte = const char* (*)(Meldung);
 void meldungstexteSetzen(Meldungstexte texte);
 [[nodiscard]] std::string meldungText(Meldung m, const std::string& name = {}, long long zahl = 0);

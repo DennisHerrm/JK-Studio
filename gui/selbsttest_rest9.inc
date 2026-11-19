@@ -30,6 +30,7 @@ struct Sim {
     std::string tag;              // das "neueste Release"
     bool keinNetz = false;        // keine Verbindung
     bool kaputt = false;          // das .zip passt nicht zu SHA256SUMS.txt
+    bool wirft = false;           // P4 (19.11.): das Netz wirft im Faden des Updaters eine Ausnahme
     std::atomic<bool> halt{false};   // der Download wartet (Laedt bleibt stehen)
     std::string zip;              // die Bytes des .zip
     std::string summen;           // SHA256SUMS.txt
@@ -95,6 +96,7 @@ void simEinschalten() {
             while (sim().halt.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
         }
         std::lock_guard<std::mutex> l(sim().m);
+        if (sim().wirft) { throw fs::filesystem_error("Knopftest: Ausnahme im Netz", std::error_code()); }
         if (sim().keinNetz) { return false; }
         status = 200;
         if (adresse.find("/releases/latest") != std::string::npos) {
@@ -779,6 +781,24 @@ std::vector<Schritt> schritte() {
     add(pruefe("REST9: ohne Verbindung beim Start - Fehler, aber keine Leiste (still wie G2C)", [] {
         diag::detail("Knopftest: REST9 ohne Netz: " + standText());
         return updater::zustand().stand == updater::Stand::Fehler && !updater::leisteSichtbar();
+    }));
+
+    // --- P4 (Codepruefung 19.11.): wirft etwas im Faden des Updaters, wird es die Fehlermeldung ----------
+    // Bis rc613 lief der Faden ohne try: das Programm endete mit std::terminate.
+    add(tu("P4: neuer Start, das Netz wirft eine Ausnahme", [] {
+        updater::testNeuerStart();
+        std::lock_guard<std::mutex> l(sim().m);
+        sim().wirft = true;
+    }));
+    nachsehen(s, "Ausnahme im Faden");
+    add(pruefe("P4: eine Ausnahme im Faden des Updaters wird die Fehlermeldung, das Programm laeuft weiter", [] {
+        diag::detail("Knopftest: P4 Ausnahme: " + standText());
+        const updater::Zustand z = updater::zustand();
+        return z.stand == updater::Stand::Fehler && z.meldung.find("Knopftest: Ausnahme im Netz") != std::string::npos;
+    }));
+    add(tu("P4: das Netz wirft nicht mehr", [] {
+        std::lock_guard<std::mutex> l(sim().m);
+        sim().wirft = false;
     }));
 
     // --- Aktionssuche ------------------------------------------------------------------------------

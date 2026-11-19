@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -413,6 +414,7 @@ const char* meldungstext(bhed::update::Meldung m) {
     case Meldung::Abbruch: return tr(Str::UpdErrAbort);
     case Meldung::Schreiben: return tr(Str::UpdErrWrite);
     case Meldung::Ersetzen: return tr(Str::UpdErrReplace);
+    case Meldung::Antwort: return tr(Str::UpdErrBadAnswer);
     }
     return nullptr;
 }
@@ -527,9 +529,31 @@ bool belegen() {
     return g().laeuft.compare_exchange_strong(erwartet, true);
 }
 
+void ausnahmeMelden(const char* was) {
+    diag::detail(std::string("Update: Ausnahme im Faden des Updaters - ") + was);
+    setze([&](Zustand& z) {
+        z.stand = Stand::Fehler;
+        z.meldung = was;
+    });
+}
+
+// P4 (Codepruefung 19.11.): was ein Auftrag wirft (kein Speicher, ein Pfad, der sich nicht umwandeln laesst), wird die
+// Fehlermeldung des Update-Fensters und der Leiste - wie im Starter (arbeitsfaden). Bis rc613 lief der Faden ohne try, und
+// das Programm endete mit std::terminate.
 void starten(std::function<void()> auftrag) {
     std::thread([auftrag = std::move(auftrag)] {
-        auftrag();
+        try {
+            try {
+                auftrag();
+            } catch (const std::exception& e) {
+                ausnahmeMelden(e.what());
+            } catch (...) {
+                ausnahmeMelden("?");
+            }
+        } catch (...) {
+            g().laeuft = false;   // nicht einmal die Meldung geht (kein Speicher): der Faden endet, das Programm laeuft weiter
+            return;
+        }
         g().laeuft = false;
     }).detach();
 }
