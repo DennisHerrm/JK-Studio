@@ -219,3 +219,160 @@ sind). Gemeinsame Dateien: keine.
 
 - Spouštěč: nelze-li stažený soubor uložit do dočasné složky (složku nelze vytvořit, je chráněná proti zápisu nebo je disk plný), spouštěč nyní řekne, který soubor nelze zapsat, a přestane stahovat. Dříve načetl celý balíček do paměti a potom hlásil, že stažený .zip nelze přečíst.
 - Spouštěč: už se nezavře bez hlášení, když nelze ověřit jkstudio.exe (chybí přístup, odpojená síťová jednotka) a zároveň není připojení nebo se aktualizace nepovedla, ani když se při aktualizaci stane něco neočekávaného. Zobrazí hlášení a nabídne „Zkusit znovu“ a, je-li nainstalována nějaká verze, „Spustit JK Studio“.
+
+## STARTER Teil 2 (19.11. nachmittags): P4, P5 und P6 behoben
+
+Auftrag des Hauptchats nach der Abnahme von Teil 1 (karte1 ea86e2434): die drei Befunde aus der Durchsicht beheben, P4 im
+gemeinsamen Kern, damit Starter und Programm beide geschützt sind. Zweig `p_starter2`, Worktree `Y:\p_ap9`, Werkzeugordner
+`Y:\werkzeuge\starterfix`. Kein neuer Text (UpdErrBadAnswer und UpdErrZip gibt es schon), kein Handbuchbild, keine Handbuchseite.
+
+### P4 - Namen werden geprüft, bevor sie Pfade werden
+
+**Ursache.** Ein Name aus der Antwort des Servers oder aus einem Paket wurde mit `utf8Pfad` (`fs::path` aus `std::u8string`) zum
+Pfad, ohne Prüfung oder nur mit der von `zielImOrdner` („..“, absolut). Die Stellen, alle im Kern:
+
+| Stelle | Woher der Name kommt | Bis rc613 |
+|---|---|---|
+| `aktualisieren`, `laden` (`src/update_delta.cpp`) | Name der Release-Datei aus `/releases/latest`; beim vollen Paket der erste, der auf `.zip` endet | `..\x.zip`, `../x.zip` oder ein Name mit Laufwerk: der Download wurde außerhalb der Ablage geschrieben, vor jeder Prüfung. Unterordner, Datenstrom (`a.zip:b`), Steuerzeichen: wurde geladen. Kein UTF-8: `std::system_error` |
+| `einspielen` (`src/update_einspielen.cpp`) | Einträge des geprüften Pakets | „..“ und absolute Namen wurden übergangen, der Rest trotzdem eingespielt; kein UTF-8 warf |
+| `einspielenDelta`, `tauschFuer` | Pfade aus Manifest und delta.txt | `parseManifest` und `parseDeltaKopf` wiesen „..“ und absolute Pfade schon ab; kein UTF-8 warf |
+| `resteAufraeumen` | Zeilen von `neu_angelegt.txt` im Zwischenordner | `../x` löschte eine Datei neben dem Programmordner; kein UTF-8 warf |
+
+**Behebung.** Drei kleine Funktionen in `bhed/update.h`: `nameSauber` (nicht leer, gültiges UTF-8 so streng wie
+`MultiByteToWideChar` mit `MB_ERR_INVALID_CHARS` - keine überlangen Formen, keine Hälften von Ersatzpaaren -, keine
+Steuerzeichen, kein `:`), `istDateiName` (dazu kein `/`, kein `\`, nicht `.` und `..`) und `nameZumZeigen` (für Meldung und
+Protokoll: nur druckbares ASCII, sonst `?`).
+
+- `laden` in `aktualisieren` nimmt nur einen reinen Dateinamen. Sonst wird nichts geladen und nichts geschrieben, und die Meldung
+  ist die vorhandene „Unexpected answer from GitHub: <Name> (HTTP 200)“ (neu `Meldung::Antwort`, im Programm `UpdErrBadAnswer`,
+  im Starter derselbe Text aus der kleinen Tabelle).
+- `zielImOrdner` weist zusätzlich alles ab, was `nameSauber` abweist, und `.` als Teil. Damit sind auch Manifest, delta.txt und
+  `tauschFuer` gedeckt (ein solches Manifest ist ungültig, das volle Paket kommt).
+- `einspielen` prüft alle Einträge, bevor es entpackt: ein Eintrag ohne sicheres Ziel macht das ganze Paket ungültig („The
+  downloaded .zip cannot be read: <Eintrag>“), geändert ist nichts. Vorher wurde er übergangen - ein Update kommt aber ganz oder
+  gar nicht.
+- `resteAufraeumen` löscht nur für Zeilen, wie `tauschen` sie schreibt; jede andere steht im Protokoll und bewirkt nichts.
+- Das Programm: `starten` (`gui/update_win32.cpp`) fängt jede Ausnahme eines Auftrags und setzt sie als Fehler des
+  Update-Fensters und der Leiste (wie `arbeitsfaden` im Starter). Bis rc613 lief der Faden ohne `try`.
+
+**Proben, Kern** (`tests/updatetest_delta.cpp` `namenproben`, `tests/updatetest.cpp`; ctest `update`). Eine gefälschte Quelle
+nennt das Paket unter acht Namen; die Ablage liegt zwei Ordner tief, „außerhalb“ ist alles unter der Testwurzel, das weder in der
+Ablage noch in der Installation liegt.
+
+| Name der Release-Datei | Rot (Kern vor der Behebung) | Grün |
+|---|---|---|
+| `..\..\nach_oben.zip`, `../../nach_oben2.zip`, absolut mit Laufwerk | geladen, die Datei liegt außerhalb der Ablage | abgelehnt („Unexpected answer from GitHub: ..\..\nach_oben.zip (HTTP 200)“), 0 Anfragen, nichts außerhalb |
+| `unter/ordner.zip`, `paket.zip:strom.zip`, `steuer<01>zeichen.zip` | geladen (2 Anfragen), mit Unterordner auch eingespielt | abgelehnt, 0 Anfragen |
+| kein UTF-8 (`FF FE`), halbes Ersatzpaar (`ED A0 80`) | Ausnahme „No mapping for the Unicode character exists in the target multi-byte code page.“ | abgelehnt („... kein??utf8.zip ...“), keine Ausnahme |
+
+| Sonst | Rot | Grün |
+|---|---|---|
+| Eintrag im Paket `JK-Studio/../nach_oben.txt` | übergangen, die drei anderen Dateien eingespielt, keine Meldung | „The downloaded .zip cannot be read: JK-Studio/../nach_oben.txt“, nichts geändert |
+| Eintrag im Paket ohne UTF-8 | Ausnahme | Meldung, nichts geändert |
+| Eintrag mit Datenstrom, mit Steuerzeichen | scheiterte schon vorher sicher, aber spät („cannot be replaced (error 2)“, „cannot be written“) - nicht rot | dieselbe Meldung wie oben, vor dem Entpacken |
+| `neu_angelegt.txt` mit `../nachbar.txt`, einer Zeile ohne UTF-8, einer mit Steuerzeichen und `neu.txt` | Ausnahme (und die Zeile davor löscht neben dem Programmordner) | nachbar.txt bleibt, neu.txt ist weg, keine Ausnahme |
+| `zielImOrdner`: kein UTF-8, überlange Form, Steuerzeichen, `:`, `.` als Teil | durchgelassen (2 Proben rot) | abgewiesen; Umlaute, CJK und Leerzeichen bleiben |
+
+Gegenprobe: ein reiner Dateiname mit Leerzeichen wird geladen und eingespielt (rot und grün gleich).
+
+**Proben, Starter** (`tools/karte/starter_test.py`): M (Name mit halbem Ersatzpaar) - rot „Ausnahme: No mapping ...“ (seit Teil 1
+immerhin eine Meldung), grün „Laden: Unexpected answer from GitHub ...“, das Paket wird nicht angefragt. M2 (Name mit `..\..\`) -
+rot liegt `JK-Studio-rc9002-windows-x64.zip` in TEMP außerhalb der Ablage, grün liegt dort nichts. Weil nach der Behebung im
+Ablauf nichts mehr von selbst wirft, gibt es für das Netz aus Teil 1 den Testschalter `BHED_STARTER_AUSNAHME` (nur mit
+`BHED_STARTER_TEST`): Fall W, „Ausnahme: Probe“, die Installation wird angeboten.
+
+**Probe, Programm** (`gui/selbsttest_rest9.inc`, Lauf `updateleiste`): das simulierte Netz wirft im Faden des Updaters eine
+Ausnahme. Rot (Programm vor der Behebung, Direct3D 12): der Lauf endet beim Schritt „REST9: nachsehen - Ausnahme im Faden“ mit
+3221226505 (0xC0000409), kein „Knopftest fertig“. Grün: „P4: eine Ausnahme im Faden des Updaters wird die Fehlermeldung, das
+Programm laeuft weiter“ - Stand Fehler, Meldung „Knopftest: Ausnahme im Netz: ...“; der ganze Lauf 76 OK, 0 FEHLER.
+
+### P5 - die Fehlernummer in „JK Studio could not be started (error %d)“
+
+Der Text hat nur `%d`; über `fmt()` bekam er als erstes Argument den Zeiger auf den leeren Text. Jetzt ein eigener `snprintf`
+mit der Nummer. Damit ein Test die Anzeige sieht, schreibt `programmStarten` den gezeigten Text ins Protokoll („Meldung: ...“).
+Fall N (installiert, jkstudio.exe ist keine Programmdatei, ohne Server): rot „Start fehlgeschlagen 216“ und „Meldung: JK Studio
+could not be started (error 157280992).“, grün „(error 216).“.
+
+### P6 - SHA256SUMS.txt steht im Release, kommt aber nicht an
+
+`kleine` in `aktualisieren` verwarf den Fehler der Quelle; `einspielen` meldete danach „The release has no SHA256SUMS.txt“. Jetzt
+merkt `kleine` den Grund (`SHA256SUMS.txt: <Fehler der Quelle>`, also den vorhandenen Text für Netz oder Schreiben). Beim vollen
+Paket ist er der Ladefehler, eingespielt wird nichts. Kam die Datei beim Delta nicht an, ist das der Grund, warum das Delta nicht
+ging, und das volle Paket holt sie noch einmal. Für die Signaturdatei gilt dasselbe, wenn ein Schlüssel im Programm steht (ohne
+Schlüssel bleibt sie wie bisher freiwillig). „has no SHA256SUMS.txt“ heißt es nur noch, wenn sie im Release wirklich fehlt.
+
+| Probe | Rot | Grün |
+|---|---|---|
+| Kern: Quelle scheitert an SHA256SUMS.txt („cannot be written“), mit Delta und beim vollen Paket | „The release has no SHA256SUMS.txt - the download cannot be checked, nothing was changed“ | Ladefehler „SHA256SUMS.txt: ablage/SHA256SUMS.txt cannot be written“, nichts geändert |
+| Kern: scheitert einmal (HTTP 500 beim Delta) | wie oben, 1 Versuch, nichts eingespielt | Delta ging nicht: „SHA256SUMS.txt: HTTP 500“, 2 Versuche, das volle Paket ist eingespielt |
+| Kern: fehlt im Release | „has no SHA256SUMS.txt“ | unverändert „has no SHA256SUMS.txt“ |
+| Starter, Fall O: der Server antwortet 500 für SHA256SUMS.txt | „Problem: The release has no SHA256SUMS.txt ...“ | „Laden: SHA256SUMS.txt: HTTP 500“ |
+
+### Läufe Teil 2
+
+Protokolle in `Y:\werkzeuge\starterfix`. Rot heißt hier: die neuen Tests gegen den Stand ohne die Behebung, in einem Bau aus den
+Quellen von karte1 ea86e2434 (plus Protokollzeile und Testschalter im Starter).
+
+- **Rot:** ctest `update` (updatetest.exe) 109 ok, 16 FEHL (`rot2_update.txt`); `starter_test.py` 23 ok, 5 FEHL - M, M2 zweimal,
+  N, O (`rot2_starter.txt`).
+- **Grün:** `update` 128 ok, 0 FEHL (drei Proben zu `istDateiName` und `nameZumZeigen` kamen mit der Behebung dazu); `starter` 28 ok,
+  0 FEHL (`gruen2_update.txt`, `gruen2_starter.txt`).
+- **jkstudio, Lauf `updateleiste`** (die Gruppe des Bereichs `update`, den `tools/test_betroffen.py` für `gui/update*` und
+  `src/update*` nennt), Direct3D 12, über `platz.py jk`: rot „ROT, exit 3221226505, kein 'Knopftest fertig'“ (`lauf2_rot.out`),
+  grün 76 OK, 0 FEHLER (`lauf2_gruen.out`). `test_betroffen` nennt wegen `include/bhed/update.h` und des Starters (keine Regel)
+  zusätzlich ALLES; gefahren ist, wie beauftragt, die Gruppe des Update-Fensters. Direct3D 11 entfällt: keine Zeichengruppe.
+- Bau: alles, Rückgabe 0, keine Warnung. ctest -j8, voll, einmal: 291 von 291 bestanden, 355 s (`ctest_j8_t2.log`), auf karte1
+  ea86e2434.
+- Lints (`hauptchat_lints.py Y:\p_ap9 starterfix`): 0 von 33 rot.
+
+Geänderte gemeinsame Dateien: `include/bhed/update.h`, `src/update.cpp`, `src/update_delta.cpp`, `src/update_einspielen.cpp`,
+`gui/update_win32.cpp`, `gui/selbsttest_rest9.inc` (ein Schalter im simulierten Netz, drei Schritte), `tests/updatetest.cpp`,
+`tests/updatetest_delta.cpp`. Nicht geändert: i18n, CMakeLists.txt, Handbuch.
+
+Was sich für einen bestehenden Ablauf ändert: Ein Paket mit einem Eintrag ohne sicheres Ziel wird jetzt ganz abgelehnt statt
+ohne diesen Eintrag eingespielt. Die Pakete aus `tools/release_paket.py` haben solche Einträge nicht (ctest `updater_uebergang`
+und `release_paket` bestanden).
+
+### Changelog Teil 2 (P4, P5, P6)
+
+#### English
+
+- Updater and starter: file names from the release and inside the package are checked before they are used. A release that names a file with a path, a drive letter, control characters or invalid text is rejected with a message, and nothing is downloaded or written; before, such a download could be written outside the temporary folder. A package with such an entry is rejected as a whole instead of installing the rest.
+- Updater: an unexpected error while checking or installing an update is shown as an error in the update bar; the program keeps running.
+- Updater and starter: if SHA256SUMS.txt is part of the release but cannot be downloaded or saved, the message gives that reason (for example "SHA256SUMS.txt: HTTP 500") instead of "The release has no SHA256SUMS.txt". If this happens while loading the small update, the full package tries again.
+- Starter: "JK Studio could not be started (error ...)" now shows the error number Windows reported. Before, the number was arbitrary.
+
+#### Deutsch
+
+- Updater und Starter: Dateinamen aus dem Release und im Paket werden geprüft, bevor sie benutzt werden. Ein Release, das eine Datei mit Pfad, Laufwerksbuchstaben, Steuerzeichen oder ungültigem Text nennt, wird mit einer Meldung abgelehnt, und es wird nichts geladen oder geschrieben; bisher konnte ein solcher Download außerhalb des temporären Ordners landen. Ein Paket mit einem solchen Eintrag wird als Ganzes abgelehnt, statt den Rest einzuspielen.
+- Updater: Ein unerwarteter Fehler beim Suchen oder Installieren eines Updates erscheint als Fehler in der Update-Leiste; das Programm läuft weiter.
+- Updater und Starter: Steht SHA256SUMS.txt im Release, lässt sich aber nicht laden oder speichern, nennt die Meldung diesen Grund (zum Beispiel „SHA256SUMS.txt: HTTP 500“) statt „Das Release hat keine SHA256SUMS.txt“. Passiert das beim Laden des kleinen Updates, versucht es das volle Paket noch einmal.
+- Starter: „JK Studio ließ sich nicht starten (Fehler ...)“ zeigt jetzt die Fehlernummer, die Windows gemeldet hat. Bisher war die Zahl beliebig.
+
+#### 中文
+
+- 更新程序和启动器: 发布中的文件名以及安装包内的文件名在使用前都会经过检查。如果某个发布给出的文件名带有路径、盘符、控制字符或无效文本, 会给出提示并拒绝, 不会下载或写入任何内容; 此前这样的下载可能被写到临时文件夹之外。含有此类条目的安装包会被整体拒绝, 而不是安装其余部分。
+- 更新程序: 检查或安装更新时出现的意外错误会显示在更新栏中; 程序继续运行。
+- 更新程序和启动器: 如果 SHA256SUMS.txt 在发布中存在, 但无法下载或保存, 提示会给出这个原因(例如“SHA256SUMS.txt: HTTP 500”), 而不是“该版本没有 SHA256SUMS.txt”。如果这发生在下载小更新包时, 完整安装包会再试一次。
+- 启动器: “无法启动 JK Studio (错误 ...)”现在显示 Windows 报告的错误号。此前这个数字是任意的。
+
+#### 日本語
+
+- アップデーターとスターター: リリースのファイル名とパッケージ内のファイル名を、使う前に確認するようになりました。パス、ドライブ文字、制御文字、無効な文字列を含むファイル名を示すリリースはメッセージを表示して拒否し、何もダウンロードせず、何も書き込みません。これまでは、そのようなダウンロードが一時フォルダーの外に書き込まれることがありました。そのような項目を含むパッケージは、残りをインストールせずに全体を拒否します。
+- アップデーター: アップデートの確認中またはインストール中の予期しないエラーは、アップデートバーにエラーとして表示されます。プログラムは動作を続けます。
+- アップデーターとスターター: SHA256SUMS.txt がリリースにあるのにダウンロードまたは保存できない場合、「このリリースには SHA256SUMS.txt がありません」ではなく、その理由 (例: 「SHA256SUMS.txt: HTTP 500」) を表示します。小さなアップデートの読み込み中に起きた場合は、完全なパッケージでもう一度試します。
+- スターター: 「JK Studio を起動できませんでした (エラー ...)」に、Windows が報告したエラー番号を表示するようになりました。これまでは意味のない数値でした。
+
+#### Español
+
+- Actualizador e iniciador: los nombres de archivo de la versión publicada y los del paquete se comprueban antes de usarlos. Una versión que nombra un archivo con ruta, letra de unidad, caracteres de control o texto no válido se rechaza con un mensaje, y no se descarga ni se escribe nada; antes, una descarga así podía escribirse fuera de la carpeta temporal. Un paquete con una entrada así se rechaza entero en lugar de instalar el resto.
+- Actualizador: un error inesperado al buscar o instalar una actualización se muestra como error en la barra de actualización; el programa sigue funcionando.
+- Actualizador e iniciador: si SHA256SUMS.txt forma parte de la versión pero no se puede descargar o guardar, el mensaje indica ese motivo (por ejemplo «SHA256SUMS.txt: HTTP 500») en lugar de «La versión no tiene SHA256SUMS.txt». Si ocurre al cargar la actualización pequeña, el paquete completo lo intenta de nuevo.
+- Iniciador: «No se pudo iniciar JK Studio (error ...)» muestra ahora el número de error que indicó Windows. Antes el número era arbitrario.
+
+#### Čeština
+
+- Aktualizace a spouštěč: názvy souborů z vydání i uvnitř balíčku se před použitím kontrolují. Vydání, které uvádí soubor s cestou, písmenem jednotky, řídicími znaky nebo neplatným textem, se odmítne s hlášením a nic se nestáhne ani nezapíše; dříve se takové stahování mohlo zapsat mimo dočasnou složku. Balíček s takovou položkou se odmítne celý, místo aby se nainstaloval zbytek.
+- Aktualizace: neočekávaná chyba při hledání nebo instalaci aktualizace se zobrazí jako chyba v liště aktualizací; program běží dál.
+- Aktualizace a spouštěč: je-li SHA256SUMS.txt součástí vydání, ale nelze ho stáhnout nebo uložit, hlášení uvede tento důvod (například „SHA256SUMS.txt: HTTP 500“) místo „Vydání nemá SHA256SUMS.txt“. Stane-li se to při načítání malé aktualizace, zkusí to plný balíček znovu.
+- Spouštěč: „JK Studio se nepodařilo spustit (chyba ...)“ nyní ukazuje číslo chyby, které ohlásil systém Windows. Dříve bylo číslo libovolné.
