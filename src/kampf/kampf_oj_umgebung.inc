@@ -6,6 +6,10 @@
 // Zeiger, ueber die sie arbeitet (pm, level, cg). Felder, die hier fehlen, liest
 // die Scheibe nicht.
 //
+// Die Strukturen und Namen folgen den Kopfdateien der Quelle (q_shared.h,
+// g_shared.h, g_local.h, bg_public.h, b_public.h, wp_saber.h; GPL v2,
+// Urheberrecht und Stand im Kopf von kampf_oj_scheibe.inc).
+//
 // Eingebunden in namespace bhed::kampf_oj, zwischen Teil A (Aufzaehlungen) und
 // Teil B (Tabellen, Funktionen) der Scheibe.
 

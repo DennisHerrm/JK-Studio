@@ -9,7 +9,9 @@
 // eine Funktion fuer einen NPC in BS_CINEMATIC nicht erreichbar ist, meldet ihr
 // Ersatz den Aufruf (`unerwartet`) - die Tests pruefen, dass das nie geschieht.
 //
-// Stand der Quelle: OpenJK (code/game). Zeilenangaben ohne Datei meinen diese Fassung.
+// Stand der Quelle: OpenJK, 260c59c29071 (29.09.2026). Zeilenangaben ohne Datei
+// meinen code/game dieser Fassung. Lizenz und Urheberrecht: Kopf von
+// kampf_oj_scheibe.inc und THIRD-PARTY.md (GPL v2).
 #include "kampf_intern.h"
 
 #include <algorithm>

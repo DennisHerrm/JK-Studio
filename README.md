@@ -154,12 +154,28 @@ The complete list with versions, licences and which program contains what is in
 - Code ported from [OpenJK](https://github.com/JACoders/OpenJK) (GPL v2): the
   engine behaviour reproduced in the preview (movement, collision, ICARUS,
   rendering rules) and the entity definitions generated from its QUAKED comments.
+- Source text of [OpenJK](https://github.com/JACoders/OpenJK) (commit
+  260c59c29071 of 2026-09-29) and of
+  [Movie Duels](https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master)
+  (MovieDuels-SJE-SP-MP, Update 9, commit 03e8c88d137e of 2026-11-17; itself
+  based on OpenJK), both GPL v2: the lightsaber move selection for fights in
+  cutscenes is not rewritten but cut verbatim from their game code by
+  `tools/kampf_scheibe.py` into `src/kampf/kampf_oj_scheibe.inc` and
+  `src/kampf/kampf_md_scheibe.inc` (the pieces are listed in
+  `src/kampf/kampf_oj_liste.txt` and `kampf_md_liste.txt`). Each piece names
+  its file and line; the head of both files names project, state and licence
+  and keeps the copyright lines and the licence notice of the source files
+  (Id Software, Inc., Raven Software, Inc., Activision, Inc., OpenJK
+  contributors, ioquake3 contributors). The preview under the Movie Duels rule
+  set also follows rules ported from the same Movie Duels sources.
 
 ## License
 
 The code of JK Studio is licensed under the GNU General Public License,
 version 2 – see [LICENSE](LICENSE). It contains code ported from
-NetRadiant-Custom / GtkRadiant / q3map2 and from OpenJK, which are GPL v2 as well.
+NetRadiant-Custom / GtkRadiant / q3map2, from OpenJK and from Movie Duels, and
+verbatim excerpts of OpenJK and Movie Duels (`src/kampf/`), which are GPL v2
+as well. All third-party parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 The game data from Raven Software / Activision in `data/` (see above) remains
 their property and is not covered by this license. Star Wars, Jedi Knight and

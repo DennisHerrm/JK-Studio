@@ -9,8 +9,9 @@
 // eine Funktion fuer einen NPC in BS_CINEMATIC nicht erreichbar ist, meldet ihr
 // Ersatz den Aufruf (`unerwartet`) - die Tests pruefen, dass das nie geschieht.
 //
-// Stand der Quelle: Movie Duels 9, 03e8c88 (17.11.2026). Zeilenangaben ohne
-// Datei meinen code/game dieser Fassung.
+// Stand der Quelle: Movie Duels 9, 03e8c88d137e (17.11.2026). Zeilenangaben ohne
+// Datei meinen code/game dieser Fassung. Lizenz und Urheberrecht: Kopf von
+// kampf_md_scheibe.inc und THIRD-PARTY.md (GPL v2).
 #include "kampf_intern.h"
 
 #include <algorithm>

@@ -1,6 +1,35 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_md_liste.txt (Pruefsumme ae24e4f4b67d5710)
-// Der Quelltext der Stuecke ist woertlich uebernommen (GPL v2, OpenJK bzw. Movie Duels); je Stueck Datei:Zeile.
+// Liste: kampf_md_liste.txt (Pruefsumme 55f18ae49747d2a6)
+// Quelle: Movie Duels (MovieDuels-SJE-SP-MP, Update 9), https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master
+// Stand der Quelle: Commit 03e8c88d137e vom 17.11.2026
+// Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
+// Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
+// Geschnitten aus: AI_AssassinDroid.cpp, AI_Character.cpp, AI_Jedi.cpp, G_Timer.cpp, NPC.cpp, NPC_combat.cpp,
+//   NPC_senses.cpp, Q3_Interface.cpp, ai.h, anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h,
+//   bstate.h, channels.h, g_active.cpp, g_client.cpp, g_functions.h, g_items.cpp, g_local.h, g_shared.h, g_utils.cpp,
+//   g_vehicles.cpp, ghoul2_shared.h, q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h,
+//   weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_saberblocking.cpp.
+// Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
+//   Copyright (C) 2000 - 2013, Raven Software, Inc.
+//   Copyright (C) 2001 - 2013, Activision, Inc.
+//   Copyright (C) 2013 - 2015, OpenJK contributors
+//   Copyright (C) 1999 - 2005, Id Software, Inc.
+//   Copyright (C) 2005 - 2015, ioquake3 contributors
+//
+//   This file is part of the OpenJK source code.
+//
+//   OpenJK is free software; you can redistribute it and/or modify it
+//   under the terms of the GNU General Public License version 2 as
+//   published by the Free Software Foundation.
+//
+//   This program is distributed in the hope that it will be useful,
+//   but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   GNU General Public License for more details.
+//
+//   You should have received a copy of the GNU General Public License
+//   along with this program; if not, see <http://www.gnu.org/licenses/>.
+// Ohne eigenen Dateikopf in der Quelle (es gilt die Lizenz des Projekts): q_color.h.
 // clang-format off
 #ifdef KAMPF_SCHEIBE_TEIL_A   // Aufzaehlungen, #define und Namen - vor der Umgebung
 // --- enum mit BOTH_STAND1: anims.h:27-5698

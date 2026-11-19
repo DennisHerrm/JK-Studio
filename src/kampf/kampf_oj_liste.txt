@@ -1,4 +1,6 @@
 # OpenJK: Engine-Scheibe fuer den Kampf im Kinomodus
+# Herkunft (steht im Kopf von kampf_oj_scheibe.inc und in THIRD-PARTY.md; bei neuem Schneiden den Stand nachziehen)
+quelle OpenJK | https://github.com/JACoders/OpenJK | Commit 260c59c29071 vom 29.09.2026
 enum BOTH_STAND1
 namen BOTH_STAND1 kAnimNamen
 define SABER_ANIM_GROUP_SIZE

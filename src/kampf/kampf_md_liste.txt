@@ -1,4 +1,6 @@
 # Movie Duels 9: Engine-Scheibe fuer den Kampf im Kinomodus
+# Herkunft (steht im Kopf von kampf_md_scheibe.inc und in THIRD-PARTY.md; bei neuem Schneiden den Stand nachziehen)
+quelle Movie Duels (MovieDuels-SJE-SP-MP, Update 9) | https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master | Commit 03e8c88d137e vom 17.11.2026
 enum BOTH_STAND1
 namen BOTH_STAND1 kAnimNamen
 define SABER_ANIM_GROUP_SIZE

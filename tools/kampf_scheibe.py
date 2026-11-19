@@ -18,7 +18,11 @@ Die Liste nennt je Zeile, was geschnitten wird:
     kopf   <Name>                      nur die Vorausdeklaration einer Funktion - den Rumpf schreibt die Umgebung
     struct <Name>                      eine Struktur aus einer Kopfdatei
     namen  <ein Mitglied> <Feldname>   zusaetzlich eine Tabelle {"NAME", NAME} aller Mitglieder dieser Aufzaehlung
+    quelle <Projekt> | <Adresse> | <Stand>   woher geschnitten ist (einmal je Liste) - steht im Kopf der Ausgabe
 Leerzeilen und Zeilen mit # zaehlen nicht.
+
+Herkunft: Der Kopf der Ausgabe nennt Projekt, Adresse und Stand aus der Zeile `quelle`, die Lizenz (GPL v2) und die
+Urheberrechtszeilen samt Lizenzhinweis der Dateien, aus denen geschnitten ist (woertlich aus deren Dateikopf).
 
 Die Ausgabe nennt zu jedem Stueck Datei und Zeile. Sie wird eingecheckt; tests/kampftest prueft, dass sie zur
 Liste passt (Kopfzeile mit der Pruefsumme der Liste).
@@ -299,27 +303,90 @@ def ohne_vorgaben(kopf):
     return kopf[:a + 1] + ','.join(teile) + kopf[e:]
 
 
+def herkunft(dateien, benutzt):
+    """Urheberrechtszeilen und Lizenzhinweis aus den Dateikoepfen der benutzten Dateien, als Kommentarzeilen."""
+    rechte = []
+    hinweis = []
+    ohne = []
+    for name in sorted(benutzt):
+        kopf = dateien[name][:30]
+        letzte = -1
+        for i, z in enumerate(kopf):
+            if 'Copyright (C)' in z:
+                t = ' '.join(z.strip().split())
+                if t not in rechte:
+                    rechte.append(t)
+                letzte = i
+        if letzte < 0:
+            ohne.append(name)
+            continue
+        if not hinweis:
+            for z in kopf[letzte + 1:]:
+                if z.startswith('====') or z.strip() == '*/':
+                    break
+                hinweis.append(z.rstrip())
+            while hinweis and not hinweis[0]:
+                hinweis.pop(0)
+            while hinweis and not hinweis[-1]:
+                hinweis.pop()
+    aus = []
+    zeile = '// Geschnitten aus:'
+    namen = sorted(benutzt)
+    for i, name in enumerate(namen):
+        stueck = ' ' + name + (',' if i + 1 < len(namen) else '.')
+        if len(zeile) + len(stueck) > 118:
+            aus.append(zeile)
+            zeile = '//  '
+        zeile += stueck
+    aus.append(zeile)
+    aus.append('// Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):')
+    aus.extend('//   ' + z for z in rechte)
+    aus.append('//')
+    aus.extend(('//   ' + z).rstrip() for z in hinweis)
+    if ohne:
+        aus.append('// Ohne eigenen Dateikopf in der Quelle (es gilt die Lizenz des Projekts): ' + ', '.join(ohne) + '.')
+    return aus
+
+
 def main():
     ordner, liste, ausgabe = sys.argv[1], sys.argv[2], sys.argv[3]
     dateien = lies(ordner)
     with open(liste, encoding='utf-8') as f:
         roh = f.read()
-    auftraege = [z.split() for z in roh.replace('\r\n', '\n').split('\n') if z.strip() and not z.lstrip().startswith('#')]
+    auftraege = []
+    quelle = None
+    for z in roh.replace('\r\n', '\n').split('\n'):
+        if not z.strip() or z.lstrip().startswith('#'):
+            continue
+        if z.startswith('quelle '):
+            quelle = [t.strip() for t in z[len('quelle '):].split('|')]
+            if len(quelle) != 3:
+                raise SystemExit('quelle braucht drei Teile: <Projekt> | <Adresse> | <Stand>')
+            continue
+        auftraege.append(z.split())
+    if quelle is None:
+        raise SystemExit('die Liste nennt keine Herkunft (Zeile "quelle <Projekt> | <Adresse> | <Stand>")')
     summe = hashlib.sha256(roh.replace('\r\n', '\n').encode('utf-8')).hexdigest()[:16]
     aus = []
     aus.append('// ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.')
     aus.append('// Liste: %s (Pruefsumme %s)' % (os.path.basename(liste), summe))
-    aus.append('// Der Quelltext der Stuecke ist woertlich uebernommen (GPL v2, OpenJK bzw. Movie Duels); je Stueck Datei:Zeile.')
+    aus.append('// Quelle: %s, %s' % (quelle[0], quelle[1]))
+    aus.append('// Stand der Quelle: %s' % quelle[2])
+    aus.append('// Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).')
+    aus.append('// Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.')
+    herkunft_stelle = len(aus)   # hier kommen die Urheberrechtszeilen der benutzten Dateien hin
     aus.append('// clang-format off')
     aus.append('#ifdef KAMPF_SCHEIBE_TEIL_A   // Aufzaehlungen, #define und Namen - vor der Umgebung')
     vorab = []
     koerper = []
     teil_a = []   # (schluessel, kopfzeile, zeilen, definiert)
     gesehen = set()
+    benutzt = set()   # Dateien, aus denen geschnitten ist (fuer die Herkunft im Kopf)
     for a in auftraege:
         art = a[0]
         if art == 'enum' or art == 'namen':
             datei, s, e = finde_enum(dateien, a[1])
+            benutzt.add(datei)
             zeilen = dateien[datei][s:e + 1]
             if (art, datei, s) in gesehen:
                 continue
@@ -337,16 +404,19 @@ def main():
                                {a[2]}))
         elif art == 'define':
             datei, s, e = finde_define(dateien, a[1])
+            benutzt.add(datei)
             if ('define', datei, s) in gesehen:
                 continue
             gesehen.add(('define', datei, s))
             teil_a.append((('define', datei, s), '// --- #define %s: %s:%d' % (a[1], datei, s + 1), dateien[datei][s:e + 1], {a[1]}))
         elif art == 'tabelle':
             datei, s, e = finde_tabelle(dateien, a[1])
+            benutzt.add(datei)
             koerper.append('// --- Tabelle %s: %s:%d-%d' % (a[1], datei, s + 1, e + 1))
             koerper.extend(dateien[datei][s:e + 1])
         elif art == 'funktion':
             datei, s, e = finde_funktion(dateien, a[1])
+            benutzt.add(datei)
             zeilen = list(dateien[datei][s:e + 1])
             kopf = kopf_der_funktion(zeilen)
             vorab.append('// %s:%d' % (datei, s + 1))
@@ -363,10 +433,12 @@ def main():
         elif art == 'kopf':
             # nur die Vorausdeklaration: den Rumpf schreibt die Umgebung (mit Begruendung)
             datei, s, e = finde_funktion(dateien, a[1])
+            benutzt.add(datei)
             vorab.append('// %s:%d (Rumpf in der Umgebung)' % (datei, s + 1))
             vorab.append((deklaration_mit_vorgabe(dateien, a[1]) or kopf_der_funktion(dateien[datei][s:e + 1])) + ';')
         elif art == 'struct':
             datei, s, e = finde_struct(dateien, a[1])
+            benutzt.add(datei)
             if ('struct', datei, s) in gesehen:
                 continue
             gesehen.add(('struct', datei, s))
@@ -407,7 +479,8 @@ def main():
     aus.extend(koerper)
     aus.append('#endif')
     aus.append('// clang-format on')
-    text = '\n'.join(z.rstrip() for z in aus) + '\n'
+    aus[herkunft_stelle:herkunft_stelle] = herkunft(dateien, benutzt)
+    text ='\n'.join(z.rstrip() for z in aus) + '\n'
     with open(ausgabe, 'w', encoding='utf-8', newline='') as f:
         f.write(text)
     print('%d Stuecke, %d Zeilen -> %s' % (len(auftraege), text.count('\n'), ausgabe))
