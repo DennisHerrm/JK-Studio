@@ -19,6 +19,12 @@ Die Liste nennt je Zeile, was geschnitten wird:
     struct <Name>                      eine Struktur aus einer Kopfdatei
     namen  <ein Mitglied> <Feldname>   zusaetzlich eine Tabelle {"NAME", NAME} aller Mitglieder dieser Aufzaehlung
     quelle <Projekt> | <Adresse> | <Stand>   woher geschnitten ist (einmal je Liste) - steht im Kopf der Ausgabe
+    abschnitt <Funktion> <Name> <Anker> [||| <Endanker>]
+                                       ein Stueck aus dem Rumpf einer Funktion: ab der ersten Zeile mit dem Ankertext
+                                       bis zur schliessenden Klammer ihres Blocks, oder (mit Endanker) bis vor die
+                                       naechste Zeile mit dem Endanker. Steht in einem eigenen Teil
+                                       KAMPF_SCHEIBE_ABSCHNITT_<Name>, den eine Funktion der Umgebung in ihren Rumpf
+                                       einbindet (sie stellt die oertlichen Variablen der Quelle)
 Leerzeilen und Zeilen mit # zaehlen nicht.
 
 Herkunft: Der Kopf der Ausgabe nennt Projekt, Adresse und Stand aus der Zeile `quelle`, die Lizenz (GPL v2) und die
@@ -202,9 +208,10 @@ def im_blockkommentar(datei, zeilen):
 
 def finde_funktion(dateien, name):
     kopf = re.compile(r'^(?!\s)(?!extern\b)[A-Za-z_][A-Za-z0-9_ \t\*&:<>,]*[ \t\*&]' + re.escape(name) + r'\s*\(')
-    for datei, zeilen in dateien.items():
-        if not datei.endswith('.cpp'):
-            continue
+    # erst die .cpp-Dateien, dann die Kopfdateien (inline-Funktionen wie FP_TableLevel in wp_saber.h)
+    reihenfolge = [d for d in dateien if d.endswith('.cpp')] + [d for d in dateien if not d.endswith('.cpp')]
+    for datei in reihenfolge:
+        zeilen = dateien[datei]
         maske = None
         for i, z in enumerate(zeilen):
             if name not in z or not kopf.match(z):
@@ -354,6 +361,7 @@ def main():
     with open(liste, encoding='utf-8') as f:
         roh = f.read()
     auftraege = []
+    abschnitte = []
     quelle = None
     for z in roh.replace('\r\n', '\n').split('\n'):
         if not z.strip() or z.lstrip().startswith('#'):
@@ -362,6 +370,14 @@ def main():
             quelle = [t.strip() for t in z[len('quelle '):].split('|')]
             if len(quelle) != 3:
                 raise SystemExit('quelle braucht drei Teile: <Projekt> | <Adresse> | <Stand>')
+            continue
+        if z.startswith('abschnitt '):
+            # abschnitt <Funktion> <Name> <Anker> [||| <Endanker>]
+            teile = z.split(None, 3)
+            if len(teile) != 4:
+                raise SystemExit('abschnitt braucht <Funktion> <Name> <Anker>: ' + z)
+            anker, _, bis = teile[3].partition('|||')
+            abschnitte.append((teile[1], teile[2], anker.strip(), bis.strip()))
             continue
         auftraege.append(z.split())
     if quelle is None:
@@ -478,6 +494,26 @@ def main():
     aus.extend(vorab)
     aus.extend(koerper)
     aus.append('#endif')
+    # Abschnitte: ein Stueck aus dem Rumpf einer Funktion. Die Umgebung bindet es in den Rumpf einer eigenen Funktion ein,
+    # die die oertlichen Variablen der Quelle stellt (#define KAMPF_SCHEIBE_ABSCHNITT_<Name>, #include, #undef).
+    for fn, name, anker, bis in abschnitte:
+        datei, s, e = finde_funktion(dateien, fn)
+        benutzt.add(datei)
+        zeilen = dateien[datei]
+        a = next((i for i in range(s, e + 1) if anker in zeilen[i]), None)
+        if a is None:
+            raise SystemExit('Abschnitt %s: Anker "%s" steht nicht in %s' % (name, anker, fn))
+        if bis:
+            b = next((i for i in range(a + 1, e + 1) if bis in zeilen[i]), None)
+            if b is None:
+                raise SystemExit('Abschnitt %s: Endanker "%s" steht nicht in %s' % (name, bis, fn))
+            b -= 1
+        else:
+            b = block_ende(zeilen, a)
+        aus.append('#ifdef KAMPF_SCHEIBE_ABSCHNITT_%s   // Stueck aus %s - in den Rumpf einer Funktion der Umgebung eingebunden' % (name, fn))
+        aus.append('// --- Abschnitt %s aus %s: %s:%d-%d' % (name, fn, datei, a + 1, b + 1))
+        aus.extend(zeilen[a:b + 1])
+        aus.append('#endif')
     aus.append('// clang-format on')
     aus[herkunft_stelle:herkunft_stelle] = herkunft(dateien, benutzt)
     text ='\n'.join(z.rstrip() for z in aus) + '\n'

@@ -1,14 +1,15 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_md_liste.txt (Pruefsumme 55f18ae49747d2a6)
+// Liste: kampf_md_liste.txt (Pruefsumme 243aea67f65e9652)
 // Quelle: Movie Duels (MovieDuels-SJE-SP-MP, Update 9), https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master
 // Stand der Quelle: Commit 03e8c88d137e vom 17.11.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
 // Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
-// Geschnitten aus: AI_AssassinDroid.cpp, AI_Character.cpp, AI_Jedi.cpp, G_Timer.cpp, NPC.cpp, NPC_combat.cpp,
-//   NPC_senses.cpp, Q3_Interface.cpp, ai.h, anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h,
-//   bstate.h, channels.h, g_active.cpp, g_client.cpp, g_functions.h, g_items.cpp, g_local.h, g_shared.h, g_utils.cpp,
-//   g_vehicles.cpp, ghoul2_shared.h, q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h,
-//   weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_saberblocking.cpp.
+// Geschnitten aus: AI_AssassinDroid.cpp, AI_Character.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp, G_Timer.cpp, NPC.cpp,
+//   NPC_combat.cpp, NPC_senses.cpp, Q3_Interface.cpp, ai.h, anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp,
+//   bg_public.h, bstate.h, channels.h, g_active.cpp, g_client.cpp, g_functions.h, g_items.cpp, g_local.h,
+//   g_missile.cpp, g_shared.h, g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, q_color.h, q_math.h, q_shared.h,
+//   statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp,
+//   wp_saberblocking.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -9537,6 +9538,24 @@ using saberBlockedType_t = enum
 	BLOCKED_TOP_PROJ,
 	BLOCKED_BACK
 };
+// --- Namen der Aufzaehlung mit BLOCKED_ATK_BOUNCE: g_shared.h:705-723
+static const struct { const char* name; int wert; } kBlockNamen[] = {
+	{"BLOCKED_NONE", BLOCKED_NONE},
+	{"BLOCKED_BOUNCE_MOVE", BLOCKED_BOUNCE_MOVE},
+	{"BLOCKED_PARRY_BROKEN", BLOCKED_PARRY_BROKEN},
+	{"BLOCKED_ATK_BOUNCE", BLOCKED_ATK_BOUNCE},
+	{"BLOCKED_UPPER_RIGHT", BLOCKED_UPPER_RIGHT},
+	{"BLOCKED_UPPER_LEFT", BLOCKED_UPPER_LEFT},
+	{"BLOCKED_LOWER_RIGHT", BLOCKED_LOWER_RIGHT},
+	{"BLOCKED_LOWER_LEFT", BLOCKED_LOWER_LEFT},
+	{"BLOCKED_TOP", BLOCKED_TOP},
+	{"BLOCKED_UPPER_RIGHT_PROJ", BLOCKED_UPPER_RIGHT_PROJ},
+	{"BLOCKED_UPPER_LEFT_PROJ", BLOCKED_UPPER_LEFT_PROJ},
+	{"BLOCKED_LOWER_RIGHT_PROJ", BLOCKED_LOWER_RIGHT_PROJ},
+	{"BLOCKED_LOWER_LEFT_PROJ", BLOCKED_LOWER_LEFT_PROJ},
+	{"BLOCKED_TOP_PROJ", BLOCKED_TOP_PROJ},
+	{"BLOCKED_BACK", BLOCKED_BACK},
+};
 // --- enum mit CF_KICKING: q_shared.h:3669-3683
 using communicatingflags_e = enum communicatingflags_e2
 {
@@ -10810,6 +10829,75 @@ static const struct { const char* name; int wert; } kSaberTypNamen[] = {
 constexpr auto SFL_NO_PULL_ATTACK = 1 << 10; //if set, cannot do pull+attack move (move not available in MP anyway);
 // --- #define SFL_TWO_HANDED: q_shared.h:1074
 constexpr auto SFL_TWO_HANDED = 1 << 4; //uses both hands;
+// --- enum mit EVASION_PARRY: wp_saber.h:308-322
+using evasionType_t = enum evasionType_t
+{
+	EVASION_NONE = 0,
+	EVASION_PARRY,
+	EVASION_DUCK_PARRY,
+	EVASION_JUMP_PARRY,
+	EVASION_DODGE,
+	EVASION_JUMP,
+	EVASION_DUCK,
+	EVASION_FJUMP,
+	EVASION_CARTWHEEL,
+	EVASION_OTHER,
+	EVASION_DASH,
+	NUM_EVASION_TYPES
+};
+// --- #define CONTENTS_ITEM: surfaceflags.h:53
+#define CONTENTS_ITEM			(0x00100000u)	// ""
+// --- #define DAMAGE_NO_KILL: g_local.h:517
+#define DAMAGE_NO_KILL			0x00000800	// do damage, but don't kill them
+// --- #define FL_NO_KNOCKBACK: g_local.h:70
+#define FL_NO_KNOCKBACK			0x00000800
+// --- #define NPCAI_BOSS_CHARACTER: b_public.h:67
+#define NPCAI_BOSS_CHARACTER	0x40000000	//Boss NPC flag for certain immunities/defenses
+// --- #define Q_max: q_math.h:90
+#define Q_max(x,y) ((x)>(y)?(x):(y))
+// --- #define SABER_RADIUS_STANDARD: wp_saber.h:65
+constexpr auto SABER_RADIUS_STANDARD = 3.2f;
+// --- #define SEF_BLOCKED: wp_saber.h:36
+constexpr auto SEF_BLOCKED = 0x20; //Was blocked by a parry;
+// --- #define SES_RETURNING: wp_saber.h:44
+constexpr auto SES_RETURNING = 3;
+// --- #define SES_STUCK_BODY: wp_saber.h:47
+constexpr auto SES_STUCK_BODY = 6; //thrown saber stuck in the body of the enemy it killed (falls out after 2-5 seconds)
+// --- #define SFL2_NO_IDLE_EFFECT: q_shared.h:1107
+#define SFL2_NO_IDLE_EFFECT			(1<<5)//if set, the saber will not do damage or any effects when it is idle (not in an attack anim).  (good for real-sword type mods)
+// --- #define SFL2_NO_IDLE_EFFECT2: q_shared.h:1122
+#define SFL2_NO_IDLE_EFFECT2		(1<<14)//if set, the saber will not do damage or any effects when it is idle (not in an attack anim).  (good for real-sword type mods)
+// --- #define SFL_NOT_DISARMABLE: q_shared.h:1072
+constexpr auto SFL_NOT_DISARMABLE = 1 << 2; //can't be dropped;
+// --- #define SFL_RETURN_DAMAGE: q_shared.h:1076
+constexpr auto SFL_RETURN_DAMAGE = 1 << 6; //when returning from a saber throw, it keeps spinning and doing damage;
+// --- enum mit JS_JUMPING: b_public.h:148-155
+using jumpState_t = enum //# jumpState_e
+{
+	JS_WAITING = 0,
+	JS_FACING,
+	JS_CROUCHING,
+	JS_JUMPING,
+	JS_LANDING
+};
+// --- #define SEF_PARRIED: wp_saber.h:34
+constexpr auto SEF_PARRIED = 0x8; //Parried a saber swipe;
+// --- #define SFL2_TRANSITION_DAMAGE: q_shared.h:1112
+#define SFL2_TRANSITION_DAMAGE		(1<<8)//if set, the blade does damage in start, transition and return anims (like strong style does)
+// --- #define SFL2_TRANSITION_DAMAGE2: q_shared.h:1127
+#define SFL2_TRANSITION_DAMAGE2		(1<<17)//if set, the blade does damage in start, transition and return anims (like strong style does)
+// --- #define BLOCKPOINTS_DANGER: bg_public.h:198
+constexpr auto BLOCKPOINTS_DANGER = 4;
+// --- #define BLOCKPOINTS_FAIL: bg_public.h:200
+constexpr auto BLOCKPOINTS_FAIL = 2;
+// --- #define FL_UNDYING: g_local.h:73
+#define	FL_UNDYING				0x00004000	// Takes damage down to 1 point, but does not die
+// --- #define NPCAI_NO_AUTOBLOCK: b_public.h:54
+#define NPCAI_NO_AUTOBLOCK		0x00080000	//Script SET_AUTOBLOCKING_OFF true: NPC doesn't autoblock, parry or dodge
+// --- #define NPCAI_ROSH: b_public.h:63
+#define NPCAI_ROSH				0x08000000	//I am Rosh, when I'm hurt, drop to one knee and wait for Vil or Dasariah to heal me
+// --- #define SETANIM_AFLAG_BLOCKPACE: bg_public.h:336
+constexpr auto SETANIM_AFLAG_BLOCKPACE = SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART;
 // --- struct saber_moveData_t: wp_saber.h:610-622
 using saber_moveData_t = struct saber_moveData_t
 {
@@ -11198,7 +11286,7 @@ static qboolean PM_SaberLocked();
 static void PM_KataAnimationStyle(void);
 // bg_pmove.cpp:17033 (Rumpf in der Umgebung)
 static void PM_FinishWeaponChange();
-// bg_pmove.cpp:27360 (Rumpf in der Umgebung)
+// bg_pmove.cpp:27360
 static qboolean PM_SaberBlocking();
 // bg_panimate.cpp:6286 (Rumpf in der Umgebung)
 qboolean PM_HasAnimation(const gentity_t* ent, const int animation);
@@ -11248,6 +11336,98 @@ void BubbleShield_TurnOn();
 Vehicle_t* G_IsRidingVehicle(const gentity_t* pEnt);
 // bg_panimate.cpp:7411 (Rumpf in der Umgebung)
 static bool TorsoAgainstWindTest(gentity_t* ent);
+// bg_pmove.cpp:27349
+static qboolean InSaberDelayAnimation(const int move);
+// bg_panimate.cpp:2768
+saberMoveName_t PM_BrokenParryForParry(const int move);
+// bg_panimate.cpp:2812
+saberMoveName_t PM_SaberBounceForAttack(const int move);
+// bg_pmove.cpp:24787
+static int PM_SaberMoveQuadrantForMovement(const usercmd_t* ucmd);
+// AI_Jedi.cpp:5131
+int Jedi_ReCalcParryTime(const gentity_t* self, const evasionType_t evasion_type);
+// wp_saber.h:269
+inline int FP_TableLevel(const int level);
+// wp_saberLoad.cpp:471
+qboolean WP_SaberBladeUseSecondBladeStyle(const saberInfo_t* saber, const int bladeNum);
+// wp_saberLoad.cpp:481
+qboolean WP_SaberBladeDoTransitionDamage(const saberInfo_t* saber, const int bladeNum);
+// bg_panimate.cpp:2792
+saberMoveName_t PM_KnockawayForParry(const int move);
+// bg_panimate.cpp:2721
+saberMoveName_t PM_BrokenParryForAttack(const int move);
+// wp_saber.cpp:7443
+static qboolean WP_BrokenParryKnockDown(gentity_t* victim);
+// bg_panimate.cpp:697
+qboolean PM_VelocityForBlockedMove(const playerState_t* ps, vec3_t throw_dir);
+// wp_saber.cpp:6925
+qboolean WP_SaberParry(gentity_t* victim, gentity_t* attacker, const int saberNum, const int bladeNum);
+// AI_SaberDroid.cpp:194
+int SaberDroid_PowerLevelForSaberAnim(const gentity_t* self);
+// bg_panimate.cpp:622
+void PM_VelocityForSaberMove(const playerState_t* ps, vec3_t throw_dir);
+// wp_saber.cpp:2592
+static qboolean WP_GetSaberDeflectionAngle(const gentity_t* attacker, const gentity_t* defender);
+// bg_panimate.cpp:1440
+qboolean PM_InAnimForSaberMove(int anim, const int saberMove);
+// bg_panimate.cpp:774
+int PM_PowerLevelForSaberAnim(const playerState_t* ps, int saberNum = 0);
+// wp_saber.cpp:6798 (Rumpf in der Umgebung)
+qboolean WP_SabersCheckLock(gentity_t* ent1, gentity_t* ent2);
+// AI_Jedi.cpp:775 (Rumpf in der Umgebung)
+void jedi_play_deflect_sound(const gentity_t* self);
+// wp_saber.cpp:15578 (Rumpf in der Umgebung)
+void WP_SaberReturn(const gentity_t* self, gentity_t* saber);
+// wp_saber.cpp:15618 (Rumpf in der Umgebung)
+void WP_SaberDrop(const gentity_t* self, gentity_t* saber);
+// g_missile.cpp:1625 (Rumpf in der Umgebung)
+void G_ReflectMissile_JKA(gentity_t* ent, gentity_t* missile, vec3_t forward);
+// wp_saber.cpp:2191 (Rumpf in der Umgebung)
+static void WP_SaberBlockSound(const gentity_t* ent, const int saberNum, const int bladeNum);
+// wp_saber.cpp:2265 (Rumpf in der Umgebung)
+static void WP_SaberBounceSound(const gentity_t* ent, const gentity_t* play_on_ent, const int saberNum, const int bladeNum);
+// wp_saber.cpp:5028 (Rumpf in der Umgebung)
+static void WP_SaberBlockEffect(const gentity_t* attacker, const int saberNum, const int bladeNum, vec3_t position, vec3_t normal, const qboolean cut_not_block);
+// wp_saber.cpp:15083 (Rumpf in der Umgebung)
+qboolean WP_SaberLose(gentity_t* self, vec3_t throw_dir);
+// wp_saber.cpp:2735 (Rumpf in der Umgebung)
+void wp_saber_clear_damage_for_ent_num(gentity_t* attacker, const int entityNum, const int saberNum, const int bladeNum);
+// AI_Jedi.cpp:13125
+qboolean Rosh_BeingHealed(const gentity_t* self);
+// g_active.cpp:12135
+qboolean G_NPCCinematicNoBlock(const gentity_t* ent);
+// bg_pmove.cpp:8676
+qboolean BG_InKnockDown(const int anim);
+// bg_panimate.cpp:736
+static int PM_AnimLevelForSaberAnim(const int anim_in);
+// bg_pmove.cpp:11560
+qboolean PM_SaberDrawPutawayAnim(const int anim);
+// wp_saber.cpp:18571
+qboolean WP_SaberBlockNonRandom(gentity_t* self, vec3_t hitloc, const qboolean missileBlock);
+// wp_saber.cpp:20167
+qboolean WP_SaberBlockNonRandom_MD(gentity_t* self, vec3_t hitloc, const qboolean missileBlock);
+// NPC_combat.cpp:66 (Rumpf in der Umgebung)
+void G_ClearEnemy(gentity_t* self);
+// g_utils.cpp:1448 (Rumpf in der Umgebung)
+void G_AddEvent(gentity_t* ent, int event, int event_parm);
+// NPC_combat.cpp:580 (Rumpf in der Umgebung)
+void G_SetEnemy(gentity_t* self, gentity_t* enemy);
+// bg_pmove.cpp:8433
+qboolean PM_SaberInBashedAnim(const int anim);
+// NPC.cpp:3199
+qboolean NPC_IsOversized(const gentity_t* self);
+// wp_saber.cpp:17148
+int WP_MissileBlockForBlock(const int saber_block);
+// wp_saber.cpp:323
+static animFlags_t W_Animationstyletable(const gentity_t* self);
+// --- Tabelle parryDebounce: wp_saber.cpp:615-621
+int parryDebounce[NUM_FORCE_POWER_LEVELS] =
+{
+	500, //if don't even have defense, can't use defense!
+	300,
+	150,
+	50
+};
 // --- Tabelle saberMoveData: bg_panimate.cpp:211-536
 saber_moveData_t saberMoveData[LS_MOVE_MAX] = {
 	//							NB:randomized
@@ -30568,5 +30748,4717 @@ qboolean BG_InDeathAnim(const int anim)
 		return BG_InSpecialDeathAnim(anim);
 	}
 }
+// --- Funktion PM_SaberBlocking: bg_pmove.cpp:27360-28363
+static qboolean PM_SaberBlocking()
+{
+	const qboolean is_holding_block_button_and_attack = ((pm->ps->ManualBlockingFlags & (1 << MBF_HOLDINGBLOCKANDATTACK)) != 0) ? qtrue : qfalse;
+	//Active Blocking
+
+	if (g_SerenityJediEngineMode->integer)
+	{
+		if (pm->gent->s.number < MAX_CLIENTS || G_ControlledByPlayer(pm->gent))
+		{
+			// Now we react to a block action by the player's lightsaber.
+			if (pm->ps->saberBlocked)
+			{
+				qboolean was_attacked_by_gun = qfalse;
+
+				if (pm->ps->saberMove > LS_PUTAWAY_YODA && pm->ps->saberMove <= LS_A_BL2TR && pm->ps->saberBlocked !=
+					BLOCKED_PARRY_BROKEN &&
+					(pm->ps->saberBlocked < BLOCKED_UPPER_RIGHT_PROJ || pm->ps->saberBlocked > BLOCKED_TOP_PROJ))
+				{
+					//we parried another lightsaber while attacking, so treat it as a bounce
+					pm->ps->saberBlocked = BLOCKED_ATK_BOUNCE;
+				}
+				else if (pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer()) //player
+				{
+					if (pm->ps->saberBlocked >= BLOCKED_UPPER_RIGHT_PROJ && pm->ps->saberBlocked <=
+						BLOCKED_TOP_PROJ)
+					{
+						//blocking a projectile
+						if (is_holding_block_button_and_attack)
+						{
+							//trying to attack
+							if (pm->ps->saberMove == LS_READY || PM_SaberInReflect(pm->ps->saberMove))
+							{
+								pm->ps->saberBlocked = BLOCKED_NONE;
+								pm->ps->saberBounceMove = LS_NONE;
+								pm->ps->weaponstate = WEAPON_READY;
+								if (PM_SaberInReflect(pm->ps->saberMove) && pm->ps->weaponTime > 0)
+								{
+									pm->ps->weaponTime = 0;
+								}
+								return qfalse;
+							}
+						}
+						else if (pm->cmd.buttons & BUTTON_ATTACK && !(pm->ps->ManualBlockingFlags & 1 <<
+							MBF_HOLDINGBLOCK))
+						{
+							//block is done or breaking out of it with an attack
+							pm->ps->weaponTime = 0;
+							pm->ps->saberBlocked = BLOCKED_NONE;
+						}
+					}
+				}
+
+				switch (pm->ps->saberBlocked)
+				{
+				case BLOCKED_BOUNCE_MOVE:
+				{
+					//act as a bounceMove and reset the saberMove instead of using a seperate value for it
+					pm->ps->torsoAnimTimer = 0;
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					pm->ps->saberBlocked = 0;
+				}
+				break;
+				case BLOCKED_PARRY_BROKEN:
+					//whatever parry we were is in now broken, play the appropriate knocked-away anim
+				{
+					saberMoveName_t next_move;
+					if (PM_SaberInBrokenParry(pm->ps->saberBounceMove))
+					{
+						//already have one...?
+						next_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+					}
+					else
+					{
+						next_move = PM_BrokenParryForParry(pm->ps->saberMove);
+					}
+					if (next_move != LS_NONE)
+					{
+						PM_SetSaberMove(next_move);
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						//Maybe in a knockaway?
+					}
+				}
+				break;
+				case BLOCKED_ATK_BOUNCE: // sje player
+					if (pm->ps->saberMove >= LS_T1_BR__R
+						|| PM_SaberInBounce(pm->ps->saberMove)
+						|| PM_SaberInReturn(pm->ps->saberMove)
+						|| PM_SaberInMassiveBounce(pm->ps->torsoAnim))
+					{
+						//an actual bounce?  Other bounces before this are actually transitions?
+						pm->ps->saberBlocked = BLOCKED_NONE;
+					}
+					else if (pm->ps->userInt3 & 1 << FLAG_SLOWBOUNCE && !(pm->ps->userInt3 & 1 <<
+						FLAG_OLDSLOWBOUNCE)
+						|| !PM_SaberInAttack(pm->ps->saberMove) && !PM_SaberInStart(pm->ps->saberMove))
+					{
+						//already in the bounce, go into an attack or transition to ready.. should never get here since can't be blocked in a bounce!
+						int next_move = 0;
+
+						if (pm->cmd.buttons & BUTTON_ATTACK)
+						{
+							//transition to a new attack
+							if (pm->ps->clientNum && !PM_ControlledByPlayer())
+							{
+								//NPC
+								next_move = saberMoveData[pm->ps->saberMove].chain_attack;
+							}
+							else
+							{
+								//player
+								int newQuad = PM_SaberMoveQuadrantForMovement(&pm->cmd);
+								while (newQuad == saberMoveData[pm->ps->saberMove].startQuad)
+								{
+									//player is still in same attack quad, don't repeat that attack because it looks bad,
+									newQuad = Q_irand(Q_BR, Q_BL);
+								}
+								next_move = transitionMove[saberMoveData[pm->ps->saberMove].startQuad][newQuad];
+							}
+						}
+						else
+						{
+							//return to ready
+							if (pm->ps->clientNum && !PM_ControlledByPlayer())
+							{
+								//NPC
+								next_move = saberMoveData[pm->ps->saberMove].chain_idle;
+							}
+							else
+							{
+								//player
+								if (saberMoveData[pm->ps->saberMove].startQuad == Q_T)
+								{
+									next_move = Q_irand(LS_R_BL2TR, LS_R_BR2TL);
+								}
+								else if (saberMoveData[pm->ps->saberMove].startQuad < Q_T)
+								{
+									next_move = LS_R_TL2BR + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+										saberMove].startQuad - Q_BR);
+								}
+								else
+								{
+									next_move = LS_R_BR2TL + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+										saberMove].startQuad - Q_TL);
+								}
+							}
+						}
+						PM_SetSaberMove(static_cast<saberMoveName_t>(next_move));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						//start the bounce move
+						saberMoveName_t bounce_move;
+						if (pm->ps->saberBounceMove != LS_NONE)
+						{
+							bounce_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+						}
+						else
+						{
+							bounce_move = PM_SaberBounceForAttack(pm->ps->saberMove);
+						}
+						PM_SetSaberMove(bounce_move);
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+
+					if (cg_debugSaber.integer >= 3)
+					{
+						Com_Printf("Saber Block: Bounce\n");
+					}
+					break;
+
+					/////////////////////////////////////////// SABER BLOCK POSITIONS /////////////////////////////////////////
+				case BLOCKED_UPPER_RIGHT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UR);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry UR\n");
+					}
+					break;
+				case BLOCKED_UPPER_RIGHT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UR);
+					was_attacked_by_gun = qtrue;
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect UR\n");
+					}
+					break;
+				case BLOCKED_UPPER_LEFT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UL);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry UL\n");
+					}
+					break;
+				case BLOCKED_UPPER_LEFT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UL);
+					was_attacked_by_gun = qtrue;
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect UL\n");
+					}
+					break;
+				case BLOCKED_LOWER_RIGHT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_LR);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry LR\n");
+					}
+					break;
+				case BLOCKED_LOWER_RIGHT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_LR);
+					was_attacked_by_gun = qtrue;
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect LR\n");
+					}
+					break;
+				case BLOCKED_LOWER_LEFT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_LL);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry LL\n");
+					}
+					break;
+				case BLOCKED_LOWER_LEFT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_LL);
+					was_attacked_by_gun = qtrue;
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect LL\n");
+					}
+					break;
+				case BLOCKED_TOP:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UP);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry Top\n");
+					}
+					break;
+				case BLOCKED_TOP_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UP);
+					was_attacked_by_gun = qtrue;
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect Top\n");
+					}
+					break;
+				case BLOCKED_BACK:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_REFLECT_B);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry BACK\n");
+					}
+					break;
+				default:
+					pm->ps->saberBlocked = BLOCKED_NONE;
+					break;
+				}
+
+				if (InSaberDelayAnimation(pm->ps->torsoAnim) && pm->cmd.buttons & BUTTON_ATTACK &&
+					was_attacked_by_gun)
+				{
+					pm->ps->weaponTime += 700;
+					pm->ps->torsoAnimTimer += 1500;
+
+					switch (pm->ps->saberBlocked)
+					{
+					case BLOCKED_UPPER_RIGHT:
+					case BLOCKED_UPPER_LEFT:
+					case BLOCKED_LOWER_RIGHT:
+					case BLOCKED_LOWER_LEFT:
+					case BLOCKED_TOP:
+					case BLOCKED_BACK:
+						if (pm->ps->torsoAnimTimer < pm->ps->weaponTime)
+						{
+							//hold the parry for a bit
+							pm->ps->torsoAnimTimer = pm->ps->weaponTime;
+						}
+						break;
+					default:;
+					}
+				}
+
+				//clear block
+				pm->ps->saberBlocked = 0;
+
+				// Charging is like a lead-up before attacking again.  This is an appropriate use, or we can create a new weaponstate for blocking
+				pm->ps->saberBounceMove = LS_NONE;
+				pm->ps->weaponstate = WEAPON_READY;
+
+				// Done with block, so stop these active weapon branches.
+				return qtrue;
+			}
+		}
+		else
+		{
+			// Now we react to a block action by the player's lightsaber.
+			if (pm->ps->saberBlocked)
+			{
+				if (pm->ps->saberMove > LS_PUTAWAY_YODA && pm->ps->saberMove <= LS_A_BL2TR && pm->ps->saberBlocked !=
+					BLOCKED_PARRY_BROKEN &&
+					(pm->ps->saberBlocked < BLOCKED_UPPER_RIGHT_PROJ || pm->ps->saberBlocked > BLOCKED_TOP_PROJ))
+				{
+					//we parried another lightsaber while attacking, so treat it as a bounce
+					pm->ps->saberBlocked = BLOCKED_ATK_BOUNCE;
+				}
+				else if (pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer()) //player
+				{
+					if (pm->ps->saberBlocked >= BLOCKED_UPPER_RIGHT_PROJ
+						&& pm->ps->saberBlocked <= BLOCKED_TOP_PROJ)
+					{
+						//blocking a projectile
+						if (pm->cmd.buttons & BUTTON_ATTACK)
+						{
+							//trying to attack
+							if (pm->ps->saberMove == LS_READY
+								|| PM_SaberInReflect(pm->ps->saberMove))
+							{
+								//not already busy or already in projectile deflection
+								//trying to attack during projectile blocking, so do the attack instead
+								pm->ps->saberBlocked = BLOCKED_NONE;
+								pm->ps->saberBounceMove = LS_NONE;
+								pm->ps->weaponstate = WEAPON_READY;
+								if (PM_SaberInReflect(pm->ps->saberMove) && pm->ps->weaponTime > 0)
+								{
+									//interrupt the current deflection move
+									pm->ps->weaponTime = 0;
+								}
+								return qfalse;
+							}
+						}
+					}
+				}
+
+				if (pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer())
+				{
+					if (pm->ps->saberBlocked != BLOCKED_ATK_BOUNCE)
+					{
+						//can't attack for twice whatever your skill level's parry debounce time is
+						if (pm->gent)
+						{
+							pm->ps->weaponTime = Jedi_ReCalcParryTime(pm->gent, EVASION_PARRY);
+						}
+						else
+						{
+							pm->ps->weaponTime = parryDebounce[FP_TableLevel(pm->ps->forcePowerLevel[FP_SABER_DEFENSE])] * 2;
+						}
+					}
+				}
+
+				switch (pm->ps->saberBlocked)
+				{
+				case BLOCKED_BOUNCE_MOVE:
+				{
+					//act as a bounceMove and reset the saberMove instead of using a seperate value for it
+					pm->ps->torsoAnimTimer = 0;
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					pm->ps->saberBlocked = 0;
+				}
+				break;
+				case BLOCKED_PARRY_BROKEN:
+					//whatever parry we were is in now broken, play the appropriate knocked-away anim
+				{
+					saberMoveName_t next_move;
+					if (PM_SaberInBrokenParry(pm->ps->saberBounceMove))
+					{
+						//already have one...?
+						next_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+					}
+					else
+					{
+						next_move = PM_BrokenParryForParry(pm->ps->saberMove);
+					}
+					if (next_move != LS_NONE)
+					{
+						PM_SetSaberMove(next_move);
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						//Maybe in a knockaway?
+					}
+				}
+				break;
+				case BLOCKED_ATK_BOUNCE: // sje npc
+					if (pm->ps->saberMove >= LS_T1_BR__R)
+					{
+						//an actual bounce?  Other bounces before this are actually transitions?
+						pm->ps->saberBlocked = BLOCKED_NONE;
+					}
+					else if (PM_SaberInBounce(pm->ps->saberMove) || !PM_SaberInAttack(pm->ps->saberMove))
+					{
+						//already in the bounce, go into an attack or transition to ready.. should never get here since can't be blocked in a bounce!
+						int next_move = 0;
+
+						if (pm->cmd.buttons & BUTTON_ATTACK)
+						{
+							//transition to a new attack
+							if (pm->ps->clientNum && !PM_ControlledByPlayer())
+							{
+								//NPC
+								next_move = saberMoveData[pm->ps->saberMove].chain_attack;
+							}
+							else
+							{
+								//player
+								int newQuad = PM_SaberMoveQuadrantForMovement(&pm->cmd);
+								while (newQuad == saberMoveData[pm->ps->saberMove].startQuad)
+								{
+									newQuad = Q_irand(Q_BR, Q_BL);
+								} //else player is switching up anyway, take the new attack dir
+								next_move = transitionMove[saberMoveData[pm->ps->saberMove].startQuad][newQuad];
+							}
+						}
+						else
+						{
+							//return to ready
+							if (pm->ps->clientNum && !PM_ControlledByPlayer())
+							{
+								//NPC
+								next_move = saberMoveData[pm->ps->saberMove].chain_idle;
+							}
+							else
+							{
+								//player
+								if (saberMoveData[pm->ps->saberMove].startQuad == Q_T)
+								{
+									next_move = LS_R_BL2TR;
+								}
+								else if (saberMoveData[pm->ps->saberMove].startQuad < Q_T)
+								{
+									next_move = LS_R_TL2BR + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+										saberMove].startQuad - Q_BR);
+								}
+								else
+								{
+									next_move = LS_R_BR2TL + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+										saberMove].startQuad - Q_TL);
+								}
+							}
+						}
+						PM_SetSaberMove(static_cast<saberMoveName_t>(next_move));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						//start the bounce move
+						saberMoveName_t bounce_move;
+						if (pm->ps->saberBounceMove != LS_NONE)
+						{
+							bounce_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+						}
+						else
+						{
+							bounce_move = PM_SaberBounceForAttack(pm->ps->saberMove);
+						}
+						PM_SetSaberMove(bounce_move);
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Bounce\n");
+					}
+					break;
+				case BLOCKED_UPPER_RIGHT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UR);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry UR\n");
+					}
+					break;
+				case BLOCKED_UPPER_RIGHT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UR);
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect UR\n");
+					}
+					break;
+				case BLOCKED_UPPER_LEFT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UL);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry UL\n");
+					}
+					break;
+				case BLOCKED_UPPER_LEFT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UL);
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect UL\n");
+					}
+					break;
+				case BLOCKED_LOWER_RIGHT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_LR);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry LR\n");
+					}
+					break;
+				case BLOCKED_LOWER_RIGHT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_LR);
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect LR\n");
+					}
+					break;
+				case BLOCKED_LOWER_LEFT:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_LL);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry LL\n");
+					}
+					break;
+				case BLOCKED_LOWER_LEFT_PROJ:
+					PM_SetSaberMove(LS_REFLECT_LL);
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect LL\n");
+					}
+					break;
+				case BLOCKED_TOP:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						//pm->ps->saberBounceMove = LS_NONE;
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_PARRY_UP);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry Top\n");
+					}
+					break;
+				case BLOCKED_TOP_PROJ:
+					PM_SetSaberMove(LS_REFLECT_UP);
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Deflect Top\n");
+					}
+					break;
+				case BLOCKED_BACK:
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+						pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+					}
+					else
+					{
+						PM_SetSaberMove(LS_REFLECT_B);
+					}
+
+					if (cg_debugSaber.integer >= 2)
+					{
+						Com_Printf("Saber Block: Parry BACK\n");
+					}
+					break;
+				default:
+					pm->ps->saberBlocked = BLOCKED_NONE;
+					break;
+				}
+
+				// Charging is like a lead-up before attacking again.  This is an appropriate use, or we can create a new weaponstate for blocking
+				pm->ps->saberBounceMove = LS_NONE;
+				pm->ps->weaponstate = WEAPON_READY;
+
+				// Done with block, so stop these active weapon branches.
+				return qtrue;
+			}
+		}
+	}
+	else
+	{
+		// Now we react to a block action by the player's lightsaber.
+		if (pm->ps->saberBlocked)
+		{
+			if (pm->ps->saberMove > LS_PUTAWAY_YODA && pm->ps->saberMove <= LS_A_BL2TR && pm->ps->saberBlocked !=
+				BLOCKED_PARRY_BROKEN &&
+				(pm->ps->saberBlocked < BLOCKED_UPPER_RIGHT_PROJ || pm->ps->saberBlocked > BLOCKED_TOP_PROJ))
+			{
+				//we parried another lightsaber while attacking, so treat it as a bounce
+				pm->ps->saberBlocked = BLOCKED_ATK_BOUNCE;
+			}
+			else if (pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer()) //player
+			{
+				if (pm->ps->saberBlocked >= BLOCKED_UPPER_RIGHT_PROJ
+					&& pm->ps->saberBlocked <= BLOCKED_TOP_PROJ)
+				{
+					//blocking a projectile
+					if (pm->cmd.buttons & BUTTON_ATTACK)
+					{
+						//trying to attack
+						if (pm->ps->saberMove == LS_READY
+							|| PM_SaberInReflect(pm->ps->saberMove))
+						{
+							//not already busy or already in projectile deflection
+							//trying to attack during projectile blocking, so do the attack instead
+							pm->ps->saberBlocked = BLOCKED_NONE;
+							pm->ps->saberBounceMove = LS_NONE;
+							pm->ps->weaponstate = WEAPON_READY;
+							if (PM_SaberInReflect(pm->ps->saberMove) && pm->ps->weaponTime > 0)
+							{
+								//interrupt the current deflection move
+								pm->ps->weaponTime = 0;
+							}
+							return qfalse;
+						}
+					}
+				}
+			}
+
+			if (pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer())
+			{
+				if (pm->ps->saberBlocked != BLOCKED_ATK_BOUNCE)
+				{
+					//can't attack for twice whatever your skill level's parry debounce time is
+					if (pm->gent)
+					{
+						pm->ps->weaponTime = Jedi_ReCalcParryTime(pm->gent, EVASION_PARRY);
+					}
+					else
+					{
+						pm->ps->weaponTime = parryDebounce[FP_TableLevel(pm->ps->forcePowerLevel[FP_SABER_DEFENSE])] * 2;
+					}
+				}
+			}
+
+			switch (pm->ps->saberBlocked)
+			{
+			case BLOCKED_BOUNCE_MOVE:
+			{
+				//act as a bounceMove and reset the saberMove instead of using a separate value for it
+				pm->ps->torsoAnimTimer = 0;
+				PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberMove));
+				pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				pm->ps->saberBlocked = 0;
+			}
+			break;
+			case BLOCKED_PARRY_BROKEN:
+				//whatever parry we were is in now broken, play the appropriate knocked-away anim
+			{
+				saberMoveName_t next_move;
+				if (PM_SaberInBrokenParry(pm->ps->saberBounceMove))
+				{
+					//already have one...?
+					next_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+				}
+				else
+				{
+					next_move = PM_BrokenParryForParry(pm->ps->saberMove);
+				}
+				if (next_move != LS_NONE)
+				{
+					PM_SetSaberMove(next_move);
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					//Maybe in a knockaway?
+				}
+			}
+			break;
+			case BLOCKED_ATK_BOUNCE: //jka all
+				if (pm->ps->saberMove >= LS_T1_BR__R)
+				{
+					//an actual bounce?  Other bounces before this are actually transitions?
+					pm->ps->saberBlocked = BLOCKED_NONE;
+				}
+				else if (PM_SaberInBounce(pm->ps->saberMove) || !PM_SaberInAttack(pm->ps->saberMove))
+				{
+					//already in the bounce, go into an attack or transition to ready.. should never get here since can't be blocked in a bounce!
+					int next_move = 0;
+
+					if (pm->cmd.buttons & BUTTON_ATTACK)
+					{
+						//transition to a new attack
+						if (pm->ps->clientNum && !PM_ControlledByPlayer())
+						{
+							//NPC
+							next_move = saberMoveData[pm->ps->saberMove].chain_attack;
+						}
+						else
+						{
+							//player
+							int new_quad = PM_SaberMoveQuadrantForMovement(&pm->cmd);
+							while (new_quad == saberMoveData[pm->ps->saberMove].startQuad)
+							{
+								//player is still in same attack quad, don't repeat that attack because it looks bad,
+								new_quad = Q_irand(Q_BR, Q_BL);
+							} //else player is switching up anyway, take the new attack dir
+							next_move = transitionMove[saberMoveData[pm->ps->saberMove].startQuad][new_quad];
+						}
+					}
+					else
+					{
+						//return to ready
+						if (pm->ps->clientNum && !PM_ControlledByPlayer())
+						{
+							//NPC
+							next_move = saberMoveData[pm->ps->saberMove].chain_idle;
+						}
+						else
+						{
+							//player
+							if (saberMoveData[pm->ps->saberMove].startQuad == Q_T)
+							{
+								next_move = LS_R_BL2TR;
+							}
+							else if (saberMoveData[pm->ps->saberMove].startQuad < Q_T)
+							{
+								next_move = LS_R_TL2BR + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+									saberMove].startQuad - Q_BR);
+							}
+							else
+							{
+								next_move = LS_R_BR2TL + static_cast<saberMoveName_t>(saberMoveData[pm->ps->
+									saberMove].startQuad - Q_TL);
+							}
+						}
+					}
+					PM_SetSaberMove(static_cast<saberMoveName_t>(next_move));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					//start the bounce move
+					saberMoveName_t bounce_move;
+					if (pm->ps->saberBounceMove != LS_NONE)
+					{
+						bounce_move = static_cast<saberMoveName_t>(pm->ps->saberBounceMove);
+					}
+					else
+					{
+						bounce_move = PM_SaberBounceForAttack(pm->ps->saberMove);
+					}
+					PM_SetSaberMove(bounce_move);
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Bounce\n");
+				}
+				break;
+			case BLOCKED_UPPER_RIGHT:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_PARRY_UR);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry UR\n");
+				}
+				break;
+			case BLOCKED_UPPER_RIGHT_PROJ:
+				PM_SetSaberMove(LS_REFLECT_UR);
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Deflect UR\n");
+				}
+				break;
+			case BLOCKED_UPPER_LEFT:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_PARRY_UL);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry UL\n");
+				}
+				break;
+			case BLOCKED_UPPER_LEFT_PROJ:
+				PM_SetSaberMove(LS_REFLECT_UL);
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Deflect UL\n");
+				}
+				break;
+			case BLOCKED_LOWER_RIGHT:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_PARRY_LR);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry LR\n");
+				}
+				break;
+			case BLOCKED_LOWER_RIGHT_PROJ:
+				PM_SetSaberMove(LS_REFLECT_LR);
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Deflect LR\n");
+				}
+				break;
+			case BLOCKED_LOWER_LEFT:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_PARRY_LL);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry LL\n");
+				}
+				break;
+			case BLOCKED_LOWER_LEFT_PROJ:
+				PM_SetSaberMove(LS_REFLECT_LL);
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Deflect LL\n");
+				}
+				break;
+			case BLOCKED_TOP:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_PARRY_UP);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry Top\n");
+				}
+				break;
+			case BLOCKED_TOP_PROJ:
+				PM_SetSaberMove(LS_REFLECT_UP);
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Deflect Top\n");
+				}
+				break;
+			case BLOCKED_BACK:
+				if (pm->ps->saberBounceMove != LS_NONE)
+				{
+					PM_SetSaberMove(static_cast<saberMoveName_t>(pm->ps->saberBounceMove));
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer;
+				}
+				else
+				{
+					PM_SetSaberMove(LS_REFLECT_B);
+				}
+
+				if (cg_debugSaber.integer >= 2)
+				{
+					Com_Printf("Saber Block: Parry BACK\n");
+				}
+				break;
+			default:
+				pm->ps->saberBlocked = BLOCKED_NONE;
+				break;
+			}
+
+			// Charging is like a lead-up before attacking again.  This is an appropriate use, or we can create a new weaponstate for blocking
+			pm->ps->saberBounceMove = LS_NONE;
+			pm->ps->weaponstate = WEAPON_READY;
+
+			// Done with block, so stop these active weapon branches.
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+// --- Funktion InSaberDelayAnimation: bg_pmove.cpp:27349-27358
+static qboolean InSaberDelayAnimation(const int move)
+{
+	if (move >= 665 && move <= 669
+		|| move >= 690 && move <= 694
+		|| move >= 715 && move <= 719)
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion PM_BrokenParryForParry: bg_panimate.cpp:2768-2789
+saberMoveName_t PM_BrokenParryForParry(const int move)
+{
+	switch (move)
+	{
+	case LS_PARRY_UP:
+		return LS_H1_T_;
+	case LS_PARRY_UR:
+		return LS_H1_TR;
+	case LS_PARRY_UL:
+		return LS_H1_TL;
+	case LS_PARRY_LR:
+		return LS_H1_BR;
+	case LS_PARRY_LL:
+		return LS_H1_BL;
+	case LS_PARRY_B:
+		return LS_H1_T_;
+	case LS_READY:
+		return LS_H1_B_;
+	default:;
+	}
+	return LS_NONE;
+}
+// --- Funktion PM_SaberBounceForAttack: bg_panimate.cpp:2812-2834
+saberMoveName_t PM_SaberBounceForAttack(const int move)
+{
+	switch (saberMoveData[move].startQuad)
+	{
+	case Q_B:
+	case Q_BR:
+		return LS_B1_BR;
+	case Q_R:
+		return LS_B1__R;
+	case Q_TR:
+		return LS_B1_TR;
+	case Q_T:
+		return LS_B1_T_;
+	case Q_TL:
+		return LS_B1_TL;
+	case Q_L:
+		return LS_B1__L;
+	case Q_BL:
+		return LS_B1_BL;
+	default:;
+	}
+	return LS_NONE;
+}
+// --- Funktion PM_SaberMoveQuadrantForMovement: bg_pmove.cpp:24787-24836
+static int PM_SaberMoveQuadrantForMovement(const usercmd_t* ucmd)
+{
+	if (ucmd->rightmove > 0)
+	{
+		//moving right
+		if (ucmd->forwardmove > 0)
+		{
+			//forward right = TL2BR slash
+			return Q_TL;
+		}
+		if (ucmd->forwardmove < 0)
+		{
+			//backward right = BL2TR uppercut
+			return Q_BL;
+		}
+		//just right is a left slice
+		return Q_L;
+	}
+	if (ucmd->rightmove < 0)
+	{
+		//moving left
+		if (ucmd->forwardmove > 0)
+		{
+			//forward left = TR2BL slash
+			return Q_TR;
+		}
+		if (ucmd->forwardmove < 0)
+		{
+			//backward left = BR2TL uppercut
+			return Q_BR;
+		}
+		//just left is a right slice
+		return Q_R;
+	}
+	//not moving left or right
+	if (ucmd->forwardmove > 0)
+	{
+		//forward= T2B slash
+		return Q_T;
+	}
+	if (ucmd->forwardmove < 0)
+	{
+		//backward= T2B slash	//or B2T uppercut?
+		return Q_T;
+	}
+	//if ( curmove == LS_READY )//???
+	//Not moving at all
+	return Q_R;
+	//return Q_R;//????
+}
+// --- Funktion Jedi_ReCalcParryTime: AI_Jedi.cpp:5131-5229
+int Jedi_ReCalcParryTime(const gentity_t* self, const evasionType_t evasion_type)
+{
+	if (!self->client)
+	{
+		return 0;
+	}
+	if (!self->s.number)
+	{
+		if (g_SerenityJediEngineMode->integer < 1)
+		{
+			return parryDebounce[FP_TableLevel(self->client->ps.forcePowerLevel[FP_SABER_DEFENSE])];
+		}
+	}
+	else if (self->NPC)
+	{
+		int base_time = 0;
+
+		if (evasion_type == EVASION_DODGE)
+		{
+			base_time = self->client->ps.torsoAnimTimer;
+		}
+		else if (evasion_type == EVASION_CARTWHEEL)
+		{
+			base_time = self->client->ps.torsoAnimTimer;
+		}
+		else if (self->client->ps.saberInFlight)
+		{
+			base_time = Q_irand(1, 3) * 50;
+		}
+		else
+		{
+			if (true)
+			{
+				switch (g_spskill->integer)
+				{
+				case 0:
+					base_time = 400;
+					break;
+				case 1:
+					base_time = 200;
+					break;
+				case 2:
+				default:
+					base_time = 100;
+					break;
+				}
+			}
+			if (g_SerenityJediEngineMode->integer == 2)
+			{
+				if (g_saberAIDefend && g_saberAIDefend->integer)
+				{// g_saberAIDefend: re-think the parry in 1 - 2 times the skill base (100 - 200 ms at skill 2) instead of
+				 // +400 - 800 ms, so the NPC can meet a fast chain of swings and the attacker's fatigue does the work (2026-11-09)
+					base_time += Q_irand(0, base_time);
+				}
+				else
+				{
+					base_time += 400 * Q_irand(1, 2);
+				}
+			}
+			else
+			{
+				if (self->client->NPC_class == CLASS_ALORA
+					|| self->client->NPC_class == CLASS_SHADOWTROOPER
+					|| self->client->NPC_class == CLASS_TAVION
+					|| self->client->NPC_class == CLASS_YODA
+					|| self->client->NPC_class == CLASS_JEDIMASTER)
+				{
+					//Tavion & Alora are faster
+					base_time = ceil(base_time / 2.0f);
+				}
+				else
+				{
+					//force users are kinda slow
+					base_time += 400 * Q_irand(1, 2);
+				}
+			}
+
+			if (evasion_type == EVASION_DUCK || evasion_type == EVASION_DUCK_PARRY)
+			{
+				base_time += 250; //300;//100;
+			}
+			else if (evasion_type == EVASION_JUMP || evasion_type == EVASION_JUMP_PARRY)
+			{
+				base_time += 400; //500;//50;
+			}
+			else if (evasion_type == EVASION_OTHER)
+			{
+				base_time += 50; //100;
+			}
+			else if (evasion_type == EVASION_FJUMP)
+			{
+				base_time += 300; //400;//100;
+			}
+		}
+
+		return base_time;
+	}
+	return 0;
+}
+// --- Funktion FP_TableLevel: wp_saber.h:269-272
+inline int FP_TableLevel(const int level)
+{
+	return level < FORCE_LEVEL_0 ? FORCE_LEVEL_0 : level > FORCE_LEVEL_3 ? FORCE_LEVEL_3 : level;
+}
+// --- Funktion WP_SaberBladeUseSecondBladeStyle: wp_saberLoad.cpp:471-479
+qboolean WP_SaberBladeUseSecondBladeStyle(const saberInfo_t* saber, const int bladeNum)
+{
+	if (saber
+		&& saber->bladeStyle2Start > 0
+		&& bladeNum >= saber->bladeStyle2Start)
+		return qtrue;
+
+	return qfalse;
+}
+// --- Funktion WP_SaberBladeDoTransitionDamage: wp_saberLoad.cpp:481-492
+qboolean WP_SaberBladeDoTransitionDamage(const saberInfo_t* saber, const int bladeNum)
+{
+	//use first blade style for this blade
+	if (!WP_SaberBladeUseSecondBladeStyle(saber, bladeNum) && saber->saberFlags2 & SFL2_TRANSITION_DAMAGE)
+		return qtrue;
+
+	//use second blade style for this blade
+	if (WP_SaberBladeUseSecondBladeStyle(saber, bladeNum) && saber->saberFlags2 & SFL2_TRANSITION_DAMAGE2)
+		return qtrue;
+
+	return qfalse;
+}
+// --- Funktion PM_KnockawayForParry: bg_panimate.cpp:2792-2810
+saberMoveName_t PM_KnockawayForParry(const int move)
+{
+	switch (move)
+	{
+	case BLOCKED_TOP:
+		return LS_K1_T_; //push up
+	case BLOCKED_UPPER_RIGHT:
+	default: //case LS_READY:
+		return LS_K1_TR; //push up, slightly to right
+	case BLOCKED_UPPER_LEFT:
+		return LS_K1_TL; //push up and to left
+	case BLOCKED_LOWER_RIGHT:
+		return LS_K1_BR; //push down and to left
+	case BLOCKED_LOWER_LEFT:
+		return LS_K1_BL; //push down and to right
+	case BLOCKED_BACK:
+		return LS_K1_T_; //push down and to right
+	}
+}
+// --- Funktion PM_BrokenParryForAttack: bg_panimate.cpp:2721-2744
+saberMoveName_t PM_BrokenParryForAttack(const int move)
+{
+	switch (saberMoveData[move].startQuad)
+	{
+	case Q_B:
+		return LS_V1_B_;
+	case Q_BR:
+		return LS_V1_BR;
+	case Q_R:
+		return LS_V1__R;
+	case Q_TR:
+		return LS_V1_TR;
+	case Q_T:
+		return LS_V1_T_;
+	case Q_TL:
+		return LS_V1_TL;
+	case Q_L:
+		return LS_V1__L;
+	case Q_BL:
+		return LS_V1_BL;
+	default:;
+	}
+	return LS_NONE;
+}
+// --- Funktion WP_BrokenParryKnockDown: wp_saber.cpp:7443-7472
+static qboolean WP_BrokenParryKnockDown(gentity_t* victim)
+{
+	if (!victim || !victim->client)
+	{
+		return qfalse;
+	}
+	if (PM_SuperBreakLoseAnim(victim->client->ps.torsoAnim)
+		|| PM_SuperBreakWinAnim(victim->client->ps.torsoAnim))
+	{
+		return qfalse;
+	}
+	if (victim->client->ps.saberMove == LS_PARRY_UP
+		|| victim->client->ps.saberMove == LS_PARRY_UR
+		|| victim->client->ps.saberMove == LS_PARRY_UL
+		|| victim->client->ps.saberMove == LS_H1_BR
+		|| victim->client->ps.saberMove == LS_H1_B_
+		|| victim->client->ps.saberMove == LS_H1_BL)
+	{
+		//knock their asses down!
+		int knock_anim = BOTH_KNOCKDOWN1;
+		if (PM_CrouchAnim(victim->client->ps.legsAnim))
+		{
+			knock_anim = BOTH_KNOCKDOWN4;
+		}
+		NPC_SetAnim(victim, SETANIM_BOTH, knock_anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		G_AddEvent(victim, EV_PAIN, victim->health);
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion PM_VelocityForBlockedMove: bg_panimate.cpp:697-731
+qboolean PM_VelocityForBlockedMove(const playerState_t* ps, vec3_t throw_dir)
+{
+	vec3_t v_forward, v_right, v_up;
+	AngleVectors(ps->viewangles, v_forward, v_right, v_up);
+	switch (ps->saberBlocked)
+	{
+	case BLOCKED_UPPER_RIGHT:
+		VectorScale(v_right, 1, throw_dir);
+		VectorMA(throw_dir, 1, v_up, throw_dir);
+		break;
+	case BLOCKED_UPPER_LEFT:
+		VectorScale(v_right, -1, throw_dir);
+		VectorMA(throw_dir, 1, v_up, throw_dir);
+		break;
+	case BLOCKED_LOWER_RIGHT:
+		VectorScale(v_right, 1, throw_dir);
+		VectorMA(throw_dir, -1, v_up, throw_dir);
+		break;
+	case BLOCKED_LOWER_LEFT:
+		VectorScale(v_right, -1, throw_dir);
+		VectorMA(throw_dir, -1, v_up, throw_dir);
+		break;
+	case BLOCKED_TOP:
+		VectorScale(v_up, 2, throw_dir);
+		break;
+	case BLOCKED_BACK:
+		VectorScale(v_up, 2, throw_dir);
+		break;
+	default:
+		return qfalse;
+	}
+	VectorMA(throw_dir, 2, v_forward, throw_dir);
+	VectorScale(throw_dir, 250, throw_dir);
+	return qtrue;
+}
+// --- Funktion WP_SaberParry: wp_saber.cpp:6925-6993
+qboolean WP_SaberParry(gentity_t* victim, gentity_t* attacker, const int saberNum, const int bladeNum)
+{
+	// 2026-11-10 (audit): null check moved up, it came after the first use
+	if (!victim || !victim->client || !attacker)
+	{
+		return qfalse;
+	}
+
+	const qboolean npc_blocking = ((victim->client->ps.ManualBlockingFlags & (1 << MBF_NPCBLOCKING)) != 0) ? qtrue : qfalse;
+	const qboolean blocking = ((victim->client->ps.ManualBlockingFlags & (1 << MBF_HOLDINGBLOCK)) != 0) ? qtrue : qfalse;
+	const qboolean m_blocking = ((victim->client->ps.ManualBlockingFlags & (1 << MBF_PERFECTBLOCKING)) != 0) ? qtrue : qfalse;
+	const qboolean is_holding_block_button_and_attack = ((victim->client->ps.ManualBlockingFlags & (1 << MBF_HOLDINGBLOCKANDATTACK)) != 0) ? qtrue : qfalse;
+
+	if (Rosh_BeingHealed(victim))
+	{
+		return qfalse;
+	}
+	if (G_InCinematicSaberAnim(victim) || G_NPCCinematicNoBlock(victim)) //g_cinematicblocking
+	{
+		return qfalse;
+	}
+	if (PM_SuperBreakLoseAnim(victim->client->ps.torsoAnim)
+		|| PM_SuperBreakWinAnim(victim->client->ps.torsoAnim)
+		|| PM_InKnockDown(&victim->client->ps))
+	{
+		return qfalse;
+	}
+
+	if (victim->s.number
+		|| (g_saberAutoBlocking->integer || npc_blocking) && victim->NPC && !G_ControlledByPlayer(victim) //all npc,s
+		|| g_saberAutoBlocking->integer && g_SerenityJediEngineMode->integer < 1 // jka mode players
+		|| g_SerenityJediEngineMode->integer > 0 && (blocking || m_blocking || is_holding_block_button_and_attack)
+		//AMD / MD Mode blocking flag is on
+		|| victim->client->ps.saberBlockingTime > level.time) // All modes already blocking
+	{
+		//either an NPC or a player who is blocking
+		if (!PM_SaberInTransitionAny(victim->client->ps.saberMove)
+			&& !PM_SaberInBounce(victim->client->ps.saberMove)
+			&& !PM_SaberInKnockaway(victim->client->ps.saberMove)
+			&& !BG_InKnockDown(victim->client->ps.legsAnim)
+			&& !BG_InKnockDown(victim->client->ps.torsoAnim)
+			&& !PM_InKnockDown(&victim->client->ps))
+		{
+			//I'm not attacking, in transition or in a bounce or knockaway, so play a parry
+			if (g_SerenityJediEngineMode->integer)
+			{
+				WP_SaberBlockNonRandom_MD(victim, saberHitLocation, qfalse);
+			}
+			else
+			{
+				WP_SaberBlockNonRandom(victim, saberHitLocation, qfalse);
+			}
+		}
+		victim->client->ps.saberEventFlags |= SEF_PARRIED;
+
+		//since it was parried, take away any damage done
+		wp_saber_clear_damage_for_ent_num(attacker, victim->s.number, saberNum, bladeNum);
+
+		//tell the victim to get mad at me
+		if (victim->enemy != attacker && victim->client->playerTeam != attacker->client->playerTeam)
+		{
+			//they're not mad at me and they're not on my team
+			G_ClearEnemy(victim);
+			G_SetEnemy(victim, attacker);
+		}
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion SaberDroid_PowerLevelForSaberAnim: AI_SaberDroid.cpp:194-265
+int SaberDroid_PowerLevelForSaberAnim(const gentity_t* self)
+{
+	switch (self->client->ps.legsAnim)
+	{
+	case BOTH_A2_TR_BL:
+	{
+		if (self->client->ps.torsoAnimTimer <= 200)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (PM_AnimLength(self->client->clientInfo.animFileIndex,
+			static_cast<animNumber_t>(self->client->ps.legsAnim)) - self->client->ps.torsoAnimTimer <
+			200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_2;
+	case BOTH_A1_BL_TR:
+	{
+		if (self->client->ps.torsoAnimTimer <= 300)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (PM_AnimLength(self->client->clientInfo.animFileIndex,
+			static_cast<animNumber_t>(self->client->ps.legsAnim)) - self->client->ps.torsoAnimTimer <
+			200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_1;
+	case BOTH_A1__L__R:
+	{
+		if (self->client->ps.torsoAnimTimer <= 250)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (PM_AnimLength(self->client->clientInfo.animFileIndex,
+			static_cast<animNumber_t>(self->client->ps.legsAnim)) - self->client->ps.torsoAnimTimer <
+			150)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_1;
+	case BOTH_A3__L__R:
+	{
+		if (self->client->ps.torsoAnimTimer <= 200)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (PM_AnimLength(self->client->clientInfo.animFileIndex,
+			static_cast<animNumber_t>(self->client->ps.legsAnim)) - self->client->ps.torsoAnimTimer <
+			300)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	default:;
+	}
+	return FORCE_LEVEL_0;
+}
+// --- Funktion PM_VelocityForSaberMove: bg_panimate.cpp:622-695
+void PM_VelocityForSaberMove(const playerState_t* ps, vec3_t throw_dir)
+{
+	vec3_t v_forward = { 0.0f }, v_right = { 0.0f }, v_up = { 0.0f }, start_q = { 0.0f }, end_q = { 0.0f };
+
+	AngleVectors(ps->viewangles, v_forward, v_right, v_up);
+
+	switch (saberMoveData[ps->saberMove].startQuad)
+	{
+	case Q_BR:
+		VectorScale(v_right, 1, start_q);
+		VectorMA(start_q, -1, v_up, start_q);
+		break;
+	case Q_R:
+		VectorScale(v_right, 2, start_q);
+		break;
+	case Q_TR:
+		VectorScale(v_right, 1, start_q);
+		VectorMA(start_q, 1, v_up, start_q);
+		break;
+	case Q_T:
+		VectorScale(v_up, 2, start_q);
+		break;
+	case Q_TL:
+		VectorScale(v_right, -1, start_q);
+		VectorMA(start_q, 1, v_up, start_q);
+		break;
+	case Q_L:
+		VectorScale(v_right, -2, start_q);
+		break;
+	case Q_BL:
+		VectorScale(v_right, -1, start_q);
+		VectorMA(start_q, -1, v_up, start_q);
+		break;
+	case Q_B:
+		VectorScale(v_up, -2, start_q);
+		break;
+	default:;
+	}
+	switch (saberMoveData[ps->saberMove].endQuad)
+	{
+	case Q_BR:
+		VectorScale(v_right, 1, end_q);
+		VectorMA(end_q, -1, v_up, end_q);
+		break;
+	case Q_R:
+		VectorScale(v_right, 2, end_q);
+		break;
+	case Q_TR:
+		VectorScale(v_right, 1, end_q);
+		VectorMA(end_q, 1, v_up, end_q);
+		break;
+	case Q_T:
+		VectorScale(v_up, 2, end_q);
+		break;
+	case Q_TL:
+		VectorScale(v_right, -1, end_q);
+		VectorMA(end_q, 1, v_up, end_q);
+		break;
+	case Q_L:
+		VectorScale(v_right, -2, end_q);
+		break;
+	case Q_BL:
+		VectorScale(v_right, -1, end_q);
+		VectorMA(end_q, -1, v_up, end_q);
+		break;
+	case Q_B:
+		VectorScale(v_up, -2, end_q);
+		break;
+	default:;
+	}
+	VectorMA(end_q, 2, v_forward, end_q);
+	VectorScale(throw_dir, 125, throw_dir); //FIXME: pass in the throw strength?
+	VectorSubtract(end_q, start_q, throw_dir);
+}
+// --- Funktion WP_GetSaberDeflectionAngle: wp_saber.cpp:2592-2733
+static qboolean WP_GetSaberDeflectionAngle(const gentity_t* attacker, const gentity_t* defender)
+{
+	vec3_t temp, att_saber_base, att_start_pos, saber_mid_next, att_hit_dir, att_hit_pos, def_blade_dir;
+
+	if (!attacker || !attacker->client || attacker->client->ps.saberInFlight || attacker->client->ps.SaberLength() <= 0)
+	{
+		return qfalse;
+	}
+	if (!defender || !defender->client || defender->client->ps.saberInFlight || defender->client->ps.SaberLength() <= 0)
+	{
+		return qfalse;
+	}
+	if (PM_SuperBreakLoseAnim(attacker->client->ps.torsoAnim)
+		|| PM_SuperBreakWinAnim(attacker->client->ps.torsoAnim))
+	{
+		return qfalse;
+	}
+	attacker->client->ps.saberBounceMove = LS_NONE;
+
+	//get the attacker's saber base pos at time of impact
+	VectorSubtract(attacker->client->renderInfo.muzzlePoint, attacker->client->renderInfo.muzzlePointOld, temp);
+	VectorMA(attacker->client->renderInfo.muzzlePointOld, saberHitFraction, temp, att_saber_base);
+
+	//get the position along the length of the blade where the hit occurred
+	const float att_saber_hit_length = Distance(saberHitLocation, att_saber_base) / attacker->client->ps.SaberLength();
+
+	//now get the start of that midpoint in the swing and the actual impact point in the swing (shouldn't the latter just be saberHitLocation?)
+	VectorMA(attacker->client->renderInfo.muzzlePointOld, att_saber_hit_length,
+		attacker->client->renderInfo.muzzleDirOld,
+		att_start_pos);
+	VectorMA(attacker->client->renderInfo.muzzlePoint, att_saber_hit_length, attacker->client->renderInfo.muzzleDir,
+		saber_mid_next);
+	VectorSubtract(saber_mid_next, att_start_pos, att_hit_dir);
+	VectorMA(att_start_pos, saberHitFraction, att_hit_dir, att_hit_pos);
+	VectorNormalize(att_hit_dir);
+
+	//get the defender's saber dir at time of impact
+	VectorSubtract(defender->client->renderInfo.muzzleDirOld, defender->client->renderInfo.muzzleDir, temp);
+	VectorMA(defender->client->renderInfo.muzzleDirOld, saberHitFraction, temp, def_blade_dir);
+
+	//now compare
+	const float hit_dot = DotProduct(att_hit_dir, def_blade_dir);
+	if (hit_dot < 0.25f && hit_dot > -0.25f)
+	{
+		//hit pretty much perpendicular, pop straight back
+		attacker->client->ps.saberBounceMove = PM_SaberBounceForAttack(attacker->client->ps.saberMove);
+		return qfalse;
+	}
+	//a deflection
+	vec3_t att_right, att_up, att_deflection_dir;
+
+	//get the direction of the deflection
+	VectorScale(def_blade_dir, hit_dot, att_deflection_dir);
+	//get our bounce straight back direction
+	VectorScale(att_hit_dir, -1.0f, temp);
+	//add the bounce back and deflection
+	VectorAdd(att_deflection_dir, temp, att_deflection_dir);
+	//normalize the result to determine what direction our saber should bounce back toward
+	VectorNormalize(att_deflection_dir);
+
+	//need to know the direction of the deflection relative to the attacker's facing
+	VectorSet(temp, 0, attacker->client->ps.viewangles[YAW], 0); //presumes no pitch!
+	AngleVectors(temp, nullptr, att_right, att_up);
+	const float swing_r_dot = DotProduct(att_right, att_deflection_dir);
+	const float swing_u_dot = DotProduct(att_up, att_deflection_dir);
+
+	if (swing_r_dot > 0.25f)
+	{
+		//deflect to right
+		if (swing_u_dot > 0.25f)
+		{
+			//deflect to top
+			attacker->client->ps.saberBounceMove = LS_D1_TR;
+		}
+		else if (swing_u_dot < -0.25f)
+		{
+			//deflect to bottom
+			attacker->client->ps.saberBounceMove = LS_D1_BR;
+		}
+		else
+		{
+			//deflect horizontally
+			attacker->client->ps.saberBounceMove = LS_D1__R;
+		}
+	}
+	else if (swing_r_dot < -0.25f)
+	{
+		//deflect to left
+		if (swing_u_dot > 0.25f)
+		{
+			//deflect to top
+			attacker->client->ps.saberBounceMove = LS_D1_TL;
+		}
+		else if (swing_u_dot < -0.25f)
+		{
+			//deflect to bottom
+			attacker->client->ps.saberBounceMove = LS_D1_BL;
+		}
+		else
+		{
+			//deflect horizontally
+			attacker->client->ps.saberBounceMove = LS_D1__L;
+		}
+	}
+	else
+	{
+		//deflect in middle
+		if (swing_u_dot > 0.25f)
+		{
+			//deflect to top
+			attacker->client->ps.saberBounceMove = LS_D1_T_;
+		}
+		else if (swing_u_dot < -0.25f)
+		{
+			//deflect to bottom
+			attacker->client->ps.saberBounceMove = LS_D1_B_;
+		}
+		else
+		{
+			//deflect horizontally?  Well, no such thing as straight back in my face, so use top
+			if (swing_r_dot > 0)
+			{
+				attacker->client->ps.saberBounceMove = LS_D1_TR;
+			}
+			else if (swing_r_dot < 0)
+			{
+				attacker->client->ps.saberBounceMove = LS_D1_TL;
+			}
+			else
+			{
+				attacker->client->ps.saberBounceMove = LS_D1_T_;
+			}
+		}
+	}
+#ifndef FINAL_BUILD
+	if (d_saberCombat->integer)
+	{
+		gi.Printf(S_COLOR_BLUE"%s deflected from %s to %s\n", attacker->targetname, saberMoveData[attacker->client->ps.saberMove].name, saberMoveData[attacker->client->ps.saberBounceMove].name);
+	}
+#endif
+	return qtrue;
+}
+// --- Funktion PM_InAnimForSaberMove: bg_panimate.cpp:1440-1608
+qboolean PM_InAnimForSaberMove(int anim, const int saberMove)
+{
+	anim = PM_StyleSaberAnimToBase(anim);
+	switch (anim)
+	{
+		//special case anims
+	case BOTH_A2_STABBACK1:
+	case BOTH_ATTACK_BACK:
+	case BOTH_CROUCHATTACKBACK1:
+	case BOTH_ROLL_STAB:
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+	case BOTH_FJSS_TR_BL:
+	case BOTH_FJSS_TL_BR:
+	case BOTH_LUNGE2_B__T_:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_FORCELEAP2_T__B__PAL:
+	case BOTH_JUMPFLIPSLASHDOWN1: //#
+	case BOTH_JUMPFLIPSTABDOWN: //#
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK6_GRIEV:
+	case BOTH_JUMPATTACK7:
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK6_GRIEV:
+	case BOTH_SPINATTACK7:
+	case BOTH_VS_ATR_S:
+	case BOTH_VS_ATL_S:
+	case BOTH_VT_ATR_S:
+	case BOTH_VT_ATL_S:
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_FORCEJUMPDASH_ATTACK:
+	case BOTH_A7_KICK_F:
+	case BOTH_KICK_F_MD:
+	case BOTH_KICK_F_MD_GALEN:
+	case BOTH_A7_KICK_B:
+	case BOTH_SWEEP_KICK:
+	case BOTH_SWEEP_KICK_GALEN:
+	case BOTH_A7_KICK_R:
+	case BOTH_A7_KICK_L:
+	case BOTH_A7_KICK_S:
+	case BOTH_A7_KICK_BF:
+	case BOTH_A7_KICK_RL:
+	case BOTH_A7_KICK_F_AIR:
+	case BOTH_FLYING_KICK:
+	case BOTH_FLYING_KICK_GALEN:
+	case BOTH_A7_KICK_B_AIR:
+	case BOTH_A7_KICK_R_AIR:
+	case BOTH_A7_KICK_L_AIR:
+	case BOTH_STABDOWN:
+	case BOTH_STABDOWN_STAFF:
+	case BOTH_STABDOWN_DUAL:
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+
+	case BOTH_A1_SPECIAL:
+	case BOTH_A2_SPECIAL:
+	case BOTH_A3_SPECIAL:
+
+		//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+		///////////////////////////////////////
+	case BOTH_A1_SPECIAL_YODA:
+	case BOTH_A2_SPECIAL_ANI:
+	case BOTH_A6_SABERPROTECT_GRIEV:
+	case BOTH_STABDOWN_WINDU:
+		///////////////////////////////////////////
+	case BOTH_SMASHDOWN_DUAL:
+	case BOTH_SMASHDOWN_SINGLE:
+	case BOTH_SMASHDOWN_STAFF:
+		//////////////////////////////////////////
+
+	case BOTH_FLIP_ATTACK7:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_ALORA_SPIN_SLASH:
+	case BOTH_A6_FB:
+	case BOTH_A6_LR:
+	case BOTH_A7_HILT:
+	case BOTH_SLAP_L:
+	case BOTH_SLAP_R:
+	case BOTH_A7_SLAP_R:
+	case BOTH_A7_SLAP_R_GALEN:
+	case BOTH_A7_SLAP_L:
+	case BOTH_A7_SLAP_L_GALEN:
+	case BOTH_LK_S_DL_S_SB_1_W:
+	case BOTH_LK_S_DL_T_SB_1_W:
+	case BOTH_LK_S_ST_S_SB_1_W:
+	case BOTH_LK_S_ST_T_SB_1_W:
+	case BOTH_LK_S_S_S_SB_1_W:
+	case BOTH_LK_S_S_T_SB_1_W:
+	case BOTH_LK_DL_DL_S_SB_1_W:
+	case BOTH_LK_DL_DL_T_SB_1_W:
+	case BOTH_LK_DL_ST_S_SB_1_W:
+	case BOTH_LK_DL_ST_T_SB_1_W:
+	case BOTH_LK_DL_S_S_SB_1_W:
+	case BOTH_LK_DL_S_T_SB_1_W:
+	case BOTH_LK_ST_DL_S_SB_1_W:
+	case BOTH_LK_ST_DL_T_SB_1_W:
+	case BOTH_LK_ST_ST_S_SB_1_W:
+	case BOTH_LK_ST_ST_T_SB_1_W:
+	case BOTH_LK_ST_S_S_SB_1_W:
+	case BOTH_LK_ST_S_T_SB_1_W:
+	case BOTH_HANG_ATTACK:
+	case BOTH_GRAPPLE_FIRE:
+	case BOTH_GRAPPLE_FIRE_GALEN:
+		return qtrue;
+	default:;
+	}
+	if (PM_SaberDrawPutawayAnim(anim))
+	{
+		if (saberMove == LS_DRAW || saberMove == LS_PUTAWAY || saberMove == LS_PUTAWAY_YODA || saberMove == LS_PUTAWAY_VADER || saberMove == LS_PUTAWAY_GALEN || saberMove == LS_PUTAWAY_MAUL || saberMove == LS_PUTAWAY_DOOKU || saberMove == LS_PUTAWAY_PAL || saberMove == LS_PUTAWAY_GRIEV || saberMove == LS_PUTAWAY_CAL || saberMove == LS_PUTAWAY_REN || saberMove == LS_DRAW_YODA || saberMove == LS_DRAW_VADER || saberMove == LS_DRAW_GALEN || saberMove == LS_DRAW_MAUL || saberMove == LS_DRAW_DOOKU || saberMove == LS_DRAW_PAL || saberMove == LS_DRAW_GRIEV || saberMove == LS_DRAW_CAL || saberMove == LS_DRAW_REN)
+		{
+			return qtrue;
+		}
+		return qfalse;
+	}
+	if (PM_SaberStanceAnim(anim))
+	{
+		if (saberMove == LS_READY)
+		{
+			return qtrue;
+		}
+		return qfalse;
+	}
+	const int anim_level = PM_AnimLevelForSaberAnim(anim);
+	if (anim_level <= 0)
+	{
+		//NOTE: this will always return false for the ready poses and putaway/draw...
+		return qfalse;
+	}
+	//drop the anim to the first level and start the checks there
+	anim -= (anim_level - FORCE_LEVEL_1) * SABER_ANIM_GROUP_SIZE;
+	//check level 1
+	if (anim == saberMoveData[saberMove].animToUse)
+	{
+		return qtrue;
+	}
+	//check level 2
+	anim += SABER_ANIM_GROUP_SIZE;
+	if (anim == saberMoveData[saberMove].animToUse)
+	{
+		return qtrue;
+	}
+	//check level 3
+	anim += SABER_ANIM_GROUP_SIZE;
+	if (anim == saberMoveData[saberMove].animToUse)
+	{
+		return qtrue;
+	}
+	//check level 4
+	anim += SABER_ANIM_GROUP_SIZE;
+	if (anim == saberMoveData[saberMove].animToUse)
+	{
+		return qtrue;
+	}
+	//check level 5
+	anim += SABER_ANIM_GROUP_SIZE;
+	if (anim == saberMoveData[saberMove].animToUse)
+	{
+		return qtrue;
+	}
+	if (anim >= BOTH_P1_S1_T_ && anim <= BOTH_H1_S1_BR)
+	{
+		//parries, knockaways and broken parries
+		return static_cast<qboolean>(anim == saberMoveData[saberMove].animToUse);
+	}
+	return qfalse;
+}
+// --- Funktion PM_PowerLevelForSaberAnim: bg_panimate.cpp:774-1366
+int PM_PowerLevelForSaberAnim(const playerState_t* ps, const int saberNum)
+{
+	if (!ps)
+	{
+		return FORCE_LEVEL_0;
+	}
+
+	if (ps->torsoAnim == BOTH_A5_T__B__YODA)
+	{
+		//YODA: his top-down swing hits harder than Tavion's (checked before the anim is mapped to BOTH_A5_T__B_)
+		return FORCE_LEVEL_5;
+	}
+
+	int anim = PM_StyleSaberAnimToBase(ps->torsoAnim); // character overridden anims count as the base anim
+	// Avoid entity-table animation dereferences here: this function is hit during
+	// transitional states where client animation data may be stale.
+	int anim_time_elapsed = 0;
+	if (anim >= 0 && anim < MAX_ANIMATIONS)
+	{
+		anim_time_elapsed = 9999 - ps->torsoAnimTimer;
+	}
+	if (anim >= BOTH_A1_T__B_ && anim <= BOTH_D1_B____)
+	{
+		//FIXME: these two need their own style
+		if (ps->saber[0].type == SABER_LANCE)
+		{
+			return FORCE_LEVEL_4;
+		}
+		if (ps->saber[0].type == SABER_TRIDENT)
+		{
+			return FORCE_LEVEL_3;
+		}
+		return FORCE_LEVEL_1;
+	}
+	if (anim >= BOTH_A2_T__B_ && anim <= BOTH_D2_B____)
+	{
+		return FORCE_LEVEL_2;
+	}
+	if (anim >= BOTH_A3_T__B_ && anim <= BOTH_D3_B____)
+	{
+		return FORCE_LEVEL_3;
+	}
+	if (anim >= BOTH_A4_T__B_ && anim <= BOTH_D4_B____)
+	{
+		//desann
+		return FORCE_LEVEL_4;
+	}
+	if (anim >= BOTH_A5_T__B_ && anim <= BOTH_D5_B____)
+	{
+		//tavion
+		return FORCE_LEVEL_2;
+	}
+	if (anim >= BOTH_A6_T__B_ && anim <= BOTH_D6_B____)
+	{
+		//dual
+		return FORCE_LEVEL_2;
+	}
+	if (anim >= BOTH_A7_T__B_ && anim <= BOTH_D7_B____)
+	{
+		//staff
+		return FORCE_LEVEL_2;
+	}
+	if (anim >= BOTH_P1_S1_T_ && anim <= BOTH_P1_S1_BR
+		|| anim >= BOTH_P6_S6_T_ && anim <= BOTH_P6_S6_BR
+		|| anim >= BOTH_P7_S7_T_ && anim <= BOTH_P7_S7_BR)
+	{
+		//parries
+		switch (ps->saberAnimLevel)
+		{
+		case SS_STRONG:
+		case SS_DESANN:
+		case SS_BLASTER: // SS_BLASTER
+			return FORCE_LEVEL_3;
+		case SS_TAVION:
+		case SS_STAFF:
+		case SS_DUAL:
+		case SS_MEDIUM:
+			return FORCE_LEVEL_2;
+		case SS_FAST:
+			return FORCE_LEVEL_1;
+		default:
+			return FORCE_LEVEL_0;
+		}
+	}
+	if (anim >= BOTH_K1_S1_T_ && anim <= BOTH_K1_S1_BR
+		|| anim >= BOTH_K6_S6_T_ && anim <= BOTH_K6_S6_BR
+		|| anim >= BOTH_K7_S7_T_ && anim <= BOTH_K7_S7_BR)
+	{
+		//knockaways
+		return FORCE_LEVEL_3;
+	}
+	if (anim >= BOTH_V1_BR_S1 && anim <= BOTH_V1_B__S1
+		|| anim >= BOTH_V6_BR_S6 && anim <= BOTH_V6_B__S6
+		|| anim >= BOTH_V7_BR_S7 && anim <= BOTH_V7_B__S7)
+	{
+		//knocked-away attacks
+		return FORCE_LEVEL_1;
+	}
+	if (anim >= BOTH_H1_S1_T_ && anim <= BOTH_H1_S1_BR
+		|| anim >= BOTH_H6_S6_T_ && anim <= BOTH_H6_S6_BR
+		|| anim >= BOTH_H7_S7_T_ && anim <= BOTH_H7_S7_BR)
+	{
+		//broken parries
+		return FORCE_LEVEL_0;
+	}
+	switch (anim)
+	{
+	case BOTH_A2_STABBACK1:
+	{
+		if (ps->torsoAnimTimer < 450)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 400)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_ATTACK_BACK:
+		if (ps->torsoAnimTimer < 500)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	case BOTH_CROUCHATTACKBACK1:
+		if (ps->torsoAnimTimer < 800)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+		//FIXME: break up?
+		return FORCE_LEVEL_3;
+	case BOTH_FJSS_TR_BL:
+	case BOTH_FJSS_TL_BR:
+		//FIXME: break up?
+		return FORCE_LEVEL_3;
+	case BOTH_K1_S1_T_: //# knockaway saber top
+	case BOTH_K1_S1_TR: //# knockaway saber top right
+	case BOTH_K1_S1_TR_MD: //# knockaway saber top right
+	case BOTH_K1_S1_TR_MD_GALEN:
+	case BOTH_K1_S1_TR_PB: //# knockaway saber top right
+	case BOTH_K1_S1_TL: //# knockaway saber top left
+	case BOTH_K1_S1_TL_MD: //# knockaway saber top left
+	case BOTH_K1_S1_TL_MD_GALEN:
+	case BOTH_K1_S1_TL_PB: //# knockaway saber top left
+	case BOTH_K1_S1_BL: //# knockaway saber bottom left
+	case BOTH_K1_S1_B_: //# knockaway saber bottom
+	case BOTH_K1_S1_BR: //# knockaway saber bottom right
+		return FORCE_LEVEL_3;
+	case BOTH_LUNGE2_B__T_:
+	{
+		if (ps->torsoAnimTimer < 400)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 150)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_FORCELEAP2_T__B__PAL:
+	{
+		if (ps->torsoAnimTimer < 400)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 550)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_VS_ATR_S:
+	case BOTH_VS_ATL_S:
+	case BOTH_VT_ATR_S:
+	case BOTH_VT_ATL_S:
+		return FORCE_LEVEL_3; //???
+	case BOTH_JUMPFLIPSLASHDOWN1:
+	{
+		if (ps->torsoAnimTimer <= 900)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 550)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_JUMPFLIPSTABDOWN:
+	{
+		if (ps->torsoAnimTimer <= 1200)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed <= 250)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK6_GRIEV:
+		if (ps->torsoAnimTimer >= 1450
+			&& anim_time_elapsed >= 400
+			|| ps->torsoAnimTimer >= 400
+			&& anim_time_elapsed >= 1100)
+		{
+			//pretty much sideways
+			return FORCE_LEVEL_3;
+		}
+		return FORCE_LEVEL_0;
+	case BOTH_JUMPATTACK7:
+	{
+		if (ps->torsoAnimTimer <= 1200)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK6_GRIEV:
+		if (anim_time_elapsed <= 200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	case BOTH_SPINATTACK7:
+	{
+		if (ps->torsoAnimTimer <= 500)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 500)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_FORCEJUMPDASH_ATTACK:
+		if (anim_time_elapsed <= 200)
+		{
+			//1st four frames of anim
+			return FORCE_LEVEL_3;
+		}
+		break;
+	case BOTH_STABDOWN:
+	case BOTH_STABDOWN_WINDU:
+	case BOTH_SMASHDOWN_SINGLE:
+		if (ps->torsoAnimTimer <= 900)
+		{
+			//end of anim
+			return FORCE_LEVEL_3;
+		}
+		break;
+	case BOTH_STABDOWN_STAFF:
+		if (ps->torsoAnimTimer <= 850)
+		{
+			//end of anim
+			return FORCE_LEVEL_3;
+		}
+		break;
+	case BOTH_STABDOWN_DUAL:
+		if (ps->torsoAnimTimer <= 900)
+		{
+			//end of anim
+			return FORCE_LEVEL_3;
+		}
+		break;
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A6_SABERPROTECT_GRIEV:
+		if (ps->torsoAnimTimer < 650)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	case BOTH_A7_SOULCAL:
+	{
+		if (ps->torsoAnimTimer < 650)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 600)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A1_SPECIAL:
+	case BOTH_A1_SPECIAL_YODA:
+	{
+		if (ps->torsoAnimTimer < 600)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A2_SPECIAL:
+	case BOTH_A2_SPECIAL_ANI:
+	case BOTH_SMASHDOWN_DUAL:
+	{
+		if (ps->torsoAnimTimer < 300)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A3_SPECIAL:
+	{
+		if (ps->torsoAnimTimer < 700)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 200)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_FLIP_ATTACK7:
+		return FORCE_LEVEL_3;
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_GRAPPLE_FIRE:
+	case BOTH_GRAPPLE_FIRE_GALEN:
+		if (ps->torsoAnimTimer < 1000)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	case BOTH_PULL_IMPALE_SWING:
+	{
+		if (ps->torsoAnimTimer < 500) //750 )
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 650) //600 )
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_ALORA_SPIN_SLASH:
+	{
+		if (ps->torsoAnimTimer < 900)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 250)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A6_FB:
+	{
+		if (ps->torsoAnimTimer < 250)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 250)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A6_LR:
+	{
+		if (ps->torsoAnimTimer < 250)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 250)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_3;
+	case BOTH_A7_HILT:
+	case BOTH_SLAP_R:
+	case BOTH_SLAP_L:
+		return FORCE_LEVEL_0;
+		//===SABERLOCK SUPERBREAKS START===========================================================================
+	case BOTH_LK_S_DL_T_SB_1_W:
+		if (ps->torsoAnimTimer < 700)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_5;
+	case BOTH_LK_S_ST_S_SB_1_W:
+		if (ps->torsoAnimTimer < 300)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_5;
+	case BOTH_LK_S_DL_S_SB_1_W:
+	case BOTH_LK_S_S_S_SB_1_W:
+	{
+		if (ps->torsoAnimTimer < 700)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 400)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_5;
+	case BOTH_LK_S_ST_T_SB_1_W:
+	case BOTH_LK_S_S_T_SB_1_W:
+	{
+		if (ps->torsoAnimTimer < 150)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 400)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_5;
+	case BOTH_LK_DL_DL_T_SB_1_W:
+		return FORCE_LEVEL_5;
+	case BOTH_LK_DL_DL_S_SB_1_W:
+	case BOTH_LK_DL_ST_S_SB_1_W:
+		if (anim_time_elapsed < 1000)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_5;
+	case BOTH_LK_DL_ST_T_SB_1_W:
+	{
+		if (ps->torsoAnimTimer < 950)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 650)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_5;
+	case BOTH_LK_DL_S_S_SB_1_W:
+		if (saberNum != 0)
+		{
+			//only right hand saber does damage in this suberbreak
+			return FORCE_LEVEL_0;
+		}
+		if (ps->torsoAnimTimer < 900)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 450)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_5;
+	case BOTH_LK_DL_S_T_SB_1_W:
+		if (saberNum != 0)
+		{
+			//only right hand saber does damage in this suberbreak
+			return FORCE_LEVEL_0;
+		}
+		if (ps->torsoAnimTimer < 250)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 150)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_5;
+	case BOTH_LK_ST_DL_S_SB_1_W:
+		return FORCE_LEVEL_5;
+	case BOTH_LK_ST_DL_T_SB_1_W:
+		//special suberbreak - doesn't kill, just kicks them backwards
+		return FORCE_LEVEL_0;
+	case BOTH_LK_ST_ST_S_SB_1_W:
+	case BOTH_LK_ST_S_S_SB_1_W:
+	{
+		if (ps->torsoAnimTimer < 800)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 350)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+	}
+	return FORCE_LEVEL_5;
+	case BOTH_LK_ST_ST_T_SB_1_W:
+	case BOTH_LK_ST_S_T_SB_1_W:
+		return FORCE_LEVEL_5;
+		//===SABERLOCK SUPERBREAKS START===========================================================================
+	case BOTH_HANG_ATTACK:
+		//FIME: break up
+	{
+		//FIME: break up
+		if (ps->torsoAnimTimer < 1000)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		if (anim_time_elapsed < 250)
+		{
+			//beginning of anim
+			return FORCE_LEVEL_0;
+		}
+		//sweet spot
+		return FORCE_LEVEL_5;
+	}
+	case BOTH_ROLL_STAB:
+	{
+		if (anim_time_elapsed > 400)
+		{
+			//end of anim
+			return FORCE_LEVEL_0;
+		}
+		return FORCE_LEVEL_3;
+	}
+	default:;
+	}
+	return FORCE_LEVEL_0;
+}
+// --- Funktion Rosh_BeingHealed: AI_Jedi.cpp:13125-13138
+qboolean Rosh_BeingHealed(const gentity_t* self)
+{
+	if (self
+		&& self->NPC
+		&& self->client
+		&& self->NPC->aiFlags & NPCAI_ROSH
+		&& self->flags & FL_UNDYING
+		&& (self->health == 1 //need healing
+			|| self->client->ps.powerups[PW_INVINCIBLE] > level.time)) //being healed
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion G_NPCCinematicNoBlock: g_active.cpp:12135-12151
+qboolean G_NPCCinematicNoBlock(const gentity_t* ent)
+{
+	if (!ent || !ent->client || !ent->NPC || ent->s.number < MAX_CLIENTS || G_ControlledByPlayer(ent))
+	{
+		return qfalse;
+	}
+	if (ent->NPC->aiFlags & NPCAI_NO_AUTOBLOCK)
+	{
+		//script: set SET_AUTOBLOCKING_OFF true
+		return qtrue;
+	}
+	if (!g_cinematicblocking || !g_cinematicblocking->integer)
+	{
+		return qfalse;
+	}
+	return in_camera || ent->NPC->behaviorState == BS_CINEMATIC ? qtrue : qfalse;
+}
+// --- Funktion BG_InKnockDown: bg_pmove.cpp:8676-8712
+qboolean BG_InKnockDown(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_KNOCKDOWN1:
+	case BOTH_KNOCKDOWN2:
+	case BOTH_KNOCKDOWN3:
+	case BOTH_KNOCKDOWN4:
+	case BOTH_KNOCKDOWN5:
+	case BOTH_SLAPDOWNRIGHT:
+	case BOTH_SLAPDOWNLEFT:
+		return qtrue;
+	case BOTH_GETUP1:
+	case BOTH_GETUP2:
+	case BOTH_GETUP3:
+	case BOTH_GETUP4:
+	case BOTH_GETUP5:
+	case BOTH_FORCE_GETUP_F1:
+	case BOTH_FORCE_GETUP_F2:
+	case BOTH_FORCE_GETUP_B1:
+	case BOTH_FORCE_GETUP_B2:
+	case BOTH_FORCE_GETUP_B3:
+	case BOTH_FORCE_GETUP_B4:
+	case BOTH_FORCE_GETUP_B5:
+	case BOTH_GETUP_BROLL_B:
+	case BOTH_GETUP_BROLL_F:
+	case BOTH_GETUP_BROLL_L:
+	case BOTH_GETUP_BROLL_R:
+	case BOTH_GETUP_FROLL_B:
+	case BOTH_GETUP_FROLL_F:
+	case BOTH_GETUP_FROLL_L:
+	case BOTH_GETUP_FROLL_R:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion PM_AnimLevelForSaberAnim: bg_panimate.cpp:736-772
+static int PM_AnimLevelForSaberAnim(const int anim_in)
+{
+	const int anim = PM_StyleSaberAnimToBase(anim_in); // character overridden anims count as the base anim
+	if (anim >= BOTH_A1_T__B_ && anim <= BOTH_D1_B____)
+	{
+		return FORCE_LEVEL_1;
+	}
+	if (anim >= BOTH_A2_T__B_ && anim <= BOTH_D2_B____)
+	{
+		return FORCE_LEVEL_2;
+	}
+	if (anim >= BOTH_A3_T__B_ && anim <= BOTH_D3_B____)
+	{
+		return FORCE_LEVEL_3;
+	}
+	if (anim >= BOTH_A4_T__B_ && anim <= BOTH_D4_B____)
+	{
+		//desann
+		return FORCE_LEVEL_4;
+	}
+	if (anim >= BOTH_A5_T__B_ && anim <= BOTH_D5_B____)
+	{
+		//tavion (and Yoda's A5 anims, mapped to these above)
+		return FORCE_LEVEL_5;
+	}
+	if (anim >= BOTH_A6_T__B_ && anim <= BOTH_D6_B____)
+	{
+		//dual
+		return SS_DUAL;
+	}
+	if (anim >= BOTH_A7_T__B_ && anim <= BOTH_D7_B____)
+	{
+		//staff
+		return SS_STAFF;
+	}
+	return FORCE_LEVEL_0;
+}
+// --- Funktion PM_SaberDrawPutawayAnim: bg_pmove.cpp:11560-11611
+qboolean PM_SaberDrawPutawayAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_STAND1TO2:
+	case BOTH_STAND1TO2_YODA:
+	case BOTH_STAND1TO2_VADER:
+	case BOTH_STAND1TO2_GALEN:
+	case BOTH_STAND1TO2_REN:
+	case BOTH_STAND1TO2_CAL:
+	case BOTH_STAND1TO2_GRIEV:
+	case BOTH_STAND1TO2_PAL:
+	case BOTH_STAND1TO2_DOOKU:
+	case BOTH_STAND1TO2_MAUL:
+	case BOTH_STAND2TO1:
+	case BOTH_STAND2TO1_YODA:
+	case BOTH_STAND2TO1_VADER:
+	case BOTH_STAND2TO1_GALEN:
+	case BOTH_STAND2TO1_REN:
+	case BOTH_STAND2TO1_CAL:
+	case BOTH_STAND2TO1_PAL:
+	case BOTH_STAND2TO1_DOOKU:
+	case BOTH_STAND2TO1_MAUL:
+	case BOTH_S1_S7:
+	case BOTH_S1_S7_GALEN:
+	case BOTH_S1_S7_CAL:
+	case BOTH_S1_S7_GRIEV:
+	case BOTH_S1_S7_MAUL:
+	case BOTH_S1_S7_AMD:
+	case BOTH_S7_S1:
+	case BOTH_S7_S1_GALEN:
+	case BOTH_S7_S1_MAUL:
+	case BOTH_S1_S6:
+	case BOTH_S1_S6_GALEN:
+	case BOTH_S1_S6_GRIEV:
+	case BOTH_S1_S6_PAL:
+	case BOTH_S1_S6_MAUL:
+	case BOTH_S6_S1:
+	case BOTH_S6_S1_GALEN:
+	case BOTH_S6_S1_PAL:
+	case BOTH_S6_S1_MAUL:
+	case BOTH_DOOKU_FULLDRAW:
+	case BOTH_DOOKU_SMALLDRAW:
+	case BOTH_SABER_IGNITION:
+	case BOTH_SABER_IGNITION_JFA:
+	case BOTH_SABER_BACKHAND_IGNITION:
+	case BOTH_GRIEVOUS_SABERON:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion WP_SaberBlockNonRandom: wp_saber.cpp:18571-18929
+qboolean WP_SaberBlockNonRandom(gentity_t* self, vec3_t hitloc, const qboolean missileBlock)
+{
+	vec3_t diff, fwdangles = { 0, 0, 0 }, right;
+	const qboolean in_front = InFront(hitloc, self->client->ps.origin, self->client->ps.viewangles, -0.7f);
+
+	VectorSubtract(hitloc, self->client->renderInfo.eyePoint, diff);
+	diff[2] = 0;
+	VectorNormalize(diff);
+	fwdangles[1] = self->client->ps.viewangles[1];
+	// Ultimately we might care if the shot was ahead or behind, but for now, just quadrant is fine.
+	AngleVectors(fwdangles, nullptr, right, nullptr);
+	const float rightdot = DotProduct(right, diff);
+	const float zdiff = hitloc[2] - self->client->renderInfo.eyePoint[2];
+
+	if (self->client->ps.weaponstate == WEAPON_DROPPING ||
+		self->client->ps.weaponstate == WEAPON_RAISING)
+	{
+		//don't block
+		if (self->health > 0
+			&& self->NPC
+			&& self->client->ps.weapon == WP_SABER)
+		{
+			return qtrue;
+		}
+		return qfalse;
+	}
+
+	if (PM_SaberInAttack(self->client->ps.saberMove) ||
+		PM_SuperBreakLoseAnim(self->client->ps.torsoAnim) ||
+		PM_SuperBreakWinAnim(self->client->ps.torsoAnim) ||
+		PM_SaberInBrokenParry(self->client->ps.saberMove) ||
+		PM_SaberInKnockaway(self->client->ps.saberMove) ||
+		PM_InRoll(&self->client->ps) ||
+		BG_InKnockDown(self->client->ps.legsAnim) ||
+		BG_InKnockDown(self->client->ps.torsoAnim) ||
+		PM_InKnockDown(&self->client->ps))
+	{
+		return qfalse;
+	}
+
+	if (PM_SaberInMassiveBounce(self->client->ps.torsoAnim) || PM_SaberInBashedAnim(self->client->ps.torsoAnim))
+	{
+		return qfalse;
+	}
+
+	if (g_SerenityJediEngineMode->integer == 1 && self->client->ps.forcePower <= BLOCKPOINTS_DANGER
+		|| g_SerenityJediEngineMode->integer == 2 && self->client->ps.blockPoints <= BLOCKPOINTS_FAIL)
+	{
+		return qfalse;
+	}
+
+	if (!in_front && self->client->ps.forcePowerLevel[FP_SABER_DEFENSE] >= FORCE_LEVEL_1)
+	{
+		switch (self->client->ps.saberAnimLevel)
+		{
+		case SS_STAFF:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (W_Animationstyletable(self).isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		case SS_DUAL:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (W_Animationstyletable(self).isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		default:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (W_Animationstyletable(self).isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		}
+		self->client->ps.weaponTime = Q_irand(300, 600);
+	}
+	else if (zdiff > -5)
+	{
+		if (rightdot > 0.3)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+		else if (rightdot < -0.3)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+	}
+	else if (zdiff > -20)
+	{
+		if (zdiff < -10)
+		{
+			//hmm, pretty low, but not low enough to use the low block, so we need to duck
+		}
+		if (rightdot > 0.1)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+		else if (rightdot < -0.1)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+	}
+	else
+	{
+		if (rightdot >= 0)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_BR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_BR, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_BL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_BL, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 1000);
+			}
+		}
+	}
+
+#ifndef FINAL_BUILD
+	if (d_saberCombat->integer || d_combatinfo->integer || g_DebugSaberCombat->integer)
+	{
+		if (!self->s.number)
+		{
+			gi.Printf("EyeZ: %4.2f  HitZ: %4.2f  zdiff: %4.2f  rdot: %4.2f\n", self->client->renderInfo.eyePoint[2], hitloc[2], zdiff, rightdot);
+			switch (self->client->ps.saberBlocked)
+			{
+			case BLOCKED_TOP:
+			case BLOCKED_TOP_PROJ:
+				gi.Printf("BLOCKED_TOP\n");
+				break;
+			case BLOCKED_UPPER_RIGHT:
+				gi.Printf("BLOCKED_UPPER_RIGHT\n");
+				break;
+			case BLOCKED_UPPER_LEFT:
+				gi.Printf("BLOCKED_UPPER_LEFT\n");
+				break;
+			case BLOCKED_LOWER_RIGHT:
+				gi.Printf("BLOCKED_LOWER_RIGHT\n");
+				break;
+			case BLOCKED_LOWER_LEFT:
+				gi.Printf("BLOCKED_LOWER_LEFT\n");
+				break;
+			case BLOCKED_BACK:
+				gi.Printf("BLOCKED_BACK\n");
+				break;
+			default:
+				break;
+			}
+		}
+	}
+#endif
+
+	if (missileBlock)
+	{
+		self->client->ps.saberBlocked = WP_MissileBlockForBlock(self->client->ps.saberBlocked);
+		self->client->ps.weaponTime = Q_irand(300, 600);
+	}
+
+	if (self->s.number >= MAX_CLIENTS && !G_ControlledByPlayer(self) && self->client->ps.saberBlocked != BLOCKED_NONE)
+	{
+		const int parry_re_calc_time = Jedi_ReCalcParryTime(self, EVASION_PARRY);
+		if (self->client->ps.forcePowerDebounce[FP_SABER_DEFENSE] < level.time + parry_re_calc_time)
+		{
+			self->client->ps.forcePowerDebounce[FP_SABER_DEFENSE] = level.time + parry_re_calc_time;
+		}
+	}
+
+	self->client->ps.userInt3 &= ~(1 << FLAG_PREBLOCK);
+	return qtrue;
+}
+// --- Funktion WP_SaberBlockNonRandom_MD: wp_saber.cpp:20167-20708
+qboolean WP_SaberBlockNonRandom_MD(gentity_t* self, vec3_t hitloc, const qboolean missileBlock)
+{
+	animFlags_t flags = W_Animationstyletable(self);
+	vec3_t diff, fwdangles = { 0, 0, 0 }, right;
+	const qboolean in_front = InFront(hitloc, self->client->ps.origin, self->client->ps.viewangles, -0.7f);
+
+	VectorSubtract(hitloc, self->client->renderInfo.eyePoint, diff);
+	diff[2] = 0;
+	VectorNormalize(diff);
+	fwdangles[1] = self->client->ps.viewangles[1];
+	// Ultimately we might care if the shot was ahead or behind, but for now, just quadrant is fine.
+	AngleVectors(fwdangles, nullptr, right, nullptr);
+	const float rightdot = DotProduct(right, diff);
+	const float zdiff = hitloc[2] - self->client->renderInfo.eyePoint[2];
+
+	if (self->client->ps.weaponstate == WEAPON_DROPPING ||
+		self->client->ps.weaponstate == WEAPON_RAISING)
+	{
+		//don't block
+		if (self->health > 0
+			&& self->NPC
+			&& self->client->ps.weapon == WP_SABER)
+		{
+			return qtrue;
+		}
+		return qfalse;
+	}
+
+	if (PM_SaberInAttack(self->client->ps.saberMove) ||
+		PM_SuperBreakLoseAnim(self->client->ps.torsoAnim) ||
+		PM_SuperBreakWinAnim(self->client->ps.torsoAnim) ||
+		PM_SaberInBrokenParry(self->client->ps.saberMove) ||
+		PM_SaberInKnockaway(self->client->ps.saberMove) ||
+		PM_InRoll(&self->client->ps) ||
+		BG_InKnockDown(self->client->ps.legsAnim) ||
+		BG_InKnockDown(self->client->ps.torsoAnim) ||
+		PM_InKnockDown(&self->client->ps))
+	{
+		return qfalse;
+	}
+
+	if (PM_SaberInMassiveBounce(self->client->ps.torsoAnim) || PM_SaberInBashedAnim(self->client->ps.torsoAnim))
+	{
+		return qfalse;
+	}
+
+	if (g_SerenityJediEngineMode->integer == 1 && self->client->ps.forcePower <= BLOCKPOINTS_DANGER
+		|| g_SerenityJediEngineMode->integer == 2 && self->client->ps.blockPoints <= BLOCKPOINTS_FAIL)
+	{
+		return qfalse;
+	}
+
+	if (self->client->ps.weapon != WP_SABER)
+	{
+		return qfalse;
+	}
+
+	if (!in_front && self->client->ps.forcePowerLevel[FP_SABER_DEFENSE] >= FORCE_LEVEL_1)
+	{
+		switch (self->client->ps.saberAnimLevel)
+		{
+		case SS_STAFF:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		case SS_DUAL:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		default:
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B__GALEN, SETANIM_AFLAG_BLOCKPACE);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_B_, SETANIM_AFLAG_BLOCKPACE);
+			}
+			break;
+		}
+		self->client->ps.weaponTime = Q_irand(300, 600);
+	}
+	else if (zdiff > -5)
+	{
+		if (rightdot > 0.3)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				if (self->client && NPC_IsOversized(self))
+				{
+					if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+					{
+						if (flags.isGalenMarek == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TR_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+						}
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+		else if (rightdot < -0.3)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				if (self->client && NPC_IsOversized(self))
+				{
+					if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+					{
+						if (flags.isGalenMarek == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TL_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+						}
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_K1_S1_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				if (self->client && NPC_IsOversized(self))
+				{
+					if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+					{
+						if (flags.isAnakin == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_ANI, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isBenKenobi == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_BEN, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isYoda == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_YODA, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isVader == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_VADER, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isGalenMarek == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_GALEN, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isRey == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_REY, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isJango == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_JANGO, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isCalKestis == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_CAL, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isGrievous == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_GRIEV, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else if (flags.isCountDooku == qtrue)
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON_DOOKU, SETANIM_AFLAG_BLOCKPACE);
+						}
+						else
+						{
+							NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON, SETANIM_AFLAG_BLOCKPACE);
+						}
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_STAND_BLOCKING_ON, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+	}
+	else if (zdiff > -22)
+	{
+		if (zdiff < -10)
+		{
+			//hmm, pretty low, but not low enough to use the low block, so we need to duck
+		}
+		if (rightdot > 0.1)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TR_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+		else if (rightdot < -0.1)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_TL_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_T__MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+	}
+	else
+	{
+		if (rightdot >= 0)
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BR_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BR_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BR_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_BR_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_BR_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+		else
+		{
+			switch (self->client->ps.saberAnimLevel)
+			{
+			case SS_STAFF:
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (flags.isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BL_MD_GALEN, SETANIM_AFLAG_BLOCKPACE);
+					}
+					else
+					{
+						NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BL_MD, SETANIM_AFLAG_BLOCKPACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_P7_S7_BL_MD, SETANIM_AFLAG_BLOCKPACE);
+				}
+				break;
+			case SS_DUAL:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P6_S6_BL_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			default:
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_P1_S1_BL_MD, SETANIM_AFLAG_BLOCKPACE);
+				break;
+			}
+			if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+			{
+				self->client->ps.weaponTime = Q_irand(400, 800);
+			}
+			else
+			{
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + Q_irand(500, 900);
+			}
+		}
+	}
+
+	if (missileBlock)
+	{
+		self->client->ps.saberBlocked = WP_MissileBlockForBlock(self->client->ps.saberBlocked);
+		self->client->ps.weaponTime = Q_irand(300, 600);
+	}
+
+	if (self->s.number >= MAX_CLIENTS && !G_ControlledByPlayer(self) && self->client->ps.saberBlocked != BLOCKED_NONE)
+	{
+		const int parry_re_calc_time = Jedi_ReCalcParryTime(self, EVASION_PARRY);
+		if (self->client->ps.forcePowerDebounce[FP_SABER_DEFENSE] < level.time + parry_re_calc_time)
+		{
+			self->client->ps.forcePowerDebounce[FP_SABER_DEFENSE] = level.time + parry_re_calc_time;
+		}
+	}
+
+	self->client->ps.userInt3 &= ~(1 << FLAG_PREBLOCK);
+	return qtrue;
+}
+// --- Funktion PM_SaberInBashedAnim: bg_pmove.cpp:8433-8448
+qboolean PM_SaberInBashedAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_BASHED1:
+	case BOTH_PAIN3:
+	case BOTH_PAIN2:
+	case BOTH_PAIN5:
+	case BOTH_PAIN7:
+	case BOTH_PAIN12:
+	case BOTH_PAIN15:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion NPC_IsOversized: NPC.cpp:3199-3218
+qboolean NPC_IsOversized(const gentity_t* self)
+{
+	switch (self->client->NPC_class)
+	{
+	case CLASS_WOOKIE:
+	case CLASS_SBD:
+	case CLASS_ASSASSIN_DROID:
+	case CLASS_HAZARD_TROOPER:
+	case CLASS_ROCKETTROOPER:
+	case CLASS_SABER_DROID:
+	case CLASS_VADER:
+		// Is Jedi...
+		return qtrue;
+	default:
+		// NOT Jedi...
+		break;
+	}
+
+	return qfalse;
+}
+// --- Funktion WP_MissileBlockForBlock: wp_saber.cpp:17148-17167
+int WP_MissileBlockForBlock(const int saber_block)
+{
+	switch (saber_block)
+	{
+	case BLOCKED_UPPER_RIGHT:
+		return BLOCKED_UPPER_RIGHT_PROJ;
+	case BLOCKED_UPPER_LEFT:
+		return BLOCKED_UPPER_LEFT_PROJ;
+	case BLOCKED_LOWER_RIGHT:
+		return BLOCKED_LOWER_RIGHT_PROJ;
+	case BLOCKED_LOWER_LEFT:
+		return BLOCKED_LOWER_LEFT_PROJ;
+	case BLOCKED_TOP:
+		return BLOCKED_TOP_PROJ;
+	case BLOCKED_BACK:
+		return BLOCKED_BACK;
+	default:;
+	}
+	return saber_block;
+}
+// --- Funktion W_Animationstyletable: wp_saber.cpp:323-366
+static animFlags_t W_Animationstyletable(const gentity_t* self)
+{
+	animFlags_t flags{};
+	if (!self || !self->client)
+	{
+		Com_Printf("W_Animationstyletable: self or self->client is null\n");
+		return flags;
+	}
+
+	const int style = self->client->animationstyle;
+
+	// Helper macro: match either entity style or cvar override
+#define MATCH(s) (style == (s)) // the character's own style only: g_animationstyle no longer overrides it (DH 2026-11-02)
+
+	if (MATCH(CS_DEFAULT))        flags.isDefault = qtrue;
+	if (MATCH(CS_ANAKIN))         flags.isAnakin = qtrue;
+	if (MATCH(CS_BATTLEDROID))    flags.isBattleDroid = qtrue;
+	if (MATCH(CS_BENKENOBI))      flags.isBenKenobi = qtrue;
+	if (MATCH(CS_CAL_KESTIS))     flags.isCalKestis = qtrue;
+	if (MATCH(CS_CLONETROOPER))   flags.isCloneTrooper = qtrue;
+	if (MATCH(CS_DARKFORCES2))    flags.isDarkForces2 = qtrue;
+	if (MATCH(CS_COUNT_DOOKU))    flags.isCountDooku = qtrue;
+	if (MATCH(CS_GALEN_MAREK))    flags.isGalenMarek = qtrue;
+	if (MATCH(CS_QUI_GON_JINN))   flags.isQuiGonJinn = qtrue;
+	if (MATCH(CS_GRIEVOUS))       flags.isGrievous = qtrue;
+	if (MATCH(CS_JANGO))          flags.isJango = qtrue;
+	if (MATCH(CS_KOTOR))          flags.isKotor = qtrue;
+	if (MATCH(CS_LUKE_SKYWALKER)) flags.isLukeSkywalker = qtrue;
+	if (MATCH(CS_MACE_WINDU))     flags.isMaceWindu = qtrue;
+	if (MATCH(CS_MAUL))           flags.isMaul = qtrue;
+	if (MATCH(CS_MOVIEDUELS))     flags.isMovieDuels = qtrue;
+	if (MATCH(CS_OBIWAN))         flags.isObiWan = qtrue;
+	if (MATCH(CS_OBIWAN_EP3))     flags.isObiWanEP3 = qtrue;
+	if (MATCH(CS_PALPATINE))      flags.isPalpatine = qtrue;
+	if (MATCH(CS_REBELS))         flags.isRebels = qtrue;
+	if (MATCH(CS_KYLO_REN))       flags.isKyloRen = qtrue;
+	if (MATCH(CS_REY))            flags.isRey = qtrue;
+	if (MATCH(CS_VADER))          flags.isVader = qtrue;
+	if (MATCH(CS_YODA))           flags.isYoda = qtrue;
+
+#undef MATCH
+
+	return flags;
+}
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt schaden aus WP_SaberDamageTrace: wp_saber.cpp:8394-8778
+	int ent_power_level = 0;
+	if (ent->client->NPC_class == CLASS_SABER_DROID)
+	{
+		ent_power_level = SaberDroid_PowerLevelForSaberAnim(ent);
+	}
+	else if (!ent->s.number && ent->client->ps.forcePowersActive & 1 << FP_SPEED)
+	{
+		ent_power_level = FORCE_LEVEL_3;
+	}
+	else
+	{
+		ent_power_level = PM_PowerLevelForSaberAnim(&ent->client->ps, saberNum);
+	}
+
+	if (ent_power_level)
+	{
+		if (ent->client->ps.forceRageRecoveryTime > level.time)
+		{
+			ent_power_level = FORCE_LEVEL_1;
+		}
+		else if (ent->client->ps.forcePowersActive & 1 << FP_RAGE)
+		{
+			ent_power_level += ent->client->ps.forcePowerLevel[FP_RAGE];
+		}
+	}
+
+	if (ent->client->ps.saberInFlight)
+	{
+		if (saberNum == 0 && ent->client->ps.saberEntityState == SES_STUCK_BODY)
+		{//stuck in a body: the blade through the corpse does no damage
+			return;
+		}
+		//flying sabers are much more deadly
+		//unless you're dead
+		if (ent->health <= 0 && g_saberRealisticCombat->integer < 2)
+		{
+			//so enemies don't keep trying to block it
+			return;
+		}
+		//or unless returning
+		if (ent->client->ps.saberEntityState == SES_RETURNING
+			&& !(ent->client->ps.saber[0].saberFlags & SFL_RETURN_DAMAGE))
+		{
+			//special case, since we're returning, chances are if we hit something
+			base_damage = 0.1f;
+		}
+		else
+		{
+			if (!ent->s.number)
+			{
+				//cheat for player
+				base_damage = 10.0f;
+			}
+			else
+			{
+				base_damage = 2.5f;
+			}
+		}
+		//Use old to current since can't predict it
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePointOld, mp1);
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDirOld, md1);
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePoint, mp2);
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDir, md2);
+	}
+	else
+	{
+		if (ent->client->ps.torsoAnim == BOTH_A7_HILT)
+		{
+			//no effects, no damage
+			return;
+		}
+		if (ent->client->ps.torsoAnim == BOTH_CIN_70)
+		{
+			//no effects, no damage
+			return;
+		}
+		if (ent->client->ps.torsoAnim == BOTH_CIN_50)
+		{
+			//no effects, no damage
+			return;
+		}
+		if (ent->client->ps.torsoAnim == BOTH_MD_CIN_1)
+		{
+			//no effects, no damage
+			return;
+		}
+		if (G_InCinematicSaberAnim(ent))
+		{
+			base_d_flags = DAMAGE_NO_KILL;
+			base_damage = 0.1f;
+		}
+		else if (ent->client->ps.saberMove == LS_READY
+			&& !PM_SaberInSpecialAttack(ent->client->ps.torsoAnim))
+		{
+			//just do effects
+			if (g_saberRealisticCombat->integer < 2)
+			{
+				//don't kill with this hit
+				base_d_flags = DAMAGE_NO_KILL;
+			}
+			if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT
+				|| WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT2)
+			{
+				//do nothing at all when idle
+				return;
+			}
+			base_damage = 0;
+		}
+		else if (ent->client->ps.saberLockTime > level.time)
+		{
+			//just do effects
+			if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT
+				|| WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT2)
+			{
+				//do nothing at all when idle
+				return;
+			}
+			base_damage = 0;
+		}
+		else if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+			&& ent->client->ps.saber[saberNum].damageScale <= 0.0f
+			&& ent->client->ps.saber[saberNum].knockbackScale <= 0.0f)
+		{
+			//this blade does no damage and no knockback (only for blocking?)
+			base_damage = 0;
+		}
+		else if (WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+			&& ent->client->ps.saber[saberNum].damageScale2 <= 0.0f
+			&& ent->client->ps.saber[saberNum].knockbackScale2 <= 0.0f)
+		{
+			//this blade does no damage and no knockback (only for blocking?)
+			base_damage = 0;
+		}
+		else if (ent->client->ps.saberBlocked > BLOCKED_NONE
+			|| !PM_SaberInAttack(ent->client->ps.saberMove)
+			&& !PM_SaberInSpecialAttack(ent->client->ps.torsoAnim)
+			&& !PM_SaberInTransitionAny(ent->client->ps.saberMove)
+			)
+		{
+			//don't do damage if parrying/reflecting/bouncing/deflecting or not actually attacking or in a transition to/from/between attacks
+			if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT
+				|| WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+				&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT2
+				)
+			{
+				//do nothing at all when idle
+				return;
+			}
+			base_damage = 0;
+		}
+		else
+		{
+			//okay, in a saberMove that does damage
+			//make sure we're in the right anim
+			if (!PM_SaberInSpecialAttack(ent->client->ps.torsoAnim)
+				&& !PM_InAnimForSaberMove(ent->client->ps.torsoAnim, ent->client->ps.saberMove))
+			{
+				//forced into some other animation somehow, like a pain or death?
+				if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+					&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT
+					|| WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+					&& ent->client->ps.saber[saberNum].saberFlags2 & SFL2_NO_IDLE_EFFECT2
+					)
+				{
+					//do nothing at all when idle
+					return;
+				}
+				base_damage = 0;
+			}
+			else if (ent->client->ps.weaponstate == WEAPON_FIRING && ent->client->ps.saberBlocked == BLOCKED_NONE &&
+				(PM_SaberInAttack(ent->client->ps.saberMove) || PM_SaberInSpecialAttack(ent->client->ps.torsoAnim) ||
+					PM_SpinningSaberAnim(ent->client->ps.torsoAnim) || ent_power_level > FORCE_LEVEL_2 ||
+					WP_SaberBladeDoTransitionDamage(&ent->client->ps.saber[saberNum], bladeNum) &&
+					PM_SaberInTransitionAny(ent->client->ps.saberMove)))
+				// || ent->client->ps.saberAnimLevel == SS_STAFF ) )
+			{
+				//normal attack swing swinging/spinning (or if using strong set), do normal damage //FIXME: or if using staff?
+				//FIXME: more damage for higher attack power levels?
+				//		More damage based on length/color of saber?
+				//FIXME: Desann does double damage?
+				if (g_saberRealisticCombat->integer)
+				{
+					switch (ent_power_level)
+					{
+					default:
+					case FORCE_LEVEL_3:
+						base_damage = 10.0f;
+						break;
+					case FORCE_LEVEL_2:
+						base_damage = 5.0f;
+						break;
+					case FORCE_LEVEL_0:
+					case FORCE_LEVEL_1:
+						base_damage = 2.5f;
+						break;
+					}
+				}
+				else
+				{
+					if (g_spskill->integer > 0
+						&& ent->s.number < MAX_CLIENTS
+						&& (ent->client->ps.torsoAnim == BOTH_ROLL_STAB
+							|| (ent->client->ps.torsoAnim == BOTH_SPINATTACK6 || ent->client->ps.torsoAnim == BOTH_SPINATTACK6_GRIEV)
+							|| ent->client->ps.torsoAnim == BOTH_SPINATTACK7
+							|| ent->client->ps.torsoAnim == BOTH_LUNGE2_B__T_))
+					{
+						//*sigh*, these anim do less damage since they're so easy to do
+						base_damage = 2.5f;
+					}
+					else
+					{
+						base_damage = 2.5f * static_cast<float>(ent_power_level);
+					}
+				}
+			}
+			else
+			{
+				//saber is transitioning, defending or idle, don't do as much damage
+				//FIXME: strong attacks and returns should do damage and be unblockable
+				if (g_timescale->value < 1.0)
+				{
+					//in slow mo or force speed, we need to do damage during the transitions
+					if (g_saberRealisticCombat->integer)
+					{
+						switch (ent_power_level)
+						{
+						case FORCE_LEVEL_3:
+							base_damage = 10.0f;
+							break;
+						case FORCE_LEVEL_2:
+							base_damage = 5.0f;
+							break;
+						default:
+						case FORCE_LEVEL_1:
+							base_damage = 2.5f;
+							break;
+						}
+					}
+					else
+					{
+						base_damage = 2.5f * static_cast<float>(ent_power_level);
+					}
+				}
+				else // if ( !ent->s.number )
+				{
+					//I have to do *some* damage in transitions or else you feel like a total gimp
+					base_damage = 0.1f;
+				}
+				/*
+				else
+				{
+					baseDamage = 0;//was 1.0f;//was 0.25
+				}
+				*/
+			}
+		}
+
+		//Use current to next since can predict it
+		//FIXME: if they're closer than the saber blade start, we don't want the
+		//		arm to pass through them without any damage... so check the radius
+		//		and push them away (do pain & knockback)
+		//FIXME: if going into/coming from a parry/reflection or going into a deflection, don't use old mp & dir?  Otherwise, deflections will cut through?
+		//VectorCopy( ent->client->renderInfo.muzzlePoint, mp1 );
+		//VectorCopy( ent->client->renderInfo.muzzleDir, md1 );
+		//VectorCopy( ent->client->renderInfo.muzzlePointNext, mp2 );
+		//VectorCopy( ent->client->renderInfo.muzzleDirNext, md2 );
+		//prediction was causing gaps in swing (G2 problem) so *don't* predict
+		if (ent->client->ps.saberDamageDebounceTime > level.time)
+		{
+			//really only used when a saber attack start anim starts, not actually for stopping damage
+			//we just want to not use the old position to trace the attack from...
+			VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePoint,
+				ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePointOld);
+			VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDir,
+				ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDirOld);
+		}
+		//do the damage trace from the last position...
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePointOld, mp1);
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDirOld, md1);
+		//...to the current one.
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzlePoint, mp2);
+		VectorCopy(ent->client->ps.saber[saberNum].blade[bladeNum].muzzleDir, md2);
+
+		//NOTE: this is a test, may not be necc, as I can still swing right through someone without hitting them, somehow...
+		//see if anyone is so close that they're within the dist from my origin to the start of the saber
+		if (ent->health > 0 && !ent->client->ps.saberLockTime && saberNum == 0 && bladeNum == 0
+			&& !G_InCinematicSaberAnim(ent))
+		{
+			//only do once - for first blade
+			trace_t trace;
+			gi.trace(&trace, ent->currentOrigin, vec3_origin, vec3_origin, mp1, ent->s.number,
+				MASK_SHOT & ~(CONTENTS_CORPSE | CONTENTS_ITEM), static_cast<EG2_Collision>(0), 0);
+			if (trace.entityNum < ENTITYNUM_WORLD && (trace.entityNum > 0 || ent->client->NPC_class == CLASS_DESANN))
+				//NPCs don't push player away, unless it's Desann
+			{
+				//a valid ent
+				gentity_t* traceEnt = &g_entities[trace.entityNum];
+				if (traceEnt
+					&& traceEnt->client
+					&& traceEnt->client->NPC_class != CLASS_RANCOR
+					&& traceEnt->client->NPC_class != CLASS_ATST
+					&& traceEnt->client->NPC_class != CLASS_WAMPA
+					&& traceEnt->client->NPC_class != CLASS_SAND_CREATURE
+					&& traceEnt->health > 0
+					&& traceEnt->client->playerTeam != ent->client->playerTeam
+					&& !PM_SuperBreakLoseAnim(traceEnt->client->ps.legsAnim)
+					&& !PM_SuperBreakLoseAnim(traceEnt->client->ps.torsoAnim)
+					&& !PM_SuperBreakWinAnim(traceEnt->client->ps.legsAnim)
+					&& !PM_SuperBreakWinAnim(traceEnt->client->ps.torsoAnim)
+					&& !PM_InKnockDown(&traceEnt->client->ps)
+					&& !PM_LockedAnim(traceEnt->client->ps.legsAnim)
+					&& !PM_LockedAnim(traceEnt->client->ps.torsoAnim)
+					&& !G_InCinematicSaberAnim(traceEnt))
+				{
+					//enemy client, push them away
+					if (!traceEnt->client->ps.saberLockTime
+						&& !traceEnt->message
+						&& !(traceEnt->flags & FL_NO_KNOCKBACK)
+						&& (!traceEnt->NPC || traceEnt->NPC->jumpState != JS_JUMPING))
+					{
+						//don't push people in saberlock or with security keys or who are in BS_JUMP
+						vec3_t hit_dir;
+						VectorSubtract(trace.endpos, ent->currentOrigin, hit_dir);
+						float total_dist = Distance(mp1, ent->currentOrigin);
+						float knockback = (total_dist - VectorNormalize(hit_dir)) / total_dist * 200.0f;
+						hit_dir[2] = 0;
+						//FIXME: do we need to call G_Throw?  Seems unfair to put actual knockback on them, stops the attack
+						//G_Throw( traceEnt, hitDir, knockback );
+						VectorMA(traceEnt->client->ps.velocity, knockback, hit_dir, traceEnt->client->ps.velocity);
+						traceEnt->client->ps.pm_time = 200;
+						traceEnt->client->ps.pm_flags |= PMF_TIME_NOFRICTION;
+#ifndef FINAL_BUILD
+						if (d_saberCombat->integer)
+						{
+							gi.Printf("%s pushing away %s at %s\n", ent->NPC_type, traceEnt->NPC_type, vtos(traceEnt->client->ps.velocity));
+						}
+#endif
+					}
+				}
+			}
+		}
+	}
+
+	//the thicker the blade, the more damage... the thinner, the less damage
+	base_damage *= ent->client->ps.saber[saberNum].blade[bladeNum].radius / SABER_RADIUS_STANDARD;
+
+	if (g_saberRealisticCombat->integer > 1)
+	{
+		//always do damage, and lots of it
+		if (g_saberRealisticCombat->integer > 2)
+		{
+			//always do damage, and lots of it
+			base_damage = 25.0f;
+		}
+		else if (base_damage > 0.1f)
+		{
+			//only do super damage if we would have done damage according to normal rules
+			base_damage = 25.0f;
+		}
+	}
+	else if ((!ent->s.number && ent->client->ps.forcePowersActive & 1 << FP_SPEED || ent->client->ps.forcePowersActive &
+		1 << FP_RAGE)
+		&& g_timescale->value < 1.0f)
+	{
+		base_damage *= 1.0f - g_timescale->value;
+	}
+	if (base_damage > 0.1f)
+	{
+		if (ent->client->ps.forcePowersActive & 1 << FP_RAGE)
+		{
+			//add some damage if raged
+			base_damage += ent->client->ps.forcePowerLevel[FP_RAGE] * 5.0f;
+		}
+		else if (ent->client->ps.forceRageRecoveryTime)
+		{
+			//halve it if recovering
+			base_damage *= 0.5f;
+		}
+	}
+	// Get the old state of the blade
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_mano   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt mano aus WP_SaberDamageTrace: wp_saber.cpp:8945-9617
+	if ((saberHitFraction < 1.0f || sabersCrossed >= 0 && sabersCrossed <= 32.0f) && (ent->client->ps.weaponstate ==
+		WEAPON_FIRING || ent->client->ps.saberInFlight || G_InCinematicSaberAnim(ent)))
+	{
+		// The saber (in-hand) hit another saber, mano.
+		qboolean in_flight_saber_blocked = qfalse;
+		qboolean collision_resolved = qfalse;
+		qboolean deflected = qfalse;
+
+		gentity_t* hitEnt = &g_entities[saberHitEntity];
+		gentity_t* hit_owner = nullptr;
+		int hit_owner_power_level = FORCE_LEVEL_0;
+
+		if (hitEnt)
+		{
+			hit_owner = hitEnt->owner;
+		}
+		if (hit_owner && hit_owner->client)
+		{
+			hit_owner_power_level = PM_PowerLevelForSaberAnim(&hit_owner->client->ps);
+		}
+
+		//FIXME: check for certain anims, facing, etc, to make them lock into a sabers-locked pose
+		//SEF_LOCKED
+
+		if (ent->client->ps.saberInFlight && saberNum == 0 &&
+			ent->client->ps.saber[saberNum].blade[bladeNum].active &&
+			ent->client->ps.saberEntityNum != ENTITYNUM_NONE &&
+			ent->client->ps.saberEntityState != SES_RETURNING)
+		{
+			//saber was blocked, return it
+			in_flight_saber_blocked = qtrue;
+		}
+
+		//FIXME: based on strength, position and angle of attack & defense, decide if:
+		//	defender and attacker lock sabers
+		//	*defender's parry should hold and attack bounces (or deflects, based on angle of sabers)
+		//	*defender's parry is somewhat broken and both bounce (or deflect)
+		//	*defender's parry is broken and they bounce while attacker's attack deflects or carries through (especially if they're dead)
+		//	defender is knocked down and attack goes through
+
+		//Check deflections and broken parries
+		if (hit_owner && hit_owner->health > 0 && ent->health > 0 //both are alive
+			&& !in_flight_saber_blocked && hit_owner->client && !hit_owner->client->ps.saberInFlight && !ent->client->ps
+			.saberInFlight //both have sabers in-hand
+			&& ent->client->ps.saberBlocked != BLOCKED_PARRY_BROKEN
+			&& ent->client->ps.saberLockTime < level.time
+			&& hit_owner->client->ps.saberLockTime < level.time)
+		{
+			//2 in-hand sabers hit
+			//FIXME: defender should not parry or block at all if not in a saber anim... like, if in a roll or knockdown...
+			if (base_damage)
+			{
+				//there is damage involved, not just effects
+				qboolean ent_attacking = qfalse;
+				qboolean hit_owner_attacking = qfalse;
+				qboolean ent_defending = qfalse;
+				qboolean hit_owner_defending = qfalse;
+				qboolean force_lock = qfalse;
+
+				if (ent->client->NPC_class == CLASS_KYLE && ent->spawnflags & 1 && hit_owner->s.number < MAX_CLIENTS
+					|| hit_owner->client->NPC_class == CLASS_KYLE && hit_owner->spawnflags & 1 && ent->s.number <
+					MAX_CLIENTS)
+				{
+					//Player vs. Kyle Boss == lots of saberlocks
+					if (Q_irand(1, 5) <= g_saberLockRandomNess->integer)
+					{
+						force_lock = qtrue;
+					}
+				}
+
+				if (PM_SaberInAttack(ent->client->ps.saberMove) || PM_SaberInSpecialAttack(ent->client->ps.torsoAnim))
+				{
+					ent_attacking = qtrue;
+				}
+				else if (ent_power_level > FORCE_LEVEL_2)
+				{
+					//stronger styles count as attacking even if in a transition
+					if (PM_SaberInTransitionAny(ent->client->ps.saberMove))
+					{
+						ent_attacking = qtrue;
+					}
+				}
+				if (PM_SaberInParry(ent->client->ps.saberMove)
+					|| ent->client->ps.saberMove == LS_READY)
+				{
+					ent_defending = qtrue;
+				}
+
+				if (ent->client->ps.torsoAnim == BOTH_A1_SPECIAL
+					|| ent->client->ps.torsoAnim == BOTH_A2_SPECIAL
+					|| ent->client->ps.torsoAnim == BOTH_A3_SPECIAL
+					//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+					///////////////////////////////////////
+					|| ent->client->ps.torsoAnim == BOTH_A1_SPECIAL_YODA
+					|| ent->client->ps.torsoAnim == BOTH_A2_SPECIAL_ANI
+					|| ent->client->ps.torsoAnim == BOTH_A6_SABERPROTECT_GRIEV
+					|| ent->client->ps.torsoAnim == BOTH_STABDOWN_WINDU
+					////////////////////////////////////////
+					|| ent->client->ps.torsoAnim == BOTH_SMASHDOWN_DUAL
+					|| ent->client->ps.torsoAnim == BOTH_SMASHDOWN_SINGLE
+					|| ent->client->ps.torsoAnim == BOTH_SMASHDOWN_STAFF
+					////////////////////////////////////////
+					|| ent->client->ps.torsoAnim == BOTH_A7_SOULCAL
+					|| ent->client->ps.torsoAnim == BOTH_A6_SABERPROTECT)
+				{
+					//parry/block/break-parry bonus for single-style kata moves
+					ent_power_level++;
+				}
+				if (ent_attacking)
+				{
+					//add twoHanded bonus and breakParryBonus to entPowerLevel here
+					//This makes staff too powerful
+					if (ent->client->ps.saber[saberNum].saberFlags & SFL_TWO_HANDED)
+					{
+						ent_power_level++;
+					}
+					//FIXME: what if dualSabers && both sabers are hitting at same time?
+					if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum))
+					{
+						ent_power_level += ent->client->ps.saber[saberNum].breakParryBonus;
+					}
+					else if (WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum))
+					{
+						ent_power_level += ent->client->ps.saber[saberNum].breakParryBonus2;
+					}
+				}
+				else if (ent_defending)
+				{
+					//add twoHanded bonus and dualSaber bonus and parryBonus to entPowerLevel here
+					if (ent->client->ps.saber[saberNum].saberFlags & SFL_TWO_HANDED
+						|| ent->client->ps.dualSabers && ent->client->ps.saber[1].Active())
+					{
+						ent_power_level++;
+					}
+					//FIXME: what about second saber if dualSabers?
+					ent_power_level += ent->client->ps.saber[saberNum].parryBonus;
+				}
+
+				if (PM_SaberInAttack(hit_owner->client->ps.saberMove) || PM_SaberInSpecialAttack(
+					hit_owner->client->ps.torsoAnim))
+				{
+					hit_owner_attacking = qtrue;
+				}
+				else if (hit_owner_power_level > FORCE_LEVEL_2)
+				{
+					//stronger styles count as attacking even if in a transition
+					if (PM_SaberInTransitionAny(hit_owner->client->ps.saberMove))
+					{
+						hit_owner_attacking = qtrue;
+					}
+				}
+				if (PM_SaberInParry(hit_owner->client->ps.saberMove)
+					|| hit_owner->client->ps.saberMove == LS_READY)
+				{
+					hit_owner_defending = qtrue;
+				}
+
+				if (hit_owner->client->ps.torsoAnim == BOTH_A1_SPECIAL
+					|| hit_owner->client->ps.torsoAnim == BOTH_A2_SPECIAL
+					|| hit_owner->client->ps.torsoAnim == BOTH_A3_SPECIAL
+					//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+					///////////////////////////////////////
+					|| hit_owner->client->ps.torsoAnim == BOTH_A1_SPECIAL_YODA
+					|| hit_owner->client->ps.torsoAnim == BOTH_A2_SPECIAL_ANI
+					|| hit_owner->client->ps.torsoAnim == BOTH_A6_SABERPROTECT_GRIEV
+					|| hit_owner->client->ps.torsoAnim == BOTH_STABDOWN_WINDU
+					////////////////////////////////////////
+					|| hit_owner->client->ps.torsoAnim == BOTH_SMASHDOWN_DUAL
+					|| hit_owner->client->ps.torsoAnim == BOTH_SMASHDOWN_SINGLE
+					|| hit_owner->client->ps.torsoAnim == BOTH_SMASHDOWN_STAFF
+					////////////////////////////////////////
+					|| hit_owner->client->ps.torsoAnim == BOTH_A7_SOULCAL
+					|| hit_owner->client->ps.torsoAnim == BOTH_A6_SABERPROTECT)
+				{
+					//parry/block/break-parry bonus for single-style kata moves
+					hit_owner_power_level++;
+				}
+				if (hit_owner_attacking)
+				{
+					//add twoHanded bonus and breakParryBonus to entPowerLevel here
+					if (hit_owner->client->ps.saber[0].saberFlags & SFL_TWO_HANDED)
+					{
+						hit_owner_power_level++;
+					}
+					hit_owner_power_level += hit_owner->client->ps.saber[0].breakParryBonus;
+					if (hit_owner->client->ps.dualSabers && Q_irand(0, 1))
+					{
+						//FIXME: assumes both sabers are hitting at same time...?
+						hit_owner_power_level += 1 + hit_owner->client->ps.saber[1].breakParryBonus;
+					}
+				}
+				else if (hit_owner_defending)
+				{
+					//add twoHanded bonus and dualSaber bonus and parryBonus to entPowerLevel here
+					if (hit_owner->client->ps.saber[0].saberFlags & SFL_TWO_HANDED
+						|| hit_owner->client->ps.dualSabers && hit_owner->client->ps.saber[1].Active())
+					{
+						hit_owner_power_level++;
+					}
+					hit_owner_power_level += hit_owner->client->ps.saber[0].parryBonus;
+					if (hit_owner->client->ps.dualSabers && Q_irand(0, 1))
+					{
+						//FIXME: assumes both sabers are defending at same time...?
+						hit_owner_power_level += 1 + hit_owner->client->ps.saber[1].parryBonus;
+					}
+				}
+
+				if (PM_SuperBreakLoseAnim(ent->client->ps.torsoAnim)
+					|| PM_SuperBreakWinAnim(ent->client->ps.torsoAnim)
+					|| PM_SuperBreakLoseAnim(hit_owner->client->ps.torsoAnim)
+					|| PM_SuperBreakWinAnim(hit_owner->client->ps.torsoAnim))
+				{
+					//don't mess with this
+					collision_resolved = qtrue;
+				}
+				else if (ent_attacking
+					&& hit_owner_attacking
+					&& Q_irand(1, 5) <= g_saberLockRandomNess->integer
+					&& (g_debugSaberLock->integer || force_lock
+						|| ent_power_level == hit_owner_power_level
+						|| ent_power_level > FORCE_LEVEL_2 && hit_owner_power_level > FORCE_LEVEL_2
+						|| ent_power_level < FORCE_LEVEL_3 && hit_owner_power_level < FORCE_LEVEL_3 && hit_owner->client
+						->ps.forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_2 && Q_irand(0, 3)
+						|| ent_power_level < FORCE_LEVEL_2 && hit_owner_power_level < FORCE_LEVEL_3 && hit_owner->client
+						->ps.forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_1 && Q_irand(0, 2)
+						|| hit_owner_power_level < FORCE_LEVEL_3 && ent_power_level < FORCE_LEVEL_3 && ent->client->ps.
+						forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_2 && !Q_irand(0, 1)
+						|| hit_owner_power_level < FORCE_LEVEL_2 && ent_power_level < FORCE_LEVEL_3 && ent->client->ps.
+						forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_1 && !Q_irand(0, 1))
+					&& WP_SabersCheckLock(ent, hit_owner))
+				{
+					collision_resolved = qtrue;
+				}
+				else if (hit_owner_attacking
+					&& ent_defending
+					&& Q_irand(1, 5) <= g_saberLockRandomNess->integer
+					&& (g_debugSaberLock->integer || force_lock ||
+						(ent->client->ps.saberMove != LS_READY || hit_owner_power_level - ent->client->ps.
+							forcePowerLevel[FP_SABER_DEFENSE] < Q_irand(-6, 0))
+						&& (hit_owner_power_level < FORCE_LEVEL_3 && ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] >
+							FORCE_LEVEL_2 ||
+							hit_owner_power_level < FORCE_LEVEL_2 && ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] >
+							FORCE_LEVEL_1 ||
+							hit_owner_power_level < FORCE_LEVEL_3 && ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] >
+							FORCE_LEVEL_0 && !Q_irand(
+								0, (hit_owner_power_level - ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] + 1) *
+								2)))
+					&& WP_SabersCheckLock(hit_owner, ent))
+				{
+					collision_resolved = qtrue;
+				}
+				else if (ent_attacking && hit_owner_defending)
+				{
+					//I'm attacking hit, they're parrying
+					auto active_defense = static_cast<qboolean>(hit_owner->s.number || g_saberAutoBlocking->integer ||
+						hit_owner->client->ps.saberBlockingTime > level.time);
+
+					if (g_saberLockRandomNess->integer >= 1 && Q_irand(1, 5) <= g_saberLockRandomNess->integer
+						&& active_defense
+						&& (g_debugSaberLock->integer
+							|| force_lock
+							|| (hit_owner->client->ps.saberMove != LS_READY || ent_power_level - hit_owner->client->ps.
+								forcePowerLevel[FP_SABER_DEFENSE] < Q_irand(-6, 0))
+							&& (ent_power_level < FORCE_LEVEL_3 && hit_owner->client->ps.forcePowerLevel[
+								FP_SABER_DEFENSE] > FORCE_LEVEL_2
+								|| ent_power_level < FORCE_LEVEL_2 && hit_owner->client->ps.forcePowerLevel[
+									FP_SABER_DEFENSE] > FORCE_LEVEL_1
+									|| ent_power_level < FORCE_LEVEL_3 && hit_owner->client->ps.forcePowerLevel[
+										FP_SABER_DEFENSE] > FORCE_LEVEL_0 && !Q_irand(
+											0, (ent_power_level - hit_owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE] + 1) *
+											2)))
+						&& WP_SabersCheckLock(ent, hit_owner))
+					{
+						collision_resolved = qtrue;
+					}
+					else if (saberHitFraction < 1.0f)
+					{
+						//an actual collision
+						if (ent_power_level < FORCE_LEVEL_3 && active_defense)
+						{
+							//strong attacks cannot be deflected
+							//based on angle of attack & angle of defensive saber, see if I should deflect off in another dir rather than bounce back
+							deflected = WP_GetSaberDeflectionAngle(ent, hit_owner);
+							//just so Jedi knows that he was blocked
+							ent->client->ps.saberEventFlags |= SEF_BLOCKED;
+						}
+						//base parry breaks on animation (saber attack level), not FP_SABER_OFFENSE
+						if (ent_power_level < FORCE_LEVEL_3
+							//&& ent->client->ps.forcePowerLevel[FP_SABER_OFFENSE] < FORCE_LEVEL_3//if you have high saber offense, you cannot have your attack knocked away, regardless of what style you're using?
+							//&& hitOwner->client->ps.saberAnimLevel != FORCE_LEVEL_5
+							&& active_defense
+							&& (hit_owner_power_level > FORCE_LEVEL_2 || hit_owner->client->ps.forcePowerLevel[
+								FP_SABER_DEFENSE] > FORCE_LEVEL_2 && Q_irand(
+									0, hit_owner->client->ps.forcePowerLevel[FP_SABER_OFFENSE])))
+						{
+							//knockaways can make fast-attacker go into a broken parry anim if the ent is using fast or med (but not Tavion)
+							//make me parry
+							WP_SaberParry(hit_owner, ent, saberNum, bladeNum);
+							//turn the parry into a knockaway
+							hit_owner->client->ps.saberBounceMove = PM_KnockawayForParry(
+								hit_owner->client->ps.saberBlocked);
+							//make them go into a broken parry
+							ent->client->ps.saberBounceMove = PM_BrokenParryForAttack(ent->client->ps.saberMove);
+							ent->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+							if (saberNum == 0)
+							{
+								//FIXME: can only lose right-hand saber for now
+								if (!(ent->client->ps.saber[saberNum].saberFlags & SFL_NOT_DISARMABLE)
+									&& ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_2
+									//&& (ent->s.number||g_saberRealisticCombat->integer)
+									&& Q_irand(0, hit_owner->client->ps.SaberDisarmBonus(0)) > 0
+									&& (hit_owner->s.number || g_saberAutoBlocking->integer || !Q_irand(0, 2)))
+									//if player defending and autoblocking is on, this is less likely to happen, so don't do the random check
+								{
+									//knocked the saber right out of his hand! (never happens to player)
+									//Get a good velocity to send the saber in based on my parry move
+									vec3_t throw_dir;
+									if (!PM_VelocityForBlockedMove(&hit_owner->client->ps, throw_dir))
+									{
+										PM_VelocityForSaberMove(&ent->client->ps, throw_dir);
+									}
+									WP_SaberLose(ent, throw_dir);
+								}
+							}
+							//just so Jedi knows that he was blocked
+							ent->client->ps.saberEventFlags |= SEF_BLOCKED;
+#ifndef FINAL_BUILD
+							if (d_saberCombat->integer)
+							{
+								gi.Printf(S_COLOR_RED"%s knockaway %s's attack, new move = %s, anim = %s\n", hit_owner->NPC_type, ent->NPC_type, saberMoveData[ent->client->ps.saberBounceMove].name, animTable[saberMoveData[ent->client->ps.saberBounceMove].animToUse].name);
+							}
+#endif
+						}
+						else if (!active_defense //they're not defending
+							|| ent_power_level > FORCE_LEVEL_2 //I hit hard
+							&& hit_owner_power_level < ent_power_level
+							//they are defending, but their defense strength is lower than my attack...
+							|| !deflected && Q_irand(
+								0, Q_max(
+									0, PM_PowerLevelForSaberAnim(&ent->client->ps, saberNum) - hit_owner->client->ps.
+									forcePowerLevel[FP_SABER_DEFENSE])
+							/*PM_PowerLevelForSaberAnim( &hitOwner->client->ps )*/) > 0)
+						{
+							//broke their parry altogether
+							if (ent_power_level > FORCE_LEVEL_2 || Q_irand(
+								0, Q_max(
+									0, ent->client->ps.forcePowerLevel[FP_SABER_OFFENSE] - hit_owner->client->ps.
+									forcePowerLevel[FP_SABER_DEFENSE])))
+							{
+								//chance of continuing with the attack (not bouncing back)
+								ent->client->ps.saberEventFlags &= ~SEF_BLOCKED;
+								ent->client->ps.saberBounceMove = LS_NONE;
+								broken_parry = qtrue;
+							}
+							//do some time-consuming saber-knocked-aside broken parry anim
+							hit_owner->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+							hit_owner->client->ps.saberBounceMove = LS_NONE;
+							//FIXME: for now, you always disarm the right-hand saber
+							if (!(hit_owner->client->ps.saber[0].saberFlags & SFL_NOT_DISARMABLE)
+								&& hit_owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_2
+								//&& (ent->s.number||g_saberRealisticCombat->integer)
+								&& Q_irand(0, 2 - ent->client->ps.SaberDisarmBonus(bladeNum)) <= 0)
+							{
+								//knocked the saber right out of his hand!
+								//get the right velocity for my attack direction
+								vec3_t throw_dir;
+								PM_VelocityForSaberMove(&ent->client->ps, throw_dir);
+								WP_SaberLose(hit_owner, throw_dir);
+								if (ent->client->ps.saberAnimLevel == SS_STRONG && !Q_irand(0, 3)
+									|| (ent->client->ps.saberAnimLevel == SS_DESANN || ent->client->ps.saberAnimLevel == SS_BLASTER) && !Q_irand(0, 1))
+								{
+									// a strong attack
+									if (WP_BrokenParryKnockDown(hit_owner))
+									{
+										hit_owner->client->ps.saberBlocked = BLOCKED_NONE;
+										hit_owner->client->ps.saberBounceMove = LS_NONE;
+									}
+								}
+							}
+							else
+							{
+								if (ent->client->ps.saberAnimLevel == SS_STRONG && !Q_irand(0, 5)
+									|| (ent->client->ps.saberAnimLevel == SS_DESANN || ent->client->ps.saberAnimLevel == SS_BLASTER) && !Q_irand(0, 3))
+								{
+									// a strong attack
+									if (WP_BrokenParryKnockDown(hit_owner))
+									{
+										hit_owner->client->ps.saberBlocked = BLOCKED_NONE;
+										hit_owner->client->ps.saberBounceMove = LS_NONE;
+									}
+								}
+							}
+#ifndef FINAL_BUILD
+							if (d_saberCombat->integer)
+							{
+								if (ent->client->ps.saberEventFlags & SEF_BLOCKED)
+								{
+									gi.Printf(S_COLOR_RED"%s parry broken (bounce/deflect)!\n", hit_owner->targetname);
+								}
+								else
+								{
+									gi.Printf(S_COLOR_RED"%s parry broken (follow-through)!\n", hit_owner->targetname);
+								}
+							}
+#endif
+						}
+						else
+						{
+							//just a parry, possibly the hitOwner can knockaway the ent
+							WP_SaberParry(hit_owner, ent, saberNum, bladeNum);
+							if (PM_SaberInBounce(ent->client->ps.saberMove) //FIXME: saberMove not set until pmove!
+								&& active_defense
+								&& hit_owner->client->ps.saberAnimLevel != SS_FAST
+								//&& hitOwner->client->ps.saberAnimLevel != FORCE_LEVEL_5
+								&& hit_owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE] > FORCE_LEVEL_2)
+							{
+								//attacker bounced off, and defender has ability to do knockaways, so do one unless we're using fast attacks
+								//turn the parry into a knockaway
+								hit_owner->client->ps.saberBounceMove = PM_KnockawayForParry(
+									hit_owner->client->ps.saberBlocked);
+							}
+							else if (ent->client->ps.saberAnimLevel == SS_STRONG && !Q_irand(0, 6)
+								|| (ent->client->ps.saberAnimLevel == SS_DESANN || ent->client->ps.saberAnimLevel == SS_BLASTER) && !Q_irand(0, 3))
+							{
+								// a strong attack can sometimes do a knockdown
+								//HMM... maybe only if they're moving backwards?
+								if (WP_BrokenParryKnockDown(hit_owner))
+								{
+									hit_owner->client->ps.saberBlocked = BLOCKED_NONE;
+									hit_owner->client->ps.saberBounceMove = LS_NONE;
+								}
+							}
+						}
+						collision_resolved = qtrue;
+					}
+				}
+				else
+				{
+					//some other kind of in-hand saber collision
+				}
+			}
+		}
+		else
+		{
+			//some kind of in-flight collision
+		}
+
+		if (saberHitFraction < 1.0f)
+		{
+			if (!collision_resolved && base_damage && hit_owner && hit_owner->client) // the hit saber may have no owner (MD team 2026-10-29)
+			{
+				//some other kind of in-hand saber collision
+				//handle my reaction
+				if (!ent->client->ps.saberInFlight
+					&& ent->client->ps.saberLockTime < level.time)
+				{
+					//my saber is in hand
+					if (ent->client->ps.saberBlocked != BLOCKED_PARRY_BROKEN)
+					{
+						if (PM_SaberInAttack(ent->client->ps.saberMove) ||
+							PM_SaberInSpecialAttack(ent->client->ps.torsoAnim) ||
+							ent_power_level > FORCE_LEVEL_2 && !PM_SaberInIdle(ent->client->ps.saberMove) && !
+							PM_SaberInParry(ent->client->ps.saberMove) && !PM_SaberInReflect(ent->client->ps.saberMove))
+						{
+							//in the middle of attacking
+							if (ent_power_level < FORCE_LEVEL_3 && hit_owner->health > 0)
+							{
+								//don't deflect/bounce in strong attack or when enemy is dead
+								WP_GetSaberDeflectionAngle(ent, hit_owner);
+								ent->client->ps.saberEventFlags |= SEF_BLOCKED;
+								//since it was blocked/deflected, take away any damage done
+								//FIXME: what if the damage was done before the parry?
+								wp_saber_clear_damage_for_ent_num(ent, hit_owner->s.number, saberNum, bladeNum);
+							}
+						}
+						else
+						{
+							//saber collided when not attacking, parry it
+							//since it was blocked/deflected, take away any damage done
+							//FIXME: what if the damage was done before the parry?
+							wp_saber_clear_damage_for_ent_num(ent, hit_owner->s.number, saberNum, bladeNum);
+							/*
+							if ( ent->s.number || g_saberAutoBlocking->integer || ent->client->ps.saberBlockingTime > level.time )
+							{//either an NPC or a player who has blocking
+								if ( !PM_SaberInTransitionAny( ent->client->ps.saberMove ) && !PM_SaberInBounce( ent->client->ps.saberMove ) )
+								{//I'm not attacking, in transition or in a bounce, so play a parry
+									//just so Jedi knows that he parried something
+									WP_SaberBlockNonRandom( ent, saberHitLocation, qfalse );
+								}
+								ent->client->ps.saberEventFlags |= SEF_PARRIED;
+							}
+							*/
+						}
+					}
+					else
+					{
+						//since it was blocked/deflected, take away any damage done
+						//FIXME: what if the damage was done before the parry?
+						wp_saber_clear_damage_for_ent_num(ent, hit_owner->s.number, saberNum, bladeNum);
+					}
+				}
+				else
+				{
+					//nothing happens to *me* when my inFlight saber hits something
+				}
+				//handle their reaction
+				if (hit_owner
+					&& hit_owner->health > 0
+					&& hit_owner->client
+					&& !hit_owner->client->ps.saberInFlight
+					&& hit_owner->client->ps.saberLockTime < level.time)
+				{
+					//their saber is in hand
+					if (PM_SaberInAttack(hit_owner->client->ps.saberMove) || PM_SaberInSpecialAttack(
+						hit_owner->client->ps.torsoAnim) ||
+						hit_owner->client->ps.saberAnimLevel > SS_MEDIUM && !
+						PM_SaberInIdle(hit_owner->client->ps.saberMove) && !
+						PM_SaberInParry(hit_owner->client->ps.saberMove) && !PM_SaberInReflect(
+							hit_owner->client->ps.saberMove))
+					{
+						//in the middle of attacking
+						/*
+						if ( hitOwner->client->ps.saberAnimLevel < SS_STRONG )
+						{//don't deflect/bounce in strong attack
+							WP_GetSaberDeflectionAngle( hitOwner, ent );
+							hitOwner->client->ps.saberEventFlags |= SEF_BLOCKED;
+						}
+						*/
+					}
+					else
+					{
+						//saber collided when not attacking, parry it
+						if (!PM_SaberInBrokenParry(hit_owner->client->ps.saberMove))
+						{
+							//not currently in a broken parry
+							if (!WP_SaberParry(hit_owner, ent, saberNum, bladeNum))
+							{
+								//FIXME: hitOwner can't parry, do some time-consuming saber-knocked-aside broken parry anim?
+								//hitOwner->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+							}
+						}
+					}
+				}
+				else
+				{
+					//nothing happens to *hitOwner* when their inFlight saber hits something
+				}
+			}
+
+			//collision must have been handled by now
+			//Set the blocked attack bounce value in saberBlocked so we actually play our saberBounceMove anim
+			if (ent->client->ps.saberEventFlags & SEF_BLOCKED)
+			{
+				if (ent->client->ps.saberBlocked != BLOCKED_PARRY_BROKEN)
+				{
+					ent->client->ps.saberBlocked = BLOCKED_ATK_BOUNCE;
+				}
+			}
+		}
+
+		if (saberHitFraction < 1.0f || collision_resolved)
+		{
+			//either actually hit or locked
+			if (ent->client->ps.saberLockTime < level.time)
+			{
+				if (in_flight_saber_blocked)
+				{
+					//FIXME: never hear this sound
+					WP_SaberBounceSound(ent, &g_entities[ent->client->ps.saberEntityNum], 0, 0);
+				}
+				else
+				{
+					if (deflected)
+					{
+						WP_SaberBounceSound(ent, nullptr, saberNum, bladeNum);
+					}
+					else
+					{
+						WP_SaberBlockSound(ent, saberNum, bladeNum);
+					}
+				}
+				if (!g_saberNoEffects)
+				{
+					WP_SaberBlockEffect(ent, saberNum, bladeNum, saberHitLocation, saberHitNormal, qfalse);
+				}
+			}
+			// Set the little screen flash - only when an attack is blocked
+			if (!g_noClashFlare)
+			{
+				g_saberFlashTime = level.time - 50;
+				VectorCopy(saberHitLocation, g_saberFlashPos);
+			}
+		}
+
+		if (saberHitFraction < 1.0f)
+		{
+			if (in_flight_saber_blocked)
+			{
+				//we threw a saber and it was blocked, do any effects, etc.
+				int knock_away = 5;
+				if (hitEnt
+					&& hit_owner
+					&& hit_owner->client
+					&& (PM_SaberInAttack(hit_owner->client->ps.saberMove) ||
+						PM_SaberInSpecialAttack(hit_owner->client->ps.torsoAnim) || PM_SpinningSaberAnim(
+							hit_owner->client->ps.torsoAnim)))
+				{
+					//if hit someone who was in an attack or spin anim, more likely to have in-flight saber knocked away
+					if (hit_owner_power_level > FORCE_LEVEL_2)
+					{
+						//strong attacks almost always knock it aside!
+						knock_away = 1;
+					}
+					else
+					{
+						//33% chance
+						knock_away = 2;
+					}
+					knock_away -= hit_owner->client->ps.SaberDisarmBonus(0);
+				}
+				if (Q_irand(0, knock_away) <= 0 || //random
+					hit_owner
+					&& hit_owner->client
+					&& hit_owner->NPC
+					&& hit_owner->NPC->aiFlags & NPCAI_BOSS_CHARACTER) //FIXME: player should not auto-block a flying saber, let him override the parry with an attack to knock the saber from the air, rather than this random chance
+				{
+					//knock it aside and turn it off
+					if (!g_saberNoEffects)
+					{
+						if (!WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+							&& ent->client->ps.saber[saberNum].hitOtherEffect)
+						{
+							G_PlayEffect(ent->client->ps.saber[saberNum].hitOtherEffect, saberHitLocation,
+								saberHitNormal);
+						}
+						else if (WP_SaberBladeUseSecondBladeStyle(&ent->client->ps.saber[saberNum], bladeNum)
+							&& ent->client->ps.saber[saberNum].hitOtherEffect2)
+						{
+							G_PlayEffect(ent->client->ps.saber[saberNum].hitOtherEffect2, saberHitLocation,
+								saberHitNormal);
+						}
+						else
+						{
+							G_PlayEffect("saber/saber_cut", saberHitLocation, saberHitNormal);
+						}
+					}
+					if (hitEnt)
+					{
+						vec3_t newDir;
+
+						VectorSubtract(g_entities[ent->client->ps.saberEntityNum].currentOrigin, hitEnt->currentOrigin,
+							newDir);
+						VectorNormalize(newDir);
+						G_ReflectMissile_JKA(ent, &g_entities[ent->client->ps.saberEntityNum], newDir);
+					}
+					jedi_play_deflect_sound(hit_owner);
+					WP_SaberDrop(ent, &g_entities[ent->client->ps.saberEntityNum]);
+				}
+				else
+				{
+					if (!Q_irand(0, 2) && hitEnt)
+					{
+						vec3_t new_dir;
+						VectorSubtract(g_entities[ent->client->ps.saberEntityNum].currentOrigin, hitEnt->currentOrigin,
+							new_dir);
+						VectorNormalize(new_dir);
+						G_ReflectMissile_JKA(ent, &g_entities[ent->client->ps.saberEntityNum], new_dir);
+					}
+					WP_SaberReturn(ent, &g_entities[ent->client->ps.saberEntityNum]);
+				}
+			}
+		}
+	}
 #endif
 // clang-format on

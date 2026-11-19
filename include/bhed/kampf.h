@@ -170,6 +170,51 @@ struct KampfTaktAusgabe {
 
 // Eine Figur im Kampf: der Zustand der Engine (ps, NPCInfo), kopierbar fuer
 // Zwischenstaende.
+// --- Stufe 2: der Klingenkontakt ------------------------------------------------
+// Die Lage einer Figur, wie der Server sie beim Kontakt sieht: Ort, Blick und je Klinge die Lage, die der Client
+// zuletzt schrieb, und die des vorigen Serverbilds (bhed/saberkontakt.h: SaberFigur, SaberKlinge).
+struct KampfKlinge {
+    bool aktiv = false;        // blade[].active
+    float laenge = 0.0F;       // blade[].length
+    float laengeAlt = 0.0F;    // blade[].lengthOld
+    float radius = 3.0F;
+    float mp[3]{};             // muzzlePoint
+    float md[3]{};             // muzzleDir
+    float mpAlt[3]{};          // muzzlePointOld
+    float mdAlt[3]{};          // muzzleDirOld
+};
+struct KampfLage {
+    float ort[3]{};            // currentOrigin
+    float winkel[3]{};         // viewangles
+    int gesundheit = 100;      // health
+    KampfKlinge klinge[2][8];  // ps.saber[n].blade[b]
+};
+// Was die Spuren der Vorschau fuer eine Klinge ergaben (WP_SaberDamageTrace ohne die Entscheidung).
+struct KampfKontaktEingabe {
+    int zeit = 0;               // level.time des Serverbilds
+    int schwert = 0;            // saberNum
+    int klinge = 0;             // bladeNum
+    float hitFraction = 1.0F;   // saberHitFraction: unter 1 traf die Klinge ein Schwert
+    float gekreuzt = -1.0F;     // sabersCrossed
+    float ort[3]{};             // saberHitLocation
+    float normale[3]{};         // saberHitNormal
+    bool keineEffekte = false;  // g_saberNoEffects
+    bool keinBlitz = false;     // g_noClashFlare
+    bool kamera = true;         // in_camera
+    int schwierigkeit = 1;      // g_spskill
+};
+struct KampfKontaktAusgabe {
+    enum class Klang { Keiner, Block, Prall };
+    Klang klang = Klang::Keiner;               // WP_SaberBlockSound bzw. WP_SaberBounceSound
+    bool effekt = false;                       // WP_SaberBlockEffect
+    bool schwertWeg = false;                   // WP_SaberLose (offen: nur gemeldet)
+    bool feindGesetzt = false;                 // G_SetEnemy nach einer Parade (offen: nur gemeldet)
+    std::vector<KampfAnimStart> startsFigur;   // was sofort begann (Niederwurf ueber NPC_SetAnim)
+    std::vector<KampfAnimStart> startsGegner;
+    std::vector<std::string> unerwartet;
+    int wuerfe = 0;
+};
+
 class KampfFigur {
 public:
     KampfFigur() = default;
@@ -178,6 +223,21 @@ public:
     virtual ~KampfFigur() = default;
     [[nodiscard]] virtual std::unique_ptr<KampfFigur> kopie() const = 0;
     virtual void takt(const KampfTaktEingabe& e, KampfTaktAusgabe& a) = 0;
+    // Stufe 2: was der Klingenkontakt des Servers (WP_SaberDamageTrace, wp_saber.cpp) in den Zustand der Figur
+    // schreibt - ps.saberBlocked ("BLOCKED_ATK_BOUNCE", "BLOCKED_PARRY_BROKEN", "BLOCKED_UPPER_RIGHT" ...) und
+    // ps.saberBounceMove (ein Zug wie "LS_K1_T_", "LS_NONE"; leer: bleibt). Das naechste takt() macht daraus den
+    // Abpraller, die Parade oder die gebrochene Parade (PM_SaberBlocking). false: einen der Namen gibt es nicht.
+    virtual bool kontaktFolge(const std::string& geblockt, const std::string& prallZug) = 0;
+    // ps.saberBlocked als Name ("BLOCKED_NONE", wenn nichts ansteht).
+    [[nodiscard]] virtual std::string geblockt() const = 0;
+    // Stufe 2: Ort, Blick und Klingenlage, wie der Server sie in diesem Serverbild sieht - vor kontakt() zu setzen.
+    virtual void lageSetzen(const KampfLage& l) = 0;
+    // Stufe 2: die Klinge (e.schwert, e.klinge) dieser Figur traf in ihrer Runde das Schwert von `gegner`
+    // (WP_SaberDamageTrace, Zweig "The saber (in-hand) hit another saber"). Die geschnittene Entscheidung schreibt
+    // die Folgen in den Zustand beider Figuren (saberBlocked, saberBounceMove, saberEventFlags ...); das naechste
+    // takt() jeder Figur spielt sie. Beide Figuren muessen vom selben Regelwerk sein und verschiedene Nummern haben
+    // (KampfFigurWerte::nummer).
+    virtual void kontakt(KampfFigur& gegner, const KampfKontaktEingabe& e, KampfKontaktAusgabe& a) = 0;
 };
 [[nodiscard]] std::unique_ptr<KampfFigur> kampfFigur(const KampfRegeln& r, const KampfFigurWerte& w);
 
@@ -230,6 +290,45 @@ struct KampfPlan {
 [[nodiscard]] KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit,
                                          const std::function<bool(int zeit, KampfTaktEingabe& e)>& eingabe,
                                          int nachlaufMs = 5000);
+
+// --- Stufe 2: der Kampf einer Figur zum Weiterrechnen ---------------------------
+// Was es braucht, den Kampf einer Figur noch einmal zu rechnen - Denkbild fuer Denkbild, mit dem, was zwischen den
+// Denkbildern von aussen dazukommt (die Folgen eines Klingenkontakts). Die Eingaben stehen fest, wenn die Szene
+// gebaut ist (Weg, Skriptanimationen, SET_FIRE_WEAPON): eine je Denkbild ab abZeit, bis das Skript das Feuern beendet.
+struct KampfQuelle {
+    std::shared_ptr<const KampfFigur> anfang;   // die Figur vor dem ersten Denkbild
+    int abZeit = 0;
+    std::vector<KampfTaktEingabe> eingaben;
+    int nachlaufMs = 5000;                      // so lange spielt ein laufender Zug nach dem Ende des Feuerns aus
+};
+// Die Figur samt Plan bis hierher. Kopierbar (Zwischenstaende); ohne Kontakt ergibt schritt() bis zum Ende genau
+// den Plan von kampfPlanRechnen.
+class KampfLauf {
+public:
+    explicit KampfLauf(std::shared_ptr<const KampfQuelle> q);
+    KampfLauf(const KampfLauf& o);
+    KampfLauf& operator=(const KampfLauf&) = delete;
+    ~KampfLauf();
+    // Das naechste Denkbild rechnen (takt) und den Plan fortschreiben. false: der Kampf ist zu Ende, nichts gerechnet.
+    bool schritt();
+    [[nodiscard]] bool fertig() const noexcept;
+    // Die Zeit des Denkbilds, das schritt() als naechstes rechnet.
+    [[nodiscard]] int naechsteZeit() const noexcept { return zeit_; }
+    // Animationen, die ausserhalb des Pmove begannen (KampfKontaktAusgabe::startsFigur / startsGegner), zur Zeit
+    // `zeit` in den Plan.
+    void startsEintragen(const std::vector<KampfAnimStart>& starts, int zeit);
+    [[nodiscard]] KampfFigur* figur() noexcept { return f_.get(); }
+    [[nodiscard]] const KampfPlan& plan() const noexcept { return p_; }
+    [[nodiscard]] const std::shared_ptr<const KampfQuelle>& quelle() const noexcept { return q_; }
+
+private:
+    struct Stand;
+    std::shared_ptr<const KampfQuelle> q_;
+    std::unique_ptr<KampfFigur> f_;
+    KampfPlan p_;
+    std::unique_ptr<Stand> z_;
+    int zeit_ = 0;
+};
 inline constexpr int kKampfDenkMs = 50;   // NPC_Think je Spielbild (sv_fps 20)
 
 }  // namespace bhed

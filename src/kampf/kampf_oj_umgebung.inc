@@ -62,6 +62,14 @@ struct bladeInfo_t {
     qboolean active = qfalse;
     float length = 0.0F;
     float lengthMax = 0.0F;
+    // Stufe 2: die Lage der Klinge, wie der Client sie zuletzt schrieb, und die des vorigen Serverbilds - vom
+    // Aufrufer aus der Vorschau gesetzt (saberkontakt.h, SaberKlinge mp/md/mpAlt/mdAlt).
+    float lengthOld = 0.0F;
+    float radius = 3.0F;   // SABER_RADIUS_STANDARD
+    vec3_t muzzlePoint{};
+    vec3_t muzzlePointOld{};
+    vec3_t muzzleDir{};
+    vec3_t muzzleDirOld{};
 };
 struct saberInfo_t {
     saberType_t type = SABER_SINGLE;
@@ -85,6 +93,13 @@ struct saberInfo_t {
     int meditateAnim = -1;
     int flourishAnim = -1;
     int gloatAnim = -1;
+    // WP_SaberSetDefaults (wp_saberLoad.cpp): damageScale 1, knockbackScale 0, keine eigenen Effekte
+    float damageScale = 1.0F;
+    float damageScale2 = 1.0F;
+    float knockbackScale = 0.0F;
+    float knockbackScale2 = 0.0F;
+    int hitOtherEffect = 0;
+    int hitOtherEffect2 = 0;
     int parryBonus = 0;
     int breakParryBonus = 0;
     int breakParryBonus2 = 0;
@@ -187,6 +202,26 @@ struct playerState_t {
     int useTime = 0;
     int lastStationary = 0;
     int legsAnimTimerDummy = 0;
+    int saberDamageDebounceTime = 0;
+    // q_shared.h:1759-1791, woertlich
+    int SaberDisarmBonus(int bladeNum) {
+        int disarmBonus = 0;
+        if (saber[0].Active()) {
+            if (saber[0].bladeStyle2Start > 0 && bladeNum >= saber[0].bladeStyle2Start) {
+                disarmBonus += saber[0].disarmBonus2;
+            } else {
+                disarmBonus += saber[0].disarmBonus;
+            }
+        }
+        if (dualSabers && saber[1].Active()) {   // bonus for having 2 sabers
+            if (saber[1].bladeStyle2Start > 0 && bladeNum >= saber[1].bladeStyle2Start) {
+                disarmBonus += 1 + saber[1].disarmBonus2;
+            } else {
+                disarmBonus += 1 + saber[1].disarmBonus;
+            }
+        }
+        return disarmBonus;
+    }
     [[nodiscard]] qboolean SaberActive() const { return (saber[0].Active() || (dualSabers && saber[1].Active())) ? qtrue : qfalse; }
     void SaberActivate() {
         saber[0].Activate();
@@ -241,6 +276,7 @@ struct gNPC_t {
     int attackHoldTime = 0;
     int rotaryCannonCooldownTime = 0;
     int rotaryCannonShotsFired = 0;
+    int jumpState = 0;   // JS_WAITING
 };
 struct gentity_t;
 struct gclient_t {
@@ -257,6 +293,11 @@ struct gclient_t {
     qboolean saberCollisions = qfalse;
     struct {
         vec3_t eyePoint{};
+        // Stufe 2: die Lage der ersten Klinge, wie der Client sie schrieb (CG_AddSaberBlade), und die des vorigen Serverbilds
+        vec3_t muzzlePoint{};
+        vec3_t muzzlePointOld{};
+        vec3_t muzzleDir{};
+        vec3_t muzzleDirOld{};
         float torsoFpsMod = 1.0F;
         float legsFpsMod = 1.0F;
     } renderInfo;
@@ -268,6 +309,7 @@ struct gentity_t {
     gNPC_t* NPC = nullptr;
     gentity_t* enemy = nullptr;
     qboolean inuse = qtrue;
+    const char* message = nullptr;
     int health = 100;
     int flags = 0;
     int spawnflags = 0;
@@ -394,6 +436,23 @@ inline void VectorMA(const vec3_t a, float s, const vec3_t b, vec3_t c) {
 }
 inline int VectorCompare(const vec3_t a, const vec3_t b) { return (a[0] == b[0] && a[1] == b[1] && a[2] == b[2]) ? 1 : 0; }
 inline float DotProduct(const vec3_t a, const vec3_t b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+inline void VectorAdd(const vec3_t a, const vec3_t b, vec3_t c) {
+    c[0] = a[0] + b[0];
+    c[1] = a[1] + b[1];
+    c[2] = a[2] + b[2];
+}
+inline void VectorSet(vec3_t v, float x, float y, float z) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+}
+// Distance (q_math.c): VectorSubtract(p2, p1, v); return VectorLength(v);
+inline float Distance(const vec3_t p1, const vec3_t p2) {
+    const float x = p2[0] - p1[0];
+    const float y = p2[1] - p1[1];
+    const float z = p2[2] - p1[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
 inline float VectorNormalize(vec3_t v) {
     const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     if (l != 0.0F) {

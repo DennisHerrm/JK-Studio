@@ -52,6 +52,58 @@ bool kampfFeuertBei(const KampfPlan& p, double ms) noexcept {
     return i < p.feuert.size() && p.feuert[i] != 0;
 }
 
+namespace {
+// Was der Plan zwischen zwei Denkbildern behaelt.
+struct PlanStand {
+    bool zugVorher = false;
+    bool schlagVorher = false;
+    std::string zugName;
+};
+// Ein Stueck aus einem Animationsstart zur Zeit t.
+KampfStueck stueckAus(const KampfAnimStart& s, int t, bool angriff, bool schlag, const std::string& zug) {
+    KampfStueck k;
+    k.abMs = static_cast<double>(t);
+    k.anim = s.anim;
+    k.tempo = s.tempo;
+    k.blendMs = static_cast<double>(s.blendMs);
+    k.bisMs = static_cast<double>(t + std::max(s.timerMs, 0));
+    k.versatzMs = static_cast<double>(s.versatzMs);
+    k.angriff = angriff;
+    k.schlag = schlag;
+    k.zug = zug;
+    return k;
+}
+// Das Ergebnis eines Denkbilds (takt zur Zeit t) in den Plan schreiben.
+void planBild(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
+    p.bisMs = static_cast<double>(t);
+    p.feuert.push_back(a.feuert ? 1 : 0);
+    p.wuerfe += a.wuerfe;
+    for (std::string& u : a.unerwartet) {
+        if (std::find(p.unerwartet.begin(), p.unerwartet.end(), u) == p.unerwartet.end()) { p.unerwartet.push_back(std::move(u)); }
+    }
+    if (!a.klang.empty()) { p.klaenge.push_back({static_cast<double>(t), a.klang}); }
+    // Der letzte Start je Koerperteil in diesem Denkbild zaehlt (ein frueherer wurde im selben Bild ersetzt).
+    const KampfAnimStart* torso = nullptr;
+    const KampfAnimStart* beine = nullptr;
+    for (const KampfAnimStart& s : a.starts) { (s.torso ? torso : beine) = &s; }
+    const bool torsoIstZug = a.zugLaeuft && torso != nullptr && torso->anim == a.torso && !torso->anim.empty();
+    if (torsoIstZug) {
+        p.torso.push_back(stueckAus(*torso, t, a.angriff, a.schlag, a.zug));
+    } else if (!p.torso.empty() && !p.torso.back().anim.empty() && (torso != nullptr || (!a.zugLaeuft && a.torso != p.torso.back().anim))) {
+        // der Oberkoerper gehoert wieder der Vorschau
+        KampfStueck k;
+        k.abMs = static_cast<double>(t);
+        k.blendMs = torso != nullptr ? static_cast<double>(torso->blendMs) : 100.0;
+        p.torso.push_back(std::move(k));
+    }
+    if (beine != nullptr && a.zugLaeuft && !beine->anim.empty()) { p.beine.push_back(stueckAus(*beine, t, a.angriff, a.schlag, a.zug)); }
+    if (a.schlag && (!z.schlagVorher || a.zug != z.zugName)) { ++p.zuege; }
+    z.schlagVorher = a.schlag;
+    z.zugName = a.zug;
+    z.zugVorher = a.zugLaeuft;
+}
+}  // namespace
+
 KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit, const std::function<bool(int zeit, KampfTaktEingabe& e)>& eingabe,
                            int nachlaufMs) {
     KampfPlan p;
@@ -60,9 +112,7 @@ KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit, const std::function<bool(i
     KampfTaktEingabe letzte;
     bool eingabeDa = true;
     int ohneEingabeSeit = 0;
-    bool zugVorher = false;
-    bool schlagVorher = false;
-    std::string zugName;
+    PlanStand z;
     for (int t = abZeit;; t += kKampfDenkMs) {
         KampfTaktEingabe e = letzte;
         e.zeit = t;
@@ -81,53 +131,79 @@ KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit, const std::function<bool(i
             // Auslauf: das Skript hat das Feuern beendet (oder die Figur ist weg) - der laufende Zug spielt zu Ende.
             e.feuer = false;
             ohneEingabeSeit += kKampfDenkMs;
-            if (!zugVorher || ohneEingabeSeit > nachlaufMs) { break; }
+            if (!z.zugVorher || ohneEingabeSeit > nachlaufMs) { break; }
         }
         e.zeit = t;
         letzte = e;
         KampfTaktAusgabe a;
         f.takt(e, a);
-        p.bisMs = static_cast<double>(t);
-        p.feuert.push_back(a.feuert ? 1 : 0);
-        p.wuerfe += a.wuerfe;
-        for (std::string& u : a.unerwartet) {
-            if (std::find(p.unerwartet.begin(), p.unerwartet.end(), u) == p.unerwartet.end()) { p.unerwartet.push_back(std::move(u)); }
-        }
-        if (!a.klang.empty()) { p.klaenge.push_back({static_cast<double>(t), a.klang}); }
-        // Der letzte Start je Koerperteil in diesem Denkbild zaehlt (ein frueherer wurde im selben Bild ersetzt).
-        const KampfAnimStart* torso = nullptr;
-        const KampfAnimStart* beine = nullptr;
-        for (const KampfAnimStart& s : a.starts) { (s.torso ? torso : beine) = &s; }
-        const auto stueckAus = [&](const KampfAnimStart& s) {
-            KampfStueck k;
-            k.abMs = static_cast<double>(t);
-            k.anim = s.anim;
-            k.tempo = s.tempo;
-            k.blendMs = static_cast<double>(s.blendMs);
-            k.bisMs = static_cast<double>(t + std::max(s.timerMs, 0));
-            k.versatzMs = static_cast<double>(s.versatzMs);
-            k.angriff = a.angriff;
-            k.schlag = a.schlag;
-            k.zug = a.zug;
-            return k;
-        };
-        const bool torsoIstZug = a.zugLaeuft && torso != nullptr && torso->anim == a.torso && !torso->anim.empty();
-        if (torsoIstZug) {
-            p.torso.push_back(stueckAus(*torso));
-        } else if (!p.torso.empty() && !p.torso.back().anim.empty() && (torso != nullptr || (!a.zugLaeuft && a.torso != p.torso.back().anim))) {
-            // der Oberkoerper gehoert wieder der Vorschau
-            KampfStueck k;
-            k.abMs = static_cast<double>(t);
-            k.blendMs = torso != nullptr ? static_cast<double>(torso->blendMs) : 100.0;
-            p.torso.push_back(std::move(k));
-        }
-        if (beine != nullptr && a.zugLaeuft && !beine->anim.empty()) { p.beine.push_back(stueckAus(*beine)); }
-        if (a.schlag && (!schlagVorher || a.zug != zugName)) { ++p.zuege; }
-        schlagVorher = a.schlag;
-        zugName = a.zug;
-        zugVorher = a.zugLaeuft;
+        planBild(p, z, t, a);
     }
     return p;
+}
+
+// --- Stufe 2: der Kampf einer Figur zum Weiterrechnen ---------------------------
+struct KampfLauf::Stand {
+    PlanStand plan;
+    KampfTaktEingabe letzte;
+    std::size_t naechste = 0;      // Index der naechsten Eingabe der Quelle
+    int ohneEingabeSeit = 0;
+    bool zuEnde = false;
+};
+
+KampfLauf::KampfLauf(std::shared_ptr<const KampfQuelle> q) : q_(std::move(q)), z_(std::make_unique<Stand>()) {
+    if (q_ && q_->anfang) { f_ = q_->anfang->kopie(); }
+    p_.abMs = q_ ? static_cast<double>(q_->abZeit) : 0.0;
+    p_.bisMs = p_.abMs;
+    zeit_ = q_ ? q_->abZeit : 0;
+    if (!f_) { z_->zuEnde = true; }
+}
+KampfLauf::KampfLauf(const KampfLauf& o)
+    : q_(o.q_), f_(o.f_ ? o.f_->kopie() : nullptr), p_(o.p_), z_(std::make_unique<Stand>(*o.z_)), zeit_(o.zeit_) {}
+KampfLauf::~KampfLauf() = default;
+
+bool KampfLauf::fertig() const noexcept { return z_->zuEnde; }
+
+bool KampfLauf::schritt() {
+    if (z_->zuEnde) { return false; }
+    const int t = zeit_;
+    KampfTaktEingabe e = z_->letzte;
+    const bool eingabeDa = z_->naechste < q_->eingaben.size();
+    if (eingabeDa) {
+        e = q_->eingaben[z_->naechste];
+        ++z_->naechste;
+    } else {
+        // Auslauf wie in kampfPlanRechnen: der laufende Zug spielt zu Ende.
+        e.torsoSkript.clear();
+        e.torsoSkriptTimer = 0;
+        e.feuer = false;
+        z_->ohneEingabeSeit += kKampfDenkMs;
+        if (!z_->plan.zugVorher || z_->ohneEingabeSeit > q_->nachlaufMs) {
+            z_->zuEnde = true;
+            return false;
+        }
+    }
+    e.zeit = t;
+    z_->letzte = e;
+    KampfTaktAusgabe a;
+    f_->takt(e, a);
+    planBild(p_, z_->plan, t, a);
+    zeit_ = t + kKampfDenkMs;
+    return true;
+}
+
+void KampfLauf::startsEintragen(const std::vector<KampfAnimStart>& starts, int zeit) {
+    // Animationen, die der Server ausserhalb des Pmove startet (NPC_SetAnim in der Entscheidung nach einem Kontakt:
+    // die Parade von Movie Duels, der Niederwurf). Sie sind kein Zug der Zugtabelle; im Plan stehen sie als Stueck mit
+    // dem Namen "Kontakt", bis ihr Timer ablaeuft oder der naechste Zug beginnt.
+    for (const KampfAnimStart& s : starts) {
+        if (s.anim.empty()) { continue; }
+        KampfStueck k = stueckAus(s, zeit, false, false, "Kontakt");
+        std::vector<KampfStueck>& liste = s.torso ? p_.torso : p_.beine;
+        // ein Stueck desselben Denkbilds wird ersetzt
+        while (!liste.empty() && liste.back().abMs >= static_cast<double>(zeit)) { liste.pop_back(); }
+        liste.push_back(std::move(k));
+    }
 }
 
 }  // namespace bhed

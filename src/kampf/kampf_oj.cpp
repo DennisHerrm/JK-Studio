@@ -94,14 +94,22 @@ static thread_local qboolean MatrixMode = qfalse;       // Zeitlupe des Spielers
 // &g_entities[pm->ps->clientNum] an PM_SetAnimFinal). Nummer 1 ist die Figur dieses Denkbilds, jede andere ein leeres
 // Entity (ohne client) - andere Figuren kennt Stufe 1 nicht.
 namespace {
-thread_local gentity_t* t_figur = nullptr;
+// Stufe 2: mehrere Figuren. Im takt steht nur die Figur selbst im Feld, im Kontakt (Figur::kontakt) beide und die
+// Schwert-Entity des Getroffenen (Nummer kSchwertAb + Nummer der Figur, owner = die Figur).
+constexpr int kFigurenMax = 512;
+constexpr int kSchwertAb = 512;
+constexpr int kEntities = 1024;   // MAX_GENTITIES
+thread_local gentity_t* t_feld[kEntities] = {};
 thread_local gentity_t t_leeresEntity;
+thread_local bool t_spurErlaubt = false;   // im Kontakt: die Spur "push enemies away" antwortet frei, ohne Meldung
 struct EntityFeld {
-    gentity_t& operator[](int nummer) const { return (nummer == 1 && t_figur != nullptr) ? *t_figur : t_leeresEntity; }
+    gentity_t& operator[](int nummer) const {
+        return (nummer >= 0 && nummer < kEntities && t_feld[nummer] != nullptr) ? *t_feld[nummer] : t_leeresEntity;
+    }
 };
 }  // namespace
 static const EntityFeld g_entities;
-static thread_local int Next_Kill_Attack_Move_Check[2]; // bg_pmove.cpp:24426, je Figur gefuehrt (Zustand::killZeit)
+static thread_local int Next_Kill_Attack_Move_Check[kFigurenMax]; // bg_pmove.cpp:24426, je Figur gefuehrt (Zustand::killZeit)
 static weaponData_t weaponData[WP_NUM_WEAPONS];
 
 // --- cvars mit ihren Vorgaben (g_main.cpp, cg_main.cpp) ----------------------------
@@ -137,12 +145,15 @@ struct KnochenStart {
     float tempo = 1.0F;
     float setzBild = 0.0F;
     int blend = 0;
+    const CGhoul2Info* info = nullptr;   // wessen Skelett (Stufe 2: zwei Figuren in einem Aufruf)
 };
 thread_local std::vector<KnochenStart>* t_starts = nullptr;
 void freieSpur(trace_t* results, const vec3_t, const vec3_t, const vec3_t, const vec3_t end, int, int, int, int) {
     // Spuren laufen in der Scheibe nur gegen einen Gegner (PM_CheckStabDown, PM_CheckEnemyInBack ...),
     // den ein NPC ohne Feind nicht hat. Kommt doch eine: frei, und gemeldet.
-    unerwartet("trace");
+    // Stufe 2: im Kontakt laeuft die Spur "push enemies away" (wp_saber.cpp:4823-4870) - sie antwortet frei (OFFEN:
+    // der Gegner wird nicht weggeschoben; die Orte bleiben die des Skripts).
+    if (!t_spurErlaubt) { unerwartet("trace"); }
     *results = trace_t{};
     VectorCopy(end, results->endpos);
 }
@@ -182,7 +193,7 @@ struct GameImport {
         k.tempo = animSpeed;
         k.zeit = currentTime;
         k.setzBild = setFrame;
-        if (t_starts != nullptr) { t_starts->push_back({knochen, startFrame, endFrame, flags, animSpeed, setFrame, blendTime}); }
+        if (t_starts != nullptr) { t_starts->push_back({knochen, startFrame, endFrame, flags, animSpeed, setFrame, blendTime, g}); }
         return qtrue;
     }
     static void Printf(const char*, ...) {}
@@ -200,6 +211,24 @@ struct GameImport {
 };
 }  // namespace
 static GameImport gi;
+
+// --- Stufe 2: was WP_SaberDamageTrace in Dateivariablen fuehrt (wp_saber.cpp:36-50, :168-169) -----
+// Der Aufrufer setzt sie vor kontaktEntscheiden aus dem Ergebnis der Spuren der Vorschau.
+static thread_local vec3_t saberHitLocation;
+static thread_local vec3_t saberHitNormal;
+static thread_local float saberHitFraction = 1.0F;
+static thread_local float sabersCrossed = -1.0F;
+static thread_local int saberHitEntity = ENTITYNUM_NONE;
+static thread_local qboolean g_saberNoEffects = qfalse;
+static thread_local qboolean g_noClashFlare = qfalse;
+static thread_local int g_saberFlashTime = 0;
+static thread_local vec3_t g_saberFlashPos;
+static cvar_t* const g_debugSaberLock = &c_null;          // "0" (g_main.cpp:671)
+static cvar_t* const g_saberAutoBlocking = &c_eins;       // "1" (g_main.cpp:662)
+namespace {
+cvar_t c_zwei{"2", 2.0F, 2};
+}  // namespace
+static cvar_t* const g_saberLockRandomNess = &c_zwei;     // "2" (g_main.cpp:672)
 
 #define KAMPF_SCHEIBE_TEIL_B
 #include "kampf_oj_scheibe.inc"
@@ -245,16 +274,10 @@ qboolean PM_SaberLocked(void) {
 // Waffenwechsel: cmd.weapon ist immer ps.weapon (WeaponThink: ucmd.weapon = client->ps.weapon).
 static void PM_FinishWeaponChange(void) { unerwartet("PM_FinishWeaponChange"); }
 static void PM_BeginWeaponChange(int) { unerwartet("PM_BeginWeaponChange"); }
-// bg_pmove.cpp:11580: die Folgen von ps.saberBlocked (Abpraller, Parade, Knockaway) - Stufe 2. Ohne saberBlocked
-// tut die Funktion nichts (:11583).
-qboolean PM_SaberBlocking(void) {
-    if (pm->ps->saberBlocked != BLOCKED_NONE) { unerwartet("PM_SaberBlocking"); }
-    return qfalse;
-}
 // bg_panimate.cpp:4325: numFrames der animation.cfg der Figur.
 qboolean PM_HasAnimation(gentity_t* ent, int animation) {
     if (ent == nullptr || ent->client == nullptr || animation < 0 || animation >= MAX_ANIMATIONS) { return qfalse; }
-    return level.knownAnimFileSets[0].animations[animation].numFrames != 0 ? qtrue : qfalse;
+    return level.knownAnimFileSets[ent->client->clientInfo.animFileIndex].animations[animation].numFrames != 0 ? qtrue : qfalse;
 }
 // Schwertmodelle (nur die Zeichnung; die Vorschau zeichnet sie aus ihrem eigenen Zustand).
 void WP_SaberAddG2SaberModels(gentity_t*, int) {}
@@ -306,6 +329,83 @@ void Add_Ammo(gentity_t*, int, int) {}
 void BubbleShield_TurnOn() { unerwartet("BubbleShield_TurnOn"); }
 // bg_panimate.cpp:5114-5121: Wind am Oberkoerper nur fuer den Spieler (s.number < MAX_CLIENTS oder gesteuert).
 bool TorsoAgainstWindTest(gentity_t*) { return false; }
+
+// --- Stufe 2: Antworten der Umgebung fuer die Entscheidung nach einem Klingenkontakt ---
+namespace {
+// Was die Entscheidung nach aussen meldet (Klang und Effekt spielt die Vorschau selbst, saberkontakt.cpp).
+struct KontaktMeldung {
+    int klang = 0;             // 0 keiner, 1 WP_SaberBlockSound, 2 WP_SaberBounceSound
+    bool effekt = false;       // WP_SaberBlockEffect
+    int schwertWegVon = -1;    // WP_SaberLose: s.number der Figur, der das Schwert aus der Hand flog
+    bool feindGesetzt = false; // G_SetEnemy nach einer Parade
+};
+thread_local KontaktMeldung* t_kontakt = nullptr;
+}  // namespace
+// wp_saber.cpp:3571: die Saber-Sperre - Teilschritt 2.5. Bis dahin keine Sperre; die Entscheidung geht dann den Weg
+// "some other kind of in-hand saber collision" (:5470 ff.).
+qboolean WP_SabersCheckLock(gentity_t*, gentity_t*) { return qfalse; }
+// Nur fuer ein geworfenes Schwert (inFlightSaberBlocked, wp_saber.cpp:5097-5104 und :5612 ff.) - Kino-NPCs werfen nicht.
+void Jedi_PlayDeflectSound(gentity_t*) { unerwartet("Jedi_PlayDeflectSound"); }
+void WP_SaberReturn(gentity_t*, gentity_t*) { unerwartet("WP_SaberReturn"); }
+void WP_SaberDrop(gentity_t*, gentity_t*) { unerwartet("WP_SaberDrop"); }
+void G_ReflectMissile(gentity_t*, gentity_t*, vec3_t) { unerwartet("G_ReflectMissile"); }
+static void G_PlayEffect(int, const vec3_t, const vec3_t) { unerwartet("G_PlayEffect"); }           // :5645, :5650
+static void G_PlayEffect(const char*, const vec3_t, const vec3_t) { unerwartet("G_PlayEffect"); }   // :5654
+// wp_saber.cpp:747 und :808: der Klang des Kontakts - hier nur, welcher es ist (:5590-5597).
+void WP_SaberBlockSound(gentity_t*, gentity_t*, int, int) {
+    if (t_kontakt != nullptr) { t_kontakt->klang = 1; }
+}
+void WP_SaberBounceSound(gentity_t*, gentity_t*, gentity_t*, int, int, qboolean) {
+    if (t_kontakt != nullptr) { t_kontakt->klang = 2; }
+}
+// wp_saber.cpp:2348: der Effekt am Ort des Kontakts (:5601).
+void WP_SaberBlockEffect(gentity_t*, int, int, vec3_t, vec3_t, qboolean) {
+    if (t_kontakt != nullptr) { t_kontakt->effekt = true; }
+}
+// wp_saber.cpp:6735: das Schwert fliegt aus der Hand (nur mit Abwehr unter 2 und ohne SFL_NOT_DISARMABLE, :5320-5333,
+// :5359-5367). OFFEN: gemeldet; die Vorschau laesst das Schwert in der Hand.
+qboolean WP_SaberLose(gentity_t* self, vec3_t) {
+    if (t_kontakt != nullptr && self != nullptr) { t_kontakt->schwertWegVon = self->s.number; }
+    return qfalse;
+}
+// wp_saber.cpp:1248: nimmt dem Angreifer den Schaden an diesem Gegner aus der Liste dieses Bilds - die Treffer am
+// Koerper sind Teilschritt 2.6.
+void WP_SaberClearDamageForEntNum(gentity_t*, int, int, int) {}
+// g_utils.cpp:1097: EV_PAIN beim Niederwurf (wp_saber.cpp:4097) - die Stimme dazu spielt die Vorschau nicht.
+void G_AddEvent(gentity_t*, int, int) {}
+// NPC_combat.cpp:42 und :403: nach einer Parade wird der Angreifer zum Feind, wenn er nicht zum eigenen Team gehoert
+// (wp_saber.cpp:4062-4066). In BS_CINEMATIC fuehrt die Vorschau keinen Feind (Feindwahl ist Stufe 4): gemeldet.
+void G_ClearEnemy(gentity_t*) {}
+void G_SetEnemy(gentity_t*, gentity_t*) {
+    if (t_kontakt != nullptr) { t_kontakt->feindGesetzt = true; }
+}
+
+// --- Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt -----------------
+// WP_SaberDamageTrace (wp_saber.cpp:4499) ohne seine Spuren - die rechnet saberkontakt.cpp (klingenSpur,
+// schadensSpur) und reicht das Ergebnis herein (saberHitFraction, saberHitEntity, sabersCrossed, saberHitLocation,
+// saberHitNormal). Zwei Stuecke der Funktion sind woertlich eingebunden: "schaden" (:4575-4905) bestimmt
+// entPowerLevel und baseDamage wie vor den Spuren, "mano" (:5074-5681) entscheidet Abpraller, Ablenkung, Parade,
+// Knockaway, gebrochene Parade und Sperre. Die oertlichen Variablen heissen wie in der Quelle (:4501-4506).
+static void kontaktEntscheiden(gentity_t* ent, int saberNum, int bladeNum) {
+    vec3_t mp1, mp2, md1, md2;
+    float baseDamage = 0.0F;
+    int baseDFlags = 0;
+    qboolean hit_wall = qfalse;
+    qboolean brokenParry = qfalse;
+#define KAMPF_SCHEIBE_ABSCHNITT_schaden
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_schaden
+#define KAMPF_SCHEIBE_ABSCHNITT_mano
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_mano
+    (void)mp1;
+    (void)mp2;
+    (void)md1;
+    (void)md2;
+    (void)baseDFlags;
+    (void)hit_wall;
+    (void)brokenParry;
+}
 
 // --- Die Figur ---------------------------------------------------------------------
 namespace {
@@ -365,11 +465,12 @@ int rangVon(const std::string& r) {
     return RANK_CREWMAN;
 }
 
-thread_local animFileSet_t t_animSatz;
+thread_local animFileSet_t t_animSatz[2];   // [0] die Figur, [1] der Gegner im Kontakt
 
 class Figur final : public KampfFigur {
 public:
-    Figur(const KampfRegeln& r, const KampfFigurWerte& w) : regeln_(r), saat_(w.saat), animStilAn_(w.animStilAn) {
+    Figur(const KampfRegeln& r, const KampfFigurWerte& w)
+        : regeln_(r), saat_(w.saat), animStilAn_(w.animStilAn), nummer_(std::clamp(w.nummer, 1, kFigurenMax - 1)) {
         auto tafel = std::make_shared<std::vector<animation_t>>(static_cast<std::size_t>(MAX_ANIMATIONS));
         if (w.anim) {
             for (const auto& e : kAnimNamen) {
@@ -384,7 +485,7 @@ public:
         }
         anims_ = std::move(tafel);
         playerState_t& ps = client_.ps;
-        ps.clientNum = 1;
+        ps.clientNum = nummer_;
         ps.weapon = WP_SABER;
         ps.weaponstate = WEAPON_READY;
         ps.saberMove = LS_READY;
@@ -422,16 +523,145 @@ public:
         client_.NPC_class = nummerVon(klassenTafel(), w.klasse, CLASS_NONE);
         npc_.rank = rangVon(w.rang);
         npc_.behaviorState = BS_CINEMATIC;
-        gent_.s.number = 1;
+        gent_.s.number = nummer_;
         gent_.health = 100;
     }
     // Kopie fuer Zwischenstaende (der zweite Parameter unterscheidet sie vom geloeschten Kopierkonstruktor der Basis).
     Figur(const Figur& o, int)
-        : regeln_(o.regeln_), saat_(o.saat_), animStilAn_(o.animStilAn_), anims_(o.anims_), client_(o.client_), npc_(o.npc_),
+        : regeln_(o.regeln_), saat_(o.saat_), animStilAn_(o.animStilAn_), nummer_(o.nummer_), anims_(o.anims_), client_(o.client_), npc_(o.npc_),
           gent_(o.gent_), timer_(o.timer_), schwung_(o.schwung_), killZeit_(o.killZeit_), erster_(o.erster_),
           beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_) {}
 
     [[nodiscard]] std::unique_ptr<KampfFigur> kopie() const override { return std::make_unique<Figur>(*this, 0); }
+
+    // Stufe 2: die Folge eines Klingenkontakts in ps.saberBlocked / ps.saberBounceMove (bis die Entscheidung des
+    // Servers selbst geschnitten ist, setzt sie der Aufrufer).
+    bool kontaktFolge(const std::string& geblockt, const std::string& prallZug) override {
+        static const std::unordered_map<std::string, int> block = tafelVon(kBlockNamen);
+        const auto b = block.find(geblockt);
+        if (b == block.end()) { return false; }
+        int zug = client_.ps.saberBounceMove;
+        if (!prallZug.empty()) {
+            const auto z = zugTafel().find(prallZug);
+            if (z == zugTafel().end()) { return false; }
+            zug = z->second;
+        }
+        client_.ps.saberBlocked = b->second;
+        client_.ps.saberBounceMove = zug;
+        return true;
+    }
+    [[nodiscard]] std::string geblockt() const override {
+        for (const auto& e : kBlockNamen) {
+            if (e.wert == client_.ps.saberBlocked) { return e.name; }
+        }
+        return "BLOCKED_NONE";
+    }
+
+    // Stufe 2: was der Server von der Figur sieht (ClientThink: currentOrigin, viewangles; CG_AddSaberBlade schreibt
+    // die Lage der Klingen, WP_SaberUpdateOldBladeData die des vorigen Serverbilds).
+    void lageSetzen(const KampfLage& l) override {
+        playerState_t& ps = client_.ps;
+        for (int i = 0; i < 3; ++i) {
+            gent_.currentOrigin[i] = l.ort[i];
+            gent_.currentAngles[i] = l.winkel[i];
+            ps.viewangles[i] = l.winkel[i];
+        }
+        gent_.health = l.gesundheit;
+        ps.stats[STAT_HEALTH] = l.gesundheit;
+        for (int s = 0; s < 2; ++s) {
+            for (int b = 0; b < 8; ++b) {
+                const KampfKlinge& k = l.klinge[s][b];
+                bladeInfo_t& bl = ps.saber[s].blade[b];
+                bl.active = k.aktiv ? qtrue : qfalse;
+                bl.length = k.laenge;
+                bl.lengthOld = k.laengeAlt;
+                bl.radius = k.radius;
+                for (int i = 0; i < 3; ++i) {
+                    bl.muzzlePoint[i] = k.mp[i];
+                    bl.muzzleDir[i] = k.md[i];
+                    bl.muzzlePointOld[i] = k.mpAlt[i];
+                    bl.muzzleDirOld[i] = k.mdAlt[i];
+                }
+            }
+        }
+        // renderInfo traegt die erste Klinge des ersten Schwerts
+        for (int i = 0; i < 3; ++i) {
+            client_.renderInfo.muzzlePoint[i] = l.klinge[0][0].mp[i];
+            client_.renderInfo.muzzleDir[i] = l.klinge[0][0].md[i];
+            client_.renderInfo.muzzlePointOld[i] = l.klinge[0][0].mpAlt[i];
+            client_.renderInfo.muzzleDirOld[i] = l.klinge[0][0].mdAlt[i];
+        }
+    }
+
+    // Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt (kontaktEntscheiden: zwei Stuecke aus
+    // WP_SaberDamageTrace). Die Wuerfe liegen in einem eigenen Nummernbereich des Denkbilds (der takt zaehlt ab 0).
+    void kontakt(KampfFigur& gegnerBasis, const KampfKontaktEingabe& e, KampfKontaktAusgabe& a) override {
+        a = KampfKontaktAusgabe{};
+        Figur* g = dynamic_cast<Figur*>(&gegnerBasis);
+        if (g == nullptr || g == this || g->nummer_ == nummer_) { return; }
+        KampfTaktAusgabe hilf;
+        std::vector<KnochenStart> starts;
+        t_lauf = Lauf{&hilf, saat_, e.zeit, 1000 + 100 * e.schwert + 10 * e.klinge, &timer_};
+        t_starts = &starts;
+        gent_.client = &client_;
+        gent_.NPC = &npc_;
+        g->gent_.client = &g->client_;
+        g->gent_.NPC = &g->npc_;
+        gentity_t schwert;   // saberent des Getroffenen: g_entities[saberHitEntity].owner ist die Figur
+        schwert.s.number = kSchwertAb + g->nummer_;
+        schwert.owner = &g->gent_;
+        t_feld[nummer_] = &gent_;
+        t_feld[g->nummer_] = &g->gent_;
+        t_feld[kSchwertAb + g->nummer_] = &schwert;
+        t_leeresEntity = gentity_t{};
+        NPC = &gent_;
+        NPCInfo = &npc_;
+        client = &client_;
+        level.time = e.zeit;
+        cg = cg_t{};
+        cg.time = e.zeit;
+        in_camera = e.kamera;
+        t_animSatz[0].animations = const_cast<animation_t*>(anims_->data());
+        t_animSatz[1].animations = const_cast<animation_t*>(g->anims_->data());
+        level.knownAnimFileSets = t_animSatz;
+        client_.clientInfo.animFileIndex = 0;
+        g->client_.clientInfo.animFileIndex = 1;
+        t_spskill.integer = e.schwierigkeit;
+        t_spskill.value = static_cast<float>(e.schwierigkeit);
+        saberHitFraction = e.hitFraction;
+        sabersCrossed = e.gekreuzt;
+        saberHitEntity = kSchwertAb + g->nummer_;
+        for (int i = 0; i < 3; ++i) {
+            saberHitLocation[i] = e.ort[i];
+            saberHitNormal[i] = e.normale[i];
+        }
+        g_saberNoEffects = e.keineEffekte ? qtrue : qfalse;
+        g_noClashFlare = e.keinBlitz ? qtrue : qfalse;
+        KontaktMeldung m;
+        t_kontakt = &m;
+        t_spurErlaubt = true;
+        kontaktEntscheiden(&gent_, e.schwert, e.klinge);
+        t_spurErlaubt = false;
+        t_kontakt = nullptr;
+        a.klang = m.klang == 1 ? KampfKontaktAusgabe::Klang::Block
+                               : (m.klang == 2 ? KampfKontaktAusgabe::Klang::Prall : KampfKontaktAusgabe::Klang::Keiner);
+        a.effekt = m.effekt;
+        a.schwertWeg = m.schwertWegVon >= 0;
+        a.feindGesetzt = m.feindGesetzt;
+        startsMelden(starts, a.startsFigur);
+        g->startsMelden(starts, a.startsGegner);
+        a.unerwartet = hilf.unerwartet;
+        a.wuerfe = hilf.wuerfe;
+        g->client_.clientInfo.animFileIndex = 0;
+        t_feld[nummer_] = nullptr;
+        t_feld[g->nummer_] = nullptr;
+        t_feld[kSchwertAb + g->nummer_] = nullptr;
+        NPC = nullptr;
+        NPCInfo = nullptr;
+        client = nullptr;
+        t_starts = nullptr;
+        t_lauf = Lauf{};
+    }
 
     void takt(const KampfTaktEingabe& e, KampfTaktAusgabe& a) override {
         a = KampfTaktAusgabe{};
@@ -456,12 +686,13 @@ public:
         cg = cg_t{};
         cg.time = e.zeit;
         in_camera = e.kamera;
-        t_animSatz.animations = const_cast<animation_t*>(anims_->data());
-        level.knownAnimFileSets = &t_animSatz;
+        t_animSatz[0].animations = const_cast<animation_t*>(anims_->data());
+        level.knownAnimFileSets = t_animSatz;
+        client_.clientInfo.animFileIndex = 0;
         t_spskill.integer = e.schwierigkeit;
         t_spskill.value = static_cast<float>(e.schwierigkeit);
-        Next_Kill_Attack_Move_Check[1] = killZeit_;
-        t_figur = &gent_;
+        Next_Kill_Attack_Move_Check[nummer_] = killZeit_;
+        t_feld[nummer_] = &gent_;
         t_leeresEntity = gentity_t{};
         // --- was die Vorschau in diesem Denkbild von der Figur weiss ---
         ps.groundEntityNum = e.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
@@ -546,11 +777,11 @@ public:
         PM_WeaponLightsaber();   // PM_Weapon: beim Schwert nur das (bg_pmove.cpp:31858-31877)
         PM_TorsoAnimation();
         pm = nullptr;
-        t_figur = nullptr;
+        t_feld[nummer_] = nullptr;
         NPC = nullptr;
         NPCInfo = nullptr;
         client = nullptr;
-        killZeit_ = Next_Kill_Attack_Move_Check[1];
+        killZeit_ = Next_Kill_Attack_Move_Check[nummer_];
         // --- was dabei neu begann ---
         for (const KnochenStart& s : starts) {
             if (s.knochen > 1) { continue; }   // Motion laeuft mit dem Oberkoerper
@@ -581,6 +812,27 @@ public:
     }
 
 private:
+    // Was fuer DIESE Figur an Animationen begann (im Kontakt stehen die Starts beider Figuren in einer Liste).
+    void startsMelden(const std::vector<KnochenStart>& starts, std::vector<KampfAnimStart>& aus) {
+        const playerState_t& ps = client_.ps;
+        for (const KnochenStart& s : starts) {
+            if (s.knochen > 1 || s.info != &gent_.ghoul2.info) { continue; }
+            const int nummer = s.anfang / kBildBereich;
+            const animation_t& an =
+                (*anims_)[static_cast<std::size_t>(std::clamp(nummer, 0, static_cast<int>(MAX_ANIMATIONS) - 1))];
+            KampfAnimStart st;
+            st.torso = s.knochen == 1;
+            st.anim = animName(nummer);
+            st.tempo = s.tempo * static_cast<float>(an.frameLerp) / 50.0F;
+            st.blendMs = (s.flags & BONE_ANIM_BLEND) != 0 ? s.blend : 0;
+            st.timerMs = st.torso ? ps.torsoAnimTimer : ps.legsAnimTimer;
+            st.versatzMs = s.setzBild >= 0.0F ? (s.setzBild - static_cast<float>(s.anfang)) * std::fabs(static_cast<float>(an.frameLerp)) : 0.0F;
+            st.schleife = (s.flags & BONE_ANIM_OVERRIDE_LOOP) != 0;
+            if (!st.torso) { beineVomZug_ = true; }
+            aus.push_back(std::move(st));
+        }
+    }
+
     void knochenSetzen(int knochen, int anim, int zeit) {
         const animation_t& an =
             (*anims_)[static_cast<std::size_t>(std::clamp(anim, 0, static_cast<int>(MAX_ANIMATIONS) - 1))];
@@ -597,6 +849,7 @@ private:
     KampfRegeln regeln_;
     std::uint64_t saat_ = 0;
     bool animStilAn_ = false;
+    int nummer_ = 1;   // s.number und ps.clientNum
     std::shared_ptr<const std::vector<animation_t>> anims_;
     gclient_t client_;
     gNPC_t npc_;
