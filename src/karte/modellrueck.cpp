@@ -1710,6 +1710,9 @@ std::shared_ptr<Pinsel> vieleckPinsel(const ModellVieleck& v, double dicke, cons
             }
             const auto [w, h] = k.groesse(shader);
             texdefAusSt(k.art(), proj, p, st, w, h);
+            // OBJBRUSH: die fertige Projektion nach dem Anlegen (Pinsel::ebeneAusSt) - ueber Flaeche(p0, p1, p2, shader, projektion)
+            // lag die Textur der Vorderseite in Brush Primitives um die Bildgroesse zu klein, in Valve 220 fehlten die Achsen
+            return pinsel->ebeneAusSt(p[0], p[1], p[2], shader, proj, k) != nullptr;
         }
         return pinsel->ebeneHinzufuegen(p[0], p[1], p[2], shader, proj, k) != nullptr;
     };

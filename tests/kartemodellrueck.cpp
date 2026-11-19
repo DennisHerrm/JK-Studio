@@ -270,6 +270,36 @@ void selbstPruefung() {
         pruefe(p != nullptr && p->anzahl() == 6 && tragen == 6 && std::fabs(zmax - 8.0) < 1e-6 && std::fabs(zmin - 6.0) < 1e-6 && p->istDetail() &&
                    (*p)[0].shader() == "textures/test/x" && (*p)[1].shader() == "textures/system/nodraw",
                "Vieleck-Pinsel: 6 Seiten mit Flaeche, z 6..8, vorn der Shader, sonst nodraw, detail");
+        // OBJBRUSH: die Texturkoordinaten, die der Editor an den Ecken der Vorderseite zeichnet, sind die der Zeichenecken der .bsp
+        // (s = x / 64, t = y / 64) - in jedem Kartenformat. Bild 256 x 128 (nicht quadratisch, nicht das Ersatzbild 64 x 64).
+        struct Bild256 final : TexturGroessen {
+            [[nodiscard]] std::pair<std::size_t, std::size_t> groesse(const std::string&) const override { return {256, 128}; }
+        };
+        static const Bild256 bild;
+        const char* namen[3] = {"axiale Projektion", "Brush Primitives", "Valve 220"};
+        const PinselFormat formate[3] = {PinselFormat::Quake3, PinselFormat::Quake3BP, PinselFormat::Quake3Valve220};
+        for (int f = 0; f < 3 && !v.empty(); ++f) {
+            Kontext kf;
+            kf.format = formate[f];
+            kf.texturen = &bild;
+            const std::shared_ptr<Pinsel> pf = vieleckPinsel(v[0], 2.0, "textures/system/nodraw", kf);
+            double groesster = -1.0;
+            if (pf) {
+                (void)pf->entartet(kf);
+                for (std::size_t i = 0; i < pf->anzahl(); ++i) {
+                    if ((*pf)[i].shader() != "textures/test/x") { continue; }
+                    (*pf)[i].texturkoordinatenSetzen(kf);
+                    const Wicklung& w = (*pf)[i].wicklung();
+                    for (std::size_t n = 0; n < w.numpoints; ++n) {
+                        const double fs = static_cast<double>(w[n].texcoord[0]) - w[n].vertex.x() / 64.0;
+                        const double ft = static_cast<double>(w[n].texcoord[1]) - w[n].vertex.y() / 64.0;
+                        groesster = std::max(groesster, std::max(std::fabs(fs - std::round(fs)), std::fabs(ft - std::round(ft))));
+                    }
+                }
+            }
+            std::printf("      Vieleck-Pinsel %s: groesster Fehler der st an den Ecken %.5f\n", namen[f], groesster);
+            pruefe(groesster >= 0.0 && groesster < 1e-4, std::string("Vieleck-Pinsel, ") + namen[f] + ": die Texturkoordinaten der Vorderseite sind die der .bsp");
+        }
     }
 }
 

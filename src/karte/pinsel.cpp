@@ -605,6 +605,14 @@ Flaeche* Pinsel::ebeneHinzufuegen(const Vektor3d& p0, const Vektor3d& p1, const 
     return m_flaechen.back().get();
 }
 
+// OBJBRUSH: addPlane, dann die fertige Projektion (wie eckenModusHuelle unten)
+Flaeche* Pinsel::ebeneAusSt(const Vektor3d& p0, const Vektor3d& p1, const Vektor3d& p2, const std::string& shader,
+                            const TexturProjektion& fertig, const Kontext& k) {
+    Flaeche* neu = ebeneHinzufuegen(p0, p1, p2, shader, TexturProjektion(), k);
+    if (neu != nullptr) { neu->projektionRoh() = fertig; }
+    return neu;
+}
+
 // addFace (:1973-1982)
 Flaeche* Pinsel::flaecheHinzufuegen(const Flaeche& f, const Kontext& k) {
     if (m_flaechen.size() == kMaxFlaechen) {

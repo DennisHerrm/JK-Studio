@@ -268,6 +268,12 @@ public:
     // addPlane: neue Flaeche aus drei Punkten (mit Undo). nullptr bei 1024 Flaechen.
     Flaeche* ebeneHinzufuegen(const Vektor3d& p0, const Vektor3d& p1, const Vektor3d& p2, const std::string& shader,
                               const TexturProjektion& projektion, const Kontext& k, int inhaltFlags = 0);
+    // OBJBRUSH: eine neue Seite, deren Projektion schon fertig ist, wie texdefAusSt sie aus drei Punkten und ihren Texturkoordinaten
+    // rechnet (Brush Primitives je Einheit, Achsen von Valve 220 gesetzt). Sie kommt NACH dem Anlegen an die Seite, wie
+    // eckenModusHuelle es tut: Flaeche(p0, p1, p2, shader, projektion) erwartet die Brush-Primitives-Matrix im Massstab der
+    // Texturgroesse und teilt sie durch Breite und Hoehe (addScale), und sie setzt die Achsen von Valve 220 auf die der Ebene.
+    Flaeche* ebeneAusSt(const Vektor3d& p0, const Vektor3d& p1, const Vektor3d& p2, const std::string& shader,
+                        const TexturProjektion& fertig, const Kontext& k);
     Flaeche* flaecheHinzufuegen(const Flaeche& f, const Kontext& k);   // addFace (Kopie)
     void flaecheEntfernen(std::size_t index);        // erase
     void leeren();                                   // clear
