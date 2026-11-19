@@ -1,6 +1,6 @@
 # NOTIZEN KAMPF (19.11.2026): Kämpfe in Cutscenes der Mission-Vorschau wie im Spiel
 
-Zweig `p_kampf`, Basis karte1 = 5baff037d. Auftrag: `auftraege/auftrag_kampf.md`. Werkzeuge: `Y:/werkzeuge/kampf`.
+Zweig `p_kampf`, Basis karte1 = ea86e2434 (begonnen auf 5baff037d). Auftrag: `auftraege/auftrag_kampf.md`. Werkzeuge: `Y:/werkzeuge/kampf`.
 
 Quellen (nur gelesen):
 - Movie Duels 9: `Y:/werkzeuge/md9od/md9_neu/code/game` (Stand 03e8c88, 17.11.), unten **MD**.
@@ -159,3 +159,151 @@ Abhängigkeiten: 2 braucht 1. 3 ist unabhängig von 1 und 2 (nur die Abwehr von 
 
 - 19.11.: Schritt 1 fertig, Zwischenbericht an main, wartet auf Freigabe. Kein Code geändert.
 - Erster Bau (ALL_BUILD, Basis) über `platz.py bau` gestartet: `Y:/werkzeuge/kampf/bau.sh basis`.
+- 19.11.: Freigabe des Hauptchats für Stufe 1 und 2 (Stufe 3 danach neu, Stufe 4 zurückgestellt). Movie Duels im Kinomodus ohne Paraden und Sperren wie Quelle und DLL; der Schalter steht als Wert des Regelwerks in `KampfRegeln` (bhed/kampf.h) mit Datei:Zeile.
+- 19.11. mittags: Der Nutzer hat entschieden „mach alles fertig“; auch Stufe 3 und 4 sind freigegeben (Reihenfolge 1, 2, 3, 4, jede einzeln abgebbar; vor Stufe 4 ein kurzer Plan an main).
+- 19.11. nachmittags: **Stufe 1 fertig** (Abschnitt 8), auf karte1 = ea86e2434 umgesetzt, gebaut, geprüft (8.7a, 8.7b). Als Nächstes Stufe 2: die Folgen des Klingenkontakts (Plan in `Y:/werkzeuge/kampf/UEBERGABE.md`).
+
+## 8. Stufe 1: Saber-Kampf im Kinomodus
+
+### 8.1 Ansatz: die Engine-Scheibe
+
+Die Zugwahl ist **nicht abgeschrieben**. `tools/kampf_scheibe.py` schneidet Funktionen, Aufzählungen, Konstanten, Strukturen und Tabellen wörtlich aus der Spielquelle, und eine kleine Umgebung beantwortet, was sie von der Welt wissen wollen.
+
+Gründe:
+- PM_WeaponLightsaber, PM_SetSaberMove, PM_SaberAttackForMovement, PM_SetAnimFinal und PM_TorsoAnimLightsaber sind in OpenJK rund 4 Tsd. und in Movie Duels rund 9 Tsd. Zeilen mit Hunderten von Animationsnamen. Eine Abschrift wäre eine zweite Fassung, die bei jeder neuen Fassung von Movie Duels von Hand nachzuziehen wäre.
+- Mit der Scheibe ist der Ablauf Zeile für Zeile der des Spiels. Eine neue Fassung zieht man nach, indem man neu schneidet (`python -I tools/kampf_scheibe.py "<code/game;code/qcommon;code/cgame;shared/qcommon>" src/kampf/kampf_md_liste.txt src/kampf/kampf_md_scheibe.inc`).
+
+Dateien:
+| Datei | Inhalt |
+|---|---|
+| `tools/kampf_scheibe.py` | der Schneider; Arten der Liste: enum, namen, define, struct, tabelle, funktion, kopf (nur Vorausdeklaration) |
+| `src/kampf/kampf_md_liste.txt`, `kampf_oj_liste.txt` | was geschnitten wird |
+| `src/kampf/kampf_md_scheibe.inc`, `kampf_oj_scheibe.inc` | erzeugt, eingecheckt; je Stück Datei:Zeile der Quelle |
+| `src/kampf/kampf_md_umgebung.inc`, `kampf_oj_umgebung.inc` | Strukturen (playerState_t, gentity_t, pmove_t ...), Rechnen, Nachbau der Knochenanimationen von Ghoul2 |
+| `src/kampf/kampf_md.cpp`, `kampf_oj.cpp` | Zeiger der Engine (pm, level, cg, g_entities), cvars mit Vorgaben, die Antworten zu den `kopf`-Zeilen mit Begründung, die Klasse `Figur` |
+| `src/kampf/kampf.cpp` | Zufall (`kampfWurf`), Regeln, Plan (`kampfPlanRechnen`) |
+| `src/kampfszene.cpp` | Einhängen in die Szene (`kampfPlaeneRechnen`, `kampfEinrechnen`) |
+| `include/bhed/kampf.h` | öffentlich |
+
+Die Scheibe wird wie das ausgelieferte Spiel übersetzt (`FINAL_BUILD`, kein `_DEBUG`).
+
+### 8.2 Ein Denkbild (`KampfFigur::takt`)
+
+1. Zeiger der Engine auf die Figur; `g_entities[ps.clientNum]` ist die Figur selbst (PM_SetAnim reicht `&g_entities[pm->ps->clientNum]` an PM_SetAnimFinal).
+2. Was die Vorschau weiß: Boden, Tempo, geduckt, Klinge an, Beine (Animation und Timer), eine neue Skriptanimation am Oberkörper.
+3. NPC_BSCinematic: mit SCF_FIRE_WEAPON `WeaponThink` (geschnitten, samt `ShootThink`).
+4. NPC_ExecuteBState: ohne Feind WEAPON_READY → WEAPON_IDLE; Waffe bereit halten, solange attackDebounceTime läuft (beim Schwert 0).
+5. Pmove: `PM_DropTimers`, `PM_WeaponLightsaber`, `PM_TorsoAnimation` (alle geschnitten).
+6. Was PM_SetAnimFinal über `gi.G2API_SetBoneAnimIndex` startet, wird gemeldet (Animation, Tempo, Blende, Timer, Versatz).
+
+Im Kinomodus von Movie Duels ist `g_SerenityJediEngineMode` 0 (G_SetSJEModeScope, g_active.cpp:12154; BS_CINEMATIC ist ein „scripted event“, :12111).
+
+### 8.3 Was die Umgebung beantwortet
+
+Jede Antwort steht mit Datei:Zeile in `kampf_md.cpp` bzw. `kampf_oj.cpp`. Stellen, die für einen Kino-NPC nicht erreichbar sein dürfen, melden den Aufruf (`unerwartet`); `tests/kampf.cpp` und der Selbsttest prüfen, dass das nie geschieht.
+
+| Frage der Scheibe | Antwort | Grund |
+|---|---|---|
+| G_ControlledByPlayer, G_IsRidingVehicle | nein | kein gesteuerter NPC; für Reiter kein Plan |
+| PM_CheckPullAttack | LS_NONE | braucht aktiven Macht-Zug (G_TryingPullAttack) |
+| PM_CanDoKata | nein | braucht BUTTON_ALT_ATTACK bzw. BUTTON_FORCE_FOCUS; NPC_BSCinematic setzt nur BUTTON_ATTACK |
+| PM_CheckUpsideDownAttack | nein | für NPCs immer (bg_pmove.cpp:26343 MD, :11158 OJ) |
+| PM_NPCSmartDFAMove (MD) | LS_NONE | PM_SmartDFAOn verlangt Modus 2 |
+| PM_SaberLocked, PM_SaberBlocking | nein, solange keine Sperre und kein saberBlocked | die Folgen des Kontakts sind Stufe 2 |
+| G_CheckEnemyPresence | nein | **offen:** Doppelangriffe mit zwei Schwertern (LS_DUAL_LR/FB) brauchen die Orte der Gegner (Stufe 2) |
+| Spuren (pm->trace, gi.trace) | frei, gemeldet | laufen nur gegen einen Gegner, den ein Kino-NPC nicht hat |
+| TorsoAgainstWindTest | nein | im Kameramodus nie (MD), nur Spieler (OJ) |
+| WP_SaberSwingSound | derselbe Wurf, Klangname wird gemeldet | `sound/weapons/saber/saberhup<1-9>.wav`, swingSound der .sab |
+| Tritte, Finten, Rollstich, Waffenwechsel, Blockhaltungen, Ermüdung (MD) | gemeldet | nur Spieler, Modus ≠ 0 oder nicht im Kinomodus |
+
+### 8.4 Zufall
+
+`Q_irand(lo, hi)` der Scheibe ist `kampfWurf(Saat der Figur, Denkbild, laufende Nummer)`: gleich verteilt, unabhängig von anderen Figuren. Die Saat der Figur ist die Saat der Szene (Einstellung `kampfSaat`) verknüpft mit dem Namen der Figur. `hi < lo` gibt `lo` wie `irand` (q_math.c).
+
+### 8.5 Szene
+
+- `kampfPlaeneRechnen` (nach allen Schritten, vor den Blickspuren): je Figur mit Fire-Schritt, die zu einem Denkbild `firing`, `BS_CINEMATIC` und WP_SABER hat, ein `KampfPlan`. Nicht für Fahrzeuge, den Spieler, CLASS_SABER_DROID und CLASS_SBD (eigene Zugwahl PM_SaberDroidWeapon).
+- Eingabe je Denkbild aus `Actor::at(t − 0,5)` ohne Kampf; `ucmd.forwardmove`/`rightmove` aus dem Weg (`LaufTakt::vor`, `seit`, neu).
+- Das Flag gilt ab dem nächsten Denkbild nach dem Skriptbefehl (das Skript läuft am Ende von NPC_Think).
+- `kampfEinrechnen` (am Ende von `Actor::at`): der Zug liegt über `torsoAnimation` mit eigenem Tempo (`torsoTempo`, neu) und der Blende der Zugtabelle; Züge im Stand halten auch die Beine (SETANIM_BOTH). Nach dem Zug gehört der Oberkörper wieder der Vorschau, mit der Blende vom letzten Bild des Zugs.
+- `saberkontakt`: `SaberFigur::feuert` (WEAPON_FIRING) öffnet das Tor von wp_saber.cpp:5074 OJ / :8768 MD, `zug` stellt den Kasten um die Klingen statt um den Körper (weaponTime > 0, Jedi_SaberBusy).
+- Bis KAMPF spielte eine feuernde Figur mit Schwert BOTH_ATTACK3 am Oberkörper (die Schussanimation). Das tut die Engine nie; es ist für das Schwert entfernt.
+- `BHED_KAMPF=0` schaltet den Kampf ab (Vergleich vorher/nachher, Rot-Lauf des Selbsttests).
+
+### 8.6 .sab
+
+Neu gelesen (wp_saberLoad.cpp): `swingSound1..3`, `animSpeedScale`, `maxChain`, `lungeAtkMove`. In den Daten: swingSound1 106 Zeilen in 10 Dateien, maxChain 5, animSpeedScale 2, lungeAtkMove 1.
+
+### 8.7 Offen nach Stufe 1
+
+- Folgen des Klingenkontakts (Abpraller, Parade, Knockaway, Sperre): Stufe 2.
+- `SET_SABER_OFFENSE` / `SET_SABER_DEFENSE` zur Laufzeit: der Plan nimmt die Werte der .npc.
+- G_CheckEnemyPresence (siehe 8.3).
+- `G_CheckClampUcmd` (ClientThink): nimmt bei Sonderzügen die Bewegung weg; die Wege der Vorschau kennen das nicht.
+- Eine Aktionssuche gibt es in der Mission-Ansicht nicht (nur im Model-Tab). „Andere Variante“ steht in der Leiste der Zeitleiste und in den Einstellungen der Ansicht.
+
+### 8.7a Rot/Grün und Messwerte (Selbsttest `kampf`, md_afif/cutscene2_sith auf md_afif_sith)
+
+Rot ist derselbe Bau mit `BHED_KAMPF=0` (der Kampf ist aus; Zustand und Bild der Figuren wie vor KAMPF).
+
+| Prüfung | Rot (BHED_KAMPF=0) | Grün |
+|---|---|---|
+| KAMPF 1: beide greifen in den ersten 3 s an | FEHLER (0 von 61 Bildern mit Zug, kein Plan) | OK: obi2 57 von 61, ani2 58 von 61; Plan 13 bzw. 14 Schläge |
+| KAMPF 2b: Klingen treffen sich über die Saaten 0 bis 5 | FEHLER (0) | OK: Saat 0: 0, 1: 3, 2: 4, 3: 0, 4: 5, 5: 4 Klirren |
+| KAMPF 3: Ort = Weg | OK | OK |
+| KAMPF 4a–d: gleiche Saat gleich, andere Variante anders | FEHLER (4a, 4b, 4c) | OK |
+| KAMPF 5: Sprung = Durchspielen | OK | OK |
+| KAMPF 6: Szene ohne SET_FIRE_WEAPON (cutscene4_sith) ohne Plan | OK | OK |
+| KAMPF 7: nichts Unerreichbares | OK | OK |
+| KAMPF 8: unter OpenJK | FEHLER (kein Plan) | OK: je 16 Schläge |
+| Summe | 9 OK, 6 FEHLER | 15 OK, 0 FEHLER |
+
+Unit-Test `kampf` (tests/kampf.cpp): 36 OK, je Regelwerk: Schläge, verschiedene Züge, gleiche/andere Saat, ohne SET_FIRE_WEAPON kein Zug, Tastenabstand 1/2/3 Denkbilder 0,675/0,163/0,162 (Quelle 201/301 = 0,668, 50/301 = 0,166), 10 Minuten ohne unerreichbare Stelle, Kopie setzt gleich fort, Plan.
+
+**Was man in der Szene sieht (gemessen, KAMPF 3):** Abstand obi2–ani2 zu Beginn 56 Einheiten, nach 1 s 60, nach 2 s 87, nach 3 s 114, dann rund 27 je Sekunde mehr bis 289 bei 9,5 s (Obi-Wan ist am Ziel), danach holt Anakin auf (12 s: 107); die Szene dauert 12,55 s. Weitere Navgoals oder Wartebefehle gibt es im Skript nicht. Die Klingen können sich deshalb nur in der ersten guten Sekunde treffen; danach schlagen beide in die Luft, bis Anakin am Ende wieder herankommt. Ob sie sich am Anfang treffen, hängt am gewürfelten Kampf: mit Saat 0 kommen sich die Klingen bis auf 12,5 Einheiten nah und berühren sich nicht, mit Saat 1, 2, 4 und 5 klirrt es drei- bis fünfmal.
+
+Fotos: Fenster 2560 x 1440 bei Oberfläche 1,5; das Foto (Fläche ohne Rahmen) ist 2538 x 1384.
+
+### 8.7b Gegenprobe, Lints, ctest (Stand karte1 = ea86e2434)
+
+| Lauf | Ergebnis |
+|---|---|
+| Selbsttest `kampf`, Direct3D 12 | 15 OK, 0 FEHLER |
+| Selbsttest `kampf`, Direct3D 11 (`BHED_D3D12=0`) | 14 OK, 0 FEHLER (dieselben Zeilen; es fehlt nur die allgemeine Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` (darin die Saber-Prüfungen von rc601) | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - mit dem Programm der Basis genauso (siehe unten) |
+| Unit-Test `kampf` | 36 OK |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| ctest -j8 | 292 von 292 |
+
+**zeitleiste1:** rot ist die Zeitprüfung „academy1_intro - Filmdurchgang ohne laengere Bilder, Zeiger zurueck“ (Bildzeit im Durchgang höchstens 1,5 x ruhig + 4 ms). Gemessen im Mittel je Bild, Durchgang / ruhig: KAMPF 43,0 / 17,5 ms und in der Wiederholung 35,6 / 13,3 ms; das Programm der Basis (5baff037d, `basis_exe`) 26,7 / 10,7 ms - ebenfalls rot, im selben Verhältnis (2,5fach). Die Szene hat keinen Kampf; neuer Code läuft dort nicht. Die Prüfung hängt an der Last der anderen Agenten, nicht an KAMPF.
+
+**karte_grenzen:** war im ersten ctest rot (27 Fehlschläge „Movie Duels ... steht in Zeile ...“), weil der Bauordner `Y:/p_ap10/build` mit `BEHAVED_MD_QUELLEN` noch auf die alte Kopie `sp_af9c/mdgit` zeigte. Mit `sp_654alt/md9` wie in den anderen Worktrees ist der Test grün. Nichts am Repo geändert.
+
+Ohne Figur mit SET_FIRE_WEAPON und Schwert läuft kein neuer Code im Ablauf: `kampfPlaeneRechnen` überspringt jede Figur ohne Fire-Schritt, `kampfEinrechnen` kehrt ohne Plan sofort zurück, `SaberFigur::feuert` und `zug` bleiben falsch. Die Gegenproben oben und alle Szenen- und Bewegungs-Tests des ctest (scenetest, bewegungtest, ablauftest, pruefmission, saberkontakt ...) sind unverändert grün.
+
+Betroffene Handbuchbilder (nicht neu aufgenommen): `h_ansicht_einst` und `e_fokus` zeigen das Klappfenster der Ansichtseinstellungen; es hat jetzt eine Zeile mehr (Kampf-Saat, in einer Szene mit Kampf daneben „Andere Variante“).
+
+Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder/` - `kampf_vorher.gif`, `kampf_nachher.gif` (je 41 Bilder, 2538 breit, die ersten vier Sekunden mit 10 Bildern je Sekunde), `kampf_vorher_nachher.gif` (untereinander), `einzel/*.png` (82 Einzelbilder, ungeskaliert). Vorher = `BHED_KAMPF=0`, nachher = Saat 0.
+
+### 8.8 Alle Stellen mit SET_FIRE_WEAPON und Saber sind Kino-NPCs
+
+Gegen die Karten geprüft (`md/maps/*.ent`, spawnflags des NPC_spawner, dazu `SET_BEHAVIOR_STATE BS_CINEMATIC` im Skript): von 110 zugeordneten Stellen sind 110 Kino-NPCs, 0 nicht. Die Bedingung „BS_CINEMATIC“ lässt also keine der Szenen aus.
+
+### 8.9 Geänderte gemeinsame Dateien (für das Zusammenführen)
+
+- `tools/gen_i18n.py`, `tools/i18n_sprache_es.py`, `tools/i18n_sprache_cs.py` (je zwei Zeilen: Modul `i18n_kampf`), erzeugt `include/bhed/i18n.h`, `src/i18n.cpp` (4 Texte).
+- `tools/handbuch/inhalt_szene.py`, `inhalt_es.py`, `inhalt_cs.py`: eine Notiz „Fights in cutscenes“ nach „Figure settings of the game“ (6 Sprachen). Keine Handbuchbilder, keine erzeugten HTML-Dateien.
+- `tools/testrunde.py` (Modus `kampf` im Bereich vorschau), `tools/test_betroffen.py`.
+- `CMakeLists.txt`: vier Quellen, Test `kampf`.
+- `include/bhed/scene.h`, `navlauf.h`, `saberkontakt.h`, `settings.h`; `src/scene.cpp`, `navlauf.cpp`, `saberkontakt.cpp`, `settings.cpp`, `ausruestung.cpp`; `gui/app_view3d.cpp`, `app_view3d_bedienung.inc`, `app_saber.cpp`, `app_internal.h`, `selbsttest.cpp`.
+
+### 8.10 Changelog (nur wenn Nutzer etwas merken)
+
+- en: Mission preview: lightsaber fights in cutscenes now play as in the game. Figures that the script lets attack (SET_FIRE_WEAPON in cinematic mode, for example Anakin vs Obi-Wan in Movie Duels) strike with the engine's own move selection instead of only walking along. The fight is rolled from a seed in the view settings; "Another variant" rolls a new one.
+- de: Mission-Vorschau: Lichtschwertkämpfe in Zwischensequenzen laufen jetzt wie im Spiel. Figuren, die das Skript angreifen lässt (SET_FIRE_WEAPON im Kinomodus, zum Beispiel Anakin gegen Obi-Wan in Movie Duels), schlagen mit der Zugwahl der Engine zu, statt nur entlangzulaufen. Der Kampf wird mit einer Saat aus den Ansichtseinstellungen gewürfelt; „Andere Variante“ würfelt neu.
+- zh: 任务预览:过场动画中的光剑战斗现在与游戏中一样。脚本让其进攻的角色(电影模式下的 SET_FIRE_WEAPON,例如 Movie Duels 中的安纳金对欧比旺)使用引擎自身的招式选择出招,而不再只是走过去。战斗由视图设置中的种子随机生成;“换一种打法”会重新随机。
+- ja: ミッションプレビュー:カットシーンのライトセーバー戦がゲームと同じように再生されるようになりました。スクリプトが攻撃させるキャラクター(シネマティックモードの SET_FIRE_WEAPON、たとえば Movie Duels のアナキン対オビ=ワン)は、ただ歩くだけでなく、エンジン自身の技選択で斬りかかります。戦闘は表示設定のシードで決まり、「別のバリエーション」で振り直せます。
+- es: Vista previa de misión: los combates con sable de luz de las escenas se reproducen ahora como en el juego. Las figuras a las que el script hace atacar (SET_FIRE_WEAPON en modo cinemático, por ejemplo Anakin contra Obi-Wan en Movie Duels) golpean con la selección de movimientos del propio motor en lugar de limitarse a caminar. El combate se sortea con una semilla de los ajustes de la vista; «Otra variante» sortea uno nuevo.
+- cs: Náhled mise: souboje se světelnými meči ve filmových scénách teď probíhají jako ve hře. Postavy, které skript nechá útočit (SET_FIRE_WEAPON ve filmovém režimu, například Anakin proti Obi-Wanovi v Movie Duels), útočí s výběrem tahů samotného enginu, místo aby jen procházely. Souboj se losuje ze semínka v nastavení pohledu; „Jiná varianta“ vylosuje nový.
