@@ -679,6 +679,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
     std::vector<KameraKante> umriss;
     for (const auto& ent : karte.entitaeten()) {
         if (!ent->sichtbar()) { continue; }   // Node::visible (mit den Kindern)
+        if (o.entitaetWahl && !o.entitaetWahl(*ent)) { continue; }   // TESTER1811: bewegte Entities in eigenen Szenen
         const EntitaetsKlasse* kl = ent->klasse();
         const bool welt = ent->klassenname() == "worldspawn";
         const bool entGew = rest && karte.auswahl.gewaehlt(ent.get());

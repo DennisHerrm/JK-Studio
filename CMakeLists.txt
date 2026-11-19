@@ -1591,6 +1591,8 @@ target_sources(bhed_core PRIVATE
   src/karte/sprungpruefung.cpp
   # Stufe 9 Punkt 5: NPC-Wege
   src/karte/npcwege.cpp
+  # TESTER1811: was sich in der Karte von selbst bewegt (Bruecke zu MoverSim)
+  src/karte/bewegung.cpp
   # Stufe 9 Punkt 6: verknuepfte Prefabs
   src/karte/prefabverbund.cpp
   # Stufe 9 Punkt 7: Kurven-Werkzeug
@@ -1929,6 +1931,10 @@ if(BEHAVED_TESTS)
   add_executable(karteechtlicht tests/karteechtlicht.cpp)
   target_link_libraries(karteechtlicht PRIVATE bhed_core)
   add_test(NAME karte_echtlicht COMMAND karteechtlicht)
+  # TESTER1811: bewegte Entities der Karte des Editors (func_bobbing, func_rotating, func_pendulum, func_train)
+  add_executable(kartebewegung tests/kartebewegung.cpp)
+  target_link_libraries(kartebewegung PRIVATE bhed_core)
+  add_test(NAME karte_bewegung COMMAND kartebewegung)
   # rc610 LICHT1: Plaetze der Schattenwuerfel (Atlas, Groessen im Budget)
   add_executable(schattenatlas tests/schattenatlas.cpp)
   target_link_libraries(schattenatlas PRIVATE bhed_core)

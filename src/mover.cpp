@@ -991,6 +991,25 @@ void MoverSim::baue(const MapData& karte, const BspGeometry& geo,
             }
             continue;
         }
+        if (e.classname == "func_pendulum") {
+            // TESTER1811: SP_func_pendulum (g_mover.cpp:2477-2511 OpenJK, :2681-2715 MD9 gleich): die Laenge ist |mins[2]| des
+            // Modells (mindestens 8), freq = 1 / (2 pi) * sqrt(g_gravity / (3 * length)) als float (g_gravity 800, g_main.cpp:628),
+            // apos.trDuration = 1000 / freq (int), apos.trTime = trDuration * phase (int), apos.trBase = s.angles,
+            // apos.trDelta[ROLL] = speed (Vorgabe 30), apos.trType = TR_SINE. Es schwingt ab dem Spawnen, ohne Ausloeser.
+            // (Use_BinaryMover aus InitMover bleibt hier aussen vor: ein use auf ein Pendel bewegt nur pos, nicht apos.)
+            const std::size_t mi = neuerMover(ei, modell, e);
+            Mover& m = mover_[mi];
+            winkelAus(e, m.angles0);
+            float laenge = std::fabs(sm.mins[2]);
+            if (laenge < 8.0F) { laenge = 8.0F; }
+            const auto freq = static_cast<float>(1.0 / (3.14159265358979323846 * 2.0) * static_cast<double>(std::sqrt(800.0F / (3.0F * laenge))));
+            const auto dauer = static_cast<int>(1000.0F / freq);
+            m.pendelPeriodeMs = static_cast<double>(dauer);
+            m.pendelStartMs = static_cast<double>(static_cast<int>(static_cast<float>(dauer) * zahl(e, "phase", 0.0F)));
+            m.pendelGrad = zahl(e, "speed", 30.0F);
+            moverVonEntity[ei] = static_cast<int>(mi);
+            continue;
+        }
         if (e.classname == "func_static") {
             // SP_func_static, g_mover.cpp:2195: G_SetAngles - es steht
             // GEDREHT da, wenn die Karte Winkel angibt. Bewegt wird es nur
@@ -2187,6 +2206,11 @@ MoverSim::Stand MoverSim::at(int modell, double ms) const {
         } else {
             for (int k = 0; k < 3; ++k) { s.origin[k] = steht[k]; }
         }
+    }
+    // TESTER1811: func_pendulum - apos TR_SINE (EvaluateTrajectory, bg_misc.cpp:483-487): trBase + sin((t - trTime) / trDuration
+    // * 2 pi) * trDelta, trDelta nur auf ROLL
+    if (m.pendelPeriodeMs > 0.0) {
+        s.angles[2] = m.angles0[2] + static_cast<float>(std::sin((ms - m.pendelStartMs) / m.pendelPeriodeMs * 3.14159265358979 * 2.0)) * m.pendelGrad;
     }
     // func_train: die Winkel in Stuecken (TR_*_STOP auf s.apos)
     for (const Stueck& st : m.drehBahn) {

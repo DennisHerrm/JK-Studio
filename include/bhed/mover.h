@@ -548,6 +548,10 @@ public:
         std::vector<double> bobUm;                // jedes use schaltet um
         // F4b (B4b-3): func_bobbing ohne START_OFF - ab hier steht es auf pos1 = (0,0,0) (Use_BinaryMover). < 0: nie.
         double binaerAb = -1.0;
+        // TESTER1811: func_pendulum - apos TR_SINE um ROLL (SP_func_pendulum, g_mover.cpp:2477-2511 OpenJK, :2681-2715 MD9)
+        float pendelGrad = 0.0F;                  // trDelta[2]: "speed" (Vorgabe 30), der Ausschlag in Grad
+        double pendelPeriodeMs = 0.0;             // trDuration = 1000 / freq (int); 0: kein func_pendulum
+        double pendelStartMs = 0.0;               // trTime = trDuration * "phase" (int)
         // Sichtbarkeit: Umschaltzeiten (func_wall/func_usable START_OFF)
         bool sichtbarAnfang = true;
         std::vector<double> umschalten;

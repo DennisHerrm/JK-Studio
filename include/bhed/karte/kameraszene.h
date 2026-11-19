@@ -135,6 +135,9 @@ struct KameraSzenenOptionen {
     // NEBEL613: Seiten eines Nebelpinsels ohne sichtbaren Teil - q3map2 legt sie nicht an (auch nicht ihre Rueckseite im Nebel):
     // nur ihr Umriss, keine Dreiecke
     std::function<bool(const Flaeche&)> nebelSeiteVerdeckt;
+    // TESTER1811: nur die Entities, fuer die das true liefert (leer: alle). Die Echtzeit-Ansicht baut die Pinsel der Entities, die
+    // sich im Spiel von selbst bewegen (bhed/karte/bewegung.h), je Entity in eine eigene Szene und laesst sie in der Geometrie weg.
+    std::function<bool(const Entitaet&)> entitaetWahl;
 };
 
 struct KameraSzene {
