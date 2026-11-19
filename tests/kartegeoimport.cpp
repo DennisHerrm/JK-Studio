@@ -6,9 +6,11 @@
 // caulk), eine offene Flaeche wird ein Prisma (zwei Dreiecke zu einer Seite zusammengefasst,
 // detail), Auto waehlt Modell+Clip fuer offene Netze, Y-oben wird Z-oben, kaputte Dateien
 // werden mit Grund abgewiesen.
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -68,7 +70,43 @@ std::string base64(const std::vector<unsigned char>& d) {
 }
 }  // namespace
 
-int main() {
+// OBJBRUSH: eine Datei von aussen (kein Test haengt an ihr) - "kartegeoimport <datei> [skala] [art: auto|pinsel|clip]" liest sie wie
+// der Import-Dialog und wandelt jeden Teil um; je Teil Dreiecke, Ebenen, Brushes und die Zeit
+int dateiModus(int argc, char** argv) {
+    using Uhr = std::chrono::steady_clock;
+    const auto ms = [](Uhr::time_point t) { return std::chrono::duration<double, std::milli>(Uhr::now() - t).count(); };
+    NetzOptionen no;
+    no.skala = argc > 2 ? std::atof(argv[2]) : 1.0;
+    const std::string art = argc > 3 ? argv[3] : "auto";
+    const TeilArt wahl = art == "pinsel" ? TeilArt::Pinsel : art == "clip" ? TeilArt::ModellClip : TeilArt::Auto;
+    ZerlegOptionen opt;
+    opt.shaderVorsatz = "textures/import/";
+    ImportNetz n;
+    std::string err;
+    auto t = Uhr::now();
+    if (!netzLesenDatei(argv[1], no, n, &err)) {
+        std::printf("nicht lesbar: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("gelesen nach %.0f ms: %zu Teile, Skala %g, Art %s\n", ms(t), n.teile.size(), no.skala, art.c_str());
+    std::fflush(stdout);
+    const auto gesamt = Uhr::now();
+    std::size_t pinsel = 0, dreiecke = 0;
+    for (std::size_t i = 0; i < n.teile.size(); ++i) {
+        t = Uhr::now();
+        const TeilErgebnis r = teilUmwandeln(n.teile[i], wahl, opt);
+        pinsel += r.pinsel.size();
+        dreiecke += r.dreiecke;
+        std::printf("  Teil %zu %s (%s): Dreiecke %zu, Ebenen %zu, geschlossen %d, %s, %zu Brushes, %.0f ms\n", i, n.teile[i].name.c_str(), n.teile[i].material.c_str(),
+                    r.dreiecke, r.ebenen, r.geschlossen ? 1 : 0, r.art == TeilArt::Pinsel ? "Brushes" : "Modell+Clip", r.pinsel.size(), ms(t));
+        std::fflush(stdout);
+    }
+    std::printf("umgewandelt nach %.0f ms: %zu Dreiecke, %zu Brushes\n", ms(gesamt), dreiecke, pinsel);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1) { return dateiModus(argc, argv); }
     ZerlegOptionen opt;
     opt.shaderVorsatz = "textures/import/";
     NetzOptionen ohneDrehung;

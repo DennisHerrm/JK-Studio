@@ -10,17 +10,21 @@
 //   version (LICENSE).
 #include "bhed/karte/geometrieimport.h"
 
+#include "bhed/image.h"
 #include "bhed/karte/karte.h"
+#include "bhed/karte/modellimport.h"
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/rueckgaengig.h"
 #include "bhed/karte/texdef.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <unordered_map>
 
@@ -58,6 +62,10 @@ ImportPunkt zuP(V v) { return {v.x, v.y, v.z}; }
 
 constexpr double kEps = 0.01;      // Ebenen-Abstand (q3map2 ON_EPSILON 0.1 - feiner, die Netze sind genau)
 constexpr double kGross = 131072;  // Kasten fuer CreateBrushWindings (MAX_WORLD_COORD * 2)
+// OBJBRUSH: zwei Dreiecke haben dieselbe Abbildung der Texturkoordinaten, wenn die st des einen, aus dem anderen fortgesetzt, hoechstens
+// so weit danebenliegen - ein Achtel Texel eines Bilds von 256 (Dateien runden st auf sechs Stellen, Atlasfelder liegen mindestens ein
+// halbes Texel auseinander)
+constexpr double kStGleich = 1.0 / 2048.0;
 
 struct Ebene {
     V n;
@@ -66,6 +74,12 @@ struct Ebene {
 };
 
 double abst(const Ebene& e, V p) { return dot(e.n, p) - e.d; }
+
+// OBJBRUSH: eine gerichtete Kante an ihrer Lage (auf 1/1000, wie das Verschweissen in vorbereiten)
+std::array<long long, 6> kantenLage(V von, V nach) {
+    return {std::llround(von.x * 1000), std::llround(von.y * 1000), std::llround(von.z * 1000),
+            std::llround(nach.x * 1000), std::llround(nach.y * 1000), std::llround(nach.z * 1000)};
+}
 
 using Wind = std::vector<V>;
 
@@ -236,9 +250,11 @@ struct Bauer {
     std::size_t knoten = 0;
     std::size_t grenze = 0;
     bool abgebrochen = false;
+    const ImportUmgebung* umgebung = nullptr;   // OBJBRUSH: Gehrung der Prismen (prismen)
 
-    // Ein Brush aus Halbraeumen: Windungen (CreateBrushWindings), leere Seiten weg
-    void pinselAusEbenen(const std::vector<Ebene>& eb) {
+    // Ein Brush aus Halbraeumen: Windungen (CreateBrushWindings), leere Seiten weg. triFest: das Dreieck, dessen Flaeche die Seiten
+    // mit einer Netz-Ebene tragen (prismen kennt es); sonst wird es unter den Dreiecken der Ebene gesucht
+    void pinselAusEbenen(const std::vector<Ebene>& eb, std::size_t triFest = static_cast<std::size_t>(-1)) {
         ImportPinsel pin;
         for (std::size_t i = 0; i < eb.size(); ++i) {
             Wind w = grundWindung(eb[i]);
@@ -262,8 +278,9 @@ struct Bauer {
                 V mitte{};
                 for (const V& q : w) { mitte = mitte + q; }
                 mitte = mitte * (1.0 / static_cast<double>(w.size()));
-                std::size_t treffer = static_cast<std::size_t>(-1);
+                std::size_t treffer = triFest;
                 for (std::size_t tr : triJeEbene[static_cast<std::size_t>(eb[i].quelle)]) {
+                    if (treffer != static_cast<std::size_t>(-1)) { break; }
                     const auto& ti = d.tri[tr];
                     const Wind dw = {d.p[ti[0]], d.p[ti[1]], d.p[ti[2]]};
                     const V tm = (dw[0] + dw[1] + dw[2]) * (1.0 / 3.0);
@@ -394,59 +411,153 @@ struct Bauer {
         if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = altG; }
     }
 
-    // Offene Netze: planare, konvexe Flaechen als Prisma nach hinten
+    // Offene Netze: planare, konvexe Flaechen als Prisma nach hinten.
+    // OBJBRUSH (19.11.2026): die Dreiecke einer Ebene werden ueber ihre gemeinsamen Kanten zusammengelegt (je Kante der Nachbar aus
+    // einer Tabelle) statt ueber alle Paare von Vielecken mit Neubeginn nach jedem Treffer - das wuchs mit der dritten Potenz der
+    // Dreiecke einer Ebene (der Boden einer Stadtkarte, 8000 Dreiecke mit Luecken fuer die Haeuser: 218 s). Zusammen kommt nur, was
+    // eine Brush-Seite zeigen kann: derselbe Shader und dieselbe affine Abbildung der Texturkoordinaten - Kacheln aus einem Atlas
+    // nutzen je ein Feld des Bilds, an der Kachelkante springt die Abbildung (vorher bekam die ganze Flaeche die Abbildung EINES
+    // Dreiecks, daneben lag das falsche Feld). Clip-Brushes tragen keine Textur, dort zaehlt nur die Form.
     void prismen(double dicke) {
+        struct Vieleck {
+            std::vector<std::uint32_t> p;   // Punkte (geschweisst), Umlauf wie die Dreiecke
+            std::size_t tri = 0;            // ein Dreieck des Vielecks: gibt Shader und Abbildung
+            bool lebt = true;
+            std::vector<std::size_t> mitglieder;   // alle Dreiecke des Vielecks (ihre Kanten bilden seinen Rand: Gehrung)
+        };
+        const auto kante = [](std::uint32_t von, std::uint32_t nach) { return (static_cast<std::uint64_t>(von) << 32U) | nach; };
+        // dieselbe Abbildung: die st der Ecken von b, aus a affin fortgesetzt, treffen die von b
+        const auto vereinbar = [&](std::size_t a, std::size_t b) {
+            if (alleClip) { return true; }
+            if (!triShader.empty() && triShader[a] != triShader[b]) { return false; }
+            if (!t.hatUv) { return true; }
+            // bis auf ganze Wiederholungen des Bilds (dieselbe fuer alle drei Ecken): Kacheln, deren st je Kachel bei 0 neu beginnen
+            double ganzS = 0, ganzT = 0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::array<double, 2> soll = stAn(d, a, d.p[d.tri[b][k]]);
+                const std::array<double, 2>& ist = d.uv[d.triUv[b][k]];
+                if (k == 0) {
+                    ganzS = std::round(soll[0] - ist[0]);
+                    ganzT = std::round(soll[1] - ist[1]);
+                }
+                if (std::fabs(soll[0] - ist[0] - ganzS) > kStGleich || std::fabs(soll[1] - ist[1] - ganzT) > kStGleich) { return false; }
+            }
+            return true;
+        };
         for (std::size_t e = 0; e < d.ebenen.size(); ++e) {
             const Ebene& eb = d.ebenen[e];
-            std::vector<std::vector<std::uint32_t>> polys;
-            for (std::size_t tr : triJeEbene[e]) { polys.push_back({d.tri[tr][0], d.tri[tr][1], d.tri[tr][2]}); }
-            // benachbarte Polygone zusammenlegen, solange das Ergebnis konvex bleibt
-            bool weiter = true;
-            while (weiter) {
-                weiter = false;
-                for (std::size_t i = 0; i < polys.size() && !weiter; ++i) {
-                    for (std::size_t j = i + 1; j < polys.size() && !weiter; ++j) {
-                        const auto& A = polys[i];
-                        const auto& B = polys[j];
-                        for (std::size_t ai = 0; ai < A.size() && !weiter; ++ai) {
-                            const std::uint32_t a0 = A[ai], a1 = A[(ai + 1) % A.size()];
-                            for (std::size_t bi = 0; bi < B.size(); ++bi) {
-                                if (B[bi] != a1 || B[(bi + 1) % B.size()] != a0) { continue; }
-                                std::vector<std::uint32_t> m;
-                                for (std::size_t k = 0; k < A.size(); ++k) { m.push_back(A[(ai + 1 + k) % A.size()]); }   // a1 ... a0
-                                for (std::size_t k = 2; k < B.size(); ++k) { m.push_back(B[(bi + k) % B.size()]); }       // ohne a0, a1
-                                // Kollineare Punkte weg, dann konvex?
-                                bool konvex = m.size() >= 3;
-                                std::vector<std::uint32_t> r;
-                                for (std::size_t k = 0; k < m.size(); ++k) {
-                                    const V p0 = d.p[m[(k + m.size() - 1) % m.size()]], p1 = d.p[m[k]], p2 = d.p[m[(k + 1) % m.size()]];
-                                    const double c = dot(cross(p1 - p0, p2 - p1), eb.n);
-                                    if (c < -1e-6) { konvex = false; }
-                                    if (c > 1e-6) { r.push_back(m[k]); }
-                                }
-                                if (konvex && r.size() >= 3) {
-                                    polys[i] = r;
-                                    polys.erase(polys.begin() + static_cast<std::ptrdiff_t>(j));
-                                    weiter = true;
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
+            std::vector<Vieleck> v;
+            std::unordered_map<std::uint64_t, std::size_t> besitzer;   // gerichtete Kante -> Vieleck (die erste, liegt ein Dreieck doppelt)
+            v.reserve(triJeEbene[e].size());
+            for (const std::size_t tr : triJeEbene[e]) {
+                Vieleck x;
+                x.p = {d.tri[tr][0], d.tri[tr][1], d.tri[tr][2]};
+                x.tri = tr;
+                x.mitglieder = {tr};
+                for (std::size_t k = 0; k < 3; ++k) { besitzer.emplace(kante(x.p[k], x.p[(k + 1) % 3]), v.size()); }
+                v.push_back(std::move(x));
             }
-            for (const auto& poly : polys) {
+            const auto kantenWeg = [&](std::size_t i) {
+                const std::vector<std::uint32_t>& q = v[i].p;
+                for (std::size_t k = 0; k < q.size(); ++k) {
+                    const auto it = besitzer.find(kante(q[k], q[(k + 1) % q.size()]));
+                    if (it != besitzer.end() && it->second == i) { besitzer.erase(it); }
+                }
+            };
+            // jedes Vieleck waechst ueber seine Kanten, bis kein Nachbar mehr passt (vereinbar und zusammen konvex)
+            std::vector<std::size_t> schlange;
+            for (std::size_t i = v.size(); i-- > 0;) { schlange.push_back(i); }
+            while (!schlange.empty()) {
+                const std::size_t i = schlange.back();
+                schlange.pop_back();
+                if (!v[i].lebt) { continue; }
+                bool gewachsen = false;
+                for (std::size_t ai = 0; ai < v[i].p.size() && !gewachsen; ++ai) {
+                    const std::vector<std::uint32_t>& A = v[i].p;
+                    const std::uint32_t a0 = A[ai], a1 = A[(ai + 1) % A.size()];
+                    const auto it = besitzer.find(kante(a1, a0));
+                    if (it == besitzer.end() || it->second == i || !v[it->second].lebt) { continue; }
+                    const std::size_t j = it->second;
+                    const std::vector<std::uint32_t>& B = v[j].p;
+                    std::size_t bi = 0;
+                    while (bi < B.size() && !(B[bi] == a1 && B[(bi + 1) % B.size()] == a0)) { ++bi; }
+                    if (bi == B.size() || !vereinbar(v[i].tri, v[j].tri)) { continue; }
+                    std::vector<std::uint32_t> m;
+                    for (std::size_t k = 0; k < A.size(); ++k) { m.push_back(A[(ai + 1 + k) % A.size()]); }   // a1 ... a0
+                    for (std::size_t k = 2; k < B.size(); ++k) { m.push_back(B[(bi + k) % B.size()]); }       // ohne a0, a1
+                    // Kollineare Punkte weg, dann konvex?
+                    bool konvex = m.size() >= 3;
+                    std::vector<std::uint32_t> r;
+                    for (std::size_t k = 0; k < m.size(); ++k) {
+                        const V p0 = d.p[m[(k + m.size() - 1) % m.size()]], p1 = d.p[m[k]], p2 = d.p[m[(k + 1) % m.size()]];
+                        const double c = dot(cross(p1 - p0, p2 - p1), eb.n);
+                        if (c < -1e-6) { konvex = false; }
+                        if (c > 1e-6) { r.push_back(m[k]); }
+                    }
+                    if (!konvex || r.size() < 3) { continue; }
+                    kantenWeg(i);
+                    kantenWeg(j);
+                    v[j].lebt = false;
+                    v[i].mitglieder.insert(v[i].mitglieder.end(), v[j].mitglieder.begin(), v[j].mitglieder.end());
+                    v[j].mitglieder.clear();
+                    v[i].p = std::move(r);
+                    for (std::size_t k = 0; k < v[i].p.size(); ++k) { besitzer.emplace(kante(v[i].p[k], v[i].p[(k + 1) % v[i].p.size()]), i); }
+                    gewachsen = true;
+                }
+                if (gewachsen) { schlange.push_back(i); }
+            }
+            for (const Vieleck& x : v) {
+                if (!x.lebt) { continue; }
                 std::vector<Ebene> pr;
                 Ebene oben = eb;
                 oben.quelle = static_cast<int>(e);
                 pr.push_back(oben);
                 pr.push_back({eb.n * -1, -(eb.d - dicke), -1});
-                for (std::size_t k = 0; k < poly.size(); ++k) {
-                    const V a = d.p[poly[k]], b = d.p[poly[(k + 1) % poly.size()]];
-                    const V no = norm(cross(b - a, eb.n));
+                for (std::size_t k = 0; k < x.p.size(); ++k) {
+                    const V a = d.p[x.p[k]], b = d.p[x.p[(k + 1) % x.p.size()]];
+                    V no = norm(cross(b - a, eb.n));
+                    // Gehrung: liegt jenseits der ganzen Kante genau eine Flaeche, die nach hinten wegknickt (Aussenkante), steht die
+                    // Seite auf der Winkelhalbierenden - das Prisma des Nachbarn tut dasselbe, beide stossen aneinander statt sich im
+                    // Eck zu schneiden. Die Kante eines zusammengelegten Vielecks besteht aus den Kanten seiner Dreiecke (kollineare
+                    // Punkte sind weg): jedes Stueck muss denselben Nachbarn haben. Innenkanten (die Prismen laufen auseinander),
+                    // Nachbarn in derselben Ebene, offene Raender, Messerkanten und Kanten mit mehreren Nachbarn bleiben senkrecht.
+                    const V ab = b - a;
+                    const double lab = len(ab);
+                    if (umgebung != nullptr && lab > 1e-9) {
+                        bool einig = true;
+                        int stuecke = 0;
+                        V nachbar{};
+                        for (std::size_t mi = 0; mi < x.mitglieder.size() && einig; ++mi) {
+                            const auto& dr = d.tri[x.mitglieder[mi]];
+                            for (std::size_t s = 0; s < 3 && einig; ++s) {
+                                const V u = d.p[dr[s]], w = d.p[dr[(s + 1) % 3]];
+                                if (len(cross(u - a, ab)) > 1e-3 * lab || len(cross(w - a, ab)) > 1e-3 * lab) { continue; }   // nicht auf der Kante
+                                const double tu = dot(u - a, ab) / (lab * lab), tw = dot(w - a, ab) / (lab * lab);
+                                if (tu < -1e-6 || tw > 1.0 + 1e-6 || tw <= tu) { continue; }
+                                int zahl = 0;
+                                V n2{};
+                                if (const auto it = umgebung->kanten.find(kantenLage(w, u)); it != umgebung->kanten.end()) {
+                                    for (const std::array<double, 3>& q : it->second) {
+                                        const V nq{q[0], q[1], q[2]};
+                                        if (dot(nq, eb.n) > 0.999) { continue; }   // dieselbe Ebene (eine andere Kachel)
+                                        ++zahl;
+                                        n2 = nq;
+                                    }
+                                }
+                                einig = zahl == 1 && (stuecke == 0 || dot(n2, nachbar) > 0.999);
+                                nachbar = n2;
+                                ++stuecke;
+                            }
+                        }
+                        if (einig && stuecke > 0 && dot(nachbar, no) > 0.05 && dot(nachbar, eb.n) > -0.9) {
+                            V m = norm(nachbar - eb.n);
+                            if (dot(m, no) < 0) { m = m * -1; }
+                            no = m;
+                        }
+                    }
                     pr.push_back({no, dot(no, a), -1});
                 }
-                pinselAusEbenen(pr);
+                pinselAusEbenen(pr, x.tri);
             }
         }
     }
@@ -514,10 +625,197 @@ std::string materialShader(const std::string& material, const ZerlegOptionen& o)
 
 std::string teilShader(const ImportTeil& t, const ZerlegOptionen& o) {
     if (!t.shaderFest.empty()) { return t.shaderFest; }   // ASEB: der Shader, den q3map2 dem Modell gaebe
+    if (!t.bildShader.empty()) { return t.bildShader; }   // OBJBRUSH: das Bild der Datei im Import-Ordner
     return t.material.empty() ? o.ohneMaterial : materialShader(t.material, o);
 }
 
 bool teilGeschlossen(const ImportTeil& t) { return geschlossenDaten(vorbereiten(t)); }
+
+namespace {
+
+// klein, nur [a-z0-9_-], hoechstens n Zeichen
+std::string sauberName(const std::string& s, std::size_t n) {
+    std::string r;
+    for (const char c : klein(s)) { r += (std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-') ? c : '_'; }
+    if (r.size() > n) { r.resize(n); }
+    return r;
+}
+
+// Sechsmal das Volumen eines Netzes (Summe der Spate gegen den Ursprung): positiv, wenn die Dreiecke von aussen gegen den Uhrzeiger laufen
+double volumen6(const Daten& d) {
+    double v = 0;
+    for (const auto& t : d.tri) { v += dot(d.p[t[0]], cross(d.p[t[1]], d.p[t[2]])); }
+    return v;
+}
+
+// Liegt ein Dreieck des Teils auf Bildpunkten mit Alpha unter 128? Abgetastet wird jedes Dreieck im Bild (st: s nach rechts, t nach
+// unten, das Bild wiederholt sich) an inneren Punkten, hoechstens zwei Bildpunkte auseinander (grosse Dreiecke: 24 Schritte je Kante).
+std::vector<char> nutztAusschnitt(const ImportTeil& t, const image::Image& bild) {
+    std::vector<char> nutzt;
+    if (!t.hatUv || bild.width <= 0 || bild.height <= 0) { return nutzt; }
+    bool einer = false;
+    const double W = bild.width, H = bild.height;
+    const auto durchsichtig = [&](double s, double tt) {
+        long long x = static_cast<long long>(std::floor(s * W)) % bild.width;
+        long long y = static_cast<long long>(std::floor(tt * H)) % bild.height;
+        if (x < 0) { x += bild.width; }
+        if (y < 0) { y += bild.height; }
+        return bild.rgba[static_cast<std::size_t>((y * bild.width + x) * 4 + 3)] < 128;
+    };
+    nutzt.assign(t.dreiecke.size(), 0);
+    for (std::size_t di = 0; di < t.dreiecke.size(); ++di) {
+        const auto& d = t.dreiecke[di];
+        if (d[0] >= t.uv.size() || d[1] >= t.uv.size() || d[2] >= t.uv.size()) { continue; }
+        const std::array<double, 2>& a = t.uv[d[0]];
+        const std::array<double, 2>& b = t.uv[d[1]];
+        const std::array<double, 2>& c = t.uv[d[2]];
+        const double breite = (std::max({a[0], b[0], c[0]}) - std::min({a[0], b[0], c[0]})) * W;
+        const double hoehe = (std::max({a[1], b[1], c[1]}) - std::min({a[1], b[1], c[1]})) * H;
+        const int n = static_cast<int>(std::clamp(std::ceil(std::max(breite, hoehe) / 2.0), 2.0, 24.0));
+        for (int i = 0; i < n && nutzt[di] == 0; ++i) {
+            for (int j = 0; j + i < n; ++j) {
+                // innere Punkte: ein Drittel vom Gitterpunkt zur Mitte der Zelle (nie auf der Kante: dort beginnt das Nachbarfeld)
+                const double u = (i + 1.0 / 3.0) / n, v = (j + 1.0 / 3.0) / n, w = 1.0 - u - v;
+                if (durchsichtig(w * a[0] + u * b[0] + v * c[0], w * a[1] + u * b[1] + v * c[1])) {
+                    nutzt[di] = 1;
+                    einer = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!einer) { nutzt.clear(); }
+    return nutzt;
+}
+
+}  // namespace
+
+std::shared_ptr<const ImportUmgebung> importUmgebung(const ImportNetz& n) {
+    auto u = std::make_shared<ImportUmgebung>();
+    for (const ImportTeil& t : n.teile) {
+        for (const auto& d : t.dreiecke) {
+            if (d[0] >= t.punkte.size() || d[1] >= t.punkte.size() || d[2] >= t.punkte.size()) { continue; }
+            const V p[3] = {vonP(t.punkte[d[0]]), vonP(t.punkte[d[1]]), vonP(t.punkte[d[2]])};
+            const V nn = cross(p[1] - p[0], p[2] - p[0]);
+            if (len(nn) < 1e-6) { continue; }
+            const V nu = norm(nn);
+            for (int k = 0; k < 3; ++k) { u->kanten[kantenLage(p[k], p[(k + 1) % 3])].push_back({nu.x, nu.y, nu.z}); }
+        }
+    }
+    return u;
+}
+
+int umlaufRichtung(const ImportNetz& n) {
+    double richtig = 0, verkehrt = 0;
+    for (const ImportTeil& t : n.teile) {
+        const Daten d = vorbereiten(t);
+        if (geschlossenDaten(d)) {
+            const double v = volumen6(d);
+            (v >= 0 ? richtig : verkehrt) += std::pow(std::fabs(v) / 6.0, 2.0 / 3.0);   // als Flaeche gewogen
+            continue;
+        }
+        for (std::size_t i = 0; i < d.tri.size(); ++i) {
+            const V a = d.p[d.tri[i][0]];
+            const V nn = cross(d.p[d.tri[i][1]] - a, d.p[d.tri[i][2]] - a);
+            const double l = len(nn);
+            if (l > 1e-9 && std::fabs(nn.z) / l > 0.9) { (nn.z > 0 ? richtig : verkehrt) += 0.5 * l; }
+        }
+    }
+    if (verkehrt > 2.0 * richtig && verkehrt > 0) { return -1; }
+    if (richtig > 2.0 * verkehrt && richtig > 0) { return 1; }
+    return 0;
+}
+
+BildGroessen ImportBilder::groessen() const {
+    BildGroessen g;
+    for (const ImportBild& b : bilder) {
+        if (b.breite == 0 || b.hoehe == 0) { continue; }
+        g[b.shader] = {b.breite, b.hoehe};
+        if (b.ausschnitt) { g[b.shader + "_a"] = {b.breite, b.hoehe}; }   // die Dreiecke auf Bildpunkten mit Loechern
+    }
+    return g;
+}
+
+void importBilderBenennen(ImportNetz& netz, ImportBilder& b, const ZerlegOptionen& o) {
+    b.skript.clear();
+    b.skriptPfad.clear();
+    for (ImportBild& x : b.bilder) {
+        // Shader + "_a" + ".endung" bleibt unter MAX_QPATH (64): der Name gibt nach, nicht der Vorsatz
+        const std::string ordner = o.shaderVorsatz + b.stamm + "/";
+        const std::size_t platz = ordner.size() + 4 + x.endung.size() < 63 ? 63 - ordner.size() - 3 - x.endung.size() : 1;
+        x.shader = ordner + x.name.substr(0, platz);
+        x.pfad = x.shader + "." + x.endung;
+        for (std::size_t k = 0; k < x.teile.size(); ++k) {
+            if (x.teile[k] >= netz.teile.size()) { continue; }
+            ImportTeil& t = netz.teile[x.teile[k]];
+            t.bildShader = x.shader;
+            // die Dreiecke auf durchsichtigen Bildpunkten tragen <shader>_a, die anderen das Bild ohne Skript
+            t.dreieckShader.clear();
+            if (k < x.dreieckAusschnitt.size() && x.dreieckAusschnitt[k].size() == t.dreiecke.size()) {
+                for (const char aus : x.dreieckAusschnitt[k]) { t.dreieckShader.push_back(aus != 0 ? x.shader + "_a" : x.shader); }
+            }
+        }
+        if (!x.ausschnitt) { continue; }
+        // alphaFunc mit Lightmap wie die Gitter des Spiels: erst das Bild mit Tiefe, dann die Lightmap nur dort
+        b.skript += "\n" + x.shader + "_a\n{\n\tqer_editorimage " + x.pfad + "\n\tqer_alphafunc gequal 0.5\n\tsurfaceparm alphashadow\n\tsurfaceparm trans\n" +
+                    "\t{\n\t\tmap " + x.pfad + "\n\t\talphaFunc GE128\n\t\tdepthWrite\n\t\trgbGen identity\n\t}\n" +
+                    "\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\tdepthFunc equal\n\t}\n}\n";
+    }
+    if (!b.skript.empty()) {
+        b.skriptPfad = std::string(kSpielShaderOrdner) + b.stamm + "_import.shader";
+        b.skript = "// JK Studio: " + b.stamm + " (Import geometry as brushes - Bilder mit Ausschnitt)\n" + b.skript;
+    }
+}
+
+ImportBilder importBilder(ImportNetz& netz, const std::string& stamm, const ZerlegOptionen& o) {
+    ImportBilder r;
+    r.stamm = sauberName(stamm, 16);
+    if (r.stamm.empty()) { r.stamm = "import"; }
+    for (std::size_t i = 0; i < netz.teile.size(); ++i) {
+        ImportTeil& t = netz.teile[i];
+        t.bildShader.clear();
+        if (t.texturDaten.empty() || !t.shaderFest.empty()) { continue; }
+        std::size_t b = 0;   // dasselbe Bild (gleiche Bytes) ist ein Eintrag
+        while (b < r.bilder.size() && r.bilder[b].inhalt != t.texturDaten) { ++b; }
+        if (b == r.bilder.size()) {
+            ImportBild neu;
+            neu.inhalt = t.texturDaten;
+            neu.endung = sauberName(t.texturEndung.empty() ? std::string("png") : t.texturEndung, 4);
+            std::string basis = t.textur;
+            const std::size_t sl = basis.find_last_of("/\\");
+            if (sl != std::string::npos) { basis = basis.substr(sl + 1); }
+            const std::size_t pk = basis.rfind('.');
+            if (pk != std::string::npos && pk > 0) { basis = basis.substr(0, pk); }
+            basis = sauberName(basis, 24);
+            if (basis.empty()) { basis = "tex"; }
+            // zwei verschiedene Bilder gleichen Namens (aus verschiedenen Ordnern der Datei): _2, _3 ...
+            neu.name = basis;
+            for (int nr = 2;; ++nr) {
+                bool vergeben = false;
+                for (const ImportBild& x : r.bilder) { vergeben = vergeben || x.name == neu.name; }
+                if (!vergeben) { break; }
+                neu.name = basis + "_" + std::to_string(nr);
+            }
+            r.bilder.push_back(std::move(neu));
+        }
+        r.bilder[b].teile.push_back(i);
+    }
+    for (ImportBild& x : r.bilder) {
+        const image::Image bild = image::decode(reinterpret_cast<const unsigned char*>(x.inhalt.data()), x.inhalt.size());
+        if (!bild.ok || bild.width <= 0 || bild.height <= 0) { continue; }
+        x.breite = static_cast<std::size_t>(bild.width);
+        x.hoehe = static_cast<std::size_t>(bild.height);
+        if (!bild.hasAlpha) { continue; }
+        for (std::size_t p = 3; p < bild.rgba.size() && !x.alpha; p += 4) { x.alpha = bild.rgba[p] < 255; }
+        if (!x.alpha) { continue; }
+        for (const std::size_t teil : x.teile) {
+            x.dreieckAusschnitt.push_back(nutztAusschnitt(netz.teile[teil], bild));
+            x.ausschnitt = x.ausschnitt || !x.dreieckAusschnitt.back().empty();
+        }
+    }
+    importBilderBenennen(netz, r, o);
+    return r;
+}
 
 ImportNetz nachKoerpern(const ImportNetz& n) {
     // Punkte gleicher Lage (wie vorbereiten: auf 1/1000) verbinden die Dreiecke aller Teile; je Zusammenhang ein Koerper
@@ -607,12 +905,22 @@ bool shaderUnterTextures(const std::string& shader) {
     return true;
 }
 
-TeilErgebnis teilUmwandeln(const ImportTeil& t, TeilArt wahl, const ZerlegOptionen& o) {
+TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOptionen& o) {
     TeilErgebnis r;
-    const Daten d = vorbereiten(t);
+    Daten d = vorbereiten(teil);
+    r.geschlossen = geschlossenDaten(d);
+    // OBJBRUSH: ein geschlossenes Netz hat ein Aussen. Laufen seine Dreiecke verkehrt herum (negatives Volumen: "Umlauf umdrehen" am
+    // falschen Modell, aus einem Spiel geholte Netze), ergaebe die Zerlegung Brushes ohne Seiten - hier zaehlt das Volumen, nicht
+    // der Umlauf der Datei.
+    ImportTeil gewendet;
+    if (r.geschlossen && volumen6(d) < 0) {
+        gewendet = teil;
+        for (auto& dr : gewendet.dreiecke) { std::swap(dr[1], dr[2]); }
+        d = vorbereiten(gewendet);
+    }
+    const ImportTeil& t = gewendet.dreiecke.empty() ? teil : gewendet;
     r.dreiecke = d.tri.size();
     r.ebenen = d.ebenen.size();
-    r.geschlossen = geschlossenDaten(d);
     double groesste = 0;
     if (!d.p.empty()) {
         V mn = d.p[0], mx = d.p[0];
@@ -626,6 +934,7 @@ TeilErgebnis teilUmwandeln(const ImportTeil& t, TeilArt wahl, const ZerlegOption
     if (d.tri.empty()) { return r; }
     const auto bauen = [&](bool clip, std::size_t grenze, bool& ok) {
         Bauer b{d, t, {}, {}, clip ? o.clip : teilShader(t, o), {}, o.caulk, clip, 0, grenze, false};
+        b.umgebung = o.umgebung.get();
         if (!clip && t.dreieckShader.size() == t.dreiecke.size()) {
             for (const std::size_t q : d.triQuelle) { b.triShader.push_back(t.dreieckShader[q]); }
         }
@@ -652,7 +961,9 @@ TeilErgebnis teilUmwandeln(const ImportTeil& t, TeilArt wahl, const ZerlegOption
         // ein Teil wird Modell+Clip, dort behaelt die Modellflaeche den Shader wie das misc_model.
         bool nurTextures = shaderUnterTextures(teilShader(t, o));
         for (const std::string& sh : t.dreieckShader) { nurTextures = nurTextures && shaderUnterTextures(sh); }
-        r.pinsel = bauen(false, o.maxPinsel, ok);
+        // OBJBRUSH: ein offener Teil (oder einer mit Shadern ausserhalb von textures/) wird in jedem Fall Modell+Clip - nicht erst
+        // als Brushes rechnen und verwerfen (die doppelte Zeit bei jedem Laden)
+        if (r.geschlossen && nurTextures) { r.pinsel = bauen(false, o.maxPinsel, ok); }
         art = (r.geschlossen && ok && nurTextures) ? TeilArt::Pinsel : TeilArt::ModellClip;
         if (art == TeilArt::ModellClip) { r.pinsel = bauen(true, std::max<std::size_t>(o.maxPinsel, 4096), ok); }
     } else {
@@ -664,7 +975,7 @@ TeilErgebnis teilUmwandeln(const ImportTeil& t, TeilArt wahl, const ZerlegOption
 }
 
 EinfuegeErgebnis importEinfuegen(Karte& k, const std::vector<TeilErgebnis>& teile, const std::string& modellPfad,
-                                 const std::vector<const Entitaet*>& ersetzt, int clipEbene) {
+                                 const std::vector<const Entitaet*>& ersetzt, int clipEbene, const BildGroessen* groessen) {
     EinfuegeErgebnis r;
     Befehl undo(k.undo, "importGeometry");
     k.auswahl.leeren();
@@ -688,12 +999,30 @@ EinfuegeErgebnis importEinfuegen(Karte& k, const std::vector<TeilErgebnis>& teil
                 if (s.uvGesetzt) {
                     Vektor3d st[3];
                     for (std::size_t i = 0; i < 3; ++i) { st[i] = Vektor3d(s.st[i].x, s.st[i].y, 0.0); }
-                    const auto [w, h] = k.kontext.groesse(s.shader);
+                    // die Bildgroesse: was die Karte fuer den Shader kennt (64 x 64, solange das Bild fehlt)
+                    auto [w, h] = k.kontext.groesse(s.shader);
+                    if (groessen != nullptr) {   // OBJBRUSH: das Bild, das der Import eben erst ablegt
+                        if (const auto it = groessen->find(s.shader); it != groessen->end()) {
+                            w = it->second.first;
+                            h = it->second.second;
+                        }
+                    }
                     texdefAusSt(k.kontext.art(), proj, pp, st, w, h);
                 }
-                (void)p->ebeneHinzufuegen(pp[0], pp[1], pp[2], s.shader, proj, k.kontext);
+                // OBJBRUSH: die Projektion aus den Texturkoordinaten kommt nach dem Anlegen an die Seite (Pinsel::ebeneAusSt). Ueber
+                // Flaeche(p0, p1, p2, shader, projektion) lag die Textur in Brush Primitives - der Vorgabe neuer Karten - um die
+                // Bildgroesse zu klein (256fach bei einem Bild von 256), in Valve 220 waren die Achsen verloren; nur die axiale
+                // Projektion stimmte.
+                if (s.uvGesetzt) {
+                    (void)p->ebeneAusSt(pp[0], pp[1], pp[2], s.shader, proj, k.kontext);
+                } else {
+                    (void)p->ebeneHinzufuegen(pp[0], pp[1], pp[2], s.shader, proj, k.kontext);
+                }
             }
             if (p->anzahl() < 4) { continue; }
+            // OBJBRUSH: ein Brush, dessen Seiten keine Flaechen ergeben, ist keiner (winzige Dreiecke bei zu kleinem Massstab: an
+            // einer Stadtkarte mit Massstab 1 kamen 94 Brushes ohne Seiten in die Karte)
+            if (p->entartet(k.kontext)) { continue; }
             if (ip.detail) { p->setzeDetail(true); }
             p->schicht = (clipEbene >= 0 && t.art == TeilArt::ModellClip) ? clipEbene : static_cast<int>(k.aktuelleSchicht);
             if (!welt) { welt = k.weltHolenOderAnlegen(); }
@@ -854,6 +1183,7 @@ void knotenSammeln(const aiScene* sc, const aiNode* k, const aiMatrix4x4& eltern
         if (me->mMaterialIndex < sc->mNumMaterials) {
             aiString n;
             const aiMaterial* mat = sc->mMaterials[me->mMaterialIndex];
+            if (aiString mn; mat->Get(AI_MATKEY_NAME, mn) == AI_SUCCESS) { t.materialName = mn.C_Str(); }
             if (mat->GetTexture(aiTextureType_DIFFUSE, 0, &n) == AI_SUCCESS && n.length > 0) {
                 t.material = n.C_Str();
                 t.textur = n.C_Str();

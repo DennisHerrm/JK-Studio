@@ -32,7 +32,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bhed::karte {
@@ -43,7 +46,8 @@ struct ImportPunkt {
 
 struct ImportTeil {
     std::string name;
-    std::string material;
+    std::string material;        // der Name der Textur (diffuse), wenn das Material eine hat, sonst der des Materials
+    std::string materialName;    // OBJBRUSH: immer der Name des Materials (usemtl, glTF material.name)
     std::vector<ImportPunkt> punkte;
     std::vector<std::array<double, 2>> uv;           // je Punkt (st: s nach rechts, t nach unten)
     std::vector<std::array<std::uint32_t, 3>> dreiecke;
@@ -59,6 +63,9 @@ struct ImportTeil {
     std::vector<ImportPunkt> normalen;
     // ASEB (nachKoerpern): je Dreieck der Shader seiner Modellflaeche - ein Koerper aus mehreren Flaechen (leer: alle wie der Teil)
     std::vector<std::string> dreieckShader;
+    // OBJBRUSH (importBilder): der Shader, unter dem das Bild dieses Teils (texturDaten) im Import-Ordner liegt - Brush-Seiten und
+    // die Modell+Clip-.obj nennen ihn statt Vorsatz + Material (leer: kein eigenes Bild)
+    std::string bildShader;
 };
 
 struct ImportNetz {
@@ -94,6 +101,10 @@ struct AchsWerte {
 [[nodiscard]] int achsDeterminante(const std::array<int, 3>& achse, const std::array<int, 3>& vorzeichen);
 // Umlauf (und Normalen) eines Netzes umdrehen
 void umlaufUmdrehen(ImportNetz& n);
+// OBJBRUSH: laufen die Dreiecke verkehrt herum? +1 richtig (von aussen gegen den Uhrzeiger), -1 verkehrt, 0 nicht zu sagen.
+// Geschlossene Teile: das Vorzeichen ihres Volumens. Offene Teile: die waagerechten Flaechen - bei einer Karte ueberwiegen die
+// Boeden, und Boeden zeigen nach oben (Decken fehlen oft ganz). Aus einem Spiel geholte Karten (3D Ripper DX) laufen verkehrt herum.
+[[nodiscard]] int umlaufRichtung(const ImportNetz& n);
 
 // endung: "obj", "fbx", "glb", "gltf" (klein). false mit Grund, wenn nichts lesbar ist.
 [[nodiscard]] bool netzLesen(const std::string& bytes, const std::string& endung, const NetzOptionen& o, ImportNetz& out,
@@ -113,7 +124,17 @@ struct ImportPinsel {
 
 enum class TeilArt { Auto, Pinsel, ModellClip };
 
+// OBJBRUSH: die Umgebung eines Teils - die gerichteten Kanten aller Dreiecke des ganzen Netzes (Lage auf 1/1000 wie beim
+// Verschweissen) mit der Normalen ihres Dreiecks. Damit kennt ein Prisma den Nachbarn jenseits seiner Kante, auch wenn er zu einem
+// anderen Teil gehoert (assimp trennt je Material).
+struct ImportUmgebung {
+    std::map<std::array<long long, 6>, std::vector<std::array<double, 3>>> kanten;
+};
+[[nodiscard]] std::shared_ptr<const ImportUmgebung> importUmgebung(const ImportNetz& n);
+
 struct ZerlegOptionen {
+    // die Umgebung fuer die Gehrung der Prismen an Aussenkanten (nullptr: jede Seite senkrecht zur Flaeche, wie bisher)
+    std::shared_ptr<const ImportUmgebung> umgebung;
     std::string caulk = "textures/system/caulk";
     std::string clip = "textures/system/clip";
     std::string shaderVorsatz = "textures/";   // + Material (ohne Endung, Kleinbuchstaben)
@@ -156,8 +177,11 @@ struct EinfuegeErgebnis {
 class Entitaet;
 // CW-IMPORT Punkt 6: clipEbene >= 0 - die Clip-Brushes der Modell+Clip-Teile kommen in diese Ebene (Collision, nur mit dem Pruefprofil
 // Clone-Wars-Kette); -1 wie bisher die aktuelle Ebene
+// OBJBRUSH: groessen - Breite und Hoehe der Bilder je Shader, die der Import gerade erst in den Import-Ordner legt (importBilder);
+// die Karte kennt sie noch nicht (ihr Suchpfad wird erst danach neu gelesen) und naehme sonst das Ersatzbild 64 x 64
+using BildGroessen = std::map<std::string, std::pair<std::size_t, std::size_t>>;
 EinfuegeErgebnis importEinfuegen(Karte& k, const std::vector<TeilErgebnis>& teile, const std::string& modellPfad,
-                                 const std::vector<const Entitaet*>& ersetzt = {}, int clipEbene = -1);
+                                 const std::vector<const Entitaet*>& ersetzt = {}, int clipEbene = -1, const BildGroessen* groessen = nullptr);
 
 // Die Modell+Clip-Teile als .obj (Y oben: Q3 (x, y, z) als (x, z, -y), usemtl = Shader, vt = s, 1 - t) - so liest
 // q3map2 (assimp) das misc_model und nimmt die Shader der Brushes.
@@ -175,8 +199,41 @@ EinfuegeErgebnis importEinfuegen(Karte& k, const std::vector<TeilErgebnis>& teil
 // Der Shadername eines Materials: Vorsatz + Name ohne Pfad und Endung, klein, nur [a-z0-9_/-].
 [[nodiscard]] std::string materialShader(const std::string& material, const ZerlegOptionen& o);
 // Der Shader eines Teils (Brush-Seiten, usemtl der Modell+Clip-.obj): shaderFest, wenn gesetzt (ASEB: ein Modell, wie q3map2 es
-// einbackt - netzVonModell), sonst materialShader bzw. ohneMaterial.
+// einbackt - netzVonModell), dann bildShader (OBJBRUSH: das Bild der Datei), sonst materialShader bzw. ohneMaterial.
 [[nodiscard]] std::string teilShader(const ImportTeil& t, const ZerlegOptionen& o);
+
+// OBJBRUSH: die Bilder, die eine Datei mitbringt (texturDaten: .mtl einer .obj, eingebettet in .glb/.fbx), als Texturen der Brushes
+// und des Modell+Clip-Modells. Bis dahin kam beim Import als Brushes kein Bild an - die Seiten zeigten "shader not found".
+//   Shader    <Vorsatz><stamm>/<bildname> (klein, [a-z0-9_-]; je Datei ein Ordner: zwei Importe mit einem "Tex_1.png" stoeren
+//             sich nicht); das Bild liegt als <Shader>.<endung> im Import-Ordner - Editor, q3map2 und Spiel finden es am Namen
+//   Ausschnitt  liegt ein Dreieck auf Bildpunkten mit Alpha unter 128 (Gitter, Zaun), traegt es den Shader <Shader>_a mit einem
+//             Eintrag im Skript shaders/<stamm>_import.shader: alphaFunc GE128 und Lightmap, surfaceparm alphashadow und trans
+//             (ohne Eintrag zeichnete das Spiel die Loecher zu). Alle anderen Dreiecke desselben Bilds bleiben beim Bild ohne
+//             Skript - ein Atlas hat fast immer irgendwo ein Feld mit Loechern, der Boden daneben soll deckend bleiben.
+struct ImportBild {
+    std::string name;      // Bildname ohne Endung, bereinigt
+    std::string endung;
+    std::string inhalt;    // die Bytes der Datei
+    std::string shader;    // importBilderBenennen
+    std::string pfad;      // relativ zum Import-Ordner, mit '/'
+    std::size_t breite = 0, hoehe = 0;   // 0: das Bild liess sich nicht lesen
+    bool alpha = false;        // Bildpunkte mit Alpha unter 255
+    bool ausschnitt = false;   // ein Dreieck nutzt Bildpunkte mit Alpha unter 128
+    std::vector<std::size_t> teile;   // die Teile des Netzes mit diesem Bild
+    // je Teil (wie teile): je Dreieck, ob es auf durchsichtigen Bildpunkten liegt (leer: keines) - diese tragen <shader>_a
+    std::vector<std::vector<char>> dreieckAusschnitt;
+};
+struct ImportBilder {
+    std::string stamm;
+    std::vector<ImportBild> bilder;
+    std::string skriptPfad;   // leer: kein Skript noetig
+    std::string skript;
+    [[nodiscard]] BildGroessen groessen() const;
+};
+// Liest die Bilder (Groesse, Alpha) und benennt sie; setzt bildShader der Teile. stamm: der Dateiname ohne Endung.
+[[nodiscard]] ImportBilder importBilder(ImportNetz& netz, const std::string& stamm, const ZerlegOptionen& o);
+// Nur neu benennen (der Vorsatz hat sich geaendert): Shader, Pfade, Skript, bildShader der Teile
+void importBilderBenennen(ImportNetz& netz, ImportBilder& b, const ZerlegOptionen& o);
 
 }  // namespace bhed::karte
 
