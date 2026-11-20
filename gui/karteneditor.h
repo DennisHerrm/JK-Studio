@@ -1194,6 +1194,14 @@ struct Editor {
         std::size_t wuerfel = 0;           // rc610 LICHT1: Schattenwuerfel mit Platz im Atlas
         std::size_t wuerfelOhnePlatz = 0;  // rc610 LICHT1: Lichter ohne Platz (Budget des Grafikspeichers erreicht)
         std::size_t wuerfelBytes = 0;      // rc610 LICHT1: Grafikspeicher des Atlas
+        // ECHTRUCKLER: das Zeitbudget der Schattenwuerfel (echtLichtBildVorbereiten, Schritt 4), fuer den Selbsttest. Vom letzten
+        // Aufruf: das gewaehlte Budget (8 ms oder 1500 ms), die im Schritt verbrauchte Zeit und die dabei gerechneten Wuerfel;
+        // gesamt: die Aufrufe und davon die mit dem grossen Budget
+        double wuerfelBudgetMs = 0;
+        double wuerfelMs = 0;
+        std::size_t wuerfelImAufruf = 0;
+        std::size_t wuerfelAufrufe = 0;
+        std::size_t wuerfelGross = 0;
         double lichtMs = 0;                // Lichtliste + Schatten im letzten Bild (Prozessor)
         std::size_t nebel = 0;             // Stufe 9d: Nebel der Karte (Pinsel mit fogParms, globaler Nebel)
         bool effekte = true;               // Stufe 9d: fx_runner in der Echtzeit-Ansicht ("RealtimeEffects")

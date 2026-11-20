@@ -23,6 +23,7 @@
 #include "platform.h"
 
 #include "bhed/bspgeo.h"
+#include "bhed/diag.h"
 #include "bhed/gpuconst.h"
 #include "bhed/gpushader.h"
 #include "bhed/i18n.h"
@@ -1377,6 +1378,7 @@ bool kugelKacheln(const float* vp, const KachelEbenen& k, const Vektor3f& c, flo
 // alles ins Budget, bekommen die kleinsten Huellen kleinere bzw. keine Wuerfel - die Statuszeile sagt es.
 constexpr double kErstesBildMs = 1500.0;
 constexpr double kBildMs = 8.0;
+constexpr double kLangerAufrufMs = 100.0;   // ECHTRUCKLER: ab hier meldet echtLichtBildVorbereiten seine Zeiten im Protokoll
 
 struct Wuerfel {
     AtlasPlatz platz;
@@ -2047,6 +2049,8 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         g_merkProbe = p != nullptr && p[0] == '1';
     }
     weltAktualisieren(geoStand);
+    const auto tWelt = std::chrono::steady_clock::now();
+    bool geoNeu = false;
     static std::size_t schattenNeuGeladen = 0;   // Stufe 9d: nach Flush & Reload Shaders auch die Schattengeometrie (Shader-Regeln)
     const bool patches = patchSchattenAn();   // rc609 L: die Einstellung der Karte
     // DXR (rc612): die Schattenart - Schattenstrahlen, wenn gewaehlt und moeglich (Direct3D 12 mit DXR 1.1), sonst Schattenkarten
@@ -2056,6 +2060,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         schattenNeuGeladen != e.neuGeladen || g_schatten.strahlenWahl != strahlenWahl || (g_schatten.strahlen && !kartegpu::dxr::szeneSteht()) ||
         schattenBildDa()) {
         schattenNeuGeladen = e.neuGeladen;
+        geoNeu = true;
         schattenGeoBauen(geoStand, patches, strahlenWahl);
         wuerfelPruefen();
         for (SonnenKarte& k : g_kaskade) { k.gueltig = false; }
@@ -2071,6 +2076,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         wuerfelVerteilen(w);
     }
     e.echtLicht.lichter = w.lichter.size();
+    const auto tGeo = std::chrono::steady_clock::now();
     const int kachelnX = std::max(1, (breite + kartegpu::kKachel - 1) / kartegpu::kKachel);
     const int kachelnY = std::max(1, (hoehe + kartegpu::kKachel - 1) / kartegpu::kKachel);
     // 1. und 2. Die Auswahl dieses Blicks: gemerkt oder neu (auswahlRechnen)
@@ -2116,6 +2122,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     // der Wuerfel und Sonnenkarten bestimmt, gehoert in listenArt: der Wert ist Teil des Schluessels der gemerkten Liste
     // und geht an listeRechnen (z. B. eine andere Schattenart: 1 statt 0 - sonst bliebe bei stehender Kamera die alte Liste).
     const std::uint32_t listenArt = strahlen ? 1U : 0U;   // DXR: Schattenstrahlen (listeRechnen)
+    const auto tAuswahl = std::chrono::steady_clock::now();
     // 3. Sonnenkarten: hoechstens eine Kaskade und zwei Himmelskarten je Bild neu
     const Vektor3f wm = g_welt.grenzen.origin;
     const Vektor3f we = g_welt.grenzen.extents;
@@ -2162,6 +2169,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         }
     }
     if (!hauptDa) { kartegpu::sonnenSchattenAus(); }
+    const auto tSonnen = std::chrono::steady_clock::now();
     // 4. Schattenwuerfel: erst die der Lichter im Bild (nach Rang), dann die uebrigen - bis das Zeitbudget des Bilds
     // erschoepft ist (das erste Bild nach dem Einschalten wartet laenger)
     {
@@ -2186,8 +2194,15 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
             ++e.echtLicht.schattenNeu;
             g_zaehlen = true;
         };
+        const std::size_t neuVorher = e.echtLicht.schattenNeu;
         for (const Wahl& x : wahl) { rechnen(g_lichtWuerfel[x.i]); }
         for (Wuerfel* z : g_lichtWuerfel) { rechnen(z); }
+        // ECHTRUCKLER: Budget und Verbrauch dieses Aufrufs (Selbsttest)
+        e.echtLicht.wuerfelBudgetMs = budgetMs;
+        e.echtLicht.wuerfelMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - jetzt).count();
+        e.echtLicht.wuerfelImAufruf = e.echtLicht.schattenNeu - neuVorher;
+        ++e.echtLicht.wuerfelAufrufe;
+        e.echtLicht.wuerfelGross += budgetMs > kBildMs ? 1U : 0U;
     }
     if (g_zaehlen) {
         g_zaehlen = false;
@@ -2265,7 +2280,22 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     kartegpu::lichtSetzen(m->gpu, m->sonnenZahl, m->ecken, m->kacheln, kachelnX, kachelnY, m->worte, m->zbins, umgebung, minimum, minimumEcken);
     nebelBildSetzen(auge, vp, geoStand);   // Stufe 9d
     e.echtLicht.gezeichnet = m->gpu.size();
-    e.echtLicht.lichtMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const auto tEnde = std::chrono::steady_clock::now();
+    e.echtLicht.lichtMs = std::chrono::duration<double, std::milli>(tEnde - t0).count();
+    // ECHTRUCKLER: ein langer Aufruf schreibt auf, wohin seine Zeit ging (wie "D3D12: langes Bild" im Abgeber)
+    if (e.echtLicht.lichtMs >= kLangerAufrufMs && diag::detailOn()) {
+        const auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+            return std::chrono::duration<double, std::milli>(b - a).count();
+        };
+        char z[400];
+        std::snprintf(z, sizeof(z),
+                      "Echtzeit-Licht: langer Aufruf %.0f ms - Lichter der Karte %.1f ms, Schattengeometrie%s und Wuerfel verteilen %.1f ms, Auswahl %.1f ms, "
+                      "Sonnenkarten %.1f ms, Schattenwuerfel %.1f ms (Budget %.0f ms, %zu gerechnet, %zu stehen aus), Lichtliste und Nebel %.1f ms",
+                      e.echtLicht.lichtMs, ms(t0, tWelt), geoNeu ? " (neu gebaut)" : "", ms(tWelt, tGeo), ms(tGeo, tAuswahl), ms(tAuswahl, tSonnen),
+                      e.echtLicht.wuerfelMs, e.echtLicht.wuerfelBudgetMs, e.echtLicht.wuerfelImAufruf, e.echtLicht.wuerfelAusstehend,
+                      ms(tSonnen, tEnde) - e.echtLicht.wuerfelMs);
+        diag::detail(z);
+    }
 }
 
 std::string echtLichtHinweis() {

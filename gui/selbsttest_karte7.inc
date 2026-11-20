@@ -663,16 +663,21 @@ std::vector<Schritt> gross() {
     add(pause(1.0));
     auto bilder = std::make_shared<std::vector<double>>();
     auto licht = std::make_shared<std::vector<double>>();
-    add({"Stufe 7: grosse Karte mit Echtzeit-Licht, 240 Bilder Kamera dreht", [bilder, licht](int b) {
+    // ECHTRUCKLER: was der Schritt "Schattenwuerfel" in den 240 Bildern tat - [0] Aufrufe mit grossem Budget, [1] gerechnete
+    // Wuerfel, [2] ausstehend am Anfang, [3] laengster Schritt in Mikrosekunden (jeweils zu Beginn der Messung gemerkt bzw. gezaehlt)
+    auto wuerfel = std::make_shared<std::array<std::size_t, 4>>();
+    add({"Stufe 7: grosse Karte mit Echtzeit-Licht, 240 Bilder Kamera dreht", [bilder, licht, wuerfel](int b) {
              ke::Editor& e = ke::editor();
+             if (b == 2) { *wuerfel = {e.echtLicht.wuerfelGross, e.echtLicht.schattenNeu, e.echtLicht.wuerfelAusstehend, 0U}; }
              if (b > 2) {
                  bilder->push_back(static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0);
                  licht->push_back(e.echtLicht.lichtMs);
+                 (*wuerfel)[3] = std::max((*wuerfel)[3], static_cast<std::size_t>(e.echtLicht.wuerfelMs * 1000.0));
              }
              e.kamera.freiBewegen(6, (b / 60) % 2 == 0 ? 1 : -1, e.kameraE);
              return b >= 242;
          }});
-    add(pruefe("Stufe 7: grosse Karte - keine Ruckler: 99. Perzentil des Bildabstands unter 50 ms", [bilder, licht] {
+    add(pruefe("Stufe 7: grosse Karte - keine Ruckler: 99. Perzentil des Bildabstands unter 50 ms", [bilder, licht, wuerfel] {
         std::vector<double> v = *bilder;
         std::sort(v.begin(), v.end());
         double summe = 0;
@@ -685,12 +690,270 @@ std::vector<Schritt> gross() {
         std::snprintf(z, sizeof(z), "Knopftest: Stufe 7 - grosse Karte mit Echtzeit-Licht: %zu Lichter, je Bild %zu, Bild Mittel %.2f ms, p99 %.2f ms, max %.2f ms; Lichtliste+Schatten Median %.2f ms",
                       ke::editor().echtLicht.lichter, ke::editor().echtLicht.gezeichnet, mittel, p99, v.empty() ? 0 : v.back(), l.empty() ? 0 : l[l.size() / 2]);
         diag::detail(z);
+        std::size_t lang = 0;
+        for (const double x : v) { lang += x > 250.0 ? 1U : 0U; }
+        std::snprintf(z, sizeof(z), "Knopftest: Stufe 7 - grosse Karte, Schattenwuerfel in den Bildern: %zu Aufrufe mit grossem Budget, %zu gerechnet, %zu standen am Anfang aus, "
+                                    "%zu am Ende, laengster Schritt %.1f ms; Bilder ueber 250 ms: %zu",
+                      ke::editor().echtLicht.wuerfelGross - (*wuerfel)[0], ke::editor().echtLicht.schattenNeu - (*wuerfel)[1], (*wuerfel)[2],
+                      ke::editor().echtLicht.wuerfelAusstehend, static_cast<double>((*wuerfel)[3]) / 1000.0, lang);
+        diag::detail(z);
         tempo::zeit("Echtzeit-Licht: Bildabstand grosse Karte Mittel", mittel);
         tempo::zeit("Echtzeit-Licht: Bildabstand grosse Karte p99", p99);
         return !v.empty() && p99 < 50.0;
     }));
     add(tu("Stufe 7: Echtzeit-Licht aus, Testkarte", [] {
         ke::editor().echtLicht.an = false;
+        (void)ke::karteOeffnen(karteTestPfad("karte_kopie.map"));
+    }));
+    add(pause(0.3));
+    return s;
+}
+
+// --- ECHTRUCKLER: das Zeitbudget der Schattenwuerfel nach einem langen Bild derselben Ansicht (BHED_STUFE7_NUR=ruckler) ---
+// Die Schattenwuerfel rechnet das Echtzeit-Licht je Bild 8 ms lang; nur wenn die Ansicht neu anfaengt, wartet ein Bild bis zu
+// 1500 ms auf alle (gui/app_karte_echtlicht.cpp, Schritt 4 von echtLichtBildVorbereiten). Bis ECHTRUCKLER entschied die Uhr:
+// mehr als 0,25 s seit dem letzten Aufruf galten als neuer Anfang - ein einzelnes langes Bild derselben Ansicht (der Rechner
+// ist beschaeftigt) gab dem naechsten Bild 1500 ms, solange Wuerfel ausstanden.
+// Die Karte: eine Halle 2048 x 2048 x 384 mit 256 Saeulen und 576 Punktlichtern, dazu ein Licht weit draussen (ausserhalb jeder
+// Huelle der Halle - eine Aenderung in der Halle macht so nie ALLE Wuerfel ungueltig, das waere ein neuer Anfang). Eine Saeule
+// mitten in der Halle aendert die Schattengeometrie in der Huelle vieler Lichter - ihre Wuerfel stehen ueber viele Bilder aus.
+// Dann stellt der Test ein langes Bild (er wartet 300 ms) und liest Budget und Verbrauch des Folgebilds.
+// Dazu, was dabei bleiben muss: nach dem Einschalten (auch nach einer Aenderung bei ausgeschaltetem Licht) und nach dem
+// Zurueckkommen der Ansicht (anderer Tab und zurueck) ist das erste Bild vollstaendig.
+constexpr float kRucklerHalb = 1024.0F;
+constexpr float kRucklerHoehe = 384.0F;
+constexpr int kRucklerLichter = 24;      // je Richtung
+constexpr int kRucklerLangMs = 300;      // das gestellte lange Bild
+constexpr double kRucklerKlein = 100.0;  // ein Budget darunter ist das kleine (8 ms), darueber das grosse (1500 ms)
+
+std::string rucklerKarte() { return karteTestPfad("s7_ruckler.map"); }
+
+void rucklerKarteSchreiben() {
+    karte::Karte k;
+    k.klassen = &ke::editor().spiel->klassen;
+    auto welt = k.weltHolenOderAnlegen();
+    karte::TexturProjektion proj;
+    karte::texdefStandard(karte::TexdefArt::Quake, proj);
+    const auto quader = [&](const karte::Vektor3f& mitte, const karte::Vektor3f& halb) {
+        auto p = std::make_shared<karte::Pinsel>();
+        p->quaderBauen(karte::Kasten(mitte, halb), "textures/yavin/temple_stone2", proj, k.kontext);
+        welt->kindEinfuegen(p);
+    };
+    const float h = kRucklerHalb;
+    const float z = kRucklerHoehe * 0.5F;
+    quader(karte::Vektor3f(0, 0, -8), karte::Vektor3f(h, h, 8));                       // Boden
+    quader(karte::Vektor3f(0, 0, kRucklerHoehe + 8), karte::Vektor3f(h, h, 8));        // Decke
+    quader(karte::Vektor3f(-(h + 8), 0, z), karte::Vektor3f(8, h + 16, z + 16));       // Waende
+    quader(karte::Vektor3f(h + 8, 0, z), karte::Vektor3f(8, h + 16, z + 16));
+    quader(karte::Vektor3f(0, -(h + 8), z), karte::Vektor3f(h, 8, z + 16));
+    quader(karte::Vektor3f(0, h + 8, z), karte::Vektor3f(h, 8, z + 16));
+    for (float x = -960.0F; x < h; x += 128.0F) {   // 16 x 16 Saeulen
+        for (float y = -960.0F; y < h; y += 128.0F) { quader(karte::Vektor3f(x, y, z), karte::Vektor3f(12, 12, z)); }
+    }
+    const float schritt = 2.0F * h / static_cast<float>(kRucklerLichter);
+    for (int i = 0; i < kRucklerLichter; ++i) {
+        for (int j = 0; j < kRucklerLichter; ++j) {
+            auto l = k.neueEntitaet("light", false);
+            char o[64];
+            std::snprintf(o, sizeof(o), "%.0f %.0f %.0f", -h + (static_cast<float>(i) + 0.5F) * schritt, -h + (static_cast<float>(j) + 0.5F) * schritt, kRucklerHoehe - 48.0F);
+            l->setzen("origin", o);
+            l->setzen("light", "150");
+            k.entitaetEinfuegen(l);
+        }
+    }
+    auto fern = k.neueEntitaet("light", false);   // Huelle 1061 (light 150), 3000 Einheiten vor der Halle
+    fern->setzen("origin", "4096 0 192");
+    fern->setzen("light", "150");
+    k.entitaetEinfuegen(fern);
+    auto start = k.neueEntitaet("info_player_start", false);
+    start->setzen("origin", "-896 0 24");
+    k.entitaetEinfuegen(start);
+    (void)karte::karteSpeichern(rucklerKarte(), k, false);
+}
+
+// Ein Aufruf des Schritts "Schattenwuerfel": sein Budget, sein Verbrauch, was er rechnete und was danach noch aussteht
+struct RucklerAufruf {
+    bool da = false;
+    double budget = 0;
+    double ms = 0;
+    std::size_t gerechnet = 0;
+    std::size_t ausstehend = 0;
+    std::size_t wuerfel = 0;
+    std::size_t aufrufe = 0;   // Aufrufe seit dem Ausloesen (1: es ist der erste)
+};
+
+RucklerAufruf rucklerLesen(std::size_t ab) {
+    const ke::Editor& e = ke::editor();
+    RucklerAufruf a;
+    a.da = true;
+    a.budget = e.echtLicht.wuerfelBudgetMs;
+    a.ms = e.echtLicht.wuerfelMs;
+    a.gerechnet = e.echtLicht.wuerfelImAufruf;
+    a.ausstehend = e.echtLicht.wuerfelAusstehend;
+    a.wuerfel = e.echtLicht.wuerfel;
+    a.aufrufe = e.echtLicht.wuerfelAufrufe - ab;
+    return a;
+}
+
+std::string rucklerText(const RucklerAufruf& a) {
+    char z[200];
+    std::snprintf(z, sizeof(z), "Budget %.0f ms, verbraucht %.1f ms, %zu Wuerfel gerechnet, %zu von %zu stehen aus", a.budget, a.ms, a.gerechnet, a.ausstehend,
+                  a.wuerfel);
+    return z;
+}
+
+// `was` ausfuehren und den ersten Aufruf des Schritts "Schattenwuerfel" danach lesen
+Schritt rucklerErsterAufruf(const std::string& text, std::function<void()> was, std::shared_ptr<RucklerAufruf> aus) {
+    auto ab = std::make_shared<std::size_t>(0);
+    return {text, [=](int b) {
+                const ke::Editor& e = ke::editor();
+                if (b == 0) {
+                    *ab = e.echtLicht.wuerfelAufrufe;
+                    was();
+                    return false;
+                }
+                if (e.echtLicht.wuerfelAufrufe == *ab) {
+                    if (b > 600) {
+                        meldeFehler(text + ": kein Bild mit Echtzeit-Licht");
+                        return true;
+                    }
+                    return false;
+                }
+                *aus = rucklerLesen(*ab);
+                diag::detail("Knopftest: " + text + " - " + rucklerText(*aus));
+                return true;
+            }};
+}
+
+std::vector<Schritt> ruckler() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    struct Stand {
+        RucklerAufruf an;        // das erste Bild nach dem Einschalten
+        RucklerAufruf wieder;    // das erste Bild nach dem Wiedereinschalten (die Karte wurde bei ausgeschaltetem Licht geaendert)
+        RucklerAufruf zurueck;   // das erste Bild nach dem Zurueckkommen der Ansicht
+        RucklerAufruf vor;       // das Bild nach der Aenderung (viele Wuerfel stehen aus)
+        RucklerAufruf nach;      // das Bild nach dem langen Bild
+        std::size_t ab = 0;
+        double langMs = 0;       // Abstand der beiden Aufrufe um das lange Bild
+        std::chrono::steady_clock::time_point vorZeit;
+        std::shared_ptr<karte::Pinsel> saeule;
+        int bilderBisFertig = 0;
+    };
+    auto st = std::make_shared<Stand>();
+    // eine Saeule mitten in der Halle setzen bzw. wieder entfernen (Schattengeometrie in der Huelle vieler Lichter)
+    const auto saeule = [st](bool setzen) {
+        ke::Editor& e = ke::editor();
+        karte::Befehl b(e.karte.undo, setzen ? "brushInsert" : "brushDelete");
+        if (setzen) {
+            karte::TexturProjektion proj;
+            karte::texdefStandard(karte::TexdefArt::Quake, proj);
+            st->saeule = std::make_shared<karte::Pinsel>();
+            st->saeule->quaderBauen(karte::Kasten(karte::Vektor3f(0, 0, kRucklerHoehe * 0.5F), karte::Vektor3f(24, 24, kRucklerHoehe * 0.5F)),
+                                    "textures/yavin/temple_stone2", proj, e.karte.kontext);
+            e.karte.welt()->kindEinfuegen(st->saeule);
+        } else if (st->saeule) {
+            (void)e.karte.welt()->kindEntfernen(st->saeule.get());
+            st->saeule.reset();
+        }
+    };
+    add(tu("Stufe 7 Ruckler: Halle mit 576 Punktlichtern und 256 Saeulen, ein Licht weit draussen, Echtzeit-Licht noch aus", [] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.echtLicht.an = false;
+        e.echtLicht.backen = false;
+        rucklerKarteSchreiben();
+        (void)ke::karteOeffnen(rucklerKarte());
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.kamera.ursprung = karte::Vektor3f(-896, 0, 160);
+        e.kamera.winkel = karte::Vektor3f(0.0F, 0.0F, 0.0F);
+    }));
+    add(warteBis("Stufe 7 Ruckler: Texturen der Halle", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(messfenster(0.4));   // nach der Uhr: das Echtzeit-Licht war sicher laenger als 0,25 s aus
+    add(rucklerErsterAufruf("Stufe 7 Ruckler: Echtzeit-Licht einschalten, das erste Bild", [] { ke::editor().echtLicht.an = true; }, std::shared_ptr<RucklerAufruf>(st, &st->an)));
+    add(pruefe("Stufe 7 Ruckler: nach dem Einschalten ist das erste Bild vollstaendig (grosses Budget, kein Schattenwuerfel steht aus)", [st] {
+        const RucklerAufruf& a = st->an;
+        // steht doch einer aus, dann nur, weil das grosse Budget verbraucht ist (der Rechner ist beschaeftigt) - nie mit dem kleinen
+        return a.da && a.aufrufe == 1 && a.wuerfel >= 500 && a.budget > kRucklerKlein && (a.ausstehend == 0 || a.ms >= a.budget);
+    }));
+    // Echtzeit-Licht aus, die Karte aendert sich (die Wuerfel in der Halle werden ungueltig, das ferne Licht nicht), wieder an
+    add(tu("Stufe 7 Ruckler: Echtzeit-Licht aus, Saeule setzen", [saeule] {
+        ke::editor().echtLicht.an = false;
+        saeule(true);
+    }));
+    add(messfenster(0.4));
+    add(rucklerErsterAufruf("Stufe 7 Ruckler: Echtzeit-Licht wieder einschalten, das erste Bild", [] { ke::editor().echtLicht.an = true; },
+                            std::shared_ptr<RucklerAufruf>(st, &st->wieder)));
+    add(pruefe("Stufe 7 Ruckler: nach dem Wiedereinschalten ist das erste Bild vollstaendig (grosses Budget, kein Schattenwuerfel steht aus)", [st] {
+        const RucklerAufruf& a = st->wieder;
+        // nicht alle Wuerfel waren ungueltig (das ferne Licht): das grosse Budget kommt vom Einschalten
+        return a.da && a.aufrufe == 1 && a.gerechnet > 0 && a.gerechnet < a.wuerfel && a.budget > kRucklerKlein && (a.ausstehend == 0 || a.ms >= a.budget);
+    }));
+    // die Ansicht ausblenden (anderer Tab), waehrenddessen aendert sich die Karte, und zurueck
+    add(tu("Stufe 7 Ruckler: Saeule entfernen und im selben Bild zum Tab Events", [saeule] {
+        saeule(false);
+        g_app->leftMode = 0;
+    }));
+    add(messfenster(0.4));
+    add(rucklerErsterAufruf("Stufe 7 Ruckler: zurueck zum Karten-Editor, das erste Bild", [] { g_app->leftMode = 3; }, std::shared_ptr<RucklerAufruf>(st, &st->zurueck)));
+    add(pruefe("Stufe 7 Ruckler: nach dem Zurueckkommen der Ansicht ist das erste Bild vollstaendig (grosses Budget, kein Schattenwuerfel steht aus)", [st] {
+        const RucklerAufruf& a = st->zurueck;
+        return a.da && a.aufrufe == 1 && a.gerechnet > 0 && a.gerechnet < a.wuerfel && a.budget > kRucklerKlein && (a.ausstehend == 0 || a.ms >= a.budget);
+    }));
+    add(warteBis("Stufe 7 Ruckler: alle Schattenwuerfel gerechnet", [] { return ke::editor().echtLicht.wuerfelAusstehend == 0; }, 3000));
+    add(pause(0.2));
+    // dieselbe Ansicht: die Saeule wieder setzen (viele Wuerfel stehen aus), dann ein langes Bild
+    add({"Stufe 7 Ruckler: Saeule setzen, im ersten Bild mit ausstehenden Wuerfeln ein langes Bild (300 ms) derselben Ansicht", [st, saeule](int b) {
+             const ke::Editor& e = ke::editor();
+             if (b == 0) {
+                 st->ab = e.echtLicht.wuerfelAufrufe;
+                 saeule(true);
+                 return false;
+             }
+             if (b > 600) {
+                 meldeFehler("Stufe 7 Ruckler: kein Bild mit Echtzeit-Licht und ausstehenden Wuerfeln nach der Aenderung");
+                 return true;
+             }
+             if (e.echtLicht.wuerfelAufrufe == st->ab) { return false; }
+             if (!st->vor.da) {   // der Aufruf nach der Aenderung; jetzt das lange Bild - wie unter Last
+                 if (e.echtLicht.wuerfelAusstehend == 0) {   // die Aenderung ist noch nicht bei den Wuerfeln angekommen
+                     st->ab = e.echtLicht.wuerfelAufrufe;
+                     return false;
+                 }
+                 st->vor = rucklerLesen(st->ab);
+                 st->ab = e.echtLicht.wuerfelAufrufe;
+                 st->vorZeit = std::chrono::steady_clock::now();
+                 std::this_thread::sleep_for(std::chrono::milliseconds(kRucklerLangMs));
+                 return false;
+             }
+             st->nach = rucklerLesen(st->ab);
+             st->langMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - st->vorZeit).count();
+             diag::detail("Knopftest: Stufe 7 Ruckler - nach der Aenderung: " + rucklerText(st->vor));
+             char z[80];
+             std::snprintf(z, sizeof(z), " (%.0f ms nach dem Bild davor)", st->langMs);
+             diag::detail("Knopftest: Stufe 7 Ruckler - nach dem langen Bild: " + rucklerText(st->nach) + z);
+             return true;
+         }});
+    add(pruefe("Stufe 7 Ruckler: nach einem langen Bild derselben Ansicht rechnet das Folgebild die Schattenwuerfel weiter mit dem kleinen Budget", [st] {
+        const RucklerAufruf& v = st->vor;
+        const RucklerAufruf& n = st->nach;
+        // vorher: kleines Budget, viele stehen aus; nachher: dasselbe Budget, nicht alles auf einmal gerechnet
+        return v.da && n.da && v.aufrufe == 1 && n.aufrufe == 1 && v.budget < kRucklerKlein && v.ausstehend > 0 && n.budget == v.budget && n.gerechnet < v.ausstehend;
+    }));
+    add({"Stufe 7 Ruckler: die uebrigen Schattenwuerfel", [st](int b) {
+             st->bilderBisFertig = b;
+             return ke::editor().echtLicht.wuerfelAusstehend == 0 || b > 3000;
+         }});
+    add(pruefe("Stufe 7 Ruckler: danach sind alle Schattenwuerfel gerechnet", [st] {
+        const ke::Editor& e = ke::editor();
+        diag::detail("Knopftest: Stufe 7 Ruckler - alle Schattenwuerfel nach weiteren " + std::to_string(st->bilderBisFertig) + " Bildern, Aufrufe mit grossem Budget gesamt " +
+                     std::to_string(e.echtLicht.wuerfelGross));
+        return e.echtLicht.wuerfelAusstehend == 0 && e.echtLicht.wuerfelOhnePlatz == 0;
+    }));
+    add(tu("Stufe 7 Ruckler: Echtzeit-Licht aus, Testkarte", [] {
+        ke::Editor& e = ke::editor();
+        e.echtLicht.an = false;
+        e.karte.undo.alsGespeichertMarkieren();
         (void)ke::karteOeffnen(karteTestPfad("karte_kopie.map"));
     }));
     add(pause(0.3));
@@ -1629,6 +1892,7 @@ std::vector<Schritt> schritte() {
     if (teil("licht")) { dazu(licht()); }
     if (teil("backen")) { dazu(mitEditorZeichner("Stufe 7", backen())); }
     if (teil("gross")) { dazu(gross()); }
+    if (teil("ruckler")) { dazu(ruckler()); }   // ECHTRUCKLER
     if (teil("menue")) { dazu(menue()); }
     if (teil("maus")) { dazu(maus()); }
     if (teil("bsp")) { dazu(bsp6e()); }
