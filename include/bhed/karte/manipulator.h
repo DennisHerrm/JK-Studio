@@ -96,6 +96,9 @@ void kastenVerschiebungEinrasten(Vektor3f& v, const Kasten& grenzen, float fang)
 // --- Pivot (libs/pivot.h, radiant/selection_.h) ---------------------------------
 
 void pivotWeltRaum(Matrix4& aus, const Matrix4& pivotZuWelt, const Matrix4& mv, const Matrix4& proj, const Matrix4& vp);
+// ECHTZIEHEN, Selbsttest (Vergleich): pivot_scale wie NRC ueber die volle Inverse in float rechnen (bis ECHTZIEHEN) statt die
+// Diagonale direkt - weit weg vom Ursprung wichen die Pfeile des Verschiebe-Griffs dann von ihren Weltachsen ab
+void pivotMassstabWieNrc(bool an);
 void pivotBlickpunktRaum(Matrix4& aus, Vektor3f& achse, const Matrix4& pivotZuWelt, const Matrix4& mv, const Matrix4& proj,
                          const Matrix4& vp);
 void pivotBlickebenenRaum(Matrix4& aus, const Matrix4& pivotZuWelt, const Matrix4& mv, const Matrix4& proj, const Matrix4& vp);

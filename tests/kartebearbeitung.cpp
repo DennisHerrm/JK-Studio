@@ -17,6 +17,7 @@
 #include "bhed/karte/texdef.h"
 #include "bhed/karte/xyansicht.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -109,6 +110,49 @@ void rechnung() {
     pivotWeltRaum(welt, verschiebungsMatrix(Vektor3f(10, 0, 0)), b.modelview(), b.projektion(), b.bildfeld());
     const Vektor3f spitze = transformierterPunkt(welt, Vektor3f(64, 0, 0));
     pruefe(nah(spitze[0], 10 + 32, 1e-2F), "Pfeil 64 Bildpunkte bei Massstab 2 = 32 Einheiten");
+}
+
+// ECHTZIEHEN Punkt B: die Pfeile des Verschiebe-Griffs in der Kamera, weit weg vom Ursprung. Die Kamera kreist um einen gewaehlten
+// Pinsel bei (5000 -3000 200) (Abstand 256, Neigung -30, je 3 Grad); jeder Pfeil der Zeichnung muss auf seiner Weltachse liegen.
+// Bis ECHTZIEHEN wichen sie um bis zu Dutzende Grad ab und sprangen von Schritt zu Schritt: pivot_scale rechnete die Diagonale
+// ueber die volle Inverse in float - Rauschen in der w-Zeile, mal den Weltkoordinaten des Pivots.
+void pfeileFern() {
+    Karte k;
+    const Vektor3f mitte(5000, -3000, 200);
+    auto p = quader(k, mitte, Vektor3f(32, 32, 32));
+    k.auswahl.waehlen(k.welt(), p);
+    AuswahlBearbeitung be(k);
+    const ManipFarbe farben[3] = {kFarbeX, kFarbeY, kFarbeZ};
+    double groesste = 0;
+    int pfeile = 0;
+    bool affin = true;
+    for (int g = 0; g < 360; g += 3) {
+        const double gr = g * kPi / 180.0;
+        const double nr = -30.0 * kPi / 180.0;
+        const Vektor3f vorn(static_cast<float>(std::cos(nr) * std::cos(gr)), static_cast<float>(std::cos(nr) * std::sin(gr)), static_cast<float>(std::sin(nr)));
+        const Blick b = blick3d(mitte - vorn * 256.0F, Vektor3f(-30, static_cast<float>(g), 0));
+        Matrix4 welt;
+        pivotWeltRaum(welt, verschiebungsMatrix(mitte), b.modelview(), b.projektion(), b.bildfeld());
+        affin = affin && welt[3] == 0 && welt[7] == 0 && welt[11] == 0 && welt[15] == 1;
+        ManipZeichnung z;
+        be.zeichnen(b, z);
+        for (std::size_t a = 0; a < 3; ++a) {
+            for (const auto& l : z.draht) {
+                if (!(l.farbe == farben[a])) { continue; }
+                const Vektor3f d = l.b - l.a;
+                const double n = laenge(d);
+                if (n <= 0) { continue; }
+                groesste = std::max(groesste, std::acos(std::min(1.0, std::fabs(static_cast<double>(d[a])) / n)) * 180.0 / kPi);
+                ++pfeile;
+                break;
+            }
+        }
+    }
+    char t[200];
+    std::snprintf(t, sizeof(t), "Pfeile fern vom Ursprung: %d Pfeile, groesste Abweichung von der Weltachse %.4f Grad", pfeile, groesste);
+    std::printf("%s\n", t);
+    pruefe(pfeile > 300 && groesste < 0.1, t);
+    pruefe(affin, "Pivot2World_worldSpace fern vom Ursprung: affin (w-Zeile 0 0 0 1), wie pivot_scale es meint");
 }
 
 void verschieben2d() {
@@ -419,6 +463,8 @@ int main() {
     };
     schritt("rechnung");
     rechnung();
+    schritt("pfeileFern");
+    pfeileFern();
     schritt("verschieben2d");
     verschieben2d();
     schritt("drehenSkalieren2d");

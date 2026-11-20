@@ -188,16 +188,35 @@ Matrix4 objektZuBild(const Matrix4& objektZuWelt, const Matrix4& mv, const Matri
     return m;
 }
 
-// pivot_scale
+// pivot_scale (libs/pivot.h:139-151): S = Inverse( Object2Screen *post ScaleOf( Object2Screen ) ) *post Object2Screen - mit
+// A = Object2Screen und D = ScaleOf( A ) (die Laengen der drei Achsen im Bild) ist das Inverse( A * D ) * A = D^-1 * A^-1 * A =
+// D^-1, eine reine Diagonale. NRC rechnet es ueber matrix4_full_inverse (Kofaktoren in float): in der w-Zeile von S bleibt Rauschen
+// (in der Kamera um 1e-7 bei einer Diagonale um 1.5e-3), und Pivot2World_worldSpace (p2w * S * Perspektive) mischt es ueber die
+// Verschiebung von p2w mit den Weltkoordinaten des Pivots in die drei Achsen. NRC zeichnet die Matrix ganz in OpenGL, das durch w
+// teilt - dort aendert das Rauschen nur die Laenge um Promille. Wir rechnen die Punkte affin (transformierterPunkt): weit weg vom
+// Ursprung wichen die Pfeile des Verschiebe-Griffs um bis zu Dutzende Grad von ihren Weltachsen ab und sprangen bei jeder
+// Kamerabewegung anders (ECHTZIEHEN, Tester 20.11.: "that 3 arrow moves to left and right"; bei (5000 -3000 200) bis 9,4 Grad).
+// NRC kennt das Rauschen: "no shaking in cam due to low precision" (selection_mtor_skew.cpp:120, dort macht es die Matrix affin).
+// ECHTZIEHEN: D^-1 direkt - dieselbe Formel ohne den Umweg ueber die Inverse.
+bool g_pivotNrcRechnung = false;   // Selbsttest (pivotMassstabWieNrc): die Rechnung von NRC, wie bis ECHTZIEHEN
 Matrix4 pivotMassstab(const Matrix4& pivotZuBild) {
-    Matrix4 vor = kEinheitsMatrix;
-    vor[0] = static_cast<float>(laenge(pivotZuBild.x().vec3()));
-    vor[5] = static_cast<float>(laenge(pivotZuBild.y().vec3()));
-    vor[10] = static_cast<float>(laenge(pivotZuBild.z().vec3()));
-    Matrix4 s = pivotZuBild;
-    multipliziere(s, vor);
-    s = vollInvers(s);
-    multipliziere(s, pivotZuBild);
+    const float vor[3] = {static_cast<float>(laenge(pivotZuBild.x().vec3())), static_cast<float>(laenge(pivotZuBild.y().vec3())),
+                          static_cast<float>(laenge(pivotZuBild.z().vec3()))};   // pre_scale
+    if (g_pivotNrcRechnung) {
+        Matrix4 v = kEinheitsMatrix;
+        v[0] = vor[0];
+        v[5] = vor[1];
+        v[10] = vor[2];
+        Matrix4 a = pivotZuBild;
+        multipliziere(a, v);
+        a = vollInvers(a);
+        multipliziere(a, pivotZuBild);
+        return a;
+    }
+    Matrix4 s = kEinheitsMatrix;
+    s[0] = static_cast<float>(1.0 / static_cast<double>(vor[0]));
+    s[5] = static_cast<float>(1.0 / static_cast<double>(vor[1]));
+    s[10] = static_cast<float>(1.0 / static_cast<double>(vor[2]));
     return s;
 }
 
@@ -209,6 +228,8 @@ Matrix4 pivotPerspektive(const Matrix4& pivotZuBild) {
 }
 
 }  // namespace
+
+void pivotMassstabWieNrc(bool an) { g_pivotNrcRechnung = an; }
 
 void pivotWeltRaum(Matrix4& aus, const Matrix4& pivotZuWelt, const Matrix4& mv, const Matrix4& proj, const Matrix4& vp) {
     aus = pivotZuWelt;
