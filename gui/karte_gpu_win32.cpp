@@ -135,6 +135,7 @@ struct Zustand {
     ID3D11DepthStencilState* dsAus = nullptr;
     ID3D11Buffer* einmal = nullptr;   // gemeinsamer Puffer fuer Einmal-Linien
     std::size_t einmalPlatz = 0;
+    std::size_t einmalBelegt = 0;     // ECHTFX: Punkte im Ring seit dem letzten WRITE_DISCARD
     ID3D11BlendState* blendRechteck[2] = {nullptr, nullptr};   // XORRectangle: additiv, Filter
     // 3D (Kamera)
     bool gescheitert3 = false;
@@ -392,6 +393,7 @@ void allesLoesen() {
     echtLichtLoesen();
     los(g.einmal);
     g.einmalPlatz = 0;
+    g.einmalBelegt = 0;
     los(g.blendRechteck[0]);
     los(g.blendRechteck[1]);
     los(g.einmal3);
@@ -509,7 +511,51 @@ bool bereit() {
 
 EinmalZahlen g_einmalZahlen;   // ECHTFX
 
-// Eine Linienliste in einen dynamischen Puffer schreiben (bei Bedarf groesser).
+// ECHTFX: n Punkte im Einmal-Puffer der 2D-Ansichten (g.einmal) abbilden - ein Ring wie dynamischFuellen (Teil 1): hinter die vorigen
+// (WRITE_NO_OVERWRITE), WRITE_DISCARD erst, wenn sie nicht mehr passen. Bisher verwarf jeder Aufruf den ganzen Puffer; der waechst
+// mit der laengsten Linienliste (1,5-fach, nie kleiner) - nach einer langen (Portale in 2D, Plugin-Drahtmodelle) nahm unter
+// Direct3D 12 jeder der folgenden Aufrufe je Bild (Raster, Kamera, Kreuz ...) einen eigenen grossen Block. Rueckgabe: das Ziel
+// (danach Unmap) und in erstes der erste Punkt im Puffer; nullptr: geht nicht.
+Punkt* einmalAbbilden(std::size_t punkte, std::size_t& erstes) {
+    erstes = 0;
+    ID3D11Device* d = geraet();
+    if (d == nullptr || punkte == 0) { return nullptr; }
+    const std::size_t linien = (punkte + 1) / 2;
+    if (linien > g.einmalPlatz || g.einmal == nullptr) {
+        los(g.einmal);
+        g.einmalPlatz = std::max<std::size_t>(linien + linien / 2, 1024);
+        g.einmalBelegt = g.einmalPlatz * 2;   // der erste Aufruf auf dem neuen Puffer beginnt vorn (WRITE_DISCARD)
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = static_cast<UINT>(g.einmalPlatz * 2 * sizeof(Punkt));
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(d->CreateBuffer(&bd, nullptr, &g.einmal))) {
+            g.einmalPlatz = 0;
+            return nullptr;
+        }
+    }
+    const std::size_t kapazitaet = g.einmalPlatz * 2;
+    std::size_t ab = g.einmalBelegt;
+    D3D11_MAP art = D3D11_MAP_WRITE_NO_OVERWRITE;
+    if (ab > kapazitaet || punkte > kapazitaet - ab) {
+        ab = 0;
+        art = D3D11_MAP_WRITE_DISCARD;
+    }
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(kontext()->Map(g.einmal, 0, art, 0, &m))) { return nullptr; }
+    ++g_einmalZahlen.aufrufe2d;
+    if (art == D3D11_MAP_WRITE_DISCARD) {
+        ++g_einmalZahlen.verworfen2d;
+        g_einmalZahlen.verworfen2dBytes += kapazitaet * sizeof(Punkt);
+    }
+    g_einmalZahlen.geschrieben2d += punkte * sizeof(Punkt);
+    g.einmalBelegt = ab + punkte;
+    erstes = ab;
+    return static_cast<Punkt*>(m.pData) + ab;
+}
+
+// Eine Linienliste in einen eigenen dynamischen Puffer schreiben (bei Bedarf groesser) - Puffer::setzen, nur bei Aenderung.
 bool fuellen(ID3D11Buffer*& vb, std::size_t& platz, const std::vector<karte::Linie>& linien) {
     ID3D11Device* d = geraet();
     if (d == nullptr) { return false; }
@@ -529,12 +575,6 @@ bool fuellen(ID3D11Buffer*& vb, std::size_t& platz, const std::vector<karte::Lin
     if (linien.empty()) { return true; }
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(kontext()->Map(vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
-    if (&vb == &g.einmal) {   // nur der Einmal-Puffer, nicht Puffer::setzen
-        ++g_einmalZahlen.aufrufe2d;
-        ++g_einmalZahlen.verworfen2d;
-        g_einmalZahlen.verworfen2dBytes += platz * 2 * sizeof(Punkt);
-        g_einmalZahlen.geschrieben2d += linien.size() * 2 * sizeof(Punkt);
-    }
     auto* p = static_cast<Punkt*>(m.pData);
     for (const karte::Linie& l : linien) {
         *p++ = {l.a[0], l.a[1], l.a[2], l.farbe};
@@ -544,11 +584,23 @@ bool fuellen(ID3D11Buffer*& vb, std::size_t& platz, const std::vector<karte::Lin
     return true;
 }
 
+// Eine Linienliste in den Einmal-Puffer der 2D-Ansichten schreiben (Ring, siehe einmalAbbilden); erstes: ihr erster Punkt.
+bool fuellen(const std::vector<karte::Linie>& linien, std::size_t& erstes) {
+    Punkt* p = einmalAbbilden(linien.size() * 2, erstes);
+    if (p == nullptr) { return false; }
+    for (const karte::Linie& l : linien) {
+        *p++ = {l.a[0], l.a[1], l.a[2], l.farbe};
+        *p++ = {l.b[0], l.b[1], l.b[2], l.farbe};
+    }
+    kontext()->Unmap(g.einmal, 0);
+    return true;
+}
+
 ID3D11DepthStencilState* tiefenZustand(TiefenTest t, bool schreiben);
 ID3D11BlendState* spielMischung(int q, int z);   // Stufe 9c: blendFunc der ersten Stufe
 
 void ziehen(ID3D11Buffer* vb, std::size_t anzahl, const float* matrix, float breite, bool punktModus = false,
-            ID3D11DepthStencilState* tiefe = nullptr, unsigned muster = 0, int musterFaktor = 1) {
+            ID3D11DepthStencilState* tiefe = nullptr, unsigned muster = 0, int musterFaktor = 1, std::size_t erstes = 0) {
     if (g.aktiv < 0 || vb == nullptr || anzahl == 0) { return; }
     ID3D11DeviceContext* c = kontext();
     const Ziel& z = g.ziele[g.aktiv];
@@ -585,7 +637,7 @@ void ziehen(ID3D11Buffer* vb, std::size_t anzahl, const float* matrix, float bre
     }
     c->PSSetShader(g.ps, nullptr, 0);
     c->PSSetConstantBuffers(0, 1, &g.cb);   // das Strichmuster (glLineStipple)
-    c->Draw(static_cast<UINT>(anzahl * 2), 0);
+    c->Draw(static_cast<UINT>(anzahl * 2), static_cast<UINT>(erstes));
     c->GSSetShader(nullptr, nullptr, 0);
 }
 
@@ -697,14 +749,16 @@ void zeichnen(const Puffer& p, const float* matrix, float breite, unsigned muste
 
 void punkte(const std::vector<karte::Linie>& punkte, const float* matrix, float groesse) {
     if (g.aktiv < 0 || punkte.empty()) { return; }
-    if (!fuellen(g.einmal, g.einmalPlatz, punkte)) { return; }
-    ziehen(g.einmal, punkte.size(), matrix, groesse, true);
+    std::size_t erstes = 0;
+    if (!fuellen(punkte, erstes)) { return; }
+    ziehen(g.einmal, punkte.size(), matrix, groesse, true, nullptr, 0, 1, erstes);
 }
 
 void punkte(const std::vector<karte::Linie>& punkte, const float* matrix, float groesse, TiefenTest test) {
     if (g.aktiv < 0 || punkte.empty()) { return; }
-    if (!fuellen(g.einmal, g.einmalPlatz, punkte)) { return; }
-    ziehen(g.einmal, punkte.size(), matrix, groesse, true, tiefenZustand(test, false));
+    std::size_t erstes = 0;
+    if (!fuellen(punkte, erstes)) { return; }
+    ziehen(g.einmal, punkte.size(), matrix, groesse, true, tiefenZustand(test, false), 0, 1, erstes);
 }
 
 void auswahlRechteck(float x0, float y0, float x1, float y1, int art) {
@@ -796,32 +850,25 @@ void auswahlRechteck(float x0, float y0, float x1, float y1, int art) {
             }
             n = 8;
         }
-        std::vector<karte::Linie> dummy;
-        if (g.einmal == nullptr || g.einmalPlatz < 8) {
-            dummy.resize(8);
-            if (!fuellen(g.einmal, g.einmalPlatz, dummy)) { return; }
-        }
-        D3D11_MAPPED_SUBRESOURCE vm{};
-        if (FAILED(c->Map(g.einmal, 0, D3D11_MAP_WRITE_DISCARD, 0, &vm))) { return; }
-        ++g_einmalZahlen.aufrufe2d;
-        ++g_einmalZahlen.verworfen2d;
-        g_einmalZahlen.verworfen2dBytes += g.einmalPlatz * 2 * sizeof(Punkt);
-        g_einmalZahlen.geschrieben2d += n * sizeof(Punkt);
-        std::memcpy(vm.pData, p, n * sizeof(Punkt));
+        std::size_t erstes = 0;   // ECHTFX: im Ring (einmalAbbilden)
+        Punkt* ziel = einmalAbbilden(n, erstes);
+        if (ziel == nullptr) { return; }
+        std::memcpy(ziel, p, n * sizeof(Punkt));
         c->Unmap(g.einmal, 0);
         ID3D11BlendState* b = pass == 0 ? g.blendRechteck[0] : pass == 1 ? g.blendRechteck[1] : g.blend;
         if (pass == 3) { b = nullptr; }   // glDisable( GL_BLEND )
         c->OMSetBlendState(b, faktor, 0xFFFFFFFFU);
         c->IASetVertexBuffers(0, 1, &g.einmal, &schritt, &versatz);
         c->IASetPrimitiveTopology(pass < 3 ? D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
-        c->Draw(static_cast<UINT>(n), 0);
+        c->Draw(static_cast<UINT>(n), static_cast<UINT>(erstes));
     }
 }
 
 void zeichnen(const std::vector<karte::Linie>& linien, const float* matrix, float breite) {
     if (g.aktiv < 0 || linien.empty()) { return; }
-    if (!fuellen(g.einmal, g.einmalPlatz, linien)) { return; }
-    ziehen(g.einmal, linien.size(), matrix, breite);
+    std::size_t erstes = 0;
+    if (!fuellen(linien, erstes)) { return; }
+    ziehen(g.einmal, linien.size(), matrix, breite, false, nullptr, 0, 1, erstes);
 }
 
 void beenden() {
@@ -2876,6 +2923,7 @@ void gebackenZeichnen(const GebackenNetz& netz, std::uint32_t erster, std::uint3
         k->versatz[3] = lightmap != nullptr ? 1.0F : 0.0F;
         c->Unmap(g.cb3, 0);
     }
+
     c->IASetInputLayout(g.layoutG);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(g.vsG, nullptr, 0);
