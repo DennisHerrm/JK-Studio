@@ -107,7 +107,142 @@ inline std::vector<Schritt> amSithSzene(const std::shared_ptr<std::size_t>& vors
     return s;
 }
 
+// ECHTFX (nur auf Wunsch: BHED_TEIL13C_NUR=fxvorschau): das Effektnetz der Mission-Vorschau auf md_am_sith zu festen Zeiten -
+// alle fx_runner wie die Vorschau (fxRunnerAus, effectFollowUpsAt mit der Welt, buildEffectMesh mit Spurtests), Kamera vor dem
+// ersten Laeufer. Je Zeit: Teilchen, Stapel, die Pruefsumme dessen, was das Netz zeichnet (jede Ecke in Zeichenreihenfolge mit
+// dem Zustand ihres Stapels - wie gui/app_karte_echtfx.inc netzPruefsumme), die Zeit des ersten Aufrufs und der Median aus 20
+// weiteren.
+inline std::uint64_t fxNetzPruefsumme(const BspMesh& netz) {
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto dazu = [&h](const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        for (std::size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ULL;
+        }
+    };
+    for (const BspMesh::Batch& b : netz.batches) {
+        for (std::uint32_t i = b.firstIndex; i < b.firstIndex + b.numIndexes && i < netz.indexes.size(); ++i) {
+            const std::uint32_t ix = netz.indexes[i];
+            if (ix >= netz.verts.size()) { continue; }
+            const BspVertex& v = netz.verts[ix];
+            dazu(v.xyz, sizeof(v.xyz));
+            dazu(v.st, sizeof(v.st));
+            dazu(v.colour, sizeof(v.colour));
+            dazu(&b.shader, sizeof(b.shader));
+            dazu(&b.depthScale, sizeof(b.depthScale));
+            dazu(&b.shaderTime, sizeof(b.shaderTime));
+        }
+    }
+    return h;
+}
+
+inline std::vector<Schritt> fxVorschau() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    add(tu("ECHTFX Vorschau: md_am_sith", [] {
+        g_app->leftMode = 1;
+        if (!loadMapFromArchive("maps/md_am_sith.bsp")) { meldeFehler("ECHTFX Vorschau: maps/md_am_sith.bsp nicht geladen"); }
+    }));
+    add(warteBis("ECHTFX Vorschau: Vorschau bereit", [] { return g_app->mapBereit; }, 900));
+    add(tu("ECHTFX Vorschau: Effektnetze zu festen Zeiten", [] {
+        std::vector<EffectInstance> laeufer;
+        for (const MapEntity& e : g_app->map.entities) {
+            EffectInstance inst;
+            if (e.classname != "fx_runner" || !gespawntImSpiel(e) || !fxRunnerAus(e, g_app->map.entities, {}, inst) || inst.startMs < 0.0) { continue; }
+            laeufer.push_back(inst);
+        }
+        if (laeufer.empty()) {
+            meldeFehler("ECHTFX Vorschau: keine fx_runner");
+            return;
+        }
+        Camera c;
+        for (int k = 0; k < 3; ++k) { c.pos[k] = laeufer.front().origin[k]; }
+        c.pos[0] -= 300.0F;
+        c.pos[2] += 64.0F;
+        c.angles[0] = 10.0F;
+        c.angles[1] = 0.0F;
+        c.angles[2] = 0.0F;
+        float rechts[3];
+        float hoch[3];
+        c.right(rechts);
+        c.up(hoch);
+        EffectCull auge;
+        for (int k = 0; k < 3; ++k) { auge.viewer[k] = c.pos[k]; }
+        auge.haveViewer = true;
+        auge.sichtTabelle = false;
+        for (const double ms : {5000.0, 10000.0, 20000.0, 40000.0}) {
+            const auto bauen = [&](BspMesh& netz) {
+                std::vector<EffectInstance> alle = laeufer;
+                const std::vector<EffectInstance> folgen = effectFollowUpsAt(alle, ms, &g_app->geo, [](const std::string& n) { return effectByName(n); });
+                alle.insert(alle.end(), folgen.begin(), folgen.end());
+                netz = buildEffectMesh(alle, ms, rechts, hoch, &g_app->effectShaders, &g_app->geo, &auge);
+                return folgen.size();
+            };
+            BspMesh netz;
+            const auto t0 = std::chrono::steady_clock::now();
+            const std::size_t folgen = bauen(netz);
+            const double erstes = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const EffektNetzZahlen z = letzteEffektNetzZahlen();
+            std::vector<double> mal;
+            for (int i = 0; i < 20; ++i) {
+                BspMesh n2;
+                const auto t1 = std::chrono::steady_clock::now();
+                (void)bauen(n2);
+                mal.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
+                if (fxNetzPruefsumme(n2) != fxNetzPruefsumme(netz)) { meldeFehler("ECHTFX Vorschau: dasselbe Netz zweimal verschieden"); }
+            }
+            std::sort(mal.begin(), mal.end());
+            char t[420];
+            std::snprintf(t, sizeof(t),
+                          "Knopftest: ECHTFX Vorschau t=%.0f: %zu Laeufer, %zu Folgeeffekte, %zu Ecken, %zu Indizes, %zu Stapel, gezogen %zu, Teilchen %zu, "
+                          "Pruefsumme %016llx; erster Aufruf %.2f ms, Median aus 20 %.3f ms",
+                          ms, laeufer.size(), folgen, netz.verts.size(), netz.indexes.size(), netz.batches.size(), z.gezogen, z.gezeichnet,
+                          static_cast<unsigned long long>(fxNetzPruefsumme(netz)), erstes, mal[mal.size() / 2]);
+            diag::detail(t);
+        }
+    }));
+    // Die Vorschau zeichnet dieselben Effekte: 240 Bilder vor dem ersten Laeufer, die Zeitleiste je Bild 16 ms weiter. Mittel und p99
+    // des Bildabstands, unter Direct3D 12 die vom Abgeber angelegten Ressourcen je Bild.
+    add(tu("ECHTFX Vorschau: Kamera vor den ersten Laeufer", [] {
+        for (const MapEntity& e : g_app->map.entities) {
+            EffectInstance inst;
+            if (e.classname != "fx_runner" || !gespawntImSpiel(e) || !fxRunnerAus(e, g_app->map.entities, {}, inst) || inst.startMs < 0.0) { continue; }
+            for (int k = 0; k < 3; ++k) { g_app->cam.pos[k] = inst.origin[k]; }
+            g_app->cam.pos[0] -= 300.0F;
+            g_app->cam.pos[2] += 64.0F;
+            g_app->cam.angles[0] = 10.0F;
+            g_app->cam.angles[1] = 0.0F;
+            g_app->cam.angles[2] = 0.0F;
+            break;
+        }
+        g_app->playMs = 5000.0;
+    }));
+    add(pause(1.0));
+    auto bilder = std::make_shared<std::vector<double>>();
+    auto a0 = std::make_shared<render::AbgeberZahlen>();
+    add({"ECHTFX Vorschau: 240 Bilder, die Zeit laeuft", [bilder, a0](int b) {
+             if (b == 5) { *a0 = render::abgeberZahlen(); }
+             if (b > 5) { bilder->push_back(static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0); }
+             g_app->playMs = 5000.0 + 16.0 * b;
+             if (b < 245) { return false; }
+             const render::AbgeberZahlen a1 = render::abgeberZahlen();
+             std::vector<double> v = *bilder;
+             std::sort(v.begin(), v.end());
+             double summe = 0;
+             for (const double x : v) { summe += x; }
+             char t[300];
+             std::snprintf(t, sizeof(t), "Knopftest: ECHTFX Vorschau zeichnet - Bildabstand Mittel %.2f ms, p99 %.2f ms; Abgeber je Bild %.2f Ressourcen angelegt, %.1f frische Bloecke",
+                           v.empty() ? 0.0 : summe / static_cast<double>(v.size()), v.empty() ? 0.0 : v[std::min(v.size() - 1, v.size() * 99 / 100)],
+                           static_cast<double>(a1.angelegt - a0->angelegt) / 240.0, static_cast<double>(a1.frischeBloecke - a0->frischeBloecke) / 240.0);
+             diag::detail(t);
+             return true;
+         }});
+    return s;
+}
+
 inline std::vector<Schritt> schritte() {
+    if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "fxvorschau") == 0) { return fxVorschau(); }
     std::vector<Schritt> s = stufe9c::einrichten();
     auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
     auto bild = std::make_shared<stufe9c::Bild>();

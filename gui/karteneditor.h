@@ -1988,6 +1988,15 @@ void bewegungZeitFest(double ms);
 void echtWetterZeitFest(double ms);
 // ECHTFX (Selbsttest): die Zeit der Effekte (fx_runner) in der Echtzeit-Ansicht festhalten (ms auf der Effektuhr); < 0: die Uhr
 void echtEffekteZeitFest(double ms);
+// ECHTFX (Selbsttest): wie viele Teilchen die fx_runner der Karte zur Effektzeit ms zusammen zeigen - je Effektdatei die Laeufer und
+// die lebenden Teilchen aller Laeufer (buildEffectMesh ohne Sichtkegel und ohne Auge, also auch die hinter der Kamera). Zum
+// Vergleich mit dem Vorrat des Spiels (MAX_EFFECTS 1200 lebende Primitive, FxPrimitives.h:31).
+struct EffektVorrat {
+    std::string datei;
+    std::size_t laeufer = 0;
+    std::size_t teilchen = 0;
+};
+[[nodiscard]] std::vector<EffektVorrat> echtEffekteVorrat(double ms);
 // rc609 K: das Fenster "Texturen der Karte" (app_karte_texturliste.cpp, Logik texturliste.h)
 void texturListeOeffnen();
 void texturListeZeichnen();

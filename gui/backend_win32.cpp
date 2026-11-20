@@ -1320,6 +1320,14 @@ unsigned long long abgabenBisher() {
     return 0;
 }
 
+AbgeberZahlen abgeberZahlen() {
+    AbgeberZahlen z;
+#ifdef BHED_WITH_D3D11
+    if (g_backend == Backend::Direct3D12) { d3d12::abgeberZahlen(z.angelegt, z.frischeBloecke); }
+#endif
+    return z;
+}
+
 BildZeiten bildZeiten() { return g_bildZeiten; }
 
 OberflaecheZeit oberflaecheZeit() { return g_oberflaeche; }

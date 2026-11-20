@@ -1604,6 +1604,11 @@ bool karteLuid(LUID& luid) {
 }
 
 std::uint64_t abgabenBisher() { return g_statistik.abgeschickt; }
+void abgeberZahlen(unsigned long long& angelegt, unsigned long long& frischeBloecke) {
+    const abgeber::Zaehler z = abgeber::zaehler();
+    angelegt = z.angelegt;
+    frischeBloecke = z.umbenannt;
+}
 void listenGroesse(std::uint64_t& hoechstens, std::uint64_t& grenze) {
     const abgeber::Zaehler z = abgeber::zaehler();
     hoechstens = z.listeHoechstens;

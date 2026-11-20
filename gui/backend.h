@@ -67,6 +67,13 @@ struct GpuSystemZeit {
 [[nodiscard]] GpuSystemZeit gpuSystemZeit();
 // Direct3D 12: Abgaben (ExecuteCommandLists des Abgebers) seit dem Start; sonst 0.
 [[nodiscard]] unsigned long long abgabenBisher();
+// ECHTFX (Selbsttest): Direct3D 12 - vom Abgeber angelegte D3D12-Ressourcen und frische Bloecke dynamischer Puffer
+// (Map WRITE_DISCARD) seit dem Start; sonst 0.
+struct AbgeberZahlen {
+    unsigned long long angelegt = 0;
+    unsigned long long frischeBloecke = 0;
+};
+[[nodiscard]] AbgeberZahlen abgeberZahlen();
 void resize(int width, int height);
 
 // --- Zugang zum Direct3D-Geraet ----------------------------------------

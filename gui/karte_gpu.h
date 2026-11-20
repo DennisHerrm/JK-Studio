@@ -209,6 +209,11 @@ struct EinmalZahlen {
     std::uint64_t geschrieben = 0;
     std::uint64_t verworfen = 0;
     std::uint64_t verworfenBytes = 0;
+    // ... und der Einmal-Puffer der 2D-Ansichten (zeichnen()/punkte() mit std::vector, auswahlRechteck)
+    std::uint64_t aufrufe2d = 0;
+    std::uint64_t geschrieben2d = 0;
+    std::uint64_t verworfen2d = 0;
+    std::uint64_t verworfen2dBytes = 0;
 };
 [[nodiscard]] EinmalZahlen einmalZahlen();
 

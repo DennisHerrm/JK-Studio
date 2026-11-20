@@ -507,6 +507,8 @@ bool bereit() {
     return !g.gescheitert;
 }
 
+EinmalZahlen g_einmalZahlen;   // ECHTFX
+
 // Eine Linienliste in einen dynamischen Puffer schreiben (bei Bedarf groesser).
 bool fuellen(ID3D11Buffer*& vb, std::size_t& platz, const std::vector<karte::Linie>& linien) {
     ID3D11Device* d = geraet();
@@ -527,6 +529,12 @@ bool fuellen(ID3D11Buffer*& vb, std::size_t& platz, const std::vector<karte::Lin
     if (linien.empty()) { return true; }
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(kontext()->Map(vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
+    if (&vb == &g.einmal) {   // nur der Einmal-Puffer, nicht Puffer::setzen
+        ++g_einmalZahlen.aufrufe2d;
+        ++g_einmalZahlen.verworfen2d;
+        g_einmalZahlen.verworfen2dBytes += platz * 2 * sizeof(Punkt);
+        g_einmalZahlen.geschrieben2d += linien.size() * 2 * sizeof(Punkt);
+    }
     auto* p = static_cast<Punkt*>(m.pData);
     for (const karte::Linie& l : linien) {
         *p++ = {l.a[0], l.a[1], l.a[2], l.farbe};
@@ -795,6 +803,10 @@ void auswahlRechteck(float x0, float y0, float x1, float y1, int art) {
         }
         D3D11_MAPPED_SUBRESOURCE vm{};
         if (FAILED(c->Map(g.einmal, 0, D3D11_MAP_WRITE_DISCARD, 0, &vm))) { return; }
+        ++g_einmalZahlen.aufrufe2d;
+        ++g_einmalZahlen.verworfen2d;
+        g_einmalZahlen.verworfen2dBytes += g.einmalPlatz * 2 * sizeof(Punkt);
+        g_einmalZahlen.geschrieben2d += n * sizeof(Punkt);
         std::memcpy(vm.pData, p, n * sizeof(Punkt));
         c->Unmap(g.einmal, 0);
         ID3D11BlendState* b = pass == 0 ? g.blendRechteck[0] : pass == 1 ? g.blendRechteck[1] : g.blend;
@@ -1339,8 +1351,6 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     }
     return true;
 }
-
-EinmalZahlen g_einmalZahlen;   // ECHTFX
 
 // Die Ecken eines Aufrufs von dreiecke()/linien() mit std::vector in den Einmal-Puffer; erstes: die erste Ecke darin.
 // ECHTFX: ein Ring. Bis hierher verwarf JEDER Aufruf den ganzen Puffer (Map mit WRITE_DISCARD) - und der Puffer waechst mit dem

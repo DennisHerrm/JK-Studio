@@ -1045,9 +1045,155 @@ std::vector<Schritt> fxwelle() {
         diag::detail("Knopftest: ECHTFX Welle - Bildabstand Mittel je Runde (ms):" + text(*mittel) + "; p99:" + text(*p99) + "; Effekte Mittel:" +
                      text(*effektMittel));
     }));
+    // Wie viele Teilchen leben auf der ganzen Karte (nicht nur im Bild)? Gegen den Vorrat des Spiels (MAX_EFFECTS 1200)
+    add(tu("ECHTFX Welle: Teilchen der ganzen Karte", [] {
+        for (const double ms : {30000.0, 60000.0}) {
+            std::size_t summe = 0;
+            std::string z;
+            for (const ke::EffektVorrat& v : ke::echtEffekteVorrat(ms)) {
+                summe += v.teilchen;
+                z += "; " + v.datei + ": " + std::to_string(v.laeufer) + " Laeufer, " + std::to_string(v.teilchen) + " Teilchen";
+            }
+            char t[80];
+            std::snprintf(t, sizeof(t), "Knopftest: ECHTFX Vorrat t=%.0f ms: %zu lebende Teilchen", ms, summe);
+            diag::detail(t + z);
+        }
+    }));
     add(tu("ECHTFX Welle: Echtzeit-Licht aus, Testkarte", [] {
         ke::Editor& e = ke::editor();
         e.echtLicht.an = false;
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(karteTestPfad("karte_kopie.map"));
+    }));
+    add(pause(0.3));
+    return s;
+}
+
+// --- ECHTFX Teil 2: der Einmal-Puffer der 2D-Ansichten (nur mit BHED_STUFE7_NUR=zweid und BHED_KARTE_GROSS) -------------------
+// Die 2D-Ansicht zeichnet je Bild ein gutes Dutzend Linienlisten (Raster, Kamera, Kreuz, Portale, Plugins ...) ueber denselben
+// Einmal-Puffer (gui/karte_gpu_win32.cpp g.einmal). duel_mos_espa, die 2D-Ansicht rollt hin und her: A ohne Portale; B mit 4000
+// Portalen in 2D (eine Portaldatei .prt, Plugins > Portal viewer, "Render2D"; 16000 Linien in einer Liste); C wieder ohne. Je Abschnitt
+// das Mittel des Bildabstands und der Zeit des Editors ohne Kamera, je Bild die Aufrufe des Einmal-Puffers, was dabei verworfen wurde,
+// und - unter Direct3D 12 - die vom Abgeber angelegten Ressourcen. Dazu je Abschnitt das Bild der 2D-Ansicht (stehend, PNG und
+// Pruefsumme im Fotoordner).
+std::vector<Schritt> zweid() {
+    std::vector<Schritt> s;
+    const char* pfad = std::getenv("BHED_KARTE_GROSS");
+    if (pfad == nullptr || pfad[0] == '\0') { return s; }
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    const std::string karte = pfad;
+    add(tu("ECHTFX 2D: grosse Karte, 2D-Ansicht: " + karte, [karte] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(karte);
+        e.echtLicht.an = false;
+        e.portale.clear();
+        e.portalE.zeige2d = false;
+        e.portalE.zeige3d = false;
+    }));
+    add(warteBis("ECHTFX 2D: Texturen der grossen Karte", [] { return ke::kameraBilderFertig(); }, 6000));
+    add(pause(1.0));
+    struct Abschnitt {
+        std::vector<double> abstand;
+        std::vector<double> zeit2d;
+        kartegpu::EinmalZahlen von;
+        kartegpu::EinmalZahlen bis;
+        render::AbgeberZahlen avon;
+        render::AbgeberZahlen abis;
+        int bilder = 0;
+    };
+    const auto bild2d = [](const std::string& name) {
+        return tu("ECHTFX 2D: Bild " + name, [name] {
+            std::vector<unsigned char> px;
+            int w = 0;
+            int h = 0;
+            std::uint64_t hp = 1469598103934665603ULL;
+            if (kartegpu::bildLesen(100, px, w, h)) {
+                for (const unsigned char x : px) {
+                    hp ^= x;
+                    hp *= 1099511628211ULL;
+                }
+                if (const char* ordner = std::getenv("BHED_FOTOS"); ordner != nullptr && w > 0 && h > 0) {
+                    const std::string png = modell::texmalen::pngSchreiben(px.data(), w, h, false);
+                    std::ofstream(bhed::utf8Pfad(std::string(ordner) + "\\" + name + ".png"), std::ios::binary) << png;
+                }
+            }
+            char z[200];
+            std::snprintf(z, sizeof(z), "Knopftest: ECHTFX 2D Bild %s: %d x %d %016llx", name.c_str(), w, h, static_cast<unsigned long long>(hp));
+            diag::detail(z);
+        });
+    };
+    const auto abschnitt = [](const std::string& was, int n, std::shared_ptr<Abschnitt> a) -> Schritt {
+        return {"ECHTFX 2D: " + was, [n, a, was](int b) {
+                    ke::Editor& e = ke::editor();
+                    if (b == 5) {
+                        a->von = kartegpu::einmalZahlen();
+                        a->avon = render::abgeberZahlen();
+                    }
+                    if (b > 5) {
+                        a->abstand.push_back(static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0);
+                        a->zeit2d.push_back(e.zeichenMs - e.kamFenster.zeichenMs);
+                        ++a->bilder;
+                    }
+                    e.xy[0].ansicht.rollen((b / 25) % 2 == 0 ? 8 : -8, 0);
+                    if (b < n + 5) { return false; }
+                    a->bis = kartegpu::einmalZahlen();
+                    a->abis = render::abgeberZahlen();
+                    const auto mittel = [](const std::vector<double>& v) {
+                        double x = 0;
+                        for (const double y : v) { x += y; }
+                        return v.empty() ? 0.0 : x / static_cast<double>(v.size());
+                    };
+                    const double bilder = std::max(1, a->bilder);
+                    char z[600];
+                    std::snprintf(z, sizeof(z),
+                                  "Knopftest: ECHTFX 2D %s - Bildabstand %.2f ms, Editor ohne Kamera %.2f ms; je Bild %.1f Aufrufe des Einmal-Puffers, %.1f-mal "
+                                  "verworfen, %.1f KB verworfen, %.1f KB geschrieben; Abgeber je Bild %.2f Ressourcen angelegt, %.1f frische Bloecke",
+                                  was.c_str(), mittel(a->abstand), mittel(a->zeit2d), static_cast<double>(a->bis.aufrufe2d - a->von.aufrufe2d) / bilder,
+                                  static_cast<double>(a->bis.verworfen2d - a->von.verworfen2d) / bilder,
+                                  static_cast<double>(a->bis.verworfen2dBytes - a->von.verworfen2dBytes) / 1024.0 / bilder,
+                                  static_cast<double>(a->bis.geschrieben2d - a->von.geschrieben2d) / 1024.0 / bilder,
+                                  static_cast<double>(a->abis.angelegt - a->avon.angelegt) / bilder,
+                                  static_cast<double>(a->abis.frischeBloecke - a->avon.frischeBloecke) / bilder);
+                    diag::detail(z);
+                    return true;
+                }};
+    };
+    add(abschnitt("A ohne Portale", 200, std::make_shared<Abschnitt>()));
+    add(bild2d("echtfx_2d_a"));
+    add(tu("ECHTFX 2D: 4000 Portale in 2D (Portaldatei)", [] {
+        ke::Editor& e = ke::editor();
+        // ein Raster von 64 x 64 Vierecken (4096 > 4000) ueber der Mitte der Ansicht, je 96 Einheiten
+        std::string t = "PRT1\n4097\n4096\n";
+        const karte::Vektor3f m = e.xy[0].ansicht.ursprung;
+        char z[200];
+        for (int i = 0; i < 64; ++i) {
+            for (int j = 0; j < 64; ++j) {
+                const float x = m[0] + static_cast<float>(i - 32) * 96.0F;
+                const float y = m[1] + static_cast<float>(j - 32) * 96.0F;
+                std::snprintf(z, sizeof(z), "4 %d %d (%.0f %.0f 0 ) (%.0f %.0f 0 ) (%.0f %.0f 0 ) (%.0f %.0f 0 )\n", i * 64 + j, i * 64 + j + 1, x, y,
+                              x + 80.0F, y, x + 80.0F, y + 80.0F, x, y + 80.0F);
+                t += z;
+            }
+        }
+        e.portalDatei = karteTestPfad("echtfx_2d.prt");
+        (void)stufe6::textSchreiben(e.portalDatei, t);
+        karte::PortalZufall zufall;
+        (void)karte::portaleLaden(e.portalDatei, &t, e.portale, e.portalHintFlags, zufall);
+        e.portalE.zeige2d = true;
+        e.portalE.zeige3d = false;
+        diag::detail("Knopftest: ECHTFX 2D - " + std::to_string(e.portale.size()) + " Portale geladen");
+    }));
+    add(abschnitt("B mit Portalen", 100, std::make_shared<Abschnitt>()));
+    add(bild2d("echtfx_2d_b"));
+    add(tu("ECHTFX 2D: Portale in 2D aus", [] { ke::editor().portalE.zeige2d = false; }));
+    add(abschnitt("C wieder ohne Portale", 200, std::make_shared<Abschnitt>()));
+    add(bild2d("echtfx_2d_c"));
+    add(tu("ECHTFX 2D: Portale weg, Testkarte", [] {
+        ke::Editor& e = ke::editor();
+        e.portale.clear();
+        e.portalDatei.clear();
         e.karte.undo.alsGespeichertMarkieren();
         (void)ke::karteOeffnen(karteTestPfad("karte_kopie.map"));
     }));
@@ -1989,6 +2135,7 @@ std::vector<Schritt> schritte() {
     if (teil("gross")) { dazu(gross()); }
     if (teil("ruckler")) { dazu(ruckler()); }   // ECHTRUCKLER
     if (nur != nullptr && std::strcmp(nur, "fxwelle") == 0) { dazu(fxwelle()); }   // ECHTFX: nur auf ausdruecklichen Wunsch (Messung)
+    if (nur != nullptr && std::strcmp(nur, "zweid") == 0) { dazu(zweid()); }       // ECHTFX Teil 2: nur auf ausdruecklichen Wunsch (Messung)
     if (teil("menue")) { dazu(menue()); }
     if (teil("maus")) { dazu(maus()); }
     if (teil("bsp")) { dazu(bsp6e()); }

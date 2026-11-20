@@ -1117,11 +1117,66 @@ std::vector<Schritt> visHinweis() {
     return s;
 }
 
+// --- ECHTFX: Messung mit wenigen Effekten (nur auf Wunsch: BHED_STUFE9D_NUR=fxwenig) ----------------------------------------
+// Der Raum von fxrot mit drei Feuern vor der Kamera; 300 Bilder, die Kamera dreht sich langsam hin und her. Je 100 Bilder das
+// Mittel der Effektzeit und des Bildabstands.
+std::vector<Schritt> fxWenig() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    add(tu("ECHTFX Wenig: Raum mit drei Feuern", [] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        std::string t;
+        for (int j = 0; j < 3; ++j) {
+            t += "{\n\"classname\" \"fx_runner\"\n\"origin\" \"0 " + std::to_string(-100 + j * 100) + " 16\"\n\"fxFile\" \"env/fire\"\n}\n";
+        }
+        raumSchreiben(false, false, t);
+        (void)ke::karteOeffnen(raumKarte());
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.echtLicht.an = true;
+        e.echtLicht.backen = false;
+        e.echtLicht.effekte = true;
+        e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
+        e.kamera.winkel = karte::Vektor3f(0.0F, 0.0F, 0.0F);
+    }));
+    add(warteBis("ECHTFX Wenig: Texturen", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(2.0));
+    auto ms = std::make_shared<std::vector<double>>();
+    auto abstand = std::make_shared<std::vector<double>>();
+    add({"ECHTFX Wenig: 300 Bilder", [ms, abstand](int b) {
+             ke::Editor& e = ke::editor();
+             if (b > 2) {
+                 ms->push_back(e.echtLicht.effektMs);
+                 abstand->push_back(static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0);
+             }
+             e.kamera.winkel[1] = static_cast<float>(std::sin(b * 0.02) * 20.0);
+             ke::neuZeichnen();
+             return b >= 302;
+         }});
+    add(tu("ECHTFX Wenig: Ergebnis", [ms, abstand] {
+        std::string z = "Knopftest: ECHTFX Wenig - je 100 Bilder Effekte / Bildabstand im Mittel (ms):";
+        for (std::size_t von = 0; von + 100 <= ms->size(); von += 100) {
+            double a = 0;
+            double b = 0;
+            for (std::size_t i = von; i < von + 100; ++i) {
+                a += (*ms)[i];
+                b += (*abstand)[i];
+            }
+            char t[64];
+            std::snprintf(t, sizeof(t), " %.3f / %.2f", a / 100.0, b / 100.0);
+            z += t;
+        }
+        diag::detail(z);
+    }));
+    return s;
+}
+
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s;
-    // ECHTFX: allein der Teil fxrot (Rot/Gruen, Bildbeleg)
-    if (const char* nur = std::getenv("BHED_STUFE9D_NUR"); nur != nullptr && std::strcmp(nur, "fxrot") == 0) {
-        for (Schritt& x : mitEditorZeichner("ECHTFX", fxRot())) { s.push_back(std::move(x)); }
+    // ECHTFX: allein der Teil fxrot (Rot/Gruen, Bildbeleg) bzw. die Messung fxwenig
+    if (const char* nur = std::getenv("BHED_STUFE9D_NUR"); nur != nullptr && (std::strcmp(nur, "fxrot") == 0 || std::strcmp(nur, "fxwenig") == 0)) {
+        for (Schritt& x : mitEditorZeichner("ECHTFX", std::strcmp(nur, "fxrot") == 0 ? fxRot() : fxWenig())) { s.push_back(std::move(x)); }
         s.push_back(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {
             ke::editor().echtLicht.an = false;
             ke::neueKarte();

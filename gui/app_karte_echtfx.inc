@@ -316,6 +316,28 @@ bool gluehenNurHauptbild() {
 void echtEffekteGluehLeeren() { effektGluehListe().clear(); }
 void echtEffekteZeitFest(double ms) { g_effektZeitFest = ms; }
 
+std::vector<EffektVorrat> echtEffekteVorrat(double ms) {
+    std::vector<EffektVorrat> aus;
+    std::map<const efx::Effect*, std::vector<EffectInstance>> je;
+    for (const EffectInstance& l : g_fx.laeufer) { je[l.effect].push_back(l); }
+    const float rechts[3] = {0.0F, -1.0F, 0.0F};
+    const float oben[3] = {0.0F, 0.0F, 1.0F};
+    for (const auto& [eff, laeufer] : je) {
+        EffektVorrat v;
+        for (const auto& [pfad, e] : g_fx.effekte) {
+            if (e.get() == eff) { v.datei = pfad; }
+        }
+        v.laeufer = laeufer.size();
+        std::vector<EffectInstance> alle = laeufer;
+        const std::vector<EffectInstance> folge = effectFollowUpsAt(alle, ms, nullptr, [](const std::string& n) { return fxLaden(n); });
+        alle.insert(alle.end(), folge.begin(), folge.end());
+        (void)buildEffectMesh(alle, ms, rechts, oben, &g_fx.plaetze, nullptr, nullptr, nullptr);
+        v.teilchen = letzteEffektNetzZahlen().gezeichnet;
+        aus.push_back(std::move(v));
+    }
+    return aus;
+}
+
 // Die Effekte dieses Bilds zeichnen (nach dem Deckenden, im durchscheinenden Teil)
 void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t geoStand, const kartegpu::Zustand3& basis) {
     Editor& ed = e();
