@@ -156,8 +156,10 @@ struct Zustand {
     ID3D11SamplerState* wuerfelAbtaster = nullptr;
     ID3D11Buffer* einmal3 = nullptr;   // Einmal-Dreiecke
     std::size_t einmal3Platz = 0;
+    std::size_t einmal3Belegt = 0;     // ECHTFX: so weit ist der Ring seit dem letzten WRITE_DISCARD beschrieben
     ID3D11Buffer* einmalL = nullptr;   // Einmal-Linien (3D)
     std::size_t einmalLPlatz = 0;
+    std::size_t einmalLBelegt = 0;
     std::map<int, Ziel> ziele;
     // Stufe 7/9c: Echtzeit-Licht
     bool gescheitert4 = false;
@@ -394,8 +396,10 @@ void allesLoesen() {
     los(g.blendRechteck[1]);
     los(g.einmal3);
     g.einmal3Platz = 0;
+    g.einmal3Belegt = 0;
     los(g.einmalL);
     g.einmalLPlatz = 0;
+    g.einmalLBelegt = 0;
     for (auto& [k, t] : g.tiefen) {
         (void)k;
         los(t);
@@ -1338,12 +1342,24 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
 
 EinmalZahlen g_einmalZahlen;   // ECHTFX
 
-bool dynamischFuellen(ID3D11Buffer*& vb, std::size_t& platz, const void* daten, std::size_t bytes) {
+// Die Ecken eines Aufrufs von dreiecke()/linien() mit std::vector in den Einmal-Puffer; erstes: die erste Ecke darin.
+// ECHTFX: ein Ring. Bis hierher verwarf JEDER Aufruf den ganzen Puffer (Map mit WRITE_DISCARD) - und der Puffer waechst mit dem
+// groessten Stapel (1,5-fach, nie kleiner). Die Effekte der Echtzeit-Ansicht zeichnen je Bild rund tausend Stapel (je Shader
+// einer, gewuerfelt je Teilchen); nach einem einzigen Stapel ueber 64 KB nahm unter Direct3D 12 jeder dieser Aufrufe einen frischen
+// Block in voller Groesse, ueber 64 KB eine eigene Ressource (abgeber12_geraet_win32.cpp blockNehmen; von gleich grossen freien
+// hebt der Abgeber hoechstens drei auf): auf duel_mos_espa 0,3 bis 0,8 ms je Aufruf statt 0,01 ms, Bilder bis ueber 1 s, und das
+// blieb so. Jetzt haengt jeder Aufruf seine Ecken hinter die des vorigen (WRITE_NO_OVERWRITE, die Grafikkarte liest die vorigen
+// noch); erst wenn sie nicht mehr dahinter passen, beginnt der Ring mit WRITE_DISCARD vorn. Gezeichnet werden dieselben Ecken mit
+// demselben Zustand in derselben Reihenfolge - nur aus einer anderen Stelle des Puffers.
+bool dynamischFuellen(ID3D11Buffer*& vb, std::size_t& platz, std::size_t& belegt, const void* daten, std::size_t bytes, std::size_t schritt,
+                      std::size_t& erstes) {
+    erstes = 0;
     ID3D11Device* d = geraet();
-    if (d == nullptr) { return false; }
+    if (d == nullptr || schritt == 0) { return false; }
     if (bytes > platz || vb == nullptr) {
         los(vb);
         platz = std::max<std::size_t>(bytes + bytes / 2, 64 * 1024);
+        belegt = platz;   // der erste Aufruf auf dem neuen Puffer beginnt vorn (WRITE_DISCARD)
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = static_cast<UINT>(platz);
         bd.Usage = D3D11_USAGE_DYNAMIC;
@@ -1355,14 +1371,24 @@ bool dynamischFuellen(ID3D11Buffer*& vb, std::size_t& platz, const void* daten, 
         }
     }
     if (bytes == 0) { return true; }
+    std::size_t ab = (belegt + schritt - 1) / schritt * schritt;   // auf ganze Ecken (StartVertexLocation)
+    D3D11_MAP art = D3D11_MAP_WRITE_NO_OVERWRITE;
+    if (ab > platz || bytes > platz - ab) {
+        ab = 0;
+        art = D3D11_MAP_WRITE_DISCARD;
+    }
     D3D11_MAPPED_SUBRESOURCE m{};
-    if (FAILED(kontext()->Map(vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
+    if (FAILED(kontext()->Map(vb, 0, art, 0, &m))) { return false; }
     ++g_einmalZahlen.aufrufe;
-    ++g_einmalZahlen.verworfen;
-    g_einmalZahlen.verworfenBytes += platz;
+    if (art == D3D11_MAP_WRITE_DISCARD) {
+        ++g_einmalZahlen.verworfen;
+        g_einmalZahlen.verworfenBytes += platz;
+    }
     g_einmalZahlen.geschrieben += bytes;
-    std::memcpy(m.pData, daten, bytes);
+    std::memcpy(static_cast<unsigned char*>(m.pData) + ab, daten, bytes);
     kontext()->Unmap(vb, 0);
+    belegt = ab + bytes;
+    erstes = ab / schritt;
     return true;
 }
 
@@ -1432,14 +1458,16 @@ void linien(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zust
 
 void dreiecke(const std::vector<Punkt3>& p, const Zustand3& z) {
     if (p.empty() || g.aktiv < 0) { return; }
-    if (!dynamischFuellen(g.einmal3, g.einmal3Platz, p.data(), p.size() * sizeof(Punkt3))) { return; }
-    ziehen3(g.einmal3, sizeof(Punkt3), 0, p.size(), z, false);
+    std::size_t erstes = 0;
+    if (!dynamischFuellen(g.einmal3, g.einmal3Platz, g.einmal3Belegt, p.data(), p.size() * sizeof(Punkt3), sizeof(Punkt3), erstes)) { return; }
+    ziehen3(g.einmal3, sizeof(Punkt3), erstes, p.size(), z, false);
 }
 
 void linien(const std::vector<LinienPunkt>& p, const Zustand3& z) {
     if (p.empty() || g.aktiv < 0) { return; }
-    if (!dynamischFuellen(g.einmalL, g.einmalLPlatz, p.data(), p.size() * sizeof(LinienPunkt))) { return; }
-    ziehen3(g.einmalL, sizeof(LinienPunkt), 0, p.size(), z, true);
+    std::size_t erstes = 0;
+    if (!dynamischFuellen(g.einmalL, g.einmalLPlatz, g.einmalLBelegt, p.data(), p.size() * sizeof(LinienPunkt), sizeof(LinienPunkt), erstes)) { return; }
+    ziehen3(g.einmalL, sizeof(LinienPunkt), erstes, p.size(), z, true);
 }
 
 EinmalZahlen einmalZahlen() { return g_einmalZahlen; }
