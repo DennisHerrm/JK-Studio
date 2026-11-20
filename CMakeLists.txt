@@ -273,6 +273,8 @@ add_library(bhed_core STATIC
   src/efx_sim.cpp
   src/efx_curve.cpp
   src/efxdraw.cpp
+  # EFXGRENZE: der Vorrat der Effekt-Primitive des Spiels (MAX_EFFECTS), PVS und cullrange - Siehe bhed/efxvorrat.h.
+  src/efxvorrat.cpp
   src/arbeiter.cpp
   src/mission.cpp)
 target_include_directories(bhed_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -909,7 +911,7 @@ if(BEHAVED_TESTS)
   # Die Proben des GPU-Wegs und des Gluehens. Sie lagen in tests/, wurden
   # aber nicht gebaut - Aenderungen an Konstantenlagen, Shadertext und
   # Zeichenliste liefen damit ungeprueft durch (rc568, gDeformSpread).
-  foreach(t gpuconst gpudraw gpushader gpustate gpucam gpuskin wavetest efxtest ersetzen mover leiche schmerz himmelbox arbeiter saberkontakt saberspuren kampf npcklasse kartenpruefung figurstufen grasflaechen fenster tabfenster)
+  foreach(t gpuconst gpudraw gpushader gpustate gpucam gpuskin wavetest efxtest efxvorrat ersetzen mover leiche schmerz himmelbox arbeiter saberkontakt saberspuren kampf npcklasse kartenpruefung figurstufen grasflaechen fenster tabfenster)
     add_executable(${t}_probe tests/${t}.cpp)
     target_link_libraries(${t}_probe PRIVATE bhed_core)
     add_test(NAME ${t} COMMAND ${t}_probe)

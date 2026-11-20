@@ -685,9 +685,10 @@ double laengsteMs(const efx::Effect& ef) {
 // nimmt die laengste Lebensdauer; die Folgeeffekte brauchen mehr, denn ein
 // Todeseffekt beginnt erst, wenn das Teilchen stirbt.
 //
-// Die NEUESTEN zuerst: greift eine Obergrenze, fallen die aeltesten weg -
-// wie in der Engine, die bei vollem Vorrat den aeltesten Platz raeumt
-// (FxUtil.cpp:164).
+// Die NEUESTEN zuerst: greift eine Obergrenze, fallen die aeltesten weg.
+// (Die Engine raeumt bei vollem Vorrat NICHT den aeltesten Platz, sondern
+// den ersten der Liste, FxUtil.cpp:181-182 - nachgebildet in
+// bhed/efxvorrat.h, EFXGRENZE.)
 std::vector<double> durchgaenge(const EffectInstance& inst, double nowMs,
                                 double rueckblickMs) {
     std::vector<double> starts;
@@ -1930,6 +1931,14 @@ void blitz(BspMesh& mesh, const float start[3], const float ziel[3],
 }
 
 }  // namespace
+
+// EFXGRENZE: dieselben Samen, Lebensdauern und Rueckblicke wie oben, fuer die Buchhaltung des Vorrats (bhed/efxvorrat.h)
+unsigned effektPlanSamen(const EffectInstance& inst, double durchgangMs) { return planSamen(inst, durchgangMs); }
+unsigned effektTeilchenSamen(const EffectInstance& inst, double durchgangMs, std::size_t nummer) {
+    return teilchenSamen(inst, durchgangMs, nummer);
+}
+float effektLebensdauer(const efx::Primitive& pr, unsigned samen) { return lebensdauerVorab(pr, efx::sim::Random(samen)); }
+double effektLaengsteMs(const efx::Effect& ef) { return laengsteMs(ef); }
 
 void vergissEffektBahnen() {
     const std::lock_guard<std::mutex> sperre(g_flugMerkSperre);

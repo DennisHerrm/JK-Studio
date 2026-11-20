@@ -322,8 +322,9 @@ using EffectShaderSlots = std::map<std::string, int>;
 //
 // Die Engine kennt KEINE Tiefengrenze: PlayEffect (FxScheduler.cpp:1125)
 // plant jeden Folgeeffekt wie einen neuen. Gebremst wird sie allein durch
-// den Vorrat MAX_EFFECTS = 1200 (FxPrimitives.h:31) - ist er voll, wird der
-// aelteste Platz geraeumt (FX_GetValidEffect, FxUtil.cpp:164).
+// den Vorrat MAX_EFFECTS = 1200 (FxPrimitives.h:31) - ist er voll, raeumt
+// FX_GetValidEffect den ERSTEN Platz der Liste, nicht den aeltesten
+// (FxUtil.cpp:181-182 OpenJK, MD9 :194; EFXGRENZE, bhed/efxvorrat.h).
 //
 // Hier gibt es beides als Schranke, weil eine Kette, die sich selbst
 // ausloest (A startet A), in der Engine vom Vorrat gebremst wird und bei
@@ -489,6 +490,14 @@ struct EffektNetzZahlen {
     std::size_t stapel = 0;        // Stapel des Netzes
 };
 [[nodiscard]] EffektNetzZahlen letzteEffektNetzZahlen();
+
+// EFXGRENZE: womit buildEffectMesh ein Teilchen wuerfelt - der Samen des Plans eines Durchgangs (efx::sim::schedule), der Samen
+// des Teilchens Nummer `nummer` darin und seine Lebensdauer (life, sonst 50 ms) - und wie weit ein Durchgang zurueck noch Teilchen
+// hat. Fuer die Buchhaltung des Vorrats (bhed/efxvorrat.h): beide meinen dasselbe Teilchen.
+[[nodiscard]] unsigned effektPlanSamen(const EffectInstance& inst, double durchgangMs);
+[[nodiscard]] unsigned effektTeilchenSamen(const EffectInstance& inst, double durchgangMs, std::size_t nummer);
+[[nodiscard]] float effektLebensdauer(const efx::Primitive& pr, unsigned teilchenSamen);
+[[nodiscard]] double effektLaengsteMs(const efx::Effect& ef);
 
 // --- Pruefung 3: Decals als Marken im gemeinsamen Speicher ------------------
 //
