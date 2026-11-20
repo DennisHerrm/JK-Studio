@@ -241,8 +241,104 @@ inline std::vector<Schritt> fxVorschau() {
     return s;
 }
 
+// EFXGRENZE (nur auf Wunsch: BHED_TEIL13C_NUR=efxbahn), Messwerkzeug: die Kamera einer Zwischensequenz und die Effekte der
+// Mission-Vorschau als Textdatei fuer Y:/werkzeuge/efxgrenze (efxvorrat --szene), dort wird der Vorrat MAX_EFFECTS des Spiels
+// nachgespielt. Karte BHED_EFXBAHN_KARTE (Vorgabe maps/md_am_sith.bsp), Skript BHED_EFXBAHN_SKRIPT (ohne Endung, Vorgabe
+// scripts/md_am/intro2_sith), Datei BHED_EFXBAHN_AUS. Je 8 ms (com_maxfps 125) eine Zeile "B ms aktiv x y z" (camStateAt, das
+// Auge des Schnappschusses im Kameramodus, CG_CAMERA_POS), dazu je Effekt "I art pfad ox oy oz nx ny nz start schleife abstand
+// ende samen" (die Laeufer der Vorschau samt der per use gestarteten, Schuesse und Schwerteffekte der Zeitleiste).
+inline std::vector<Schritt> efxBahn() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    const auto umgebung = [](const char* n, const char* vorgabe) {
+        const char* v = std::getenv(n);
+        return std::string(v != nullptr && v[0] != '\0' ? v : vorgabe);
+    };
+    const std::string karte = umgebung("BHED_EFXBAHN_KARTE", "maps/md_am_sith.bsp");
+    const std::string skript = umgebung("BHED_EFXBAHN_SKRIPT", "scripts/md_am/intro2_sith");
+    const std::string aus = umgebung("BHED_EFXBAHN_AUS", "");
+    add(tu("EFXGRENZE Bahn: Karte " + karte, [karte] {
+        g_app->leftMode = 1;
+        if (!loadMapFromArchive(karte)) { meldeFehler("EFXGRENZE Bahn: " + karte + " nicht geladen"); }
+    }));
+    add(warteBis("EFXGRENZE Bahn: Karte bereit", [] { return g_app->mapBereit; }, 900));
+    add(tu("EFXGRENZE Bahn: Skript " + skript, [skript] {
+        std::string data;
+        std::string gefunden;
+        for (const char* ext : {".txt", ".icarus", ".ibi", ".IBI"}) {
+            if (readFromArchives(skript + ext, data)) {
+                gefunden = ext;
+                break;
+            }
+        }
+        if (gefunden.empty()) {
+            meldeFehler("EFXGRENZE Bahn: " + skript + " nicht im Archiv");
+            return;
+        }
+        const std::size_t strich = skript.find_last_of('/');
+        openScriptFromMemory(data, (strich == std::string::npos ? skript : skript.substr(strich + 1)) + gefunden);
+        g_app->camTrackValid = false;
+        g_app->throughCamera = true;
+        g_app->playing = false;
+        g_app->playMs = 0.0;
+        g_app->audioUpTo = -1.0;
+    }));
+    add(stufe9c::langeWarten("EFXGRENZE Bahn: Szene aufgebaut", [] { return g_app->camTrackValid && !g_app->mapDirty; }, 20000));
+    add(pause(1.0));
+    add(tu("EFXGRENZE Bahn: schreiben", [aus] {
+        const double dauer = std::max(g_app->camTrack.durationMs, std::min(g_app->timeline.practicalEndMs, 600000.0));
+        FILE* f = aus.empty() ? nullptr : std::fopen(aus.c_str(), "w");
+        if (f == nullptr) {
+            meldeFehler("EFXGRENZE Bahn: Ausgabe nicht beschreibbar (BHED_EFXBAHN_AUS)");
+            return;
+        }
+        std::fprintf(f, "# EFXGRENZE Bahn: Karte %s, Dauer %.0f ms\n", g_app->map.path.c_str(), dauer);
+        std::size_t aktiv = 0;
+        std::size_t zeilen = 0;
+        for (double ms = 0.0; ms <= dauer; ms += 8.0) {
+            const CameraState st = camStateAt(ms);
+            std::fprintf(f, "B %.0f %d %.2f %.2f %.2f\n", ms, st.enabled ? 1 : 0, st.pos[0], st.pos[1], st.pos[2]);
+            aktiv += st.enabled ? 1U : 0U;
+            ++zeilen;
+        }
+        const auto pfadVon = [](const efx::Effect* eff) {
+            for (const auto& [p, e] : g_app->effects) {
+                if (&e == eff) { return p; }
+            }
+            return std::string("?");
+        };
+        const auto schreibe = [&](const char* art, const EffectInstance& i) {
+            std::fprintf(f, "I %s %s %.3f %.3f %.3f %.5f %.5f %.5f %.3f %d %.3f %.3f %u\n", art, pfadVon(i.effect).c_str(), i.origin[0], i.origin[1],
+                         i.origin[2], i.normal[0], i.normal[1], i.normal[2], i.startMs, i.loops ? 1 : 0, static_cast<double>(i.intervalMs), i.endMs, i.seed);
+        };
+        for (const EffectInstance& i : g_app->effectRunners) { schreibe("laeufer", i); }
+        std::set<std::string> gesehen;
+        std::size_t einmal = 0;
+        for (double ms = 0.0; ms <= dauer; ms += 50.0) {
+            std::vector<EffectInstance> neu = shotEffectsAt(ms);
+            const std::vector<EffectInstance> schwert = saberEffekteBei(ms);
+            neu.insert(neu.end(), schwert.begin(), schwert.end());
+            for (const EffectInstance& i : neu) {
+                char k[160];
+                std::snprintf(k, sizeof(k), "%p %.1f %.1f %.1f %.1f", static_cast<const void*>(i.effect), i.startMs, static_cast<double>(i.origin[0]),
+                              static_cast<double>(i.origin[1]), static_cast<double>(i.origin[2]));
+                if (!gesehen.insert(k).second) { continue; }
+                schreibe("einmal", i);
+                ++einmal;
+            }
+        }
+        std::fclose(f);
+        char t[300];
+        std::snprintf(t, sizeof(t), "Knopftest: EFXGRENZE Bahn %s: %zu Zeilen (Kamera aktiv in %zu), %zu Laeufer, %zu Schuss-/Schwerteffekte -> %s",
+                      g_app->map.path.c_str(), zeilen, aktiv, g_app->effectRunners.size(), einmal, aus.c_str());
+        diag::detail(t);
+    }));
+    return s;
+}
+
 inline std::vector<Schritt> schritte() {
     if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "fxvorschau") == 0) { return fxVorschau(); }
+    if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "efxbahn") == 0) { return efxBahn(); }
     std::vector<Schritt> s = stufe9c::einrichten();
     auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
     auto bild = std::make_shared<stufe9c::Bild>();

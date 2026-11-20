@@ -143,6 +143,9 @@
 
 namespace bhed::gui {
 
+// gui/app_view3d.cpp - fuer den Messteil efxbahn (selbsttest_teil13c.inc, EFXGRENZE)
+std::vector<EffectInstance> shotEffectsAt(double nowMs);
+
 namespace {
 
 // --- Was ImGui in diesem Bild gezeichnet hat -----------------------------
