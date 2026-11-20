@@ -1971,9 +1971,6 @@ void echtAnsichtSchalter(const char* kennung);
 void bewegungZeitFest(double ms);
 // TESTER1811 (Selbsttest): die Zeit des Wetters in der Echtzeit-Ansicht festhalten (ms); < 0: die Uhr
 void echtWetterZeitFest(double ms);
-// TESTER1811, Selbsttest (Zeitvergleich): Teile dieses Auftrags im laufenden Programm wie vorher (Liste wie BHED_T1811_OHNE:
-// wolken, stufen, sonne, sonne4, bewegung, wetter; leer: alles neu) - siehe t1811Vorher, karte_echtlicht.h
-void t1811VorherSetzen(const std::string& teile);
 // rc609 K: das Fenster "Texturen der Karte" (app_karte_texturliste.cpp, Logik texturliste.h)
 void texturListeOeffnen();
 void texturListeZeichnen();

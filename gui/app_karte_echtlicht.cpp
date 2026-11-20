@@ -991,15 +991,6 @@ std::string& t1811Teile() {
 
 bool t1811Vorher(const char* teil) { return t1811Teile().find("," + std::string(teil) + ",") != std::string::npos; }
 
-void t1811VorherSetzen(const std::string& teile) {
-    const bool sonne = t1811Vorher("sonne");
-    const bool sonne4 = t1811Vorher("sonne4");
-    t1811Teile() = "," + teile + ",";
-    g_darstellungen.clear();   // die Stufen der Shader neu
-    // die Himmelsseiten zur Leere stehen in der Schattengeometrie: nur neu, wenn sich daran etwas aendert
-    if (sonne != t1811Vorher("sonne") || sonne4 != t1811Vorher("sonne4")) { g_schatten.geoStand = static_cast<std::size_t>(-1); }
-}
-
 SpielStufe spielStufe(const ShaderInfo::Stage& st) {
     SpielStufe s;
     // GL_-Faktoren wie ShaderSkript::mischQuelle (1 ONE ... 10 ONE_MINUS_DST_ALPHA); GL_SRC_ALPHA_SATURATE wie der Leser als SRC_ALPHA

@@ -1156,130 +1156,6 @@ std::vector<Schritt> pendel() {
     return s;
 }
 
-// --- Zeitvergleich auf der grossen Karte (nur mit BHED_T1811=tempo und BHED_KARTE_GROSS) ---------------------------------------------
-// Dieselbe Messung wie "Stufe 7: grosse Karte" (selbsttest_karte7.inc: 240 Bilder, die Kamera dreht hin und zurueck), aber im selben
-// Programm reihum mit einzelnen Teilen dieses Auftrags wie vorher (t1811VorherSetzen) - fremde Last trifft so alle Fassungen gleich.
-// Ergebnis je Fassung: Mittel und 99. Perzentil des Bildabstands je Runde, dazu der kleinste Wert und der Median der Runden; die
-// Rechenzeit des Programms je Bild (Prozesszeit - sie haengt nicht daran, wie viel Rechenzeit andere Programme gerade wegnehmen) und
-// die Zaehler der Schattenwuerfel (im Atlas, ohne Platz, in der Runde neu gerendert).
-std::vector<Schritt> tempo() {
-    std::vector<Schritt> s;
-    const char* pfad = std::getenv("BHED_KARTE_GROSS");
-    if (pfad == nullptr || pfad[0] == 0) { return s; }
-    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
-    const std::string karteGross = pfad;
-    struct Fassung {
-        const char* name;
-        const char* teile;
-    };
-    static const Fassung fassungen[] = {
-        {"neu", ""},
-        {"ohne Wolkenschichten", "wolken"},
-        {"ohne Stufen gemischter Shader", "stufen"},
-        {"ohne Himmelsseiten zur Leere", "sonne"},
-        {"Himmelsseiten zur Leere als Volumen", "sonne4"},
-        {"ohne Bewegung und Wetter", "bewegung,wetter"},
-        {"alles wie vorher", "wolken,stufen,sonne,bewegung,wetter"},
-    };
-    constexpr std::size_t kFassungen = sizeof(fassungen) / sizeof(fassungen[0]);
-    int runden = 3;
-    if (const char* r = std::getenv("BHED_T1811_RUNDEN")) { runden = std::max(1, std::atoi(r)); }
-    int bilderJeRunde = 240;   // wie Stufe 7; hin und zurueck in Vierteln, die Kamera steht danach wieder wie am Anfang
-    if (const char* r = std::getenv("BHED_T1811_BILDER")) { bilderJeRunde = std::max(40, std::atoi(r) / 4 * 4); }
-    auto mittel = std::make_shared<std::vector<std::vector<double>>>(kFassungen);
-    auto p99 = std::make_shared<std::vector<std::vector<double>>>(kFassungen);
-    auto cpu = std::make_shared<std::vector<std::vector<double>>>(kFassungen);
-    auto wuerfelText = std::make_shared<std::vector<std::string>>(kFassungen);
-    add(tu("T1811 Tempo: grosse Karte, Echtzeit-Licht an: " + karteGross, [karteGross] {
-        karteDialogeZu();
-        ke::Editor& e = ke::editor();
-        e.karte.undo.alsGespeichertMarkieren();
-        (void)ke::karteOeffnen(karteGross);
-        e.kamFenster.messBreite = 0;
-        e.kamFenster.messHoehe = 0;
-        e.filterMaske = 0;
-        e.kameraE.modus = karte::KameraModus::Textur;
-        e.echtLicht.backen = false;
-        e.echtLicht.spielbild = false;
-        e.echtLicht.an = true;
-        ke::spielbildZeitFest(-1.0);
-        ke::bewegungZeitFest(-1.0);
-        ke::echtWetterZeitFest(-1.0);
-    }));
-    add(warteBis("T1811 Tempo: Texturen der grossen Karte", [] { return ke::kameraBilderFertig(); }, 6000));
-    add(pause(1.0));
-    for (int r = 0; r < runden; ++r) {
-        for (std::size_t f = 0; f < kFassungen; ++f) {
-            const std::string teile = fassungen[f].teile;
-            add(tu(std::string("T1811 Tempo: Fassung ") + fassungen[f].name, [teile] {
-                ke::t1811VorherSetzen(teile);
-                ke::neuZeichnen();
-            }));
-            add(bilder("Tempo, einschwingen", 30));
-            add(stufe9c::langeWarten("T1811 Tempo: Schatten und Bilder", [] {
-                return ke::editor().echtLicht.wuerfelAusstehend == 0 && ke::kameraBilderFertig();
-            }, 60000));
-            add(bilder("Tempo, einschwingen", 10));
-            auto zeiten = std::make_shared<std::vector<double>>();
-            auto cpu0 = std::make_shared<double>(0.0);
-            auto neu0 = std::make_shared<std::size_t>(0);
-            add({"T1811 Tempo: Bilder, die Kamera dreht", [zeiten, cpu0, neu0, bilderJeRunde](int b) {
-                     ke::Editor& e = ke::editor();
-                     if (b == 2) {
-                         *cpu0 = platform::prozessStand().cpuSekunden;
-                         *neu0 = e.echtLicht.schattenNeu;
-                     }
-                     if (b > 2) { zeiten->push_back(static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0); }
-                     e.kamera.freiBewegen(6, (b / (bilderJeRunde / 4)) % 2 == 0 ? 1 : -1, e.kameraE);
-                     return b >= bilderJeRunde + 2;
-                 }});
-            add(tu("T1811 Tempo: Runde merken", [zeiten, cpu0, neu0, mittel, p99, cpu, wuerfelText, f] {
-                std::vector<double> v = *zeiten;
-                if (v.empty()) { return; }
-                const ke::Editor& e = ke::editor();
-                (*cpu)[f].push_back((platform::prozessStand().cpuSekunden - *cpu0) * 1000.0 / static_cast<double>(v.size()));
-                std::sort(v.begin(), v.end());
-                double summe = 0.0;
-                for (const double x : v) { summe += x; }
-                (*mittel)[f].push_back(summe / static_cast<double>(v.size()));
-                (*p99)[f].push_back(v[std::min(v.size() - 1, v.size() * 99 / 100)]);
-                (*wuerfelText)[f] += " " + std::to_string(e.echtLicht.wuerfel) + "/" + std::to_string(e.echtLicht.wuerfelOhnePlatz) + "/" +
-                                     std::to_string(e.echtLicht.schattenNeu - *neu0);
-            }));
-        }
-    }
-    add(tu("T1811 Tempo: Ergebnis", [mittel, p99, cpu, wuerfelText] {
-        const auto text = [](std::vector<double> v) {
-            std::string z;
-            char b[32];
-            for (const double x : v) {
-                std::snprintf(b, sizeof(b), " %.2f", x);
-                z += b;
-            }
-            if (v.empty()) { return z; }
-            std::sort(v.begin(), v.end());
-            std::snprintf(b, sizeof(b), "%.2f", v.front());
-            z += std::string(", kleinster ") + b;
-            std::snprintf(b, sizeof(b), "%.2f", v[v.size() / 2]);
-            z += std::string(", Median ") + b;
-            return z;
-        };
-        for (std::size_t f = 0; f < kFassungen; ++f) {
-            diag::detail(std::string("Knopftest: T1811 Tempo ") + fassungen[f].name + " - Mittel je Runde (ms):" + text((*mittel)[f]) + "; p99:" +
-                         text((*p99)[f]) + "; Rechenzeit des Programms je Bild (ms):" + text((*cpu)[f]) +
-                         "; Schattenwuerfel im Atlas/ohne Platz/neu in der Runde:" + (*wuerfelText)[f]);
-        }
-        ke::Editor& e = ke::editor();
-        diag::detail("Knopftest: T1811 Tempo - Lichter " + std::to_string(e.echtLicht.lichter) + ", je Bild " + std::to_string(e.echtLicht.gezeichnet) +
-                     ", bewegte Teile " + std::to_string(e.echtLicht.bewegteTeile));
-    }));
-    add(tu("T1811 Tempo: zurueck", [] {
-        ke::t1811VorherSetzen("");
-        ke::editor().echtLicht.an = false;
-    }));
-    return s;
-}
-
 // --- Einrichten und Aufraeumen ------------------------------------------------------------------------------------------------------
 std::vector<Schritt> quelleEinrichten() {
     std::vector<Schritt> s;
@@ -1393,8 +1269,6 @@ std::vector<Schritt> schritte() {
     if (teilGewaehlt("bewegung")) { dazu(bewegung()); }
     if (teilGewaehlt("pendel")) { dazu(pendel()); }
     if (teilGewaehlt("wetter")) { dazu(wetter()); }
-    // nur auf ausdruecklichen Wunsch (BHED_T1811=tempo): der Zeitvergleich auf der grossen Karte
-    if (std::getenv("BHED_T1811") != nullptr && teilGewaehlt("tempo")) { dazu(tempo()); }
     if (teilGewaehlt("md")) {
         dazu(regelwerk(kRegelwerkMovieDuels, regelVorher));
         dazu(himmelMovieDuels());
