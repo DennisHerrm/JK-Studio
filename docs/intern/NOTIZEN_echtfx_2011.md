@@ -119,15 +119,10 @@ die Effekte (`effektMs`):
 
 ## 7. Am Rand (nicht gebaut)
 
-- Wie viele Teilchen das Spiel haette: hoechstens 1200 lebende Primitive fuer alle Effekte zusammen (`MAX_EFFECTS`,
-  OpenJK code/cgame/FxPrimitives.h:31, Movie Duels 9 ebenso); ist der Vorrat voll, raeumt `FX_GetValidEffect` den ERSTEN Platz der
-  Liste (FxUtil.cpp:164-196, MD9 FxUtil.cpp:180-196) - nicht den aeltesten. Die Vorschau rechnet ohne Vorrat (efxdraw.h sagt es,
-  `durchgaenge` begrenzt nur je Laeufer auf 64 Durchgaenge): auf duel_mos_espa zeichnet sie bis rund 3000 Teilchen im Blick, das
-  Spiel haette hoechstens 1200 lebende (abzueglich der Laeufer ausserhalb des PVS, deren Ereignis den Spieler nicht erreicht). Das
-  nachzubilden hiesse, die Teilchen in Bildschritten mit Geschichte zu simulieren statt geschlossen zur Zeit - ein anderes
-  Verfahren (eigener Auftrag, Plan an main). Nicht die Ursache der Welle.
-- `gui/karte_gpu_win32.cpp:506-532` `fuellen` (Linien der 2D-Ansichten, `g.einmal`): dasselbe Muster (waechst, jeder Aufruf
-  verwirft den ganzen Puffer). Wie oft je Bild und was es unter Direct3D 12 kostet: nicht gemessen.
+- Wie viele Teilchen das Spiel haette (Vorrat MAX_EFFECTS 1200): eigener Auftrag laut main; was ich dazu weiss, steht in
+  Abschnitt 13.
+- `gui/karte_gpu_win32.cpp:506-532` `fuellen` (Linien der 2D-Ansichten, `g.einmal`): dasselbe Muster - in Teil 2 gemessen und
+  behoben (Abschnitt 11).
 - `gui/abgeber12_geraet_win32.cpp:335`: hoechstens drei freie grosse Bloecke je Groesse. Ein Aufrufer, der einen dynamischen Puffer
   ueber 64 KB oefter als dreimal je Bild verwirft, legt je Map eine Ressource an; Direct3D 11 hat diesen Absturz der Kosten nicht.
   Nach ECHTFX tut das im Karten-Editor kein Weg mehr, den ich kenne; andere nicht gesucht.
@@ -139,7 +134,129 @@ die Effekte (`effektMs`):
   `src/efxdraw.cpp` (`EffektNetzZahlen`, nur Zaehler), `gui/selbsttest_karte7.inc` (fxwelle), `gui/selbsttest_karte9d.inc` (fxrot).
 - Keine neuen Texte, keine Handbuchbilder. Das Bild bleibt gleich (Abschnitt 5); die Handbuchbilder mit Effekten aendern sich nicht.
 
-## 9. Changelog
+# Teil 2: der ganze Weg der Effekte so schnell wie moeglich, gleiches Bild (Erweiterung durch main, 20.11.)
+
+## 10. Was der Weg kostet und was herausging
+
+Nach Teil 1 (duel_mos_espa, Runde 7 der Welle, D3D12): Effekte ~12 ms je Bild, davon Netz (`buildEffectMesh`) ~1,5 ms, Zeichnen
+~10,5 ms bei ~1450 Zeichenaufrufen (~7 us je Aufruf), Folgeeffekte und Decals 0. Was bei gleichem Bild herausging:
+
+- `src/efxdraw.cpp` `baueEffekte` (Netz, auch Mission-Vorschau und Spielbild): ein Teilchen, das zur Zeit nicht lebt (oder im
+  Markenfenster nicht entsteht), wird nicht mehr ganz gewuerfelt. Medium und `life` kommen vorab aus denselben Zuegen in derselben
+  Reihenfolge wie am Anfang von `ziehe`, aus einer Kopie seines eigenen Stroms (`lebensdauerVorab`); jedes lebende Teilchen bekommt
+  dieselben Werte. Der Stapel wechselt wie bisher fuer jedes Teilchen (auch fuer ein totes) - die Stapel und Zeichenaufrufe bleiben
+  genau dieselben (siehe Abschnitt 12, warum das wichtig ist). Gezogen je Bild auf duel_mos_espa 4900 -> 3470 (Runde 7), in der
+  Mission-Vorschau (md_am_sith) 2554 -> 1422 bei 1422 lebenden. Dasselbe in `sammleBahnen`, `folgeEffekte`, `sammleFolgeBahnen`.
+- `gui/app_karte_echtfx.inc` Zeichenschleife: der Zustand je Shader einmal je Bild (vorher je Stapel: Name kopieren, shaderFinden,
+  spielDarstellung, spielLaden, lager().holen mit Kleinschreibung und Schluessel, echtShaderInfo), die Ecken eines Stapels in einem
+  Vektor, der bleibt (vorher je Stapel neu angelegt), Abschnitte im Nebel ohne Kopie (`kartegpu::dreiecke` mit Zeiger).
+- `gui/karte_gpu_win32.cpp`: der Einmal-Puffer der 2D-Ansichten als Ring (Abschnitt 11).
+- Was blieb: je Stapel ein Zeichenaufruf mit eigenem Bild (die Shader der Feuer und des Rauchs werden je Teilchen gewuerfelt), je
+  Zeichenaufruf ein `Map(WRITE_DISCARD)` des Konstantenpuffers. Beides zu verringern aendert das Bild (Abschnitt 12) - nicht gemacht.
+
+## 11. Der Einmal-Puffer der 2D-Ansichten und andere Puffer mit WRITE_DISCARD je Aufruf
+
+- 2D (`gui/karte_gpu_win32.cpp` `fuellen`, `auswahlRechteck`; Puffer `g.einmal`): je Bild und 2D-Ansicht nur 3 bis 4 Aufrufe (Raster,
+  Raster grob, Kamera/Kreuz, dazu Portale usw.). Messteil `zweid` (stufe7, duel_mos_espa, 2D rollt; B: 4096 Portale in 2D aus einer
+  Portaldatei = 16 384 Linien in einer Liste): vorher verwarf jeder Aufruf den ganzen Puffer - A 96 KB je Bild, nach den Portalen (C)
+  2304 KB je Bild und unter D3D12 0,24 bzw. 0,04 angelegte Ressourcen je Bild (B: 1,03). Nachher (Ring wie einmal3): A 5,4 KB, C 3,8 KB,
+  0 Ressourcen. Die Bildzeit aenderte sich dabei nicht messbar (4,3-5,6 ms, Streuung) - das Muster zeigte sich, aber klein. Behoben wie
+  in Teil 1, gleiche Linien in gleicher Reihenfolge; Bilder der 2D-Ansicht A/B/C vorher gegen nachher Byte fuer Byte gleich.
+- Gesucht im ganzen Programm (`git grep D3D11_MAP_WRITE_DISCARD`): ausser Konstantenpuffern (klein, aus Seiten) nur
+  `gui/gpumap_win32.cpp`: `g_cbRing` (schon ein Ring), `g_klingeVb` (Klingen, einmal je Bild), `g_himmelVb` (einmal je Bild), `np.vb/np.ib`
+  (Netze der Vorschau, einmal je Netz und Bild), `gui/gpumap_formen.inc` `g_formVb` (Model-Tab, hoechstens zweimal je Bild). Keiner
+  verwirft je Aufruf in einer Schleife. Gemessen: die Mission-Vorschau auf md_am_sith, 240 Bilder vor dem ersten Laeufer, die
+  Zeitleiste laeuft: 0,00 angelegte Ressourcen und 0,0 frische Bloecke je Bild (vorher und nachher) - ob die Effekte dabei im Bild
+  standen, habe ich nicht geprueft. Model-Tab: nicht gemessen (aus dem Code geschlossen).
+
+## 12. Gleiches Bild, Messung vorher/nachher
+
+Programme: V = `exe_vorher2` (Code von Teil 1, Tests und Zaehler von Teil 2: Commit 1 von Teil 2), U = `exe_teil2b` (Teil 2).
+
+**Zwei Versuche, die das Bild aenderten (verworfen).** Ein erster Stand (`exe_teil2`, WIP 24e15886a) hatte dazu: (a) die Konstanten
+eines Zeichenaufrufs (`zustandSetzen`, cb3) nur hochladen, wenn sie sich vom zuletzt hochgeladenen Inhalt unterscheiden (vergleichen
+Byte fuer Byte; im Abgeber 88 % weniger frische Bloecke), (b) den Stapel erst wechseln, wenn ein Teilchen wirklich Ecken bekommt
+(5-13 % weniger Zeichenaufrufe). Die Pruefsumme dessen, was das Netz zeichnet, blieb gleich, aber 2 der 6 Fotos (D3D12; D3D11: 1)
+wichen um 1 bis 6 Stufen in 30 bis 474 Bildpunkten ab - auf Waenden und Kastenkanten unter Rauch und Feuer, nicht in den Teilchen
+selbst. Diagnose mit einzeln abschaltbaren Teilen (`exe_diag2`, nur Werkzeug, `BHED_ECHTFX_OHNE`): (a) allein aendert das Bild,
+(b) allein ebenso, der Zustand je Shader nicht; beide aus = Bild von V Byte fuer Byte. Gemeinsam ist (a) und (b) nur: weniger
+`Map(WRITE_DISCARD)` des Konstantenpuffers je Bild bei byte-gleichem Inhalt. Unter korrekter Benutzung der Schnittstelle darf das das
+Bild nicht aendern; unter D3D11 und D3D12 dieselben 30 Bildpunkte - also kein Treiberzufall, sondern ein Abhaengigkeit des Bilds von
+der Belegung frisch vergebener Speicherbloecke. Verdacht (nicht belegt): ein Shader des Echtzeit-Lichts liest Pufferspeicher, der nicht
+fuer dieses Bild geschrieben wurde. Eigener Punkt; (a) und (b) sind deshalb nicht in Teil 2.
+
+**Gleiches Bild (U gegen V).** Teil `fxrot` (Effektuhr fest 4000/6100/8250 ms, Feuer und Dampf, Kamerabild 1920 x 1080):
+D3D12 6 von 6 PNG Byte fuer Byte gleich und 6 von 6 Zeilen gleich (Teilchen, Ecken, Stapel, Pruefsumme des Netzes); D3D11 ebenso
+6/6, 6/6. Die Stapel bleiben gleich (212, 190, 188 bei den Feuern). Teil `zweid`: die drei Bilder der 2D-Ansicht (ohne, mit, nach den
+Portalen) Byte fuer Byte gleich. Mission-Vorschau (`fxvorschau`, md_am_sith, 26 Laeufer): zu 5, 10, 20, 40 s dieselbe Pruefsumme,
+dieselben Ecken, Indizes und Stapel (839, 980, 1056, 1115). Einheitstest `efxtest_probe` (Effektproben, auch die Vergleiche mit und
+ohne Merkzettel): V und U alle bestanden.
+
+**Messung im Wechsel** (20.11. nachmittags, ausser diesem kein Agent; der Hauptchat nahm zeitweise Teil 1 ab - Bau und ctest im
+Platz "bau"). Die Welle auf duel_mos_espa (`fxwelle`; nach Teil 1 ohne Welle), Bildabstand Mittel / p99 je Runde, in Klammern die
+Effekte, Reihenfolge V2 U1 V3 U2 (V1 lief vorher in der ersten Runde):
+
+| Runde | V2 Mittel / p99 (Effekte) | U1 Mittel / p99 (Effekte) | V3 Mittel / p99 (Effekte) | U2 Mittel / p99 (Effekte) |
+|---|---|---|---|---|
+| 1 | 17,5 / 21,6 (9,0) | 18,8 / 36,1 (8,5) | 17,7 / 42,8 (9,0) | 14,3 / 20,6 (6,2) |
+| 2 | 12,6 / 21,0 (5,7) | 14,1 / 24,3 (5,6) | 12,8 / 43,7 (6,0) | 10,8 / 15,0 (4,1) |
+| 3 | 11,1 / 14,0 (4,5) | 10,9 / 16,5 (3,7) | 10,5 / 22,8 (4,5) | 9,8 / 15,5 (3,5) |
+| 4 | 11,7 / 24,7 (4,9) | 13,0 / 23,1 (4,6) | 12,3 / 25,8 (5,2) | 10,0 / 12,3 (3,5) |
+| 5 | 13,2 / 27,3 (6,1) | 16,5 / 33,2 (7,0) | 14,4 / 35,2 (6,6) | 11,4 / 15,9 (4,5) |
+| 6 | 23,4 / 36,1 (13,0) | 21,7 / 37,8 (10,5) | 23,3 / 77,6 (13,1) | 17,0 / 22,1 (8,3) |
+| 7 | 22,5 / 34,6 (12,6) | 19,1 / 25,3 (9,2) | 23,0 / 49,0 (12,9) | 18,2 / 21,7 (8,8) |
+| 8 | 17,2 / 19,6 (8,8) | 15,9 / 22,4 (7,0) | 16,4 / 23,3 (8,3) | 15,9 / 43,9 (6,9) |
+| 9 | 13,4 / 20,3 (6,4) | 13,8 / 31,4 (5,8) | 13,6 / 46,6 (6,5) | 12,6 / 47,1 (5,2) |
+| 10 | 13,0 / 31,0 (5,5) | 13,2 / 46,5 (4,6) | 13,6 / 26,6 (5,9) | 12,0 / 25,5 (4,2) |
+
+- Effekte je Bild: in den ersten Sekunden (Runden 1-4) 4,5-9,0 -> 3,5-8,5 ms, in der dichtesten Blickrichtung (Runden 6-7)
+  12,6-13,1 -> 8,3-10,5 ms (rund -25 %); der Bildabstand folgt nur zum Teil (das Zeichnen der Karte dominiert, Streuung durch den
+  Rechner).
+- Wenige Effekte (`fxwenig`, drei env/fire, 300 Bilder): Effekte je 100 Bilder V 0,26-0,70 ms, U 0,16-0,34 ms - kein messbarer Unterschied
+  im Bildabstand (4,2-4,7 ms).
+- Mission-Vorschau (`fxvorschau`, Netz von md_am_sith, Median aus 20): V 0,48-0,99 ms, U 0,51-0,68 ms je Netz - im Rauschen; gezogen
+  2554-3162 -> 1422-1859 je Netz (= die lebenden). Die Vorschau zeichnet 240 Bilder mit 0,00 angelegten Ressourcen je Bild (V und U).
+- Was der erste Stand zusaetzlich gewann (verworfen, siehe oben): Effekte Runde 7 ~6,8 ms statt ~9 ms, im Abgeber 88 % weniger frische
+  Bloecke (2 114 521 -> 255 724 im Lauf der Welle).
+
+## 13. Der Vorrat des Spiels: 1200 Effekt-Primitive (nicht gebaut, eigener Auftrag)
+
+Laut main ein eigener Auftrag; hier, was ich dazu weiss.
+- Das Spiel: hoechstens 1200 lebende Primitive aller Effekte zusammen (`MAX_EFFECTS`, OpenJK code/cgame/FxPrimitives.h:31, Movie
+  Duels 9 code/cgame/FxPrimitives.h:31 ebenso). Ist der Vorrat voll, raeumt `FX_GetValidEffect` den ERSTEN Platz der Liste und gibt ihn
+  dem neuen (OpenJK code/cgame/FxUtil.cpp:164-196, MD9 FxUtil.cpp:180-196, "just trashing the first effect in the list is a poor
+  approach") - nicht den aeltesten. Bei vollem Vorrat ueberlebt also ein neues Teilchen nur bis zum naechsten neuen; frei werden Plaetze
+  nur, wenn Teilchen regulaer sterben.
+- Dazu: ein fx_runner (SP, code/game/g_fx.cpp:56-96 `fx_runner_think`) spielt seinen Effekt ueber ein Ereignis (`G_AddEvent
+  EV_PLAY_EFFECT`), das der Client nur fuer Entities in seinem Schnappschuss sieht (PVS) - Laeufer ausserhalb des PVS erzeugen im Spiel
+  gar keine Teilchen (ausser Portal-Entities nach dem ersten use: SVF_BROADCAST, g_fx.cpp:101-104).
+- Die Vorschau: rechnet geschlossen zur Zeit, ohne Vorrat. Begrenzt wird nur je Laeufer auf 64 Durchgaenge (`durchgaenge`,
+  src/efxdraw.cpp, kMaxDurchgaenge), je Effekt-Instanz auf 2000 Vierecke (`kMaxQuadsPerEffect`, include/bhed/efxdraw.h:303) und die
+  Folgeeffekte auf 8 Stufen und 1200 Instanzen (`kMaxFolgeTiefe`, `kMaxFolgeEffekte`, efxdraw.h:339-340 - Effekte, nicht Teilchen).
+  Ein PVS kennt der Karten-Editor nicht (keine .bsp); die Mission-Vorschau hat eines, nutzt es aber nur zum Weglassen beim Zeichnen
+  (`EffectCull::sichtTabelle`, dort abgeschaltet), nicht dafuer, welche Laeufer ueberhaupt spielen.
+- Die Mission-Vorschau ist genauso betroffen: dieselben Funktionen (`buildEffectMesh`, `effectFollowUpsAt`, gui/app_view3d_bedienung.inc),
+  ebenso das Spielbild der Karte (gui/app_karte_spielbild.cpp `effektNetzBauen`) - aus dem Code geschlossen.
+- duel_mos_espa, gemessen (`echtEffekteVorrat`: alle Laeufer, ohne Sichtkegel und Auge, Spieldaten JKA base wie im Lauf ke_licht;
+  Effektzeit 30 s und 60 s): 6463 bzw. 6460 lebende Teilchen - env/fire 109 Laeufer 3528, volumetric/black_smoke2 35 Laeufer 2035,
+  volumetric/pressurized_steam 19 Laeufer 832, volumetric/smoke 3 Laeufer 65 (env/flame_jet laeuft nicht: STARTOFF). Das Fuenffache des
+  Vorrats; die 109 env/fire allein (3528) und die 35 black_smoke2 allein (2035) reissen die Grenze. Unter Movie Duels (black_smoke2:
+  count 3-5, life 5300-6800; smoke: count 6-7, life 1100-1600) waeren es nach den .efx geschaetzt rund 8 400.
+- Im Blick zeigt die Vorschau davon bis rund 3000 (Welle, Runde 6-7: "Teilchen" je Bild).
+- Wie es nachzubilden waere: die Teilchen aller Laeufer in Bildschritten mit Geschichte simulieren (Vorrat, Platz 0 raeumen, Tod
+  befreit Plaetze) - die Vorschau waere dann nicht mehr eine Funktion der Zeit allein (Zurueckspulen, feste Zeiten im Test), und welche
+  Laeufer spielen, haengt am PVS des Spielers. Ein anderes Verfahren; Plan an main vor dem Bau.
+
+## 14. Gemeinsame Dateien (Teil 2)
+
+- Geaendert: `src/efxdraw.cpp` (fruehe Pruefung vor `ziehe`), `gui/app_karte_echtfx.inc` (Zeichenschleife, `echtEffekteVorrat`),
+  `gui/karte_gpu.h` und `gui/karte_gpu_win32.cpp` (`dreiecke` mit Zeiger, 2D-Ring, Zaehler `EinmalZahlen` fuer 2D),
+  `gui/karteneditor.h` (`EffektVorrat`, `echtEffekteVorrat`), `gui/backend.h`, `gui/backend_win32.cpp`, `gui/backend_d3d12.h`,
+  `gui/backend_d3d12_win32.cpp` (`render::abgeberZahlen`, nur Selbsttest), `gui/selbsttest_karte7.inc` (zweid, Vorrat in fxwelle),
+  `gui/selbsttest_karte9d.inc` (fxwenig), `gui/selbsttest_teil13c.inc` (fxvorschau, nur mit `BHED_TEIL13C_NUR=fxvorschau`).
+- Keine neuen Texte, keine Handbuchbilder (das Bild bleibt gleich).
+
+## 9. Changelog (Teil 1; Teil 2 darunter)
 
 ### English
 - Map editor, real-time light: effects (fx_runner) no longer make the view slow after a while. On maps with many effects, frames grew to over a second after about ten seconds of looking around and stayed slow; the effects are now drawn as fast as at the start, with the same picture.
@@ -158,3 +275,21 @@ die Effekte (`effektMs`):
 
 ### Čeština
 - Editor map, světlo v reálném čase: efekty (fx_runner) už po chvíli nezpomalují pohled. Na mapách s mnoha efekty trvaly snímky po zhruba deseti sekundách rozhlížení déle než sekundu a zůstaly pomalé; teď se efekty kreslí stejně rychle jako na začátku, se stejným obrazem.
+
+### Teil 2 - English
+- Map editor, real-time light: effects are computed and drawn with less work at the same picture - a particle that is not alive is no longer computed in full (also in the mission preview and the built-map view), each shader is looked up once per frame instead of once per batch, and the 2D views no longer throw away their whole line buffer for every list after showing a long one (portals, plugin wireframes).
+
+### Teil 2 - Deutsch
+- Karten-Editor, Echtzeit-Licht: Effekte werden mit weniger Arbeit gerechnet und gezeichnet, bei gleichem Bild - ein Teilchen, das nicht lebt, wird nicht mehr ganz gerechnet (auch in der Mission-Vorschau und im Spielbild der Karte), jeder Shader wird einmal je Bild statt je Stapel nachgeschlagen, und die 2D-Ansichten verwerfen nach einer langen Linienliste (Portale, Plugin-Drahtmodelle) nicht mehr bei jeder Liste ihren ganzen Linienpuffer.
+
+### Teil 2 - 中文
+- 地图编辑器, 实时光照: 特效的计算和绘制工作量更少, 画面完全相同 - 不存活的粒子不再完整计算 (任务预览和地图游戏视图中也是如此), 每个着色器每帧只查找一次而不是每批一次, 2D 视图在显示过一个很长的线列表 (门户、插件线框) 之后不再为每个列表丢弃整个线缓冲区。
+
+### Teil 2 - 日本語
+- マップエディター、リアルタイムライト: エフェクトの計算と描画の手間を減らしました (画像は同じ) - 生存していないパーティクルを完全には計算しなくなり (ミッションプレビューとマップのゲーム表示でも)、シェーダーはバッチごとではなくフレームごとに 1 回だけ検索し、2D ビューは長い線リスト (ポータル、プラグインのワイヤーフレーム) を表示した後でもリストごとに線バッファ全体を破棄しなくなりました。
+
+### Teil 2 - Español
+- Editor de mapas, luz en tiempo real: los efectos se calculan y dibujan con menos trabajo y la misma imagen - una partícula que no está viva ya no se calcula por completo (también en la vista previa de misión y en la vista de juego del mapa), cada shader se busca una vez por fotograma en lugar de una vez por lote, y las vistas 2D ya no descartan todo su búfer de líneas en cada lista después de mostrar una lista larga (portales, mallas de plugins).
+
+### Teil 2 - Čeština
+- Editor map, světlo v reálném čase: efekty se počítají a kreslí s menší prací a se stejným obrazem - částice, která nežije, se už nepočítá celá (také v náhledu mise a v herním pohledu mapy), každý shader se hledá jednou za snímek místo jednou za dávku a 2D pohledy po zobrazení dlouhého seznamu čar (portály, drátové modely pluginů) už nezahazují u každého seznamu celý svůj buffer čar.
