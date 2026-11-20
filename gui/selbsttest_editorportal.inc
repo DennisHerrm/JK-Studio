@@ -897,6 +897,9 @@ std::vector<Schritt> r2aHandbuchSchritte() {
         if (const auto welt = e.karte.welt()) { welt->setzen("_ambient", "320"); }   // fuers Bild heller als der Test
         e.karte.undo.alsGespeichertMarkieren();
         r2a::kamera(-760.0F, -700.0F, 90.0F, -10.0F, 42.0F);
+        // BILDSPEICHER: die Zeit der Stufen fest wie im Test r2a (gui/selbsttest_r2a.inc) - die Halme von
+        // textures/yavin/ground_grasssprite schwingen mit ssWind 0.5 (ssWindIdle) nach der Uhr, das Bild wich sonst von Lauf zu Lauf ab
+        ke::spielbildZeitFest(0.0);
         ohneTooltip();
     }));
     s.push_back(warteBis("Handbuch R2a: Texturen geladen", [] { return ke::kameraBilderFertig(); }, 6000));
@@ -928,6 +931,7 @@ std::vector<Schritt> r2aHandbuchSchritte() {
     s.push_back(pause(1.5));
     s.push_back(hb::fotoTeil("h_r2a_spiegel", [] { return hb::fensterRect("##feldKamera"); }));
     s.push_back(tu("Handbuch R2a: Ende", [] {
+        ke::spielbildZeitFest(-1.0);   // BILDSPEICHER
         ke::Editor& e = ke::editor();
         e.echtLicht.an = false;
         e.filterMaske = 0;

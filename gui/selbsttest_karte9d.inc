@@ -579,7 +579,36 @@ std::vector<Schritt> effekte() {
 // hinter ihr. A: Blick auf die Feuer; B: Blick auf den Dampf (ein Stapel ueber 64 KB); C: wieder wie A. Gemessen je Abschnitt:
 // Effektzeit, Zeichenaufrufe und - ohne Uhr - die beim Zeichnen verworfenen Bytes je geschriebenem Byte. Dazu der Bildbeleg: zu
 // festen Zeiten der Effektuhr das Kamerabild (1920 x 1080, Pruefsumme und PNG) und die Pruefsumme der Teilchen des Netzes.
+// BILDSPEICHER: das Kamerabild je Stelle ohne Mehrfachabtastung (msaa 1, "_msaa1", entscheidet) und mit 8 Proben (wie bisher, misst
+// nur): NVIDIA rundet mit Mehrfachabtastung an Kanten und in schwachen Teilchen um 1 bis 6 Stufen anders, je nachdem, ob
+// aufeinanderfolgende Zeichenaufrufe ihre Konstanten aus derselben Adresse lesen, und wackelt dort auch von Lauf zu Lauf mit demselben
+// Programm; ohne Mehrfachabtastung und auf einer Intel UHD Graphics auch mit 8 Proben ist das Bild Byte fuer Byte gleich
+// (docs/intern/NOTIZEN_bildspeicher_2011.md). Dazu im selben Lauf: jedes Bild noch einmal mit den Konstanten bei jedem Aufruf neu
+// hochgeladen (kartegpu::konstantenImmerHochladen, wie bis BILDSPEICHER) - ohne Mehrfachabtastung muss es Byte fuer Byte dasselbe sein.
 constexpr int kFxRotBilder = 60;   // je Abschnitt; die ersten 10 schwingen ein
+
+// BILDSPEICHER: Bildpunkte, in denen sich zwei Kamerabilder unterscheiden (RGB), und die groesste Abweichung je Kanal
+struct FxBildUnterschied {
+    std::size_t punkte = 0;
+    int groesste = 0;
+};
+FxBildUnterschied fxBildUnterschied(const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) {
+    FxBildUnterschied u;
+    if (a.size() != b.size()) {
+        u.punkte = std::max(a.size(), b.size()) / 4U;
+        u.groesste = 255;
+        return u;
+    }
+    for (std::size_t i = 0; i + 3 < a.size(); i += 4) {
+        int d = 0;
+        for (std::size_t c = 0; c < 3; ++c) { d = std::max(d, std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c]))); }
+        if (d > 0) {
+            ++u.punkte;
+            u.groesste = std::max(u.groesste, d);
+        }
+    }
+    return u;
+}
 
 std::string fxRotKarteExtra() {
     std::string t;
@@ -694,55 +723,107 @@ std::vector<Schritt> fxRot() {
                           c->mittel() <= 3.0 * a->mittel() + 5.0;
                }));
     // Bildbeleg: dieselben Teilchen und dasselbe Bild zu festen Zeiten der Effektuhr (Fassungen vergleichen ueber die Zeilen
-    // "ECHTFX Bild" und die PNG im Fotoordner)
+    // "ECHTFX Bild" und die PNG im Fotoordner). BILDSPEICHER: je Stelle mit 8 Proben (wie bisher, misst nur) und ohne
+    // Mehrfachabtastung ("_msaa1", entscheidet), und jedes Bild noch einmal mit den Konstanten bei jedem Aufruf neu hochgeladen.
+    struct FxBildStand {
+        int msaaVorher = 8;
+        std::vector<unsigned char> bezug;   // das Bild mit den Konstanten nur bei Aenderung (wie das Programm zeichnet)
+        std::vector<std::string> msaa1Anders;   // Stellen ohne Mehrfachabtastung, an denen beide Bilder abweichen
+        kartegpu::KonstantenZahlen konstantenVon;
+        std::size_t msaa8Punkte = 0;
+        int msaa8Groesste = 0;
+        int msaa1Vergleiche = 0;
+    };
+    auto bs = std::make_shared<FxBildStand>();
+    add(tu("BILDSPEICHER: Mehrfachabtastung der Kamera merken, Zaehler der Konstanten", [bs] {
+        bs->msaaVorher = ke::editor().kameraE.msaa;
+        bs->konstantenVon = kartegpu::konstantenZahlen();
+    }));
     for (const double zeit : {4000.0, 6100.0, 8250.0}) {
         for (const float gier : {0.0F, 180.0F}) {
-            char name[64];
-            std::snprintf(name, sizeof(name), "echtfx_t%05.0f_%s", zeit, gier == 0.0F ? "feuer" : "dampf");
-            const std::string n = name;
-            add(tu("ECHTFX Bild: Effektuhr fest, Kamerabild 1920 x 1080: " + n, [zeit, gier] {
-                ke::Editor& e = ke::editor();
-                ke::echtEffekteZeitFest(zeit);
-                e.kamFenster.messBreite = 1920;
-                e.kamFenster.messHoehe = 1080;
-                e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
-                e.kamera.winkel = karte::Vektor3f(0.0F, gier, 0.0F);
-                ke::neuZeichnen();
-            }));
-            add({"ECHTFX Bild: 8 Bilder", [](int bild) {
-                     ke::neuZeichnen();
-                     return bild >= 8;
-                 }});
-            add(warteBis("ECHTFX Bild: Bilder fertig", [] { return ke::kameraBilderFertig(); }, 3000));
-            add(tu("ECHTFX Bild: " + n, [n, zeit] {
-                std::vector<unsigned char> px;
-                int w = 0;
-                int h = 0;
-                std::uint64_t hp = 1469598103934665603ULL;
-                if (ke::kameraBild(px, w, h)) {
-                    for (const unsigned char x : px) {
-                        hp ^= x;
-                        hp *= 1099511628211ULL;
-                    }
-                    if (const char* ordner = std::getenv("BHED_FOTOS"); ordner != nullptr && w > 0 && h > 0) {
-                        const std::string png = modell::texmalen::pngSchreiben(px.data(), w, h, false);
-                        std::ofstream(bhed::utf8Pfad(std::string(ordner) + "\\" + n + ".png"), std::ios::binary) << png;
-                    }
+            for (const int msaa : {8, 1}) {
+                for (const bool immer : {false, true}) {
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "echtfx_t%05.0f_%s%s", zeit, gier == 0.0F ? "feuer" : "dampf", msaa == 1 ? "_msaa1" : "");
+                    const std::string n = name;
+                    add(tu("ECHTFX Bild: Effektuhr fest, Kamerabild 1920 x 1080: " + n + (immer ? ", Konstanten bei jedem Aufruf hochgeladen" : ""),
+                           [zeit, gier, msaa, immer] {
+                               ke::Editor& e = ke::editor();
+                               ke::echtEffekteZeitFest(zeit);
+                               e.kamFenster.messBreite = 1920;
+                               e.kamFenster.messHoehe = 1080;
+                               e.kameraE.msaa = msaa;
+                               kartegpu::konstantenImmerHochladen(immer);
+                               e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
+                               e.kamera.winkel = karte::Vektor3f(0.0F, gier, 0.0F);
+                               ke::neuZeichnen();
+                           }));
+                    add({"ECHTFX Bild: 8 Bilder", [](int bild) {
+                             ke::neuZeichnen();
+                             return bild >= 8;
+                         }});
+                    add(warteBis("ECHTFX Bild: Bilder fertig", [] { return ke::kameraBilderFertig(); }, 3000));
+                    add(tu("ECHTFX Bild: " + n + (immer ? " (Konstanten bei jedem Aufruf hochgeladen)" : ""), [n, zeit, msaa, immer, bs] {
+                        std::vector<unsigned char> px;
+                        int w = 0;
+                        int h = 0;
+                        std::uint64_t hp = 1469598103934665603ULL;
+                        if (ke::kameraBild(px, w, h)) {
+                            for (const unsigned char x : px) {
+                                hp ^= x;
+                                hp *= 1099511628211ULL;
+                            }
+                            if (const char* ordner = std::getenv("BHED_FOTOS"); !immer && ordner != nullptr && w > 0 && h > 0) {
+                                const std::string png = modell::texmalen::pngSchreiben(px.data(), w, h, false);
+                                std::ofstream(bhed::utf8Pfad(std::string(ordner) + "\\" + n + ".png"), std::ios::binary) << png;
+                            }
+                        }
+                        const ke::Editor& e = ke::editor();
+                        char z[400];
+                        if (!immer) {
+                            std::snprintf(z, sizeof(z), "Knopftest: ECHTFX Bild %s: Effektuhr %.0f ms, Teilchen %zu, Ecken %zu, Stapel %zu, Netz %016llx, Kamerabild %d x %d %016llx",
+                                          n.c_str(), zeit, e.echtLicht.effektTeilchen, e.echtLicht.effektEcken, e.echtLicht.effektStapel,
+                                          static_cast<unsigned long long>(e.echtLicht.effektPruefsumme), w, h, static_cast<unsigned long long>(hp));
+                            bs->bezug = std::move(px);
+                        } else {
+                            const FxBildUnterschied u = fxBildUnterschied(bs->bezug, px);
+                            if (msaa == 1) {
+                                ++bs->msaa1Vergleiche;
+                                if (u.punkte != 0U || bs->bezug.empty()) { bs->msaa1Anders.push_back(n); }
+                            } else {
+                                bs->msaa8Punkte += u.punkte;
+                                bs->msaa8Groesste = std::max(bs->msaa8Groesste, u.groesste);
+                            }
+                            std::snprintf(z, sizeof(z), "Knopftest: BILDSPEICHER Bild %s mit den Konstanten bei jedem Aufruf hochgeladen: %zu Bildpunkte anders, "
+                                          "groesste Abweichung %d (%s)", n.c_str(), u.punkte, u.groesste, msaa == 1 ? "entscheidet" : "misst nur");
+                        }
+                        diag::detail(z);
+                    }));
                 }
-                const ke::Editor& e = ke::editor();
-                char z[300];
-                std::snprintf(z, sizeof(z), "Knopftest: ECHTFX Bild %s: Effektuhr %.0f ms, Teilchen %zu, Ecken %zu, Stapel %zu, Netz %016llx, Kamerabild %d x %d %016llx", n.c_str(),
-                              zeit, e.echtLicht.effektTeilchen, e.echtLicht.effektEcken, e.echtLicht.effektStapel,
-                              static_cast<unsigned long long>(e.echtLicht.effektPruefsumme), w, h, static_cast<unsigned long long>(hp));
-                diag::detail(z);
-            }));
+            }
         }
     }
-    add(tu("ECHTFX Rot: Effektuhr wieder frei, Kamerabild in Fenstergroesse", [] {
+    add(pruefe("BILDSPEICHER: dasselbe Kamerabild, ob die Konstanten nur bei Aenderung oder bei jedem Aufruf hochgeladen werden (ohne "
+               "Mehrfachabtastung Byte fuer Byte; mit 8 Proben nur gemessen)",
+               [da, bs] {
+                   const kartegpu::KonstantenZahlen k = kartegpu::konstantenZahlen();
+                   std::string anders;
+                   for (const std::string& n : bs->msaa1Anders) { anders += " " + n; }
+                   diag::detail("Knopftest: BILDSPEICHER - ohne Mehrfachabtastung " + std::to_string(bs->msaa1Vergleiche) + " Vergleiche, abweichend:" +
+                                (anders.empty() ? std::string(" keiner") : anders) + "; mit 8 Proben zusammen " + std::to_string(bs->msaa8Punkte) +
+                                " Bildpunkte anders, groesste Abweichung " + std::to_string(bs->msaa8Groesste) + "; Konstanten seit Beginn der Bilder " +
+                                std::to_string(k.hochgeladen - bs->konstantenVon.hochgeladen) + "-mal hochgeladen, " +
+                                std::to_string(k.gleich - bs->konstantenVon.gleich) + "-mal gleich (nicht hochgeladen)");
+                   if (!*da) { return true; }
+                   return bs->msaa1Vergleiche == 6 && bs->msaa1Anders.empty() && k.gleich > bs->konstantenVon.gleich;
+               }));
+    add(tu("ECHTFX Rot: Effektuhr wieder frei, Kamerabild in Fenstergroesse", [bs] {
         ke::Editor& e = ke::editor();
         ke::echtEffekteZeitFest(-1.0);
         e.kamFenster.messBreite = 0;
         e.kamFenster.messHoehe = 0;
+        e.kameraE.msaa = bs->msaaVorher;
+        kartegpu::konstantenImmerHochladen(false);
     }));
     return s;
 }
@@ -853,6 +934,9 @@ std::vector<Schritt> modellSchatten() {
     auto f = std::make_shared<std::array<double, 2>>();
     auto schatten = std::make_shared<std::size_t>(0);   // Modelldreiecke in der Schattengeometrie
     add(tu("Stufe 9d/2: ein Modell aus dem Spiel (models/map_objects, .md3, das dickste der ersten 48)", [modell, mitte] {
+        // BILDSPEICHER: die Zeit der Stufen fest - der Lichtkegel des Modells (models/map_objects/imp_mine/minelamp_on) flackert
+        // mit rgbGen wave nach der Uhr; das Foto karteneditor_s9d_modellschatten wich dort sonst von Lauf zu Lauf ab
+        ke::spielbildZeitFest(0.0);
         const auto& sp = ke::editor().karteSpiel;
         if (!sp) { return; }
         float bestes = 0;
@@ -944,6 +1028,7 @@ std::vector<Schritt> modellSchatten() {
         // Echtzeit-Licht mal gpu::kSpielLightmapFaktor (1 seit Teil 11, vorher 2): der halbe Abstand von 5
         return !modell->empty() && *gefunden && *schatten > 0 && (*f)[1] < (*f)[0] - 2.5;
     }));
+    add(tu("Stufe 9d/2: Zeit der Stufen wieder frei", [] { ke::spielbildZeitFest(-1.0); }));
     return s;
 }
 
