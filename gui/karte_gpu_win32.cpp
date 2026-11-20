@@ -1466,12 +1466,14 @@ void linien(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zust
     ziehen3(Zugriff3::vb(p), sizeof(LinienPunkt), erstes, anzahl, z, true);
 }
 
-void dreiecke(const std::vector<Punkt3>& p, const Zustand3& z) {
-    if (p.empty() || g.aktiv < 0) { return; }
+void dreiecke(const Punkt3* p, std::size_t anzahl, const Zustand3& z) {
+    if (p == nullptr || anzahl == 0 || g.aktiv < 0) { return; }
     std::size_t erstes = 0;
-    if (!dynamischFuellen(g.einmal3, g.einmal3Platz, g.einmal3Belegt, p.data(), p.size() * sizeof(Punkt3), sizeof(Punkt3), erstes)) { return; }
-    ziehen3(g.einmal3, sizeof(Punkt3), erstes, p.size(), z, false);
+    if (!dynamischFuellen(g.einmal3, g.einmal3Platz, g.einmal3Belegt, p, anzahl * sizeof(Punkt3), sizeof(Punkt3), erstes)) { return; }
+    ziehen3(g.einmal3, sizeof(Punkt3), erstes, anzahl, z, false);
 }
+
+void dreiecke(const std::vector<Punkt3>& p, const Zustand3& z) { dreiecke(p.data(), p.size(), z); }
 
 void linien(const std::vector<LinienPunkt>& p, const Zustand3& z) {
     if (p.empty() || g.aktiv < 0) { return; }

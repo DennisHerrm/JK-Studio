@@ -425,10 +425,21 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
     ed.echtLicht.effektEcken = netz.verts.size();
     ed.echtLicht.effektPruefsumme = g_effektZeitFest >= 0.0 ? netzPruefsumme(netz) : 0U;   // nur mit festgehaltener Effektuhr (Selbsttest)
     ed.echtLicht.effektNebelTeile = 0;
-    for (const BspMesh::Batch& b : netz.batches) {
-        if (b.numIndexes == 0) { continue; }
-        const std::string name = b.shader > 0 && static_cast<std::size_t>(b.shader) < g_fx.namen.size() ? g_fx.namen[static_cast<std::size_t>(b.shader)] : std::string();
-        kartegpu::Zustand3 z = basis;
+    // ECHTFX: der Zustand je Shader (Platz in g_fx.plaetze), einmal je Bild - bisher je Stapel gesucht (Name kopieren, shaderFinden,
+    // spielDarstellung, spielLaden, lager().holen, echtShaderInfo); innerhalb des Bilds aendert sich davon nichts
+    struct StapelArt {
+        int stand = 0;   // 0 noch nicht gesucht, 1 nicht zeichnen (unsichtbar, Bild noch nicht da), 2 zeichnen
+        kartegpu::Zustand3 z;
+        bool glueh = false;   // die erste Stufe leuchtet (RE_RegisterShader): das Teilchen geht ins Gluehen
+    };
+    std::vector<StapelArt> arten(g_fx.namen.size() + 1U);
+    const auto artFuer = [&](int shader) -> const StapelArt& {
+        StapelArt& a = arten[shader > 0 && static_cast<std::size_t>(shader) < g_fx.namen.size() ? static_cast<std::size_t>(shader) : 0U];
+        if (a.stand != 0) { return a; }
+        a.stand = 1;
+        const std::string& name = shader > 0 && static_cast<std::size_t>(shader) < g_fx.namen.size() ? g_fx.namen[static_cast<std::size_t>(shader)] : g_fx.namen[0];
+        kartegpu::Zustand3& z = a.z;
+        z = basis;
         z.licht = false;
         z.echtLicht = false;
         z.wegschneiden = false;
@@ -438,7 +449,7 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
         const karte::ShaderEintrag* se = ed.karteSpiel && !name.empty() ? ed.karteSpiel->inventar.shaderFinden(name) : nullptr;
         if (se != nullptr && !se->istStandard()) {
             const SpielDarstellung& sd = spielDarstellung(name);
-            if (sd.unsichtbar) { continue; }
+            if (sd.unsichtbar) { return a; }
             if (sd.mischQuelle != 0) {
                 z.mischen = kartegpu::Mischen::Spiel;
                 z.mischQuelle = sd.mischQuelle;
@@ -451,20 +462,32 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
             z.alphaRef = sd.alphaRef;
             const SpielLaden l = spielLaden(name, !sd.bild.empty() ? sd.bild : name, sd.keinTc);   // MR8 Punkt 1
             const Bild* bild = lager().holen(!sd.bild.empty() ? sd.bild : name, l);   // MR7 P40
-            if (bild == nullptr || !bild->fertig) { continue; }
+            if (bild == nullptr || !bild->fertig) { return a; }
             z.bild = bild->srv;
             z.klammern = l.klammern;   // MR9 Punkt 4: GL_CLAMP des Ersten
+            const ShaderInfo* si = echtShaderInfo(name);
+            a.glueh = si != nullptr && !si->stages.empty() && si->stages[0].glow && !gluehenNurHauptbild();
         } else if (!name.empty()) {
             // LIGHTMAP_2D ohne Skript: GLS_DEPTHTEST_DISABLE | SRC_ALPHA ONE_MINUS_SRC_ALPHA
             z.tiefe = kartegpu::TiefenTest::Aus;
             const SpielLaden l = spielLaden(name, "?" + name, false);   // MR8 Punkt 1
             const Bild* bild = lager().holen("?" + name, l);   // MR7 P40: ohne Skript mit allowTC
-            if (bild == nullptr || !bild->fertig) { continue; }
+            if (bild == nullptr || !bild->fertig) { return a; }
             z.bild = bild->srv;
             z.klammern = l.klammern;   // MR9 Punkt 4: GL_CLAMP des Ersten
         }
         z.farbe[0] = z.farbe[1] = z.farbe[2] = z.farbe[3] = 1.0F;
-        std::vector<kartegpu::Punkt3> d;
+        a.stand = 2;
+        return a;
+    };
+    // ECHTFX: die Ecken eines Stapels; lebt ueber die Stapel und Bilder (bisher je Stapel neu angelegt)
+    static std::vector<kartegpu::Punkt3> d;
+    for (const BspMesh::Batch& b : netz.batches) {
+        if (b.numIndexes == 0) { continue; }
+        const StapelArt& art = artFuer(b.shader);
+        if (art.stand != 2) { continue; }
+        const kartegpu::Zustand3& z = art.z;
+        d.clear();
         d.reserve(b.numIndexes);
         for (std::uint32_t i = 0; i < b.numIndexes; ++i) {
             const std::uint32_t ix = netz.indexes[b.firstIndex + i];
@@ -493,8 +516,8 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
             for (std::uint32_t r = b.firstRun; r < ende; ++r) {
                 const BspMesh::Run& run = netz.runs[r];
                 if (run.firstIndex < b.firstIndex || run.firstIndex + run.numIndexes > b.firstIndex + b.numIndexes || run.numIndexes < 3U) { continue; }
-                const auto von = d.begin() + static_cast<std::ptrdiff_t>(run.firstIndex - b.firstIndex);
-                const std::vector<kartegpu::Punkt3> teil(von, von + static_cast<std::ptrdiff_t>(run.numIndexes - run.numIndexes % 3U));
+                // ECHTFX: der Abschnitt aus d, ohne Kopie
+                const kartegpu::Punkt3* von = d.data() + (run.firstIndex - b.firstIndex);
                 kartegpu::Zustand3 zr = z;
                 if (run.nebel >= 0) {
                     zr.nebelZwang = run.nebel;
@@ -502,7 +525,7 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
                     ++ed.echtLicht.effektNebelTeile;
                 }
                 const auto d0 = std::chrono::steady_clock::now();
-                kartegpu::dreiecke(teil, zr);
+                kartegpu::dreiecke(von, run.numIndexes - run.numIndexes % 3U, zr);
                 ed.echtLicht.effektDreieckeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
                 ++ed.echtLicht.effektAufrufe;
             }
@@ -513,11 +536,10 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
             ++ed.echtLicht.effektAufrufe;
         }
         // die erste Stufe ist die, die die Effekte zeichnen (RE_RegisterShader): leuchtet sie, geht das Teilchen ins Gluehen
-        if (const ShaderInfo* si = !name.empty() && se != nullptr && !se->istStandard() ? echtShaderInfo(name) : nullptr;
-            si != nullptr && !si->stages.empty() && si->stages[0].glow && !d.empty() && !gluehenNurHauptbild()) {
+        if (art.glueh && !d.empty()) {
             EffektGlueh eg;
             eg.z = z;
-            eg.ecken = std::move(d);
+            eg.ecken = d;   // ECHTFX: eine Kopie - d lebt weiter
             effektGluehListe().push_back(std::move(eg));
         }
     }

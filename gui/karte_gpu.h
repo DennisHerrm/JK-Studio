@@ -201,6 +201,7 @@ void punkte(const std::vector<karte::Linie>& punkte, const float* matrix, float 
 void dreiecke(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zustand3& z);
 void linien(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zustand3& z);
 void dreiecke(const std::vector<Punkt3>& p, const Zustand3& z);
+void dreiecke(const Punkt3* p, std::size_t anzahl, const Zustand3& z);   // ECHTFX: dasselbe aus einem Speicherbereich
 void linien(const std::vector<LinienPunkt>& p, const Zustand3& z);
 // ECHTFX: die Einmal-Puffer von dreiecke()/linien() mit std::vector seit dem Start - Aufrufe, geschriebene Bytes und wie oft
 // (und wie viele Bytes) ein Map(WRITE_DISCARD) dabei verworfen hat. Haengt nicht an der Last des Rechners (Selbsttest).
