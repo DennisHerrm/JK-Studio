@@ -148,6 +148,8 @@ struct Zustand {
     ID3D11InputLayout* layout3 = nullptr;
     ID3D11InputLayout* layoutl = nullptr;
     ID3D11Buffer* cb3 = nullptr;
+    // BILDSPEICHER: was zuletzt in cb3 hochgeladen wurde (zustandSetzen, g_cb3Inhalt); gilt nur fuer diesen Puffer
+    ID3D11Buffer* cb3Fuer = nullptr;
     ID3D11BlendState* blendAus = nullptr;
     ID3D11BlendState* blendAdd = nullptr;
     ID3D11RasterizerState* rs3[8] = {};   // [gespiegelt][msaa][wegschneiden] (rc609 P: gespiegelt = Wicklung umgekehrt)
@@ -414,6 +416,7 @@ void allesLoesen() {
     los(g.blendAdd);
     los(g.blendAus);
     los(g.cb3);
+    g.cb3Fuer = nullptr;
     los(g.layoutl);
     los(g.layout3);
     los(g.psl);
@@ -924,6 +927,12 @@ struct Konstanten3 {
     std::uint32_t lichtMaske[8];
     float glanz[4];        // ECHTGLOW: x 1 = alphaGen lightingSpecular (vs3, vs4), yzw lightOrigin der Welt
 };
+// BILDSPEICHER: der zuletzt hochgeladene Inhalt von g.cb3 (gueltig, solange g.cb3Fuer == g.cb3). zustandSetzen laedt nur hoch, wenn
+// sich die Konstanten davon unterscheiden (zwischen den Stapeln der Effekte fast nie) - dieselben Werte, nur ohne Map(WRITE_DISCARD).
+// Selbsttest: g_cb3ImmerHochladen wie bis BILDSPEICHER (jeder Aufruf laedt hoch), g_cb3Zahlen zaehlt beides.
+Konstanten3 g_cb3Inhalt{};
+bool g_cb3ImmerHochladen = false;
+KonstantenZahlen g_cb3Zahlen;
 
 // renderstate.cpp: Licht (abgeleitet aus Cam_Draw: Umgebung 0,2 + 0,4,
 // diffus 0,4 aus Blickrichtung), GL_MODULATE, Alpha-Test, Skybox
@@ -1269,9 +1278,10 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     if (g.aktiv < 0 || !bereit3() || z.matrix == nullptr) { return false; }
     ID3D11DeviceContext* c = kontext();
     const Ziel& ziel = g.ziele[g.aktiv];
-    D3D11_MAPPED_SUBRESOURCE m{};
-    if (FAILED(c->Map(g.cb3, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
-    auto* k = static_cast<Konstanten3*>(m.pData);
+    // BILDSPEICHER: erst hier zusammenstellen, hochgeladen nur, wenn er sich vom zuletzt hochgeladenen unterscheidet (siehe unten)
+    Konstanten3 neu;
+    std::memset(&neu, 0, sizeof(neu));
+    Konstanten3* k = &neu;
     std::memcpy(k->mvp, z.matrix, sizeof(k->mvp));
     std::memcpy(k->farbe, z.farbe, sizeof(k->farbe));
     k->vpnLicht[0] = z.vpn[0];
@@ -1337,7 +1347,27 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
             if (d2 < kugel[3] * kugel[3]) { k->lichtMaske[i >> 5U] |= 1U << (i & 31U); }
         }
     }
-    c->Unmap(g.cb3, 0);
+    // BILDSPEICHER: dieselben Konstanten wie beim letzten Hochladen (zwischen den Stapeln der Effekte fast immer) - kein
+    // Map(WRITE_DISCARD); der Puffer behaelt seinen Inhalt, gebunden wird er unten wie bisher. Unter Direct3D 12 nimmt sonst jeder
+    // Aufruf einen frischen Block (abgeber12_kontext_win32.cpp Map). Das Bild bleibt dasselbe - gemessen ohne Mehrfachabtastung
+    // (NVIDIA, Direct3D 12 und 11) und auf einer Intel UHD Graphics auch mit 8 Proben Byte fuer Byte gleich. Nur NVIDIA mit
+    // Mehrfachabtastung rundet an Kanten und in schwachen Teilchen um 1 bis 6 Stufen anders, je nachdem, ob aufeinanderfolgende
+    // Zeichenaufrufe ihre Konstanten aus derselben Adresse lesen - dasselbe Wackeln zeigt die Karte dort schon von Lauf zu Lauf
+    // (docs/intern/NOTIZEN_bildspeicher_2011.md).
+    if (g_cb3ImmerHochladen || g.cb3Fuer != g.cb3 || std::memcmp(&neu, &g_cb3Inhalt, sizeof(neu)) != 0) {
+        D3D11_MAPPED_SUBRESOURCE m{};
+        if (FAILED(c->Map(g.cb3, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            g.cb3Fuer = nullptr;
+            return false;
+        }
+        std::memcpy(m.pData, &neu, sizeof(neu));
+        c->Unmap(g.cb3, 0);
+        g_cb3Inhalt = neu;
+        g.cb3Fuer = g.cb3;
+        ++g_cb3Zahlen.hochgeladen;
+    } else {
+        ++g_cb3Zahlen.gleich;
+    }
     const float faktor[4] = {0, 0, 0, 0};
     c->OMSetBlendState(z.mischen == Mischen::Spiel      ? spielMischung(z.mischQuelle, z.mischZiel)
                        : z.mischen == Mischen::NurTiefe ? nurTiefeMischung()
@@ -1557,6 +1587,13 @@ void linien(const std::vector<LinienPunkt>& p, const Zustand3& z) {
 }
 
 EinmalZahlen einmalZahlen() { return g_einmalZahlen; }
+
+KonstantenZahlen konstantenZahlen() { return g_cb3Zahlen; }
+
+void konstantenImmerHochladen(bool an) {
+    g_cb3ImmerHochladen = an;
+    g.cb3Fuer = nullptr;
+}
 
 
 // --- Stufe 7/9c: Echtzeit-Licht ----------------------------------------------------------
@@ -2976,6 +3013,7 @@ void gebackenZeichnen(const GebackenNetz& netz, std::uint32_t erster, std::uint3
         k->versatz[3] = lightmap != nullptr ? 1.0F : 0.0F;
         c->Unmap(g.cb3, 0);
     }
+    g.cb3Fuer = nullptr;   // BILDSPEICHER: cb3 traegt jetzt andere Konstanten als zustandSetzen zuletzt hochlud
 
     c->IASetInputLayout(g.layoutG);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

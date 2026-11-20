@@ -220,6 +220,15 @@ struct EinmalZahlen {
     std::uint64_t verworfen2dBytes = 0;
 };
 [[nodiscard]] EinmalZahlen einmalZahlen();
+// BILDSPEICHER: die Konstanten der Zeichenaufrufe (cb3) - hochgeladen (Map(WRITE_DISCARD)) bzw. gleich wie die zuletzt hochgeladenen
+// (nicht noch einmal hochgeladen). Selbsttest: konstantenImmerHochladen(true) laedt wie bis BILDSPEICHER bei jedem Aufruf hoch
+// (Vergleich im selben Lauf: dasselbe Bild).
+struct KonstantenZahlen {
+    std::uint64_t hochgeladen = 0;
+    std::uint64_t gleich = 0;
+};
+[[nodiscard]] KonstantenZahlen konstantenZahlen();
+void konstantenImmerHochladen(bool an);
 
 // Bilder: 2D mit Mipmaps (GL_LINEAR_MIPMAP_LINEAR, anisotrop, GL_REPEAT) und
 // Wuerfel (6 gleich grosse Seiten +X -X +Y -Y +Z -Z, GL_LINEAR, GL_CLAMP).
