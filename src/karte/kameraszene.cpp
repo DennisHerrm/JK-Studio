@@ -616,8 +616,11 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
     std::string letzterShader;
     bool letzterGueltig = false;
     std::size_t letzterStapel = 0;
-    const auto stapel = [&](StapelArt art, const std::string& shader, Farbe farbe, int nebelZwang = -1) -> KameraStapel& {
-        if (art == StapelArt::Shader && nebelZwang < 0 && letzterGueltig && letzterShader == shader) { return s.stapel[letzterStapel]; }
+    // ECHTGLOW: laufzeit - die Flaeche einer Entity, die das Spiel zur Laufzeit zeichnet, mit einem Shader, der auf der Welt anders
+    // zeichnet (KameraSzenenOptionen::weltEigen): eigener Stapel wie je Nebel
+    const auto stapel = [&](StapelArt art, const std::string& shader, Farbe farbe, int nebelZwang = -1, bool laufzeit = false) -> KameraStapel& {
+        const bool eigen = nebelZwang >= 0 || laufzeit;
+        if (art == StapelArt::Shader && !eigen && letzterGueltig && letzterShader == shader) { return s.stapel[letzterStapel]; }
         std::map<std::string, std::size_t>* sm = nullptr;
         std::map<Farbe, std::size_t>* fm = nullptr;
         std::string schluessel;
@@ -625,9 +628,10 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
             sm = &shaderStapel;
             schluessel = klein(shader);
             if (nebelZwang >= 0) { schluessel += "\n" + std::to_string(nebelZwang); }   // NEBEL2: eigener Stapel je Nebel
+            if (laufzeit) { schluessel += "\nL"; }                                        // ECHTGLOW
             const auto it = sm->find(schluessel);
             if (it != sm->end()) {
-                if (nebelZwang < 0) {
+                if (!eigen) {
                     letzterShader = shader;
                     letzterGueltig = true;
                     letzterStapel = it->second;
@@ -644,10 +648,11 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
         neu.shader = shader;
         neu.farbe = farbe;
         neu.nebelZwang = nebelZwang;
+        neu.laufzeit = laufzeit;
         s.stapel.push_back(std::move(neu));
         if (sm != nullptr) {
             (*sm)[schluessel] = s.stapel.size() - 1;
-            if (nebelZwang < 0) {
+            if (!eigen) {
                 letzterShader = shader;
                 letzterGueltig = true;
                 letzterStapel = s.stapel.size() - 1;
@@ -677,12 +682,17 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
     };
     std::vector<KameraPunkt> ecken;
     std::vector<KameraKante> umriss;
+    std::vector<KameraPunkt> modellWelt;   // ECHTGLOW (Tempo): die Ecken einer Modellflaeche in der Welt (wiederverwendet)
     for (const auto& ent : karte.entitaeten()) {
         if (!ent->sichtbar()) { continue; }   // Node::visible (mit den Kindern)
         if (o.entitaetWahl && !o.entitaetWahl(*ent)) { continue; }   // TESTER1811: bewegte Entities in eigenen Szenen
         const EntitaetsKlasse* kl = ent->klasse();
         const bool welt = ent->klassenname() == "worldspawn";
         const bool entGew = rest && karte.auswahl.gewaehlt(ent.get());
+        // ECHTGLOW: das Spiel zeichnet die Flaechen dieser Entity zur Laufzeit (nicht worldspawn, func_group, misc_model) - mit einem
+        // Shader, der auf der Welt anders zeichnet, in einen eigenen Stapel
+        const bool entLaufzeit = o.weltEigen && !welt && klein(ent->klassenname()) != "func_group" && klein(ent->klassenname()) != "misc_model";
+        const auto lz = [&](const std::string& sh) { return entLaufzeit && o.weltEigen(sh); };
         bool kindGew = false;
         Kasten kinderBox;
         for (const auto& p : ent->kinder()) {
@@ -719,13 +729,13 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     }
                     if (!rest) {
                         // Nur Geometrie: alle Umrisse in kanten (die Auswahl zeichnet der Rest)
-                        KameraStapel& st = stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU);
+                        KameraStapel& st = stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU, -1, lz(fl->shader()));
                         flaecheFuellen(ecken, *fl, o, st.dreiecke, o.kanten ? &st.kanten : nullptr);   // NEBEL613
                         objekt(st, nullptr);
                         continue;
                     }
                     std::vector<KameraPunkt> nurWahl;
-                    KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU) : nullptr;
+                    KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU, -1, lz(fl->shader())) : nullptr;
                     std::vector<KameraPunkt>& dreieckZiel = stp != nullptr ? stp->dreiecke : nurWahl;
                     const std::size_t vorher = dreieckZiel.size();
                     flaecheFuellen(ecken, *fl, o, dreieckZiel, (o.kanten && stp != nullptr) ? (gew ? &stp->kantenGewaehlt : &stp->kanten) : nullptr);
@@ -749,7 +759,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 }
                 const PatchTesselierung& t = patch.tesselierung();
                 std::vector<KameraPunkt> nurWahl;
-                KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, patch.shader(), 0xFFFFFFFFU) : nullptr;
+                KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, patch.shader(), 0xFFFFFFFFU, -1, lz(patch.shader())) : nullptr;
                 // NEBEL2 Punkt E: beruehrt der Patch einen Nebel, zeichnet die Echtzeit-Ansicht ihn wie das Spiel (Spiel-Gitter, geteilt wie
                 // q3map2); hier dann nur Umriss und Auswahl aus der Tessellierung des Editors
                 const std::size_t spielVorher = s.spielPatches.size();
@@ -851,12 +861,26 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 }
                 // NEBEL2 Punkt E: q3map2 teilt eine Dreiecksflaeche nicht - beruehrt ihr Kasten einen Nebel, liegt sie ganz darin
                 // (FogDrawSurfaces "fixme: split triangle surfaces", der letzte Nebel gewinnt), nur fuer misc_model (eingebacken)
+                // ECHTGLOW (Tempo): jede Ecke der Flaeche einmal in die Welt - bis ECHTGLOW rechnete jedes Dreieck seine drei Ecken neu
+                // (eine Ecke steht in mehreren Dreiecken), legte je Dreieck einen std::vector an und der Nebel unten alle Ecken noch
+                // einmal. Dieselben Rechnungen auf denselben Werten: dieselben Ecken (Gegenprobe im Selbsttest echtglow, Teil zeit).
+                const bool jeDreieck = o.modellJeDreieck;
+                if (!jeDreieck) {
+                    modellWelt.resize(f.punkte.size());
+                    for (std::size_t pi = 0; pi < f.punkte.size(); ++pi) {
+                        const ModellPunkt& p = f.punkte[pi];
+                        Vektor3f n = transformierteRichtung(m, p.normale);
+                        const float l = static_cast<float>(laenge(n));
+                        if (l > 0) { n = n * (1.0F / l); }
+                        modellWelt[pi] = {transformierterPunkt(m, p.ort), n, p.st, 0xFFFFFFFFU};
+                    }
+                }
                 int zwang = -1;
                 if (o.nebel != nullptr && klein(ent->klassenname()) == "misc_model" && !(o.keinNebel && o.keinNebel(sh))) {
                     std::array<float, 3> mn{1.0e30F, 1.0e30F, 1.0e30F};
                     std::array<float, 3> mx{-1.0e30F, -1.0e30F, -1.0e30F};
                     for (const unsigned int ix : f.indizes) {
-                        const Vektor3f q = transformierterPunkt(m, f.punkte[ix].ort);
+                        const Vektor3f q = jeDreieck ? transformierterPunkt(m, f.punkte[ix].ort) : modellWelt[ix].pos;
                         for (std::size_t a2 = 0; a2 < 3; ++a2) {
                             mn[a2] = std::min(mn[a2], q[a2]);
                             mx[a2] = std::max(mx[a2], q[a2]);
@@ -864,9 +888,28 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     }
                     zwang = nebelFuerKasten(*o.nebel, mn, mx);
                 }
-                KameraStapel& st = stapel(StapelArt::Shader, sh, 0xFFFFFFFFU, zwang);
+                KameraStapel& st = stapel(StapelArt::Shader, sh, 0xFFFFFFFFU, zwang, lz(sh));
                 const std::size_t vorher = st.dreiecke.size();
-                for (std::size_t i = 0; i + 2 < f.indizes.size(); i += 3) {
+                std::vector<KameraKante>* const kantenZiel = o.kanten ? (entGew ? &st.kantenGewaehlt : &st.kanten) : nullptr;
+                // wie polygonFuellung fuer ein Dreieck: die drei Ecken, je Kante (a, b) mit der dritten Ecke
+                const auto dreiKanten = [](std::vector<KameraKante>& z, const KameraPunkt& e0, const KameraPunkt& e1, const KameraPunkt& e2) {
+                    z.push_back({e0.pos, e1.pos, e2.pos, e0.farbe, e1.farbe, true});
+                    z.push_back({e1.pos, e2.pos, e0.pos, e1.farbe, e2.farbe, true});
+                    z.push_back({e2.pos, e0.pos, e1.pos, e2.farbe, e0.farbe, true});
+                };
+                if (!jeDreieck) {
+                    for (std::size_t i = 0; i + 2 < f.indizes.size(); i += 3) {
+                        const KameraPunkt& e0 = modellWelt[f.indizes[i]];
+                        const KameraPunkt& e1 = modellWelt[f.indizes[i + (umkehren ? 2U : 1U)]];
+                        const KameraPunkt& e2 = modellWelt[f.indizes[i + (umkehren ? 1U : 2U)]];
+                        st.dreiecke.push_back(e0);
+                        st.dreiecke.push_back(e1);
+                        st.dreiecke.push_back(e2);
+                        if (kantenZiel != nullptr) { dreiKanten(*kantenZiel, e0, e1, e2); }
+                        if (entGew) { dreiKanten(s.wahlKanten, e0, e1, e2); }
+                    }
+                }
+                for (std::size_t i = 0; jeDreieck && i + 2 < f.indizes.size(); i += 3) {
                     std::vector<KameraPunkt> d(3);
                     for (std::size_t j = 0; j < 3; ++j) {
                         const ModellPunkt& p = f.punkte[f.indizes[i + (umkehren && j > 0 ? 3 - j : j)]];

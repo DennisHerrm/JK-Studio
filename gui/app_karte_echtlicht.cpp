@@ -97,6 +97,21 @@ const karte::Q3map2ShaderEintrag* q3map2Eintrag(const std::string& shader) {
     return it == m.end() ? nullptr : &it->second;
 }
 
+// ECHTGLOW (Tester 20.11.: Kristalle leuchten im Spiel, im Echtzeit-Licht nicht): der Eintrag des Spiels fuer einen Shader, den
+// bhed_q3map2 nicht kennt. Gibt es <shaderPath>/shaderlist.txt, liest q3map2 nur die dort genannten Dateien (LoadShaderInfo,
+// q3map2/shaders.cpp:1806-1856) - Jedi Academy bringt eine lose base/shaders/shaderlist.txt mit 40 Dateien mit, die .shader eines
+// eigenen Pakets steht nicht darin. Das Spiel liest jede .shader unter shaders/ (ScanAndLoadShaderFiles, tr_shader.cpp OpenJK:
+// ri.FS_ListFiles( "shaders", ".shader" ), MD9 gleich) und zeichnet die Flaeche mit ihren Stufen; q3map2 baut sie wie eine Textur
+// ohne Skript. Was der Bau aus dem Skript liest (Licht, nodraw, Ecklicht, Nebel), bleibt bei q3map2; was das Spiel zeichnet
+// (Stufen, erste Stufe, Himmel, Portal), nimmt fuer solche Shader den Eintrag des Spiels. nullptr: q3map2 kennt ihn (REST8) oder
+// das Spiel auch nicht. BHED_EG_VORHER=1: wie bis ECHTGLOW (nur q3map2).
+const std::string* spielEintragOhneQ3map2(const std::string& shader) {
+    if (!ed().karteSpiel || echtGlowVorher() || q3map2Eintrag(shader) != nullptr) { return nullptr; }
+    const auto& m = ed().karteSpiel->spielShader;
+    const auto it = m.find(kleinName(shader));
+    return it == m.end() ? nullptr : &it->second;
+}
+
 // Shader-Skripte (q3map_surfacelight, q3map_sun, q3map_lightRGB), je Shader einmal zerlegt.
 // ECHTZIEHEN: Hashtabelle statt std::map (die Namen haben lange gleiche Anfaenge "textures/..."; die Schattengeometrie fragt je
 // Flaeche) und der zuletzt gefragte Name vorweg (die Flaechen eines Pinsels tragen meist denselben Shader). Die Eintraege einer
@@ -1219,7 +1234,11 @@ const ShaderInfo* echtShaderInfo(const std::string& shader) {
     auto d = zerlegt.find(k);
     if (d == zerlegt.end()) {
         ShaderMap m;
-        if (const karte::Q3map2ShaderEintrag* e = q3map2Eintrag(k)) { parseShaderScript(e->text, m); }
+        if (const karte::Q3map2ShaderEintrag* e = q3map2Eintrag(k)) {
+            parseShaderScript(e->text, m);
+        } else if (const std::string* sp = spielEintragOhneQ3map2(k)) {
+            parseShaderScript(*sp, m);   // ECHTGLOW: q3map2 kennt ihn nicht, das Spiel zeichnet ihn mit diesem Eintrag
+        }
         d = zerlegt.emplace(k, std::move(m)).first;
     }
     const auto it = d->second.find(k);
@@ -1295,8 +1314,41 @@ SpielStufe spielStufe(const ShaderInfo::Stage& st) {
     s.rgbWave = st.rgbWave;
     s.alphaWave = st.alphaWave;
     s.keinTc = st.keinTc;
+    s.rgbArt = st.rgbArt;   // ECHTGLOW
+    s.glanz = st.alphaGen == AlphaGen::LightingSpecular;
+    s.alphaFest = st.alphaGen == AlphaGen::Const || st.alphaConst >= 0.0F || st.alphaWave.active();
+    s.glow = st.glow;
     return s;
 }
+
+bool echtGlowVorher() {
+    static const bool v = [] {
+        const char* e = std::getenv("BHED_EG_VORHER");
+        return e != nullptr && e[0] == '1';
+    }();
+    return v;
+}
+
+StufenFarbe stufenFarbe(const SpielStufe& w, bool welt) {
+    if (echtGlowVorher()) { return w.eckFarbe ? StufenFarbe::Licht : StufenFarbe::Fest; }
+    switch (w.rgbArt) {
+        case RgbGenArt::Vertex:
+        case RgbGenArt::ExactVertex: return StufenFarbe::Licht;
+        // RB_CalcDiffuseColor / RB_CalcDiffuseEntityColor (tr_shade_calc.cpp:1106-1163 OpenJK): auf der Welt mit dem Licht von
+        // tr.worldEntity (null), an einer Entity das Licht ihres Orts (R_SetupEntityLighting) - im Echtzeit-Licht das Licht je Bildpunkt
+        case RgbGenArt::LightingDiffuse:
+        case RgbGenArt::LightingDiffuseEntity: return welt ? StufenFarbe::Null : StufenFarbe::Licht;
+        // RB_CalcColorFromEntity: shaderRGBA der Entity - die Welt hat 0 0 0 0; an einer Entity kennt der Editor ihn nicht: weg
+        case RgbGenArt::Entity: return welt ? StufenFarbe::Null : StufenFarbe::Weg;
+        default: break;
+    }
+    // alphaGen lightingSpecular: auf der Welt mit dem festen lightOrigin (RB_CalcSpecularAlpha, tr_shade_calc.cpp:1044-1069), an einem
+    // Modell mit der Lichtrichtung seines Orts (currentEntity->lightDir) - die kennt das Echtzeit-Licht nicht: weg
+    if (w.glanz && !welt) { return StufenFarbe::Weg; }
+    return StufenFarbe::Fest;
+}
+
+float nullAlpha(const SpielStufe& w) { return w.rgbArt == RgbGenArt::LightingDiffuse ? 0.0F : 1.0F; }
 
 std::string stufeBildJetzt(const SpielStufe& w, double zeit) {
     if (w.bilder.size() <= 1U) { return w.bild; }
@@ -1347,10 +1399,18 @@ std::size_t basisStufen(const ShaderInfo& si) {
 // TESTER1811 Punkt 1d: mit eckFarbe auch rgbGen vertex / exactVertex (nur in Shadern mit gemischter erster Stufe, siehe
 // spielDarstellungRechnen) - das Echtzeit-Licht je Bildpunkt steht dann fuer die Eckfarbe.
 bool eckFarbStufe(const ShaderInfo::Stage& s) { return s.rgbArt == RgbGenArt::Vertex || s.rgbArt == RgbGenArt::ExactVertex; }
+// ECHTGLOW (Tester 20.11.: "ingame my crystals are glowing but in real time it do not show"): dazu in jedem Shader rgbGen vertex /
+// exactVertex (Licht je Bildpunkt fuer die Eckfarbe), rgbGen lightingDiffuse, lightingDiffuseEntity und entity, alphaGen
+// lightingSpecular - wie das Echtzeit-Licht sie zeichnet, sagt stufenFarbe. Bis ECHTGLOW blieben diese Stufen weg, mit ihnen ihr
+// glow: in den Spieldaten unter anderem 61 Modell-Shader { Bild rgbGen lightingDiffuse } { Leuchten glow }, deren Grundstufe
+// beleuchtet statt schwarz war, und models/map_objects/factory/s_light_bulbs (Leuchten mit rgbGen vertex) ganz ohne Leuchten.
 bool stufeDarstellbar(const ShaderInfo::Stage& s, bool eckFarbe = false) {
+    const bool neu = !echtGlowVorher();
     const bool farbe = s.rgbArt == RgbGenArt::Keins || s.rgbArt == RgbGenArt::Identity || s.rgbArt == RgbGenArt::IdentityLighting ||
-                       s.rgbArt == RgbGenArt::Const || s.rgbArt == RgbGenArt::Wave || (eckFarbe && eckFarbStufe(s));
-    const bool alpha = s.alphaGen == AlphaGen::FromImage || s.alphaGen == AlphaGen::Identity || s.alphaGen == AlphaGen::Const;
+                       s.rgbArt == RgbGenArt::Const || s.rgbArt == RgbGenArt::Wave || ((eckFarbe || neu) && eckFarbStufe(s)) ||
+                       (neu && (s.rgbArt == RgbGenArt::LightingDiffuse || s.rgbArt == RgbGenArt::LightingDiffuseEntity || s.rgbArt == RgbGenArt::Entity));
+    const bool alpha = s.alphaGen == AlphaGen::FromImage || s.alphaGen == AlphaGen::Identity || s.alphaGen == AlphaGen::Const ||
+                       (neu && s.alphaGen == AlphaGen::LightingSpecular);
     return !s.lightmap && !s.weiss && !s.image.empty() && s.video.empty() && !s.ss.aktiv() && farbe && alpha && !s.alphaEntity;
 }
 
@@ -1360,9 +1420,15 @@ namespace {
 
 SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
     SpielDarstellung d;
-    const karte::ShaderSkript& s = skript(shader);
-    d.unsichtbar = s.nichtZeichnen;   // C_NODRAW: q3map2 laesst die Flaeche weg
-    d.eckLicht = s.eckLicht;          // rc608 Teil 11: C_VERTEXLIT
+    const karte::ShaderSkript& sq = skript(shader);
+    d.unsichtbar = sq.nichtZeichnen;   // C_NODRAW: q3map2 laesst die Flaeche weg
+    d.eckLicht = sq.eckLicht;          // rc608 Teil 11: C_VERTEXLIT
+    // ECHTGLOW: was das Spiel zeichnet (erste Stufe, Himmel, Portal) bei einem Shader, den q3map2 nicht kennt, aus dem Eintrag des
+    // Spiels (spielEintragOhneQ3map2); der Bau (oben, und Nebelflaeche unten) bleibt bei q3map2
+    const std::string* spielText = spielEintragOhneQ3map2(shader);
+    const karte::ShaderSkript sSpiel = spielText != nullptr ? karte::shaderSkriptLesen(*spielText, shader) : karte::ShaderSkript{};
+    const karte::ShaderSkript& s = spielText != nullptr ? sSpiel : sq;
+    d.zweiseitig = spielText != nullptr && s.zweiseitig;
     // tr_shader.cpp NameToAFunc: GT0 (> 0), LT128 (< 0.5), GE128 (>= 0.5)
     if (s.stufeAlpha == 1) {
         d.alphaFunktion = 3;
@@ -1379,7 +1445,7 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
     // das Spiel nimmt das Bild der Stufe (mit seinem Alpha), nicht qer_editorimage (oft ein .jpg)
     if ((d.alphaFunktion != 0 || d.mischQuelle != 0) && !s.stufeBild.empty()) { d.bild = "?" + s.stufeBild; }
     // Stufe 9d: fogParms ohne Stufe - das Spiel zeichnet nur den Nebel darueber (RB_FogPass, FP_LE)
-    d.nebelFlaeche = s.nebelParms && !s.stufeGefunden;
+    d.nebelFlaeche = sq.nebelParms && !sq.stufeGefunden;
     d.himmel = s.himmel;
     // MR7 P40: allowTC der Bilder (ParseStage / ParseSkyParms mit !shader.noTC, wie es beim Lesen stand); ohne Skript nimmt das
     // Spiel das Bild mit allowTC (R_FindShader -> R_FindImageFile(..., qtrue, ...))
@@ -1433,6 +1499,7 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
             if (!stufeDarstellbar(si->stages[i], gemischt)) { continue; }
             d.weitere.push_back(spielStufe(si->stages[i]));
             d.weitere.back().eckFarbe = gemischt && eckFarbStufe(si->stages[i]);
+            d.weitere.back().nummer = i;   // ECHTGLOW
             if (si->stages[i].glow) { d.glueh.push_back(d.weitere.back()); }
         }
     }
@@ -1473,8 +1540,20 @@ SpielDarstellung spielDarstellungRechnen(const std::string& shader) {
         d.grundBewegt = false;
         d.wolkenHoehe = si->wolkenHoehe;
         for (const ShaderInfo::Stage& st : si->stages) {
-            if (stufeDarstellbar(st)) { d.wolken.push_back(spielStufe(st)); }
+            // ECHTGLOW: nur Stufen mit fester Farbe wie bisher (die Wolken zeichnen ihre Farbe ohne Licht)
+            if (stufeDarstellbar(st) && (echtGlowVorher() || (stufenFarbe(spielStufe(st), true) == StufenFarbe::Fest && !spielStufe(st).glanz))) {
+                d.wolken.push_back(spielStufe(st));
+            }
         }
+    }
+    // ECHTGLOW: die erste Stufe eines Shaders ohne Lightmap (basisStufen 1) - das Spiel zeichnet sie mit ihrer eigenen Farbquelle
+    // (ComputeColors): rgbGen identity bzw. keins voll hell (CGEN_IDENTITY(_LIGHTING), ParseStage tr_shader.cpp:1748-1756 OpenJK),
+    // const/wave ihre Farbe, vertex die Eckfarbe aus q3map2, lightingDiffuse auf der Welt schwarz. Bis ECHTGLOW bekam sie immer das
+    // Licht je Bildpunkt wie eine Lightmap.
+    if (const ShaderInfo* si = echtShaderInfo(shader); !echtGlowVorher() && si != nullptr && !d.portal && d.wolkenHoehe <= 0.0F && basisAb(*si) == 1U &&
+                                                       stufeDarstellbar(si->stages[0], true)) {
+        d.ersteDa = true;
+        d.erste = spielStufe(si->stages[0]);
     }
     return d;
 }
@@ -1495,6 +1574,19 @@ const SpielDarstellung& spielDarstellung(const std::string& shader) {
     const auto it = g_darstellungen.find(shader);
     if (it != g_darstellungen.end()) { return it->second; }
     return g_darstellungen.emplace(shader, spielDarstellungRechnen(shader)).first->second;
+}
+
+bool shaderWeltEigen(const std::string& shader) {
+    if (echtGlowVorher()) { return false; }
+    const SpielDarstellung& d = spielDarstellung(shader);
+    const auto eigen = [](const SpielStufe& w) {
+        return w.rgbArt == RgbGenArt::LightingDiffuse || w.rgbArt == RgbGenArt::LightingDiffuseEntity || w.rgbArt == RgbGenArt::Entity || w.glanz;
+    };
+    if (d.ersteDa && eigen(d.erste)) { return true; }
+    for (const SpielStufe& w : d.weitere) {
+        if (eigen(w)) { return true; }
+    }
+    return false;
 }
 
 namespace {

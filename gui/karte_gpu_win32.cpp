@@ -922,6 +922,7 @@ struct Konstanten3 {
     // TESTER1811: fuer ein bewegtes Teil (tcGenT.w = -1) die Lichter des Bilds, deren Huelle seinen Kasten am Platz der Karte
     // trifft - ein Bit je Licht fuer die ersten 256 (ps4); dahinter laeuft die Liste ganz
     std::uint32_t lichtMaske[8];
+    float glanz[4];        // ECHTGLOW: x 1 = alphaGen lightingSpecular (vs3, vs4), yzw lightOrigin der Welt
 };
 
 // renderstate.cpp: Licht (abgeleitet aus Cam_Draw: Umgebung 0,2 + 0,4,
@@ -933,6 +934,7 @@ cbuffer B3 : register(b0) {
     float4 schnitt; float4 tcM0; float4 tcO01; float4 tcGenS; float4 tcGenT; float4 tcM1;
     float4 tcM2; float4 tcM3; float4 tcO23; float4 tcArt;
     uint4 lichtMaske[2];
+    float4 glanz;   // ECHTGLOW: x 1 = alphaGen lightingSpecular, yzw lightOrigin
 };
 // p_render: ComputeTexCoords (code/rd-vanilla/tr_shade.cpp) - tcGen environment wie RB_CalcEnvironmentTexCoords
 // (tr_shade_calc.cpp, MD gleich: st = n.xy * d - 0.5 * viewer.xy, viewer per Q_rsqrt), tcGen vector, dann die tcMod-Kette und turb
@@ -960,6 +962,25 @@ SamplerState wuerfelAbtaster : register(s1);
 float licht(float3 n) { return saturate(0.6 + 0.4 * max(0.0, dot(normalize(n), vpnLicht.xyz))); }
 float4 clip3(float3 p) { float4 c = mul(mvp, float4(p, 1.0)); c.z = (c.z + c.w) * 0.5; return c; }
 struct VI3 { float3 pos : POSITION; float3 n : NORMAL; float2 st : TEXCOORD0; float4 farbe : COLOR; };
+// ECHTGLOW: alphaGen lightingSpecular auf der Welt (RB_CalcSpecularAlpha, tr_shade_calc.cpp:1046-1099 OpenJK, MD9 :995-1043): die
+// Richtung zum festen lightOrigin (VectorNormalizeFast: Q_rsqrt), an der Normale gespiegelt, gegen die Richtung zum Auge (Q_rsqrt),
+// unter 0 nichts, sonst hoch 4 als Byte (b = l * 255, hoechstens 255)
+float qRsqrt(float zahl) {
+    float y = asfloat(0x5f3759df - (asint(zahl) >> 1));
+    return y * (1.5 - (zahl * 0.5 * y * y));
+}
+float glanzAlpha(float3 p, float3 n) {
+    float3 l = glanz.yzw - p;
+    l *= qRsqrt(dot(l, l));
+    float d = 2.0 * dot(n, l);
+    float3 r = n * d - l;
+    float3 v = augeHimmel.xyz - p;
+    float s = dot(r, v) * qRsqrt(dot(v, v));
+    if (s < 0.0) { return 0.0; }
+    s = s * s;
+    s = s * s;
+    return min(floor(s * 255.0), 255.0) / 255.0;
+}
 struct VO3 { float4 pos : SV_Position; float4 farbe : COLOR; float2 st : TEXCOORD0; float3 richtung : TEXCOORD1; float tiefe : TEXCOORD2;
              float schnitt : SV_ClipDistance0; };
 // GL_FOG_MODE GL_EXP: C = f * C + (1 - f) * Nebelfarbe, f = exp(-Dichte * Abstand)
@@ -975,6 +996,7 @@ VO3 vs3(VI3 i) {
     if (vpnLicht.w > 0.5) { c.rgb *= licht(i.n); }
     // rc609 P: alphaGen portal (RB_CalcAlphaFromPortal, je Ecke): Abstand zum Auge durch portalRange, hoechstens 1
     if (extra.z > 0.0) { c.a = saturate(length(i.pos - augeHimmel.xyz) / extra.z); }
+    if (glanz.x > 0.5) { c.a = glanzAlpha(i.pos, i.n); }   // ECHTGLOW
     o.farbe = c;
     o.st = stufeSt(i.pos, i.n, i.st);
     o.richtung = i.pos - augeHimmel.xyz;
@@ -1295,6 +1317,11 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     k->tcGenT[2] = z.tcGenVec[5];
     k->tcGenT[3] = linie ? 0.0F : z.wolkenHoehe > 0.0F ? z.wolkenHoehe : z.alleLichter ? -1.0F : 0.0F;   // TESTER1811: Wolkenkuppel (ps3), -1 alle Lichter (ps4)
     std::memset(k->lichtMaske, 0, sizeof(k->lichtMaske));
+    // ECHTGLOW: lightOrigin (tr_shade_calc.cpp:1044 OpenJK, MD9 :993: "FIXME: track dynamically")
+    k->glanz[0] = (!linie && z.glanz) ? 1.0F : 0.0F;
+    k->glanz[1] = -960.0F;
+    k->glanz[2] = 1980.0F;
+    k->glanz[3] = 96.0F;
     if (!linie && z.alleLichter) {
         // die Lichter, deren Huelle (Kugel) den Kasten des Teils trifft: lichtVon endet fuer jedes andere an derselben Huelle
         const std::size_t zahl = std::min<std::size_t>(g.lichtKugeln.size() / 4U, 256U);
@@ -1589,6 +1616,7 @@ cbuffer B3 : register(b0) {
     float4 schnitt; float4 tcM0; float4 tcO01; float4 tcGenS; float4 tcGenT; float4 tcM1;
     float4 tcM2; float4 tcM3; float4 tcO23; float4 tcArt;
     uint4 lichtMaske[2];
+    float4 glanz;   // ECHTGLOW: x 1 = alphaGen lightingSpecular, yzw lightOrigin
 };
 // p_render: ComputeTexCoords (code/rd-vanilla/tr_shade.cpp) - tcGen environment wie RB_CalcEnvironmentTexCoords
 // (tr_shade_calc.cpp, MD gleich: st = n.xy * d - 0.5 * viewer.xy, viewer per Q_rsqrt), tcGen vector, dann die tcMod-Kette und turb
@@ -1641,6 +1669,25 @@ SamplerState abtaster : register(s0);
 SamplerState punktAbtaster : register(s2);
 )"  // p_render: zwei Literale (MSVC C2026: hoechstens 16380 Zeichen je Literal)
     R"(
+// ECHTGLOW: alphaGen lightingSpecular auf der Welt (RB_CalcSpecularAlpha, tr_shade_calc.cpp:1046-1099 OpenJK, MD9 :995-1043): die
+// Richtung zum festen lightOrigin (VectorNormalizeFast: Q_rsqrt), an der Normale gespiegelt, gegen die Richtung zum Auge (Q_rsqrt),
+// unter 0 nichts, sonst hoch 4 als Byte (b = l * 255, hoechstens 255)
+float qRsqrt(float zahl) {
+    float y = asfloat(0x5f3759df - (asint(zahl) >> 1));
+    return y * (1.5 - (zahl * 0.5 * y * y));
+}
+float glanzAlpha(float3 p, float3 n) {
+    float3 l = glanz.yzw - p;
+    l *= qRsqrt(dot(l, l));
+    float d = 2.0 * dot(n, l);
+    float3 r = n * d - l;
+    float3 v = augeHimmel.xyz - p;
+    float s = dot(r, v) * qRsqrt(dot(v, v));
+    if (s < 0.0) { return 0.0; }
+    s = s * s;
+    s = s * s;
+    return min(floor(s * 255.0), 255.0) / 255.0;
+}
 float4 clip3(float3 p) { float4 c = mul(mvp, float4(p, 1.0)); c.z = (c.z + c.w) * 0.5; return c; }
 struct VI3 { float3 pos : POSITION; float3 n : NORMAL; float2 st : TEXCOORD0; float4 farbe : COLOR; };
 // NEBEL613: nebelSt - s, t (RB_CalcFogTexCoords je Ecke), z Nummer des Nebels der Ecke (-1: keiner), w ihr Quadrat. Nur in der
@@ -1711,6 +1758,7 @@ VO4 vs4(VI3 i) {
     VO4 o;
     o.pos = clip3(i.pos);
     o.farbe = i.farbe * farbe;
+    if (glanz.x > 0.5) { o.farbe.a = glanzAlpha(i.pos, i.n); }   // ECHTGLOW
     o.st = stufeSt(i.pos, i.n, i.st);
     o.welt = i.pos;
     o.n = i.n;
@@ -2038,9 +2086,14 @@ float4 ps4(VO4 i) : SV_Target {
     // eigener Durchgang (ps4NebelNach), hier nur der GL-Nebel (der gilt je Stufe)
     int na = (int)(linie.y + 0.5);
     int nb = (na & 1) != 0 ? -1 : (linie.w > 0.5 ? (int)(linie.w + 0.5) - 1 : nebelFuer(i.welt, 0.1));
+    // ECHTGLOW: eine weitere Stufe mit Licht je Bildpunkt (na & 2: RB_FogPass erst nach allen Stufen; adjustColorsForFog rechnet vs4
+    // schon in die Eckfarbe) - im globalen Nebel der GL-Nebel mit der Farbe nach mGLFogColorOverride der Stufe (linie.y Bits 4 und 8:
+    // 1 die Nebelfarbe, 2 schwarz, 3 weiss); die Grundstufe hat sie nicht (0)
+    int gs = ((na >> 2) & 3);
     if (nb >= 0 && nebelZahl.z >= 1) {
         if (nebelZahl.z == 2 && nb == nebelZahl.y) {
-            c.rgb = lerp(nebelFarbe[nb].rgb, c.rgb, glNebelF(i.tiefe));
+            float3 gf = ((na & 2) != 0 && gs == 2) ? float3(0.0, 0.0, 0.0) : (((na & 2) != 0 && gs == 3) ? float3(1.0, 1.0, 1.0) : nebelFarbe[nb].rgb);
+            c.rgb = lerp(gf, c.rgb, glNebelF(i.tiefe));
         } else if ((na & 2) == 0) {
             c.rgb = lerp(c.rgb, nebelFarbe[nb].rgb, nebelAlpha(nb, i));
         }

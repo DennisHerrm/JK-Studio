@@ -614,6 +614,7 @@ struct Stapel3 {
     std::size_t objekte = 0;      // ShowStats
     std::size_t transforms = 0;
     int nebelZwang = -1;          // NEBEL2 Punkt E: karte::KameraStapel::nebelZwang
+    bool welt = true;             // ECHTGLOW: !karte::KameraStapel::laufzeit (stufenFarbe) - die bewegten Teile sind Entities
 };
 
 struct Szene3 {
@@ -824,6 +825,9 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
         o.keinNebel = [](const std::string& sh) { return shaderOhneNebel(sh); };
         o.nebelSeiteVerdeckt = [](const karte::Flaeche& fl) { return nebelSeiteVerdeckt(fl); };
     }
+    // ECHTGLOW: ein Shader mit rgbGen lightingDiffuse (u. a.) zeichnet auf der Welt anders als an einer Entity - deren Flaechen in
+    // einen eigenen Stapel (gefragt wird nur fuer Flaechen von Entities, die das Spiel zur Laufzeit zeichnet)
+    o.weltEigen = [](const std::string& sh) { return shaderWeltEigen(sh); };
     karte::KameraSzene roh = karte::kameraSzeneBauen(ed.karte, o);
     if (teil == karte::KameraTeil::Geometrie) { spielPatchesBauen(roh.spielPatches); }   // NEBEL2 Punkt E
     s.stapel.clear();
@@ -838,6 +842,7 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
         z.objekte = st.objekte;
         z.transforms = st.transforms;
         z.nebelZwang = st.nebelZwang;   // NEBEL2 Punkt E
+        z.welt = !st.laufzeit;          // ECHTGLOW
         z.dreiecke.erstes = s.dreieckDaten.size();
         for (const karte::KameraPunkt& p : st.dreiecke) { s.dreieckDaten.push_back(punkt3(p, false)); }
         z.dreiecke.anzahl = s.dreieckDaten.size() - z.dreiecke.erstes;
@@ -1671,6 +1676,16 @@ void kameraZeichnen() {
             const Stapel3* st;
             bool wegschneiden;
             const float* matrix;   // TESTER1811: die Sicht mal Lage eines bewegten Teils (sonst die Sicht des Durchgangs)
+            // ECHTGLOW: was die Stufen im Gluehdurchgang wie im Hauptbild brauchen - der Nebel der Flaeche (RB_StageIteratorGeneric
+            // laeuft im Gluehdurchgang ganz: adjustColorsForFog einer gemischten ersten Stufe, RB_FogPass nach den Stufen, der GL-Nebel
+            // im globalen Nebel schwarz), das Licht eines bewegten Teils fuer Stufen mit Licht je Bildpunkt
+            bool trans = false;
+            bool nebelNach = false;
+            bool keinNebel = false;
+            int nebelZwang = -1;
+            bool eckLicht = false;
+            bool alleLichter = false;
+            float lichtKasten[6]{0, 0, 0, 0, 0, 0};
         };
         std::vector<GluehStapel> gluehStapel;
         // TESTER1811: die Wolkenschichten der Himmelsshader erst nach allem Deckenden des Durchgangs (wolkenZiehen). Jede Stufe
@@ -1694,6 +1709,7 @@ void kameraZeichnen() {
         ed.echtLicht.bewegteStufen = 0;
         ed.echtLicht.wolkenStufen = 0;   // TESTER1811
         ed.echtLicht.gluehAufrufe = 0;
+        ed.echtLicht.gluehNebel = 0;   // ECHTGLOW
         const auto shaderZiehen = [&](const Szene3& q, const Stapel3& st, bool durchsichtig) {
             const karte::ShaderEintrag* se = ed.karteSpiel ? ed.karteSpiel->inventar.shaderFinden(st.shader) : nullptr;
             const unsigned flags = se != nullptr ? se->flags : 0U;
@@ -1760,6 +1776,7 @@ void kameraZeichnen() {
             // m_shader->getSkyBox()->texture_number != 0; Stufe 9d: mit misc_skyportal jede Himmelsflaeche (RDF_SKYBOXPORTAL)
             const bool himmel = (b != nullptr && b->himmel != nullptr) || (spielBild && portalBild != nullptr && sd.himmel);
             const float alpha = (trans && !spielBild) ? se->trans : 1.0F;
+            bool grundOhneLicht = false;   // ECHTGLOW: die deckende erste Stufe zeichnet ohne Licht (RB_FogPass folgt eigens)
             if (himmel) {
                 // RENDER_FILL | CULLFACE | TEXTURE | DEPTHTEST | DEPTHWRITE | COLOURWRITE | PROGRAM
                 z.wegschneiden = true;
@@ -1778,6 +1795,7 @@ void kameraZeichnen() {
                 z.licht = true;
                 z.echtLicht = echtJetzt && texturen;   // Stufe 7: Echtzeit-Licht statt Licht aus Blickrichtung
                 z.wegschneiden = (flags & karte::QER_CULL) == 0U || se->cull == 1;   // eCullBack
+                if (spielBild && sd.zweiseitig) { z.wegschneiden = false; }   // ECHTGLOW: cull twosided aus dem Eintrag des Spiels
                 if (spielBild) {
                     z.alphaFunktion = sd.alphaFunktion;
                     z.alphaRef = sd.alphaRef;
@@ -1825,6 +1843,32 @@ void kameraZeichnen() {
                     farbeSetzen(z, 1, 1, 1, alpha);
                     // TESTER1811 Punkt 1d: die feste Farbe der gemischten ersten Stufe (rgbGen const, alphaGen const)
                     if (spielBild && trans && sd.ersteFarbeDa) { farbeSetzen(z, sd.ersteFarbe[0], sd.ersteFarbe[1], sd.ersteFarbe[2], sd.ersteFarbe[3]); }
+                    // ECHTGLOW: die erste Stufe eines Shaders ohne Lightmap mit ihrer eigenen Farbquelle (ComputeColors, tr_shade.cpp:
+                    // 1369-1600 OpenJK): rgbGen identity, const und wave ohne Licht (deckend vorher immer mit dem Licht je Bildpunkt wie eine
+                    // Lightmap), lightingDiffuse auf der Welt schwarz (tr.worldEntity), vertex und lightingDiffuse einer Entity mit Licht
+                    if (spielBild && echtJetzt && sd.ersteDa) {
+                        switch (stufenFarbe(sd.erste, st.welt)) {
+                            case StufenFarbe::Fest:
+                            case StufenFarbe::Null:
+                                z.licht = false;
+                                z.echtLicht = false;
+                                if (!trans) {
+                                    farbeSetzen(z, sd.erste.farbe[0], sd.erste.farbe[1], sd.erste.farbe[2], sd.erste.farbe[3]);
+                                    grundOhneLicht = true;
+                                }
+                                if (stufenFarbe(sd.erste, st.welt) == StufenFarbe::Null) {
+                                    z.farbe[0] = z.farbe[1] = z.farbe[2] = 0.0F;
+                                    if (!sd.erste.alphaFest && !sd.erste.glanz) { z.farbe[3] = nullAlpha(sd.erste); }
+                                }
+                                z.glanz = sd.erste.glanz;   // nur auf der Welt (sonst StufenFarbe::Weg)
+                                break;
+                            case StufenFarbe::Licht:
+                                z.licht = true;
+                                z.echtLicht = true;
+                                break;
+                            case StufenFarbe::Weg: break;   // rgbGen entity an einer Entity: wie bisher
+                        }
+                    }
                     // p_render: die Bildstufe der Grundstufe bewegt sich (tcMod, tcGen, Welle, animMap) - im Echtzeit-Licht wie im
                     // Spiel ihre Koordinaten, ihre Farbe und ihr Bild dieser Zeit (das Bild der Stufe, nicht qer_editorimage: das
                     // Spiel zeichnet die Stufe; das Licht je Bildpunkt steht fuer die Lightmap)
@@ -1847,9 +1891,12 @@ void kameraZeichnen() {
             // als eigener Durchgang nach der letzten Stufe; im globalen Nebel mit r_drawfog 2 bekommen die weiteren Stufen den
             // GL-Nebel wie die Grundstufe. Nur fuer Shader mit fogPass (bis SS_SEE_THROUGH: die Grundstufe mischt nicht) und nur,
             // wenn die Karte Nebel hat; sonst derselbe Weg wie bisher.
-            const bool nebelNach = !nebel3Aus('4') && spielBild && echtJetzt && texturen && fuellen && !himmel && !trans && !sd.portal && !sd.weitere.empty() &&
-                                   !z.keinNebel && kartegpu::nebelJeEcke();
+            // ECHTGLOW: ebenso, wenn die deckende erste Stufe ohne Licht zeichnet (grundOhneLicht: der Zeichner ohne Echtzeit-Licht
+            // kennt den Nebel der Pinsel nicht) - dann dazu ihr GL-Nebel im globalen Nebel mit r_drawfog 2 (Stufe 0: die Nebelfarbe)
+            const bool nebelNach = !nebel3Aus('4') && spielBild && echtJetzt && texturen && fuellen && !himmel && !trans && !sd.portal &&
+                                   (!sd.weitere.empty() || grundOhneLicht) && !z.keinNebel && kartegpu::nebelJeEcke();
             z.nebelSpaeter = nebelNach;
+            if (nebelNach && grundOhneLicht && drawfogJetzt() == 2) { z.glNebelStufe = glNebelStufenCode(sd.erste.mischQuelle, sd.erste.mischZiel, 0); }
             zaehlen(st.objekte, st.transforms);
             if (fuellen) {
                 kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, z);
@@ -1886,7 +1933,17 @@ void kameraZeichnen() {
                 // auf der Tiefe der ersten (GL_LEQUAL), ohne Licht wie die erste gemischte Stufe. rc610 R3: im Echtzeit-Licht jeder
                 // Shader mit seinen weiteren Stufen (spielDarstellung: nach der Grundstufe bzw. Lightmap und Bild)
                 if (spielBild && texturen && (sd.portal || echtJetzt)) {
-                    if (!sd.glueh.empty() && echtJetzt) { gluehStapel.push_back({&q, &st, z.wegschneiden, basis.matrix}); }
+                    if (!sd.glueh.empty() && echtJetzt) {
+                        GluehStapel gs{&q, &st, z.wegschneiden, basis.matrix};
+                        gs.trans = trans;   // ECHTGLOW
+                        gs.nebelNach = !nebel3Aus('4') && !trans && !z.keinNebel && kartegpu::nebelJeEcke();
+                        gs.keinNebel = z.keinNebel;
+                        gs.nebelZwang = z.nebelZwang;
+                        gs.eckLicht = sd.eckLicht;
+                        gs.alleLichter = basis.alleLichter;
+                        std::copy(basis.lichtKasten, basis.lichtKasten + 6, gs.lichtKasten);
+                        gluehStapel.push_back(gs);
+                    }
                     std::size_t stufenNr = 0;   // NEBEL3 Punkt 4: die Nummer der Stufe hinter der Grundstufe (mGLFogColorOverride fragt sie)
                     for (const SpielStufe& w : sd.weitere) {
                         ++stufenNr;
@@ -1918,6 +1975,11 @@ void kameraZeichnen() {
                             ++ed.echtLicht.weitereStufen;
                             continue;
                         }
+                        // ECHTGLOW: die Farbquelle der Stufe (stufenFarbe) - ohne Portalflaechen; eine Stufe, die auf der Welt die Farbe 0 hat
+                        // und mit GL_ONE ins Ziel mischt, ohne Tiefe zu schreiben, aendert nichts am Bild: sie bleibt weg
+                        const StufenFarbe sf = (sd.portal || !echtJetzt) ? StufenFarbe::Fest : stufenFarbe(w, st.welt);
+                        if (sf == StufenFarbe::Weg) { continue; }
+                        if (sf == StufenFarbe::Null && w.mischZiel == 1 && !w.tiefeSchreiben) { continue; }
                         const std::string wn = stufeBildJetzt(w, spielbildZeit());
                         const SpielLaden l = spielLaden(st.shader, wn, w.keinTc);   // MR8 Punkt 1
                         const Bild* wb = lager().holen(wn, l);
@@ -1927,9 +1989,12 @@ void kameraZeichnen() {
                         kartegpu::Zustand3 zw = z;
                         zw.bild = wb->srv;
                         zw.klammern = l.klammern;   // MR9 Punkt 4
-                        zw.licht = w.eckFarbe && echtJetzt;       // TESTER1811 Punkt 1d: rgbGen vertex / exactVertex - Bild mal Licht
-                        zw.echtLicht = w.eckFarbe && echtJetzt;
+                        // TESTER1811 Punkt 1d: rgbGen vertex / exactVertex - Bild mal Licht; ECHTGLOW: in jedem Shader, dazu lightingDiffuse
+                        // einer Entity (StufenFarbe::Licht)
+                        zw.licht = sf == StufenFarbe::Licht && echtJetzt;
+                        zw.echtLicht = sf == StufenFarbe::Licht && echtJetzt;
                         zw.eckLicht = false;
+                        zw.glanz = w.glanz && !sd.portal && echtJetzt && !echtGlowVorher();   // ECHTGLOW: alphaGen lightingSpecular
                         zw.alphaFunktion = w.alphaFunktion;
                         zw.alphaRef = w.alphaRef;
                         zw.portalWeite = w.portalWeite;
@@ -1945,6 +2010,13 @@ void kameraZeichnen() {
                         zw.tiefeSchreiben = w.tiefeSchreiben;
                         for (int c = 0; c < 4; ++c) { zw.farbe[c] = w.farbe[c]; }
                         stufeJetzt(w, spielbildZeit(), zw, true);
+                        if (sf == StufenFarbe::Null) {   // ECHTGLOW: tr.worldEntity - Farbe 0, das Alpha nach nullAlpha
+                            zw.farbe[0] = zw.farbe[1] = zw.farbe[2] = 0.0F;
+                            if (!w.alphaFest && !w.glanz) { zw.farbe[3] = nullAlpha(w); }
+                        }
+                        // ECHTGLOW: eine Stufe mit Licht je Bildpunkt (Zeichner des Echtzeit-Lichts) bekommt den Nebel wie die anderen: den der
+                        // Pinsel erst im Nebeldurchgang nach allen Stufen (nebelSpaeter), adjustColorsForFog und den GL-Nebel wie oben
+                        if (zw.echtLicht && !echtGlowVorher() && !w.eckFarbe) { zw.nebelSpaeter = true; }
                         kartegpu::dreiecke(q.dreiecke, st.dreiecke.erstes, st.dreiecke.anzahl, zw);
                     }
                     if (nebelNach) {
@@ -1953,6 +2025,9 @@ void kameraZeichnen() {
                         kartegpu::Zustand3 zn = z;
                         zn.nebelSpaeter = false;
                         zn.nebelNach = true;
+                        zn.echtLicht = true;   // ECHTGLOW: auch nach einer Grundstufe ohne Licht (grundOhneLicht) der Zeichner des Nebels
+                        zn.licht = true;
+                        zn.glanz = false;
                         zn.mischen = kartegpu::Mischen::Alpha;
                         zn.tiefe = kartegpu::TiefenTest::Gleich;
                         zn.tiefeSchreiben = false;
@@ -2022,10 +2097,27 @@ void kameraZeichnen() {
         // p_render: das Gluehen eines Durchgangs (RB_DrawSurfs glueht jede Sicht: Hauptbild, Spiegel- bzw. Portalsicht, Himmelsportal -
         // R_MirrorViewBySurface und CG_DrawSkyBoxPortal rendern ihre Szene mit eigenem RB_DrawSurfs) in das gerade aktive Ziel
         const auto gluehenZeichnen = [&] {
-            if (echtJetzt && texturen && fuellen && (!gluehStapel.empty() || !echtEffekteGlueh().empty()) && kartegpu::gluehenBeginnen()) {
+            // ECHTGLOW: nur mit r_DynamicGlow wie Spielbild und Vorschau (g_app->showGlow: die Vorgabe des Regelwerks, Movie Duels 1,
+            // OpenJK 0 - tr_init.cpp:1525 OpenJK, :1706 MD9; RB_DrawSurfs zeichnet den Durchgang nur damit, tr_backend.cpp:1335).
+            // Bis ECHTGLOW immer.
+            if (echtJetzt && texturen && fuellen && (echtGlowVorher() || g_app->showGlow) && (!gluehStapel.empty() || !echtEffekteGlueh().empty()) &&
+                kartegpu::gluehenBeginnen()) {
+                // ECHTGLOW: im Gluehdurchgang laeuft RB_StageIteratorGeneric ganz (g_bRenderGlowingObjects laesst nur die Stufen ohne glow
+                // weg, tr_shade.cpp:1876-1880 OpenJK): ComputeColors mit derselben Farbquelle wie im Hauptbild (stufenFarbe), dazu
+                // adjustColorsForFog einer gemischten ersten Stufe, im globalen Nebel mit r_drawfog 2 der GL-Nebel schwarz bzw. nach
+                // mGLFogColorOverride (:1852-1856, bhed::stufenNebel), und nach den Stufen RB_FogPass mit der Farbe des Nebels (:2142-2147).
+                // Bis ECHTGLOW: jede Stufe mit fester Farbe, ohne Nebel.
+                const bool glowNeu = !echtGlowVorher();
+                const bool glNebel2 = glowNeu && drawfogJetzt() == 2 && kartegpu::nebelJeEcke();
                 for (const GluehStapel& gs : gluehStapel) {
                     const SpielDarstellung& sd = spielDarstellung(gs.st->shader);
+                    const ShaderInfo* gi = glNebel2 && !gs.keinNebel ? echtShaderInfo(gs.st->shader) : nullptr;
+                    bool stufeGezeichnet = false;
                     for (const SpielStufe& w : sd.glueh) {
+                        const StufenFarbe sf = glowNeu ? stufenFarbe(w, gs.st->welt) : StufenFarbe::Fest;
+                        if (sf == StufenFarbe::Weg) { continue; }
+                        // Farbe 0 mit GL_ONE ins Ziel, ohne Tiefe: dasselbe Bild ohne den Aufruf
+                        if (sf == StufenFarbe::Null && w.mischZiel == 1 && !w.tiefeSchreiben) { continue; }
                         const std::string wn = stufeBildJetzt(w, spielbildZeit());
                         const SpielLaden l = spielLaden(gs.st->shader, wn, w.keinTc);   // MR8 Punkt 1
                         const Bild* wb = lager().holen(wn, l);
@@ -2046,8 +2138,48 @@ void kameraZeichnen() {
                         zg.tiefeSchreiben = false;
                         for (int c4 = 0; c4 < 4; ++c4) { zg.farbe[c4] = w.farbe[c4]; }
                         stufeJetzt(w, spielbildZeit(), zg, true);
+                        if (glowNeu) {
+                            zg.nebelZwang = gs.nebelZwang;   // NEBEL2 Punkt E: die Flaeche ganz in diesem Nebel
+                            zg.keinNebel = gs.keinNebel;
+                            zg.glanz = w.glanz;
+                            zg.nebelAnpassung = (gs.trans && !gs.keinNebel) ? nebelAnpassungCode(w.mischQuelle, w.mischZiel, true) : 0;
+                            if (gi != nullptr) {
+                                const GlNebelFarbe gf = stufenNebel(*gi, w.nummer).glNebelGlueh;
+                                zg.glNebelStufe = gf == GlNebelFarbe::Schwarz ? 2 : gf == GlNebelFarbe::Weiss ? 3 : 1;
+                            }
+                            if (sf == StufenFarbe::Null) {
+                                zg.farbe[0] = zg.farbe[1] = zg.farbe[2] = 0.0F;
+                                if (!w.alphaFest && !w.glanz) { zg.farbe[3] = nullAlpha(w); }
+                            } else if (sf == StufenFarbe::Licht) {
+                                // Bild mal Licht je Bildpunkt; den Nebel der Pinsel bringt RB_FogPass danach
+                                zg.licht = true;
+                                zg.echtLicht = true;
+                                zg.nebelSpaeter = true;
+                                zg.eckLicht = gs.eckLicht;
+                                zg.alleLichter = gs.alleLichter;
+                                std::copy(gs.lichtKasten, gs.lichtKasten + 6, zg.lichtKasten);
+                            }
+                        }
                         kartegpu::dreiecke(gs.q->dreiecke, gs.st->dreiecke.erstes, gs.st->dreiecke.anzahl, zg);
                         ++ed.echtLicht.gluehAufrufe;
+                        stufeGezeichnet = true;
+                    }
+                    if (glowNeu && stufeGezeichnet && gs.nebelNach) {
+                        // RB_FogPass im Gluehdurchgang: die Farbe des Nebels ueber die leuchtenden Stufen (FP_EQUAL) - wie im Hauptbild
+                        kartegpu::Zustand3 zn = basis;
+                        zn.matrix = gs.matrix;
+                        zn.licht = true;
+                        zn.echtLicht = true;
+                        zn.nebelNach = true;
+                        zn.nebelZwang = gs.nebelZwang;
+                        zn.keinNebel = false;
+                        zn.wegschneiden = gs.wegschneiden;
+                        zn.mischen = kartegpu::Mischen::Alpha;
+                        zn.tiefe = kartegpu::TiefenTest::Gleich;
+                        zn.tiefeSchreiben = false;
+                        zn.alphaFunktion = 0;
+                        kartegpu::dreiecke(gs.q->dreiecke, gs.st->dreiecke.erstes, gs.st->dreiecke.anzahl, zn);
+                        ++ed.echtLicht.gluehNebel;
                     }
                 }
                 // p_render: die Effektteilchen mit glow (echtEffekteZeichnen hat sie gesammelt) wie RB_IterateStagesGeneric im Gluehdurchgang

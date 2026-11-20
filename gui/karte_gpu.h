@@ -193,6 +193,9 @@ struct Zustand3 {
     // ... und sein Kasten an diesem Platz (mins, maxs): der Zeichner nimmt aus der Lichtliste nur die Lichter, deren Huelle ihn
     // trifft (je Zeichenaufruf eine Maske) - sonst liefe je Bildpunkt die ganze Liste
     float lichtKasten[6]{0, 0, 0, 0, 0, 0};
+    // ECHTGLOW: alphaGen lightingSpecular auf der Welt - das Alpha je Ecke aus RB_CalcSpecularAlpha (tr_shade_calc.cpp:1044-1099
+    // OpenJK, MD9 :993-1043): Licht vom festen lightOrigin (-960 1980 96), gespiegelt an der Normale, gegen den Blick vom Auge
+    bool glanz = false;
 };
 // Punkte wie punkte(), aber mit Tiefentest gegen die Tiefe der Kamera (fuer
 // $DEEPPOINT: erst die verdeckten mit GL_GREATER, dann die sichtbaren).

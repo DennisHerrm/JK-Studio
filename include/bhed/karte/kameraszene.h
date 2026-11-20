@@ -91,6 +91,9 @@ struct KameraStapel {
     // NEBEL2 Punkt E: alle Ecken in diesem Nebel (NebelPinsel::index), s und t je Ecke - eine Dreiecksflaeche (misc_model), die
     // q3map2 nicht teilt ("fixme: split triangle surfaces"), und das Stueck eines Patches im Nebel; -1: der Nebel am Ort der Ecke
     int nebelZwang = -1;
+    // ECHTGLOW: Flaechen einer Entity, die das Spiel zur Laufzeit zeichnet (Brush-Entities, misc_model_static ...), in einem eigenen
+    // Stapel - nur fuer Shader, die auf der Welt anders zeichnen (KameraSzenenOptionen::weltEigen); sonst false
+    bool laufzeit = false;
 };
 // NEBEL2 Punkt E: ein Patch (oder das Stueck eines Patches), der einen Nebel beruehrt - die Echtzeit-Ansicht zeichnet ihn wie das Spiel
 // mit dem Gitter aus R_SubdividePatchToGrid und dem LOD je Bild (RB_SurfaceGrid); kontrolle: breite x hoehe, zeilenweise
@@ -138,6 +141,14 @@ struct KameraSzenenOptionen {
     // TESTER1811: nur die Entities, fuer die das true liefert (leer: alle). Die Echtzeit-Ansicht baut die Pinsel der Entities, die
     // sich im Spiel von selbst bewegen (bhed/karte/bewegung.h), je Entity in eine eigene Szene und laesst sie in der Geometrie weg.
     std::function<bool(const Entitaet&)> entitaetWahl;
+    // ECHTGLOW: true fuer einen Shader, der auf der Welt anders zeichnet als an einer Entity (rgbGen lightingDiffuse ...: das Spiel
+    // zeichnet die Welt mit tr.worldEntity, dessen Licht null ist). Seine Flaechen an Entities, die das Spiel zur Laufzeit zeichnet,
+    // kommen in einen eigenen Stapel (KameraStapel::laufzeit). Zur Welt zaehlen worldspawn, func_group (q3map2 legt ihre Pinsel in
+    // die Welt) und misc_model (q3map2 backt es ein). Leer: alles wie bisher.
+    std::function<bool(const std::string&)> weltEigen;
+    // ECHTGLOW (Selbsttest): die Flaechen der Modelle wie bis ECHTGLOW - je Dreieck jede Ecke neu in die Welt (Gegenprobe und
+    // Zeitvergleich; dieselben Ecken wie der schnellere Weg)
+    bool modellJeDreieck = false;
 };
 
 struct KameraSzene {

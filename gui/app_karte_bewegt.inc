@@ -102,6 +102,7 @@ void bewegtTeilBauen(Bewegt& b, BewegtTeil& bt, bool mitKanten) {
         z.objekte = st.objekte;
         z.transforms = st.transforms;
         z.nebelZwang = st.nebelZwang;
+        z.welt = false;   // ECHTGLOW: eine Entity, die das Spiel zur Laufzeit zeichnet
         z.dreiecke.erstes = s.dreieckDaten.size();
         for (const karte::KameraPunkt& p : st.dreiecke) { s.dreieckDaten.push_back(punkt3(p, false)); }
         z.dreiecke.anzahl = s.dreieckDaten.size() - z.dreiecke.erstes;

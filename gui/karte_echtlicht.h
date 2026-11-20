@@ -112,11 +112,42 @@ struct SpielStufe {
     int numTexMods = 0;
     Wave rgbWave;
     Wave alphaWave;
+    // ECHTGLOW: Farb- und Alphaquelle, soweit sie am Ort der Flaeche haengen (ComputeColors, tr_shade.cpp:1369-1600 OpenJK, MD9
+    // gleich) - rgbGen vertex/exactVertex/lightingDiffuse(Entity)/entity und alphaGen lightingSpecular; wie die Stufe sie im
+    // Echtzeit-Licht bekommt, sagt stufenFarbe. alphaFest: alphaGen const oder wave (dann gilt farbe[3] bzw. die Welle).
+    RgbGenArt rgbArt = RgbGenArt::Keins;
+    bool glanz = false;
+    bool alphaFest = false;
+    bool glow = false;
+    std::size_t nummer = 0;   // ECHTGLOW: die Nummer der Stufe im Shader (stufenNebel: der GL-Nebel im Gluehdurchgang)
     [[nodiscard]] bool bewegt() const {
         return bilder.size() > 1U || texGen != TexGen::Base || numTexMods > 0 || rgbWave.active() || alphaWave.active();
     }
 };
 [[nodiscard]] SpielStufe spielStufe(const ShaderInfo::Stage& st);
+// ECHTGLOW: wie eine Stufe im Echtzeit-Licht ihre Farbe bekommt. welt: die Flaeche zeichnet das Spiel als Welt (Pinsel der
+// worldspawn und func_group, Patches, misc_model - q3map2 backt sie ein); sonst als Entity (Brush-Entities, misc_model_static ...).
+//   Fest  - rgbGen identity/identityLighting/const/wave bzw. keins: die Farbe der Stufe, kein Licht
+//   Licht - rgbGen vertex/exactVertex (die Eckfarbe, die q3map2 aus dem Licht rechnet) und lightingDiffuse(Entity) einer Entity
+//           (das Licht am Ort): Bild mal Licht je Bildpunkt
+//   Null  - rgbGen lightingDiffuse/lightingDiffuseEntity/entity auf der Welt: das Spiel zeichnet die Welt mit tr.worldEntity, dessen
+//           Licht und shaderRGBA null sind (gpustate.h weltDiffus, REST6) - die Farbe ist 0, das Alpha nach nullAlpha
+//   Weg   - rgbGen entity bzw. alphaGen lightingSpecular an einer Entity: shaderRGBA bzw. Lichtrichtung kennt der Editor nicht, die
+//           Stufe bleibt weg wie bis ECHTGLOW
+enum class StufenFarbe : std::uint8_t { Fest, Licht, Null, Weg };
+[[nodiscard]] StufenFarbe stufenFarbe(const SpielStufe& w, bool welt);
+// ECHTGLOW: das Alpha einer Stufe mit StufenFarbe::Null (ohne alphaGen const/wave): lightingDiffuse 0 (RB_CalcDiffuseColor schreibt
+// ambientLightInt in alle vier Bytes, alphaGen identity wird AGEN_SKIP - ParseStage, tr_shader.cpp:1770-1776 OpenJK), sonst 1
+// (lightingDiffuseEntity und entity: AGEN_IDENTITY schreibt 0xff, tr_shade.cpp:1529-1537)
+[[nodiscard]] float nullAlpha(const SpielStufe& w);
+// ECHTGLOW: der Shader zeichnet auf der Welt anders als auf einer Entity (eine Stufe mit rgbGen lightingDiffuse(Entity) oder entity
+// oder mit alphaGen lightingSpecular, die das Echtzeit-Licht zeichnet) - die Kamera legt die Flaechen von Entities dann in einen
+// eigenen Stapel
+[[nodiscard]] bool shaderWeltEigen(const std::string& shader);
+// ECHTGLOW, nur fuer den Selbsttest: BHED_EG_VORHER=1 zeichnet Modell-Shader im Echtzeit-Licht wie bis ECHTGLOW (nur Shader, die
+// bhed_q3map2 kennt; Stufen mit rgbGen vertex nur in gemischten Shadern, ohne lightingDiffuse/entity/lightingSpecular, Grundstufe
+// immer beleuchtet, Gluehen ohne Nebel und ohne r_DynamicGlow)
+[[nodiscard]] bool echtGlowVorher();
 // TESTER1811, nur fuer den Selbsttest: ein Teil dieses Auftrags wie vorher, im selben Programm. BHED_T1811_VORHER=1 nimmt die Teile
 // der Anzeige zusammen zurueck (wolken, stufen, sonne - dazu an ihren Stellen Wolkenradius und Wetterbild der Vorschau),
 // BHED_T1811_OHNE=<teil>[,<teil>] einzelne: wolken (Wolkenschichten des Himmels), stufen (Stufen gemischter Shader), sonne
@@ -169,6 +200,14 @@ struct SpielDarstellung {
     // rgbGen vertex / exactVertex der gemischten ersten Stufe: im Spiel die Eckfarbe aus q3map2 (das Licht an den Ecken einer
     // Flaeche ohne Lightmap) - im Echtzeit-Licht das Licht je Bildpunkt. Vorher zeichnete die Stufe ohne Licht (voll hell).
     bool ersteEckFarbe = false;
+    // ECHTGLOW: die erste Stufe eines Shaders ohne Lightmap (deckend oder gemischt) - ihre Farbquelle wie SpielStufe (stufenFarbe):
+    // rgbGen identity/const/wave zeichnet das Spiel ohne Licht, vertex mit dem Licht der Ecken, lightingDiffuse auf der Welt schwarz.
+    // ersteDa: es gibt sie (sonst die Grundstufe wie bisher - Lightmap und Bild bzw. ein Shader ohne Skript: Licht je Bildpunkt)
+    bool ersteDa = false;
+    SpielStufe erste;
+    // ECHTGLOW: ein Shader, den bhed_q3map2 nicht kennt (nicht in shaderlist.txt), mit cull none/twosided/disable im Eintrag des
+    // Spiels - die Flaeche zeichnet das Spiel von beiden Seiten (das Inventar des Editors kennt ihn ebenso wenig)
+    bool zweiseitig = false;
 };
 // TESTER1811 Punkt 2: das Wetter der offenen Karte fuer die Echtzeit-Ansicht (app_karte_spielbild.cpp) - die Teilchen dieses Bilds
 // aus den Entities der Karte (fx_snow, fx_rain, fx_wind, fx_spacedust, unter Movie Duels fx_lava und Weather/<karte>.cfg), ohne

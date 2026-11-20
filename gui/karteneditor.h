@@ -1296,6 +1296,7 @@ struct Editor {
         std::size_t wolkenStufen = 0;      // TESTER1811: Zeichenaufrufe der Wolkenschichten von Himmelsshadern (alle Sichten des Bilds)
         std::size_t bewegteStufen = 0;     // p_render: davon Stufen mit tcMod, tcGen, Welle oder animMap
         std::size_t gluehAufrufe = 0;      // Zeichenaufrufe der Stufen mit glow in den Gluehpuffer
+        std::size_t gluehNebel = 0;        // ECHTGLOW: RB_FogPass im Gluehdurchgang (Stapel)
         std::size_t spiegelGlueh = 0;      // p_render: Stapel mit glow in der Spiegel-/Portalsicht
         // Schnell-Backen
         int bauStand = 0;                  // 0 aus, 1 wartet, 2 laeuft, 3 fertig, 4 abgebrochen, 5 Fehler
