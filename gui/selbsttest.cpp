@@ -108,6 +108,7 @@
 #include "bhed/karte/kartenformat.h"
 #include "bhed/karte/lichtschaetzung.h"   // Stufe 9c: Lichtmessung auf dekompilierten Karten
 #include "bhed/karte/echtlicht.h"         // Stufe 9d: Nebel, Modellflaechen
+#include "bhed/karte/kameraszene.h"      // ECHTGLOW: Gegenprobe der Kamera-Szene (Modelle je Ecke / je Dreieck)
 #include "bhed/karte/auswahlbefehle.h"    // rc610 R2a: shaderSetzen
 #include "bhed/karte/patchbefehle.h"      // Stufe 9d: Patch-Bruecke
 
@@ -6102,6 +6103,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_nebel3.inc"   // NEBEL3: Nebel-Reste und Licht unter Movie Duels (laeuft in BHED_KARTE_NUR=nebel2, BHED_NEBEL_NUR=1 ...)
 #include "selbsttest_tester1811.inc"   // TESTER1811: Himmel, Wetter und bewegte Entities in der Echtzeit-Ansicht (karteneditor, BHED_KARTE_NUR=tester1811)
 #include "selbsttest_echtziehen.inc"   // ECHTZIEHEN: Ziehen im Echtzeit-Licht, Pfeile des Verschiebe-Griffs (karteneditor, BHED_KARTE_NUR=echtziehen)
+#include "selbsttest_echtglow.inc"     // ECHTGLOW: Modell-Shader (leuchtende Kristalle) im Echtzeit-Licht wie im Spiel (karteneditor, BHED_KARTE_NUR=echtglow)
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster
@@ -7188,6 +7190,8 @@ void selbsttest() {
                     a.schritte = tester1811::schritte();
                 } else if (karteNur != nullptr && std::strcmp(karteNur, "echtziehen") == 0) {   // ECHTZIEHEN
                     a.schritte = echtziehen::schritte();
+                } else if (karteNur != nullptr && std::strcmp(karteNur, "echtglow") == 0) {   // ECHTGLOW
+                    a.schritte = echtglow::schritte();
                 } else {
                     a.schritte = karteneditorSchritte();
                 }

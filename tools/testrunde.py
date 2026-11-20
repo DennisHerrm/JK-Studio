@@ -345,6 +345,9 @@ lauf("ke_tester1811", "karteneditor", 3600, ["BHED_KARTE_NUR=tester1811", "BHED_
 # Schattenwuerfel, Bild nach dem Loslassen) und die Pfeile des Verschiebe-Griffs beim Kameradrehen (gui/selbsttest_echtziehen.inc;
 # Teile mit BHED_EZ=klein,gross,pfeile)
 lauf("ke_echtziehen", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=echtziehen"], bereich="karteneditor", braucht=GROSS_DATEIEN)
+# ECHTGLOW (20.11.): leuchtende Kristalle (misc_model, acht Shaderformen der Spieldaten) im Echtzeit-Licht gegen die gebaute Karte,
+# ohne und mit Nebel, unter OpenJK und Movie Duels (gui/selbsttest_echtglow.inc; Teile mit BHED_EG=kristalle,nebel,md,zeit)
+lauf("ke_echtglow", "karteneditor", 3600, ["BHED_KARTE_NUR=echtglow", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11
 # und mit jeder gespielten Fehlerstelle des Starts (Rueckfall auf Direct3D 11), dazu der abgestuerzte Start (Startmarke) und der
 # Neuaufbau ohne Direct3D-12-Geraet
