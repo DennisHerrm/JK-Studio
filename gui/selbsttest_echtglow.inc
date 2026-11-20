@@ -376,6 +376,63 @@ Schritt bilder(const std::string& was, int n) {
     return {"ECHTGLOW: " + std::to_string(n) + " Bilder (" + was + ")", [n](int b) { return b >= n; }};
 }
 
+// Nachtrag (Hauptchat): der Schalter "Glow" im Karten-Editor (View > Glow, app_karte_bau.cpp echtAnsichtSchalter) - zweimal ueber das
+// Menue geklickt: er schaltet g_app->showGlow um (denselben Wert wie Glow im Mission-Tab, app_view3d.cpp, und das Spielbild), mit
+// Schein sind der Ring neben dem Kristall lm heller und Gluehaufrufe da, ohne keine; nach dem zweiten Klick wie vorher.
+struct GlowSchalter {
+    bool vorher = false;
+    bool wert[2]{false, false};
+    double schein[2]{-1.0, -1.0};   // Gruen im Ring neben dem Kristall lm
+    std::size_t aufrufe[2]{0, 0};
+    double scheinVorher = -1.0;
+};
+
+std::vector<Schritt> glowSchalter(const std::string& name, const std::shared_ptr<Messung>& m) {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto z = std::make_shared<GlowSchalter>();
+    add(tu("ECHTGLOW " + name + ": Glow-Schalter - Stand vorher", [z, m] {
+        z->vorher = g_app->showGlow;
+        z->scheinVorher = m->echt[0].schein[1];
+        diag::detail(std::string("Knopftest: ECHTGLOW Glow-Schalter vorher ") + (z->vorher ? "an" : "aus") + " (Vorgabe des Regelwerks)");
+    }));
+    for (int k = 0; k < 2; ++k) {
+        add(klick(ke::trK(Str::KeLView), "###main"));
+        add(pause(0.3));
+        add(klick(std::string(ke::trK(Str::MapGlow)) + "###echtglowview", "", 0, true));
+        add(bilder(name + ", Glow-Schalter", 12));
+        add(stufe9c::langeWarten("ECHTGLOW " + name + ": Glow-Schalter, Bild", [] { return ke::kameraBilderFertig(); }, 20000));
+        add(bilder(name + ", Glow-Schalter", 6));
+        add(tu("ECHTGLOW " + name + ": Glow-Schalter - Bild nach Klick " + std::to_string(k + 1), [z, k] {
+            stufe9c::Bild b;
+            if (!stufe9c::bildHolen(b) || b.breite < 640) {
+                meldeFehler("ECHTGLOW: Kamerabild nach dem Glow-Schalter nicht lesbar");
+                return;
+            }
+            z->wert[k] = g_app->showGlow;
+            z->schein[k] = werteVon(b, 0).schein[1];
+            z->aufrufe[k] = ke::editor().echtLicht.gluehAufrufe;
+            char t2[200];
+            std::snprintf(t2, sizeof(t2), "Knopftest: ECHTGLOW Glow-Schalter Klick %d - %s, Schein (Gruen) %.1f, Gluehaufrufe %zu", k + 1,
+                          z->wert[k] ? "an" : "aus", z->schein[k], z->aufrufe[k]);
+            diag::detail(t2);
+        }));
+    }
+    add(pruefe("ECHTGLOW " + name + ": Glow im Karten-Editor schaltet den Schein (derselbe Wert wie Glow im Mission-Tab, r_DynamicGlow)", [z] {
+        const int an = z->wert[0] ? 0 : 1;
+        const int aus = 1 - an;
+        const bool wechsel = z->wert[0] == !z->vorher && z->wert[1] == z->vorher;
+        const bool schein = z->schein[an] >= z->schein[aus] + 5.0 && z->aufrufe[an] > 0 && z->aufrufe[aus] == 0;
+        const bool zurueck = std::fabs(z->schein[1] - z->scheinVorher) <= 1.0;
+        char t2[200];
+        std::snprintf(t2, sizeof(t2), "Knopftest: ECHTGLOW Glow-Schalter - umgeschaltet %d, Schein an %.1f / aus %.1f, zurueck %.1f gegen %.1f", wechsel ? 1 : 0,
+                      z->schein[an], z->schein[aus], z->schein[1], z->scheinVorher);
+        diag::detail(t2);
+        return wechsel && schein && zurueck;
+    }));
+    return s;
+}
+
 // Die Karte schreiben und oeffnen; erst das Echtzeit-Licht messen (mit Foto des ganzen Fensters), dann nach dem Schnell-Backen das
 // Spielbild an derselben Kamera; je Form eine Pruefung.
 std::vector<Schritt> messen(const std::string& name, bool nebel) {
@@ -414,6 +471,9 @@ std::vector<Schritt> messen(const std::string& name, bool nebel) {
                      std::to_string(e.echtLicht.weitereStufen) + ", Nebeldurchgaenge " + std::to_string(e.echtLicht.nebelDurchgaenge));
     }));
     add(bildMessen(name, m, false));
+    if (!nebel) {   // Nachtrag: der Schalter Glow im Karten-Editor (OpenJK: Vorgabe aus, Movie Duels: an)
+        for (Schritt& x : glowSchalter(name, m)) { add(std::move(x)); }
+    }
     add(tu("ECHTGLOW " + name + ": Foto des Fensters", [] { tester1811::zeigerAusDemBild(); }));
     add(bilder(name, 4));
     add(foto("eg_nutzer_" + name));

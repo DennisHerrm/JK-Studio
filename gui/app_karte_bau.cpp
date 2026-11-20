@@ -3679,7 +3679,8 @@ void imSpielTesten(const std::string& exeWahl) {
 }
 
 // TESTER1811 (eigene Funktionen, nicht in NetRadiant-Custom): die Schalter der Echtzeit-Ansicht "Show motion" (was sich im Spiel
-// von selbst bewegt) und "Show weather" (das Wetter der Karte) - im View-Menue und, mit Echtzeit-Licht, im Rechtsklick-Menue.
+// von selbst bewegt) und "Show weather" (das Wetter der Karte), ECHTGLOW dazu "Glow" (r_DynamicGlow) - im View-Menue und, mit
+// Echtzeit-Licht, im Rechtsklick-Menue.
 // `kennung` haelt die ImGui-Kennungen der beiden Orte auseinander.
 void echtAnsichtSchalter(const char* kennung) {
     Editor& ed = e();
@@ -3704,6 +3705,21 @@ void echtAnsichtSchalter(const char* kennung) {
         ed.echtLicht.wetter = !ed.echtLicht.wetter;
         neuZeichnen();
         einstellungenSpeichern();
+    }
+    // ECHTGLOW: "Glow" - der weiche Schein (RB_DrawSurfs nur mit r_DynamicGlow). Derselbe Wert wie der Schalter Glow der Vorschau im
+    // Mission-Tab und wie das Spielbild (g_app->showGlow, kein zweiter Wert); die Vorgabe setzt das Regelwerk (app_regelwerk.cpp:
+    // Movie Duels an, OpenJK und Jedi Outcast aus, wie r_DynamicGlow dort), und sie bleibt, bis das Regelwerk wechselt - wie im
+    // Mission-Tab nicht in den Einstellungen gespeichert. Text und Tooltip die der Vorschau (MapGlow, MapGlowHint).
+    const std::string gl = std::string(trK(Str::MapGlow)) + "###echtglow" + kennung;
+    QtPunkt g;
+    g.id = gl.c_str();
+    g.art = QtArt::Pruefbar;
+    g.haken = g_app->showGlow;
+    g.tooltip = trK(Str::MapGlowHint);
+    if (qtPunkt(g)) {
+        g_app->showGlow = !g_app->showGlow;
+        g_app->mapDirty = true;   // die Vorschau im Mission-Tab zeichnet neu wie mit ihrem Schalter
+        neuZeichnen();
     }
 }
 

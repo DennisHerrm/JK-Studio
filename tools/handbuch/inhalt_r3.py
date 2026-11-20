@@ -18,7 +18,8 @@ X = {
         "stages stay away until the build. Stages with rgbGen vertex take the light per pixel instead of the vertex colours, rgbGen "
         "lightingDiffuse is black on the world (brushes, patches, misc_model) as in the game and lit on entities the game draws at run "
         "time, alphaGen lightingSpecular uses the game's fixed light position. The soft glow follows `r_DynamicGlow` of the rule set like "
-        "**{{KeSpielbildMenue}}** (on under Movie Duels, off under OpenJK; **{{MapGlow}}** in the Mission tab). The editor light (without real-time light) shows only the editor image, like NetRadiant-Custom.",
+        "**{{KeSpielbildMenue}}** (on under Movie Duels, off under OpenJK); switch it with **{{KeLView}} > {{MapGlow}}** or in the right-click menu of the "
+        "real-time light - the same switch as **{{MapGlow}}** in the Mission tab. The editor light (without real-time light) shows only the editor image, like NetRadiant-Custom.",
         "**Weitere Stufen und Glow:** neben der ersten Stufe mit ihrem Licht zeichnet das Echtzeit-Licht die weiteren Stufen eines Shaders "
         "wie das Spiel (RB_StageIteratorGeneric) - zum Beispiel `{ map $lightmap } { map textur blendFunc GL_DST_COLOR GL_ZERO } "
         "{ map textur_glw blendFunc GL_ONE GL_ONE glow }`: die ersten beiden werden die beleuchtete Textur, die dritte kommt obendrauf. "
@@ -28,14 +29,14 @@ X = {
         "Spiegel, im Portal und an Effekten; Videostufen fehlen bis zum Bau. Stufen mit rgbGen vertex nehmen das Licht je Bildpunkt statt der Eckfarben, rgbGen "
         "lightingDiffuse ist auf der Welt (Pinsel, Patches, misc_model) schwarz wie im Spiel und an Entities, die das Spiel zur "
         "Laufzeit zeichnet, beleuchtet, alphaGen lightingSpecular rechnet mit der festen Lichtposition des Spiels. Der weiche Schein "
-        "folgt `r_DynamicGlow` des Regelwerks wie **{{KeSpielbildMenue}}** (unter Movie Duels an, unter OpenJK aus; **{{MapGlow}}** im "
-        "Mission-Tab). Das Editor-Licht (ohne Echtzeit-Licht) zeigt nur das Editorbild, wie NetRadiant-Custom.",
+        "folgt `r_DynamicGlow` des Regelwerks wie **{{KeSpielbildMenue}}** (unter Movie Duels an, unter OpenJK aus); umschalten mit "
+        "**{{KeLView}} > {{MapGlow}}** oder im Rechtsklick-Menü des Echtzeit-Lichts - derselbe Schalter wie **{{MapGlow}}** im Mission-Tab. Das Editor-Licht (ohne Echtzeit-Licht) zeigt nur das Editorbild, wie NetRadiant-Custom.",
         "**后续阶段和发光:**除了带光照的第一阶段,实时光照还会像游戏一样(RB_StageIteratorGeneric)绘制着色器的后续阶段——例如 "
         "`{ map $lightmap } { map texture blendFunc GL_DST_COLOR GL_ZERO } { map texture_glw blendFunc GL_ONE GL_ONE glow }`:前两个阶段成为受光照的纹理,"
         "第三个叠加在上面。带 `glow` 的阶段也像游戏中一样发光:它们带着场景深度进入发光缓冲区,再用与 **{{KeSpielbildMenue}}** 相同的代码模糊并叠加到画面上。"
         "带 tcMod、tcGen environment/vector、rgbGen/alphaGen wave 或 animMap 的阶段会像游戏中一样运动(使用 **{{KeSpielbildMenue}}** 的着色器时间),发光在镜子、传送门中和特效上也会显示;视频阶段要到构建后才显示。rgbGen vertex 的阶段用逐像素光照代替顶点颜色,rgbGen lightingDiffuse 在世界几何(画刷、面片、misc_model)上"
         "像游戏中一样为黑色,在游戏运行时绘制的实体上则受光照,alphaGen lightingSpecular 使用游戏固定的光源位置。柔和光晕像 **{{KeSpielbildMenue}}** "
-        "一样遵循规则集的 `r_DynamicGlow`(Movie Duels 下开启,OpenJK 下关闭;Mission 选项卡中的 **{{MapGlow}}**)。编辑器光照(不开实时光照)只显示编辑器图像,与 NetRadiant-Custom 相同。",
+        "一样遵循规则集的 `r_DynamicGlow`(Movie Duels 下开启,OpenJK 下关闭);可用 **{{KeLView}} > {{MapGlow}}** 或实时光照的右键菜单切换——与 Mission 选项卡中的 **{{MapGlow}}** 是同一个开关。编辑器光照(不开实时光照)只显示编辑器图像,与 NetRadiant-Custom 相同。",
         "**後続ステージとグロー:**リアルタイムライトは、光を受ける最初のステージに加えて、シェーダーの後続ステージもゲームと同じように"
         "(RB_StageIteratorGeneric)描きます。たとえば `{ map $lightmap } { map texture blendFunc GL_DST_COLOR GL_ZERO } "
         "{ map texture_glw blendFunc GL_ONE GL_ONE glow }` では、最初の 2 つが照らされたテクスチャになり、3 つ目が上に加わります。`glow` 付きのステージも"
@@ -43,7 +44,7 @@ X = {
         "tcMod、tcGen environment/vector、rgbGen/alphaGen wave、animMap のステージもゲームと同じように動き (**{{KeSpielbildMenue}}** のシェーダー時間)、グローは鏡やポータルの中、エフェクトでも表示されます。ビデオステージはビルドまで表示されません。rgbGen vertex のステージは頂点カラーの代わりにピクセルごとの光を使い、rgbGen lightingDiffuse は"
         "ワールド(ブラシ、パッチ、misc_model)ではゲームと同じく黒、ゲームが実行時に描くエンティティでは照らされます。alphaGen lightingSpecular は"
         "ゲームの固定の光源位置で計算します。柔らかな光は **{{KeSpielbildMenue}}** と同じくルールセットの `r_DynamicGlow` に従います(Movie Duels "
-        "ではオン、OpenJK ではオフ。ミッションタブの **{{MapGlow}}**)。エディターライト(リアルタイムライトなし)は"
+        "ではオン、OpenJK ではオフ)。**{{KeLView}} > {{MapGlow}}** またはリアルタイムライトの右クリックメニューで切り替えられ、ミッションタブの **{{MapGlow}}** と同じスイッチです。エディターライト(リアルタイムライトなし)は"
         "NetRadiant-Custom と同じくエディター画像だけを表示します。",
         "**Etapas siguientes y glow:** además de la primera etapa con su luz, la luz en tiempo real dibuja las etapas siguientes de un shader "
         "como el juego (RB_StageIteratorGeneric); por ejemplo `{ map $lightmap } { map textura blendFunc GL_DST_COLOR GL_ZERO } "
@@ -54,8 +55,8 @@ X = {
         "espejos, portales y efectos; las etapas de vídeo faltan hasta compilar. Las etapas con rgbGen vertex toman la luz por píxel en lugar de los colores de "
         "vértice, rgbGen lightingDiffuse es negro en el mundo (brushes, patches, misc_model) como en el juego e iluminado en las entidades "
         "que el juego dibuja en tiempo de ejecución, y alphaGen lightingSpecular usa la posición de luz fija del juego. El resplandor suave "
-        "sigue `r_DynamicGlow` del conjunto de reglas como **{{KeSpielbildMenue}}** (activado en Movie Duels, desactivado en OpenJK; "
-        "**{{MapGlow}}** en la pestaña Mission). La luz del editor (sin luz en tiempo real) muestra solo la imagen del editor, como NetRadiant-Custom.",
+        "sigue `r_DynamicGlow` del conjunto de reglas como **{{KeSpielbildMenue}}** (activado en Movie Duels, desactivado en OpenJK); se cambia con "
+        "**{{KeLView}} > {{MapGlow}}** o en el menú contextual de la luz en tiempo real, el mismo interruptor que **{{MapGlow}}** en la pestaña Mission. La luz del editor (sin luz en tiempo real) muestra solo la imagen del editor, como NetRadiant-Custom.",
         "**Další fáze a glow:** kromě první fáze s jejím světlem kreslí světlo v reálném čase další fáze shaderu jako hra "
         "(RB_StageIteratorGeneric) - například `{ map $lightmap } { map textura blendFunc GL_DST_COLOR GL_ZERO } "
         "{ map textura_glw blendFunc GL_ONE GL_ONE glow }`: první dvě tvoří osvětlenou texturu, třetí se přidá navrch. Fáze s `glow` také "
@@ -65,7 +66,8 @@ X = {
         "chybí až do sestavení. Fáze s rgbGen vertex berou světlo po pixelech místo barev vrcholů, rgbGen lightingDiffuse je na "
         "světě (brushe, patche, misc_model) černé jako ve hře a na entitách, které hra kreslí za běhu, osvětlené, alphaGen "
         "lightingSpecular počítá s pevnou polohou světla hry. Měkká záře se řídí `r_DynamicGlow` sady pravidel jako "
-        "**{{KeSpielbildMenue}}** (v Movie Duels zapnuto, v OpenJK vypnuto; **{{MapGlow}}** na kartě Mission). Světlo editoru (bez "
+        "**{{KeSpielbildMenue}}** (v Movie Duels zapnuto, v OpenJK vypnuto); přepíná se přes **{{KeLView}} > {{MapGlow}}** nebo v kontextové nabídce "
+        "světla v reálném čase - stejný přepínač jako **{{MapGlow}}** na kartě Mission. Světlo editoru (bez "
         "světla v reálném čase) ukazuje jen obrázek editoru, jako NetRadiant-Custom."),
     "glow_bild": (
         "A panel with a glow shader in real-time light: the added glow texture and the soft glow around it.",

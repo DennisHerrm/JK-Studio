@@ -850,6 +850,9 @@ const std::vector<Ort>& orte() {
         }
         // DXR (rc612): Build > Ray-traced shadows (DXR) ist kein Befehl von NetRadiant-Custom und steht nicht in menues()
         o.push_back(Ort{"karte", "menue:KeLBuild>KeStrahlenMenue", "KeLBuild>KeStrahlenMenue", "KeStrahlenTip", "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        // ECHTGLOW: View > Glow (der Schein des Echtzeit-Lichts, r_DynamicGlow - derselbe Schalter wie Glow im Mission-Tab) steht ebenso
+        // nicht in menues() (app_karte_bau.cpp echtAnsichtSchalter)
+        o.push_back(Ort{"karte", "menue:KeLView>MapGlow", "KeLView>MapGlow", "MapGlowHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
         return o;
     }();
     return v;

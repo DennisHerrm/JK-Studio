@@ -77,8 +77,11 @@ mit Farbe 0, die mit GL_ONE mischen und keine Tiefe schreiben, aendern das Bild 
 RB_DrawSurfs zeichnet den Gluehdurchgang nur mit r_DynamicGlow (tr_backend.cpp:1335 OpenJK); die Vorgabe ist unter OpenJK 0
 (tr_init.cpp:1525), unter Movie Duels 1 (MD9 tr_init.cpp:1706). Spielbild und Vorschau folgen dem (`g_app->showGlow`, Vorgabe des
 Regelwerks, Schalter **Glow** im Mission-Tab), das Echtzeit-Licht legte den Schein seit rc610 R3 immer darueber. Jetzt wie das
-Spielbild. Unter OpenJK zeigt das Echtzeit-Licht damit ab Werk keinen weichen Schein mehr (die Leuchtstufen selbst schon) - wer ihn
-will, schaltet **Glow** ein wie fuer die Vorschau.
+Spielbild. Unter OpenJK zeigt das Echtzeit-Licht damit ab Werk keinen weichen Schein mehr (die Leuchtstufen selbst schon).
+Nachtrag (Hauptchat): derselbe Schalter steht jetzt auch im Karten-Editor - **View > Glow** und im Rechtsklick-Menue des
+Echtzeit-Lichts neben Show motion und Show weather (`echtAnsichtSchalter`, `gui/app_karte_bau.cpp`), mit den Texten der Vorschau
+(MapGlow, MapGlowHint: r_DynamicGlow, Vorgabe Movie Duels an, OpenJK und Jedi Outcast aus), in der Suche des Helfers als Ort
+KeLView > MapGlow (`src/hilfe.cpp`). Kein zweiter Wert: g_app->showGlow wie im Mission-Tab, nicht gespeichert (wie dort).
 
 ## Ein Fehler des Massstabs (nicht behoben, nur gemessen)
 
@@ -165,7 +168,6 @@ RD, stufe9c/9d) blieben gruen.
 - ps4Durch (weitere Stufen ohne Licht, NEBEL3 Punkt 4) legt den GL-Nebel im globalen Nebel ueber jeden Bildpunkt, auch in einem
   anderen Nebelpinsel (das Spiel nur fuer tess.fogNum == globalFog). Unveraendert, auch fuer die neue Grundstufe ohne Licht.
 - Das Spielbild rechnet alphaGen lightingSpecular der Welt nicht (siehe oben).
-- Im Karten-Editor gibt es keinen Schalter fuer r_DynamicGlow; er sitzt im Mission-Tab (Glow).
 
 ## Changelog (6 Sprachen)
 
