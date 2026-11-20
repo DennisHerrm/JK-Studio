@@ -1004,6 +1004,20 @@ Teilchen ziehe(const EffectInstance& inst, std::size_t primitiv,
     return t;
 }
 
+// ECHTFX: die Lebensdauer eines Teilchens, ohne es ganz zu wuerfeln - dieselben Zuege in derselben Reihenfolge wie am Anfang von
+// ziehe (Medium, dann life), aus einer KOPIE seines Stroms. Wer damit ein totes Teilchen ueberspringt, aendert an keinem anderen
+// etwas: jedes Teilchen hat seinen eigenen Strom (teilchenSamen).
+float lebensdauerVorab(const efx::Primitive& pr, efx::sim::Random rnd) {
+    (void)waehle(rnd, pr.type == efx::PrimitiveType::Emitter ? pr.models.size() : pr.shaders.size());
+    return pr.life.set ? std::max(rnd.pick(pr.life), 1.0F) : 50.0F;
+}
+// ... und ob es zu nowMs lebt - mit genau den Ausdruecken, mit denen die Aufrufer nach ziehe pruefen
+// (geborenMs = durchgang + delayMs; age = nowMs - geborenMs; tot, wenn age < 0 oder age > life)
+bool lebtVorab(const efx::Primitive& pr, const efx::sim::Random& rnd, double durchgang, float delayMs, double nowMs) {
+    const double age = nowMs - (durchgang + static_cast<double>(delayMs));
+    return !(age < 0.0 || age > static_cast<double>(lebensdauerVorab(pr, rnd)));
+}
+
 // --- Die Farbe, wie CreateEffect sie wuerfelt --------------------------
 //
 // Start- UND Endfarbe, dazwischen die Kurve des rgb-Blocks
@@ -1430,6 +1444,9 @@ void sammleBahnen(const std::vector<EffectInstance>& live, double nowMs,
                     continue;
                 }
                 efx::sim::Random rnd(teilchenSamen(inst, began, si));
+                if (!lebtVorab(pr, rnd, began, spawns[si].timeMs, nowMs)) {
+                    continue;   // ECHTFX: tot - dieselbe Bedingung wie unten, ohne ziehe
+                }
                 const Teilchen t = ziehe(inst, at, si, began, spawns[si].timeMs, rnd);
                 const double age = nowMs - t.geborenMs;
                 if (age < 0.0 || age > static_cast<double>(t.life)) {
@@ -2137,8 +2154,13 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 continue;
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
-            const Teilchen t = ziehe(inst, at, si, began, sp.timeMs, rnd);
-            ++zahlen.gezogen;
+            // ECHTFX: Medium und Lebensdauer vorab - dieselben Zuege in derselben Reihenfolge wie am Anfang von ziehe, aus einer
+            // KOPIE des Stroms (siehe lebensdauerVorab). Der Stapel wechselt wie bisher fuer JEDES Teilchen (auch fuer ein totes),
+            // damit die Stapel und damit die Zeichenaufrufe genau dieselben bleiben; ganz gewuerfelt wird nur, was dieser Durchlauf
+            // baut.
+            efx::sim::Random probe = rnd;
+            const std::size_t medium = waehle(probe, pr.type == efx::PrimitiveType::Emitter ? pr.models.size() : pr.shaders.size());
+            const float lebenVorab = pr.life.set ? std::max(probe.pick(pr.life), 1.0F) : 50.0F;
 
             // Der Shader dieses Primitivs. Wechselt er, faengt ein neuer
             // Zeichenaufruf an - sonst traegen Rauch und Feuer dasselbe
@@ -2153,7 +2175,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // `steam2` und `steam3` nennt. Gemessen ueber die 391
                 // Effektdateien: von 1220 shaders-Bloecken nennen 323 mehr
                 // als eine Textur.
-                const std::size_t wahl = std::min(t.medium, pr.shaders.size() - 1U);
+                const std::size_t wahl = std::min(medium, pr.shaders.size() - 1U);
                 const std::string* schluessel = &pr.shaders[wahl];
                 auto gemerkt = slotMerk.find(schluessel);
                 if (gemerkt == slotMerk.end()) {
@@ -2208,6 +2230,22 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 aktuellerDepthScale = willDepth;
                 aktuelleShaderTime = willTime;
             }
+            // ECHTFX: was dieser Durchlauf nicht baut, wird nicht gewuerfelt - im Markenfenster nur Decals, im Netz keine (dieselbe
+            // Bedingung wie unten), im Markenfenster nur die darin Geborenen, im Netz nur, was zu nowMs lebt - mit denselben
+            // Ausdruecken wie nach ziehe (geborenMs = durchgang + delayMs).
+            if ((pr.type == efx::PrimitiveType::Decal) != (fenster != nullptr)) {
+                continue;
+            }
+            {
+                const double geboren = began + static_cast<double>(sp.timeMs);
+                const double alterVorab = nowMs - geboren;
+                if (fenster != nullptr ? (geboren <= fenster->vonMs || geboren > fenster->bisMs)
+                                       : (alterVorab < 0.0 || alterVorab > static_cast<double>(lebenVorab))) {
+                    continue;
+                }
+            }
+            const Teilchen t = ziehe(inst, at, si, began, sp.timeMs, rnd);
+            ++zahlen.gezogen;
 
             const float life = t.life;
             const double age = nowMs - t.geborenMs;
@@ -2853,6 +2891,13 @@ void folgeEffekte(const EffectInstance& inst, double nowMs,
                 continue;
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
+            {   // ECHTFX: dieselben Bedingungen wie nach ziehe, ohne ziehe (lebensdauerVorab)
+                const double geboren = began + static_cast<double>(spawns[si].timeMs);
+                const double nachlaufVorab = at < nachlaufMs.size() ? nachlaufMs[at] : 0.0;
+                if (geboren > nowMs || nowMs - (geboren + static_cast<double>(lebensdauerVorab(pr, rnd))) > nachlaufVorab) {
+                    continue;
+                }
+            }
             const Teilchen t = ziehe(inst, at, si, began, spawns[si].timeMs, rnd);
             if (t.geborenMs > nowMs) {
                 continue;   // noch nicht erzeugt
@@ -3073,6 +3118,13 @@ void sammleFolgeBahnen(const EffectInstance& inst, double nowMs,
                 continue;
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
+            {   // ECHTFX: wie in folgeEffekte
+                const double geboren = began + static_cast<double>(spawns[si].timeMs);
+                const double nachlaufVorab = at < nachlaufMs.size() ? nachlaufMs[at] : 0.0;
+                if (geboren > nowMs || nowMs - (geboren + static_cast<double>(lebensdauerVorab(pr, rnd))) > nachlaufVorab) {
+                    continue;
+                }
+            }
             const Teilchen t = ziehe(inst, at, si, began, spawns[si].timeMs, rnd);
             if (t.geborenMs > nowMs) {
                 continue;
