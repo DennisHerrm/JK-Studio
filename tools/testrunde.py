@@ -341,6 +341,10 @@ lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="kart
 # TESTER1811: Himmel, Portalhimmel und deren Licht, Wetter und bewegte Entities in der Echtzeit-Ansicht gegen die gebaute Karte
 # (gui/selbsttest_tester1811.inc; Teile mit BHED_T1811=himmel,licht,...)
 lauf("ke_tester1811", "karteneditor", 3600, ["BHED_KARTE_NUR=tester1811", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
+# ECHTZIEHEN (20.11.): Ziehen im Echtzeit-Licht auf der kleinen und der grossen Karte (Pinsel, Licht, misc_model; Budget der
+# Schattenwuerfel, Bild nach dem Loslassen) und die Pfeile des Verschiebe-Griffs beim Kameradrehen (gui/selbsttest_echtziehen.inc;
+# Teile mit BHED_EZ=klein,gross,pfeile)
+lauf("ke_echtziehen", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=echtziehen"], bereich="karteneditor", braucht=GROSS_DATEIEN)
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11
 # und mit jeder gespielten Fehlerstelle des Starts (Rueckfall auf Direct3D 11), dazu der abgestuerzte Start (Startmarke) und der
 # Neuaufbau ohne Direct3D-12-Geraet
