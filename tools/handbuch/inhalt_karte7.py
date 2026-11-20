@@ -7,6 +7,7 @@ gemessen vorher und nachher, mit gleichem Ergebnis.
 from inhalt_basis import T
 
 import inhalt_dxr
+import inhalt_echtziehen
 import tempo7
 
 
@@ -51,6 +52,10 @@ KARTE_TEMPO = {
               "Verschiebe ein Licht oder ändere seine Schlüssel: die Kamera folgt sofort. Jedes Licht, dessen Reichweite das Bild berührt, beleuchtet es - auch in der Ferne und gleich wie viele es sind -, und jedes Licht wirft Schatten. Jedes Licht behält seinen Schattenwürfel, bis sich in seiner Reichweite etwas ändert; beim Einschalten des Echtzeit-Lichts werden zuerst alle Würfel gerechnet (bei großen Karten zeigt die Kamera oben rechts den Fortschritt), ein Rundgang rechnet dann nichts neu. Die Würfel bekommen den Grafikspeicher, den sie brauchen, bis zu einem Viertel des Budgets der Grafikkarte (höchstens 2 GB): Lichter mit kleiner Reichweite bekommen kleinere Würfel, und reicht auch das nicht, sagt die Statuszeile, wie viele Lichter ohne Schatten sind.",
               "移动光源或修改其键值,摄像机会立即更新。凡是照射范围触及画面的光源都会照亮画面——包括远处的,无论数量多少——并且每个光源都投射阴影。每个光源都保留自己的阴影立方体,直到其照射范围内有东西改变;打开实时光照时会先计算所有立方体(大地图上摄像机右上角显示进度),之后四处走动不会重新计算。立方体按需占用显存,最多为显卡预算的四分之一(最多 2 GB):照射范围小的光源使用较小的立方体;如果仍然不够,状态栏会显示有多少个光源没有阴影。",
               "ライトを動かしたりキーを変えたりすると、カメラはすぐに追従します。届く範囲が画面に触れるライトはすべて、遠くのものも数に関係なく画面を照らし、すべてのライトが影を落とします。各ライトは届く範囲で何かが変わるまで自分の影キューブを保持します。リアルタイムライトをオンにすると最初にすべてのキューブを計算し(大きなマップではカメラの右上に進行状況が表示されます)、その後歩き回っても再計算はありません。キューブはグラフィックカードの予算の 4 分の 1 まで(最大 2 GB)必要なグラフィックメモリを使います。届く範囲が小さいライトは小さいキューブになり、それでも足りない場合は影のないライトの数をステータスバーに表示します。"),
+            T(inhalt_echtziehen.ZIEHEN_EN,
+              "Während du etwas mit der Maus ziehst, bleibt das Echtzeit-Licht in jedem Bild an. Mit Schattenkarten folgt der Schatten des gezogenen Teils nach und nach; das Licht aus Shadern (Himmel, Flächenlicht) und die Schatten der Sonne bleiben, bis du die Maustaste loslässt. Dann wird alles neu gerechnet, und das Bild ist dasselbe, als hättest du das Teil in einem Schritt verschoben.",
+              "用鼠标拖动物体时,实时光照在每一帧都保持开启。使用阴影贴图时,被拖动部分的阴影会逐步跟上;着色器发出的光(天空、面光源)和太阳的阴影保持不变,直到松开鼠标键。之后全部重新计算,画面与一步移动该部分时完全相同。",
+              "マウスで何かをドラッグしている間も、リアルタイムライトはすべてのフレームで有効のままです。シャドウマップでは、ドラッグしている部分の影が少しずつ追従します。シェーダーの光(空、面光源)と太陽の影はマウスボタンを離すまでそのままです。離すとすべて計算し直され、その部分を一度に動かした場合と同じ画面になります。"),
         ]),
         ("img", "h_karte7_licht", T(
             "Real-time light in a closed room with one light and a wall. Top right the camera says that this is a preview.",
