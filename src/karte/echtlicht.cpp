@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <sstream>
+#include <string>
+#include <unordered_set>
 
 namespace bhed::karte {
 
@@ -975,12 +977,13 @@ int wirftSchatten(const Entitaet& e, int vorgabe) {
 
 }  // namespace
 
-void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModellFlaeche&)>& je) {
+void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModellFlaeche&)>& je, const std::function<bool(const Entitaet&)>& nur) {
     if (k.kontext.modelle == nullptr || !je) { return; }
     const auto welt = k.welt();
     for (const auto& ep : k.entitaeten()) {
         const Entitaet& e = *ep;
         if (wertQ3(e, "classname") != "misc_model") { continue; }
+        if (nur && !nur(e)) { continue; }
         // AddTriangleModels: ohne "_target"/"target" in der Welt, sonst in der Pinsel-Entitaet mit diesem
         // "_targetname"/"targetname" (gibt es keine, kommt das Modell nirgends hin)
         std::string ziel = wertQ3(e, "_target");
@@ -1387,11 +1390,12 @@ EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaeche
         }
     }
     // Himmel (q3map_sun) und Flaechenlicht (q3map_surfacelight) aus den Pinselflaechen
-    std::vector<std::string> sonnen;
+    // ECHTZIEHEN: je Shader einmal - bis ECHTZIEHEN merkte sich die Liste nur die Shader mit Sonne oder Himmelslicht, alle anderen
+    // fragten je Flaeche wieder (dasselbe Ergebnis: ohne Sonne entsteht bei keinem Aufruf ein Licht)
+    std::unordered_set<std::string> geprueft;
     const auto himmelPruefen = [&](const std::string& sh) {
-        if (!sonne || std::find(sonnen.begin(), sonnen.end(), sh) != sonnen.end()) { return; }
+        if (!sonne || !geprueft.insert(sh).second) { return; }
         const EchtSonne s = sonne(sh);
-        if (s.da || !s.himmel.empty()) { sonnen.push_back(sh); }
         std::vector<EchtSonne::Sonne> liste = s.sonnen;
         if (s.da && liste.empty()) { liste.push_back({s.farbe, s.staerke, s.grad, s.hoehe, 0.0F, 1}); }
         if (keineShaderSonne) { liste.clear(); }

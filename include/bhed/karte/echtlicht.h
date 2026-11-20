@@ -186,7 +186,9 @@ struct EchtModellFlaeche {
     std::vector<Vektor3f> normale;
     std::vector<Vektor2f> st;
 };
-void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModellFlaeche&)>& je);
+// nur: wenn gesetzt, nur die misc_model, fuer die es true gibt (ECHTZIEHEN: der Schatten des Gezogenen laeuft mit)
+void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModellFlaeche&)>& je,
+                        const std::function<bool(const Entitaet&)>& nur = nullptr);
 
 // Stufe 9d: Nebel wie im Spiel. q3map2 CreateMapFogs/EmitFogs: jeder Pinsel mit einem fogParms-Shader
 // ist ein Nebel, die sichtbare Seite (visibleSide) erzwingt q3map_fogDir, sonst die erste sichtbare

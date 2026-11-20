@@ -97,14 +97,24 @@ const karte::Q3map2ShaderEintrag* q3map2Eintrag(const std::string& shader) {
     return it == m.end() ? nullptr : &it->second;
 }
 
-// Shader-Skripte (q3map_surfacelight, q3map_sun, q3map_lightRGB), je Shader einmal zerlegt
-std::map<std::string, karte::ShaderSkript> g_skripte;
+// Shader-Skripte (q3map_surfacelight, q3map_sun, q3map_lightRGB), je Shader einmal zerlegt.
+// ECHTZIEHEN: Hashtabelle statt std::map (die Namen haben lange gleiche Anfaenge "textures/..."; die Schattengeometrie fragt je
+// Flaeche) und der zuletzt gefragte Name vorweg (die Flaechen eines Pinsels tragen meist denselben Shader). Die Eintraege einer
+// std::unordered_map behalten ihre Adresse, solange sie nicht geloescht werden (g_skripte.clear() setzt auch den letzten zurueck).
+std::unordered_map<std::string, karte::ShaderSkript> g_skripte;
+const std::string* g_skriptLetzterName = nullptr;
+const karte::ShaderSkript* g_skriptLetzter = nullptr;
 const karte::ShaderSkript& skript(const std::string& shader) {
-    const auto it = g_skripte.find(shader);
-    if (it != g_skripte.end()) { return it->second; }
-    karte::ShaderSkript s;
-    if (const karte::Q3map2ShaderEintrag* e = q3map2Eintrag(shader)) { s = karte::shaderSkriptLesen(e->text, shader); }
-    return g_skripte.emplace(shader, s).first->second;
+    if (g_skriptLetzter != nullptr && *g_skriptLetzterName == shader) { return *g_skriptLetzter; }
+    auto it = g_skripte.find(shader);
+    if (it == g_skripte.end()) {
+        karte::ShaderSkript s;
+        if (const karte::Q3map2ShaderEintrag* e = q3map2Eintrag(shader)) { s = karte::shaderSkriptLesen(e->text, shader); }
+        it = g_skripte.emplace(shader, s).first;
+    }
+    g_skriptLetzterName = &it->first;
+    g_skriptLetzter = &it->second;
+    return it->second;
 }
 
 // LoadShaderImages (shaders.cpp): lightImage = q3map_lightImage, sonst das Shaderbild;
@@ -190,13 +200,52 @@ std::map<std::string, SpielDarstellung> g_darstellungen;
 void shaderSpeicherPruefen() {
     if (g_neuGeladenStand == ed().neuGeladen) { return; }
     g_neuGeladenStand = ed().neuGeladen;
+    g_skriptLetzterName = nullptr;
+    g_skriptLetzter = nullptr;
     g_skripte.clear();
     g_darstellungen.clear();
     g_lichtBildFarben.clear();
     g_himmelsProben.clear();
 }
 
-void weltAktualisieren(std::size_t geoStand) {
+// ECHTZIEHEN (Selbsttest): Pruefsummen der Schattengeometrie und der Lichter nach jedem Bau (echtLichtSummen), dazu Gegenproben der
+// schnelleren Wege (Raster der Leere gegen alle Kaesten, gemerkte Antworten der Shader gegen neu gefragte): Abweichungen gesamt
+bool g_summen = false;
+std::size_t g_probeAbweichungen = 0;
+std::size_t g_proben = 0;
+// ECHTZIEHEN (Entscheidung main 20.11., Variante 2): waehrend eines Ziehens - ein Befehl bleibt ueber Bilder offen (Griff, Ziehen in
+// 2D, neuer Pinsel, Gelaende formen) - bleiben die Lichter aus der Geometrie und die Schattengeometrie auf dem Stand vor dem Ziehen;
+// neu gebaut wird nach dem Loslassen. Bis ECHTZIEHEN baute jedes Bild ohne neue Stelle beides fuer die ganze Karte neu (duel_mos_espa
+// rund 65 + 98 ms), und in jedem Bild mit neuer Stelle setzte das Echtzeit-Licht aus. g_ziehenWieVorher: Selbsttest, wie bis dahin.
+bool g_ziehenWieVorher = false;
+// ECHTZIEHEN Schritt 2 (main 20.11.): der Schatten des Gezogenen laeuft waehrend des Ziehens mit (nur Schattenwuerfel; Sonnenkarten und
+// Schattenstrahlen bleiben auf dem Stand vor dem Ziehen). g_mitlaufen: Schalter (Selbsttest, Messung mit und ohne)
+bool g_mitlaufen = true;
+std::uint64_t summeDazu(std::uint64_t h, const void* d, std::size_t n) {
+    const auto* b = static_cast<const unsigned char*>(d);
+    for (std::size_t i = 0; i < n; ++i) { h = (h ^ b[i]) * 1099511628211ULL; }
+    return h;
+}
+// die Werte der Lichter ohne den Zeiger auf die Entitaet (zwischen zwei Programmen vergleichbar)
+std::uint64_t lichterSumme(const karte::EchtLichtWelt& w) {
+    std::uint64_t h = 1469598103934665603ULL;
+    const float u[9] = {w.umgebung[0], w.umgebung[1], w.umgebung[2], w.minimum[0], w.minimum[1], w.minimum[2], w.minimumEcken[0], w.minimumEcken[1],
+                        w.minimumEcken[2]};
+    h = summeDazu(h, u, sizeof(u));
+    for (const EchtLicht& l : w.lichter) {
+        const float f[19] = {l.ursprung[0], l.ursprung[1], l.ursprung[2], l.farbe[0], l.farbe[1], l.farbe[2], l.photonen, l.fade, l.winkelSkala, l.extraAbstand,
+                             l.normale[0], l.normale[1], l.normale[2], l.radiusJeAbstand, l.sonnenRichtung[0], l.sonnenRichtung[1], l.sonnenRichtung[2], l.huelle,
+                             l.add};
+        const int i[8] = {static_cast<int>(l.art), l.linear ? 1 : 0, l.winkel ? 1 : 0, l.negativ ? 1 : 0, l.stil, l.zweiseitig ? 1 : 0, l.himmel ? 1 : 0,
+                          l.sonnenGruppe * 1000 + l.sonnenProbe};
+        h = summeDazu(summeDazu(h, f, sizeof(f)), i, sizeof(i));
+        for (const Vektor3f& v : l.wicklung) { h = summeDazu(h, &v[0], 3 * sizeof(float)); }
+    }
+    return h;
+}
+
+// halten: ein Ziehen laeuft - die Lichter aus der Geometrie bleiben (ECHTZIEHEN), die der Entities folgen
+void weltAktualisieren(std::size_t geoStand, bool halten) {
     LichtWelt& w = g_welt;
     static std::size_t weltNeuGeladen = 0;
     shaderSpeicherPruefen();
@@ -205,11 +254,12 @@ void weltAktualisieren(std::size_t geoStand) {
         w.geoStand = static_cast<std::size_t>(-1);
         w.entStand = static_cast<std::size_t>(-1);
     }
-    if (w.geoStand != geoStand) {
+    const auto tFlaechen = std::chrono::steady_clock::now();
+    if (w.geoStand != geoStand && !(halten && w.geoStand != static_cast<std::size_t>(-1))) {
         w.geoStand = geoStand;
-        const karte::EchtLichtWelt f = karte::echtLichterSammeln(
-            ed().karte,
-            [](const std::string& sh) {
+        // ECHTZIEHEN: die Antworten je Shader merken - echtLichterSammeln fragt je Flaeche; die Antwort haengt nur am Namen
+        std::unordered_map<std::string, karte::EchtFlaechenShader> flaechenMerk;
+        const auto flaechenRoh = [](const std::string& sh) {
                 const karte::ShaderSkript& s = skript(sh);
                 karte::EchtFlaechenShader r;
                 r.flaechenlicht = static_cast<float>(s.flaechenlicht);
@@ -225,6 +275,22 @@ void weltAktualisieren(std::size_t geoStand) {
                 r.zweiseitig = s.zweiseitig || s.nebel;
                 r.autosprite = s.autosprite;   // Stufe 9d
                 return r;
+        };
+        const karte::EchtLichtWelt f = karte::echtLichterSammeln(
+            ed().karte,
+            [&flaechenMerk, &flaechenRoh](const std::string& sh) {
+                const auto it = flaechenMerk.find(sh);
+                if (it != flaechenMerk.end() && g_summen) {   // Gegenprobe: neu gefragt dasselbe?
+                    const karte::EchtFlaechenShader n = flaechenRoh(sh);
+                    const karte::EchtFlaechenShader& a = it->second;
+                    ++g_proben;
+                    g_probeAbweichungen += (n.flaechenlicht == a.flaechenlicht && n.farbe == a.farbe && n.unterteilung == a.unterteilung &&
+                                            n.backsplashAnteil == a.backsplashAnteil && n.backsplashWeite == a.backsplashWeite && n.himmel == a.himmel &&
+                                            n.zweiseitig == a.zweiseitig && n.autosprite == a.autosprite)
+                                               ? 0U
+                                               : 1U;
+                }
+                return it != flaechenMerk.end() ? it->second : flaechenMerk.emplace(sh, flaechenRoh(sh)).first->second;
             },
             [](const std::string& sh) {
                 const karte::ShaderSkript& s = skript(sh);
@@ -275,6 +341,7 @@ void weltAktualisieren(std::size_t geoStand) {
         w.grenzen = karte::Kasten((mn + mx) * 0.5F, (mx - mn) * 0.5F);
         w.entStand = static_cast<std::size_t>(-1);
     }
+    const auto tEnt = std::chrono::steady_clock::now();
     const std::size_t sig = lichtSignatur();
     if (w.entStand != sig) {
         w.entStand = sig;
@@ -282,7 +349,11 @@ void weltAktualisieren(std::size_t geoStand) {
         e.lichter.insert(e.lichter.end(), w.flaechen.begin(), w.flaechen.end());
         w.welt = std::move(e);
         ++w.nummer;
+        if (g_summen) { ed().echtLicht.teile.weltSumme = lichterSumme(w.welt); }
     }
+    const auto tFertig = std::chrono::steady_clock::now();
+    ed().echtLicht.teile.weltFlaechen = std::chrono::duration<double, std::milli>(tEnt - tFlaechen).count();
+    ed().echtLicht.teile.weltEntitaeten = std::chrono::duration<double, std::milli>(tFertig - tEnt).count();
 }
 
 std::size_t g_bild = 0;
@@ -386,6 +457,18 @@ struct SchattenGeo {
     std::vector<std::string> bildFehlt;
 };
 SchattenGeo g_schatten;
+// ECHTZIEHEN Schritt 2: die Schattengeometrie waehrend eines Ziehens - die Karte ohne das Gezogene (beim Beginn), das Gezogene an seiner
+// Stelle jetzt, beide zusammen fuer die Wuerfel; die Grenzen des Gezogenen beim letzten Bau
+struct ZiehSchatten {
+    bool aktiv = false;
+    std::unique_ptr<SchattenGeo> statisch;    // Puffer3 laesst sich nicht kopieren: frei mit reset()
+    std::unique_ptr<SchattenGeo> dynamisch;
+    std::vector<kartegpu::SchattenTeil> teile;
+    std::size_t stand = static_cast<std::size_t>(-1);
+    bool grenzenDa = false;
+    std::array<float, 6> grenzen{};
+};
+ZiehSchatten g_zieh;
 
 // FNV-1a ueber 8-Byte-Worte (Ecken der Schattengeometrie)
 std::uint64_t pruefsumme(const void* daten, std::size_t bytes, std::uint64_t h) {
@@ -414,19 +497,68 @@ int entitaetWirft(const karte::Entitaet& e, bool welt) {
 // games.cpp game_sof2 (game_ja, game_jk2): "default patchMeta subdivisions tolerance" (patchSubdivisions)
 constexpr int kPatchUnterteilungen = 8;
 
-void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
-    SchattenGeo& sg = g_schatten;
+// ECHTZIEHEN Schritt 2: welche Primitive gebaut werden - alle, die Karte ohne das Gezogene, nur das Gezogene (die Auswahl; eine
+// gewaehlte Entitaet mit Pinseln zieht alle ihre Pinsel mit)
+enum class SchattenWas { Alle, OhneAuswahl, NurAuswahl };
+bool gezogen(const karte::Entitaet& e, const karte::Primitiv* p) {
+    const karte::Auswahl& a = ed().karte.auswahl;
+    return a.gewaehlt(&e, p) || (p != nullptr && a.gewaehlt(&e, nullptr));
+}
+// Wirft das Gezogene Schatten (Pinsel, Patches, misc_model)? Ein gezogenes Licht allein braucht keine eigene Schattengeometrie.
+bool auswahlWirftSchatten() {
+    for (const auto& w : ed().karte.auswahl.elemente()) {
+        if (!w.primitiv.expired()) { return true; }
+        const auto ent = w.entitaet.lock();
+        if (ent && (!ent->kinder().empty() || ent->klassenname() == "misc_model")) { return true; }
+    }
+    return false;
+}
+
+void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool strahlen, SchattenWas was = SchattenWas::Alle) {
+    const bool ganzeKarte = was == SchattenWas::Alle;
+    const bool nurAuswahl = was == SchattenWas::NurAuswahl;
     sg.teile.clear();
     sg.bildFehlt.clear();
     sg.dreiecke = 0;
     sg.modellDreiecke = 0;
     std::size_t patchDreiecke = 0;
-    // Eimer: Art, Zelle (1024er Raster), Shader (nur alphashadow)
-    std::map<EimerSchluessel, std::vector<kartegpu::Punkt3>> eimer;
-    const auto dreieck = [&eimer](int art, const std::string& sh, const Vektor3f* p, const Vektor3f& n, const karte::Vektor2f* st) {
+    using Uhr = std::chrono::steady_clock;
+    const auto ms = [](Uhr::time_point a, Uhr::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    auto& teileMs = ed().echtLicht.teile;
+    const auto t0 = Uhr::now();
+    double leereMs = 0;
+    double patchMs = 0;
+    struct Messen {   // misst einen Block mit continue
+        double& ziel;
+        Uhr::time_point a = Uhr::now();
+        ~Messen() { ziel += std::chrono::duration<double, std::milli>(Uhr::now() - a).count(); }
+    };
+    // Eimer: Art, Zelle (512er Raster), Shader (nur alphashadow). ECHTZIEHEN: ueber eine Hashtabelle (je Dreieck ein Zugriff,
+    // vorher std::map mit dem Schluessel samt Text); ausgegeben werden die Eimer am Ende in der Reihenfolge der Schluessel wie
+    // bisher (dieselben Puffer, Byte fuer Byte). Der zuletzt benutzte Eimer vorweg: die Dreiecke einer Flaeche liegen meist in einem.
+    struct EimerHash {
+        std::size_t operator()(const EimerSchluessel& k) const {
+            std::size_t h = std::hash<std::string>()(std::get<4>(k));
+            for (const int x : {std::get<0>(k), std::get<1>(k), std::get<2>(k), std::get<3>(k)}) { h = (h ^ static_cast<std::size_t>(x)) * 1099511628211ULL; }
+            return h;
+        }
+    };
+    std::unordered_map<EimerSchluessel, std::vector<kartegpu::Punkt3>, EimerHash> eimer;
+    EimerSchluessel letzterSchluessel{-1, 0, 0, 0, std::string()};
+    std::vector<kartegpu::Punkt3>* letzterEimer = nullptr;
+    const auto dreieck = [&eimer, &letzterSchluessel, &letzterEimer](int art, const std::string& sh, const Vektor3f* p, const Vektor3f& n,
+                                                                     const karte::Vektor2f* st) {
         const Vektor3f m = (p[0] + p[1] + p[2]) / 3.0F;
         const auto zelle = [](float v) { return static_cast<int>(std::floor(v / 512.0F)); };
-        auto& v = eimer[{art, zelle(m[0]), zelle(m[1]), zelle(m[2]), art == 3 ? sh : std::string()}];
+        const int zx = zelle(m[0]);
+        const int zy = zelle(m[1]);
+        const int zz = zelle(m[2]);
+        if (letzterEimer == nullptr || std::get<0>(letzterSchluessel) != art || std::get<1>(letzterSchluessel) != zx || std::get<2>(letzterSchluessel) != zy ||
+            std::get<3>(letzterSchluessel) != zz || (art == 3 && std::get<4>(letzterSchluessel) != sh)) {
+            letzterSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
+            letzterEimer = &eimer[letzterSchluessel];
+        }
+        auto& v = *letzterEimer;
         for (int i = 0; i < 3; ++i) {
             kartegpu::Punkt3 q{};
             q.pos[0] = p[i][0];
@@ -455,16 +587,57 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
     const bool leereAlsVolumen = t1811Vorher("sonne4");
     std::vector<std::array<Vektor3f, 2>> pinselKaesten;
     bool himmelDa = false;
-    for (const auto& ep : ed().karte.entitaeten()) {
-        for (const auto& prim : ep->kinder()) {
-            if (prim->art() != karte::Primitiv::Art::Pinsel) { continue; }
-            const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
-            const karte::Kasten b = pinsel.grenzen(ed().karte.kontext);
-            pinselKaesten.push_back({b.origin - b.extents, b.origin + b.extents});
-            for (const auto& fl : pinsel.flaechen()) { himmelDa = himmelDa || skript(fl->shader()).himmel; }
+    bool kaestenDa = false;
+    // ECHTZIEHEN Schritt 2: die Kaesten aller Pinsel (fuer die Pruefung zur Leere) - fuer die ganze Karte wie bisher vorab, fuer
+    // "nur das Gezogene" erst an seiner ersten Himmelsseite (dann gibt es Himmel in der Karte)
+    const auto kaestenSammeln = [&] {
+        kaestenDa = true;
+        for (const auto& ep : ed().karte.entitaeten()) {
+            for (const auto& prim : ep->kinder()) {
+                if (prim->art() != karte::Primitiv::Art::Pinsel) { continue; }
+                const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
+                const karte::Kasten b = pinsel.grenzen(ed().karte.kontext);
+                pinselKaesten.push_back({b.origin - b.extents, b.origin + b.extents});
+                for (const auto& fl : pinsel.flaechen()) { himmelDa = himmelDa || skript(fl->shader()).himmel; }
+            }
         }
-    }
-    const auto vorLeere = [&pinselKaesten](const Vektor3f& q) {
+    };
+    if (!nurAuswahl) { kaestenSammeln(); }
+    // ECHTZIEHEN: die Kaesten je Achse in einem Raster der beiden anderen Achsen (Zellen 1024, ein Kasten in jeder Zelle, die er
+    // beruehrt; Kaesten ueber mehr als 64 Zellen in einer Liste fuer alle) - die Pruefung fragt nur die Kaesten der Zelle, in der
+    // die Stelle liegt, statt aller Pinsel (TESTER1811 fragte je Himmelsseite alle Pinselkaesten). Dieselbe Bedingung je Kasten,
+    // also dasselbe Ergebnis.
+    struct LeereRaster {
+        std::unordered_map<std::int64_t, std::vector<std::uint32_t>> zellen;
+        std::vector<std::uint32_t> gross;
+    };
+    std::array<LeereRaster, 3> leereRaster;
+    constexpr float kLeereZelle = 1024.0F;
+    const auto leereZelle = [](float v) { return static_cast<std::int64_t>(std::floor(v / kLeereZelle)); };
+    const auto leereSchluessel = [](std::int64_t a, std::int64_t b) { return (a << 32) ^ (b & 0xFFFFFFFFLL); };
+    const auto rasterBauen = [&] {
+        for (int achse = 0; achse < 3; ++achse) {
+            const int a1 = (achse + 1) % 3;
+            const int a2 = (achse + 2) % 3;
+            LeereRaster& r = leereRaster[static_cast<std::size_t>(achse)];
+            for (std::uint32_t i = 0; i < pinselKaesten.size(); ++i) {
+                const auto& k = pinselKaesten[i];
+                const std::int64_t x0 = leereZelle(k[0][a1]);
+                const std::int64_t x1 = leereZelle(k[1][a1]);
+                const std::int64_t y0 = leereZelle(k[0][a2]);
+                const std::int64_t y1 = leereZelle(k[1][a2]);
+                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
+                    r.gross.push_back(i);
+                    continue;
+                }
+                for (std::int64_t x = x0; x <= x1; ++x) {
+                    for (std::int64_t y = y0; y <= y1; ++y) { r.zellen[leereSchluessel(x, y)].push_back(i); }
+                }
+            }
+        }
+    };
+    if (himmelDa) { rasterBauen(); }
+    const auto vorLeereAlle = [&pinselKaesten](const Vektor3f& q) {   // wie bis ECHTZIEHEN (Gegenprobe)
         for (int achse = 0; achse < 3; ++achse) {
             const int a1 = (achse + 1) % 3;
             const int a2 = (achse + 2) % 3;
@@ -480,11 +653,38 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
         }
         return false;
     };
+    const auto vorLeere = [&pinselKaesten, &leereRaster, &leereZelle, &leereSchluessel](const Vektor3f& q) {
+        for (int achse = 0; achse < 3; ++achse) {
+            const int a1 = (achse + 1) % 3;
+            const int a2 = (achse + 2) % 3;
+            bool plus = false;
+            bool minus = false;
+            const LeereRaster& r = leereRaster[static_cast<std::size_t>(achse)];
+            const auto pruefen = [&](const std::vector<std::uint32_t>& liste) {
+                for (const std::uint32_t i : liste) {
+                    const auto& k = pinselKaesten[i];
+                    if (q[a1] < k[0][a1] || q[a1] > k[1][a1] || q[a2] < k[0][a2] || q[a2] > k[1][a2]) { continue; }
+                    plus = plus || k[1][achse] >= q[achse];
+                    minus = minus || k[0][achse] <= q[achse];
+                    if (plus && minus) { return; }
+                }
+            };
+            pruefen(r.gross);
+            if (!(plus && minus)) {
+                const auto it = r.zellen.find(leereSchluessel(leereZelle(q[a1]), leereZelle(q[a2])));
+                if (it != r.zellen.end()) { pruefen(it->second); }
+            }
+            if (!plus || !minus) { return true; }
+        }
+        return false;
+    };
+    const auto tKaesten = Uhr::now();
     for (const auto& ep : ed().karte.entitaeten()) {
         const karte::Entitaet& ent = *ep;
         const bool istWelt = ep == welt || ent.klassenname() == "func_group";
         const int wirft = entitaetWirft(ent, istWelt);
         for (const auto& prim : ent.kinder()) {
+            if (!ganzeKarte && gezogen(ent, prim.get()) != nurAuswahl) { continue; }   // ECHTZIEHEN Schritt 2
             if (prim->art() == karte::Primitiv::Art::Pinsel) {
                 const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
                 bool durch = false;
@@ -506,13 +706,24 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
                         art = 2;
                         // TESTER1811: vor der Seite liegt Leere - kein Himmel und kein Teil der Schattengeometrie (fuer Punkt- und
                         // Flaechenlichter zaehlte eine Himmelsseite auch vorher nicht)
+                        if (!kaestenDa) {   // nur das Gezogene: die Kaesten erst jetzt
+                            kaestenSammeln();
+                            rasterBauen();
+                        }
                         if (himmelDa && !leereVorher) {
                             const karte::Vektor3d& hn = fl->ebene().normal();
                             Vektor3f mitte(0, 0, 0);
                             for (std::size_t i = 0; i < wk.numpoints; ++i) { mitte = mitte + Vektor3f(wk[i].vertex); }
                             mitte = mitte / static_cast<float>(wk.numpoints);
                             const Vektor3f davor(mitte[0] + static_cast<float>(hn[0]), mitte[1] + static_cast<float>(hn[1]), mitte[2] + static_cast<float>(hn[2]));
-                            if (vorLeere(davor)) { art = (volumen && leereAlsVolumen) ? 4 : -1; }
+                            const auto tl = Uhr::now();
+                            const bool leer = vorLeere(davor);
+                            leereMs += ms(tl, Uhr::now());
+                            if (g_summen) {   // Gegenprobe: alle Kaesten wie bis ECHTZIEHEN
+                                ++g_proben;
+                                g_probeAbweichungen += leer == vorLeereAlle(davor) ? 0U : 1U;
+                            }
+                            if (leer) { art = (volumen && leereAlsVolumen) ? 4 : -1; }
                         }
                     } else if (s.nichtZeichnen || wirft <= 0 || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) {
                         art = volumen ? (himmel ? 4 : 1) : -1;
@@ -531,6 +742,7 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
                     }
                 }
             } else if (prim->art() == karte::Primitiv::Art::Patch && patches && wirft > 0) {
+                const Messen messen{patchMs};
                 const auto& patch = static_cast<const karte::Patch&>(*prim);
                 const karte::ShaderSkript& s = skript(patch.shader());
                 if (s.himmel || s.nichtZeichnen || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) { continue; }
@@ -564,10 +776,12 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
             }
         }
     }
+    const auto tPinsel = Uhr::now();
     // Stufe 9d: misc_model werfen Schatten wie in -light - ihre Dreiecke stehen in der .bsp (AddTriangleModels,
     // castShadows in der Welt 1, sonst die Schluessel _castShadows/_cs); ohne C_NODRAW, durchscheinende nur mit
     // alphashadow/lightfilter, Himmel als Himmel. Gruppen (castShadows > 1) werfen auf alles mit
     // recvShadows 1 - wie die Vorgabe.
+    const auto modellFilter = [nurAuswahl](const karte::Entitaet& e) { return gezogen(e, nullptr) == nurAuswahl; };
     karte::echtModellFlaechen(ed().karte, [&dreieck, &sg](const karte::EchtModellFlaeche& f) {
         if (f.wirft <= 0) { return; }
         const karte::ShaderSkript& s = skript(f.shader);
@@ -585,10 +799,23 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
             dreieck(art, f.shader, p, f.normale[i], st);
         }
         sg.modellDreiecke += f.ort.size() / 3;
-    });
+    }, ganzeKarte ? std::function<bool(const karte::Entitaet&)>() : std::function<bool(const karte::Entitaet&)>(modellFilter));
+    const auto tModelle = Uhr::now();
     std::vector<kartegpu::Punkt3> alle;
     std::map<EimerSchluessel, EimerInhalt> inhalt;
-    for (auto& [schluessel, v] : eimer) {
+    // die Eimer in der Reihenfolge der Schluessel (wie std::map)
+    std::vector<std::pair<const EimerSchluessel*, std::vector<kartegpu::Punkt3>*>> reihe;
+    reihe.reserve(eimer.size());
+    std::size_t gesamt = 0;
+    for (auto& [k, v] : eimer) {
+        reihe.emplace_back(&k, &v);
+        gesamt += v.size();
+    }
+    std::sort(reihe.begin(), reihe.end(), [](const auto& a, const auto& b) { return *a.first < *b.first; });
+    alle.reserve(gesamt);
+    for (auto& [schluesselZeiger, vZeiger] : reihe) {
+        const EimerSchluessel& schluessel = *schluesselZeiger;
+        std::vector<kartegpu::Punkt3>& v = *vZeiger;
         kartegpu::SchattenTeil teil;
         teil.puffer = &sg.puffer;
         teil.erstes = alle.size();
@@ -609,7 +836,7 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
             teil.art = 0;
             sg.bildFehlt.push_back(std::get<4>(schluessel));
         }
-        EimerInhalt& in = inhalt[schluessel];
+        EimerInhalt& in = inhalt.emplace_hint(inhalt.end(), schluessel, EimerInhalt{})->second;
         in.summe = pruefsumme(v.data(), v.size() * sizeof(kartegpu::Punkt3), 1469598103934665603ULL);
         const std::uintptr_t bild = reinterpret_cast<std::uintptr_t>(teil.bild);
         in.summe = pruefsumme(&teil.art, sizeof(teil.art), pruefsumme(&bild, sizeof(bild), in.summe));
@@ -632,10 +859,24 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
         if (inhalt.find(k) == inhalt.end()) { dazu(x); }
     }
     sg.alleGeaendert = sg.alleGeaendert || sg.geraet != kartegpu::geraetStand() || sg.geaendert.size() * 2 > inhalt.size() + sg.inhalt.size();
+    if (ganzeKarte) { ed().echtLicht.geoAlleGeaendert += sg.alleGeaendert ? 1U : 0U; }
     sg.inhalt = std::move(inhalt);
     sg.dreiecke = alle.size() / 3;
-    ed().echtLicht.schattenModellDreiecke = sg.modellDreiecke;
-    ed().echtLicht.schattenPatchDreiecke = patchDreiecke;
+    if (ganzeKarte) {
+        ed().echtLicht.geoDreiecke += sg.dreiecke;
+        ed().echtLicht.schattenModellDreiecke = sg.modellDreiecke;
+        ed().echtLicht.schattenPatchDreiecke = patchDreiecke;
+    }
+    const auto tEimer = Uhr::now();
+    if (g_summen && ganzeKarte) {   // ECHTZIEHEN (Selbsttest): Ecken und Teile ohne Zeiger
+        std::uint64_t h = summeDazu(1469598103934665603ULL, alle.data(), alle.size() * sizeof(kartegpu::Punkt3));
+        for (const kartegpu::SchattenTeil& t : sg.teile) {
+            const std::uint64_t w[3] = {t.erstes, t.anzahl, static_cast<std::uint64_t>(t.art)};
+            h = summeDazu(h, w, sizeof(w));
+        }
+        teileMs.geoSumme = h;
+    }
+    const auto tHoch = Uhr::now();
     if (!alle.empty()) { (void)sg.puffer.setzen(alle.data(), alle.size() * sizeof(kartegpu::Punkt3)); }
     sg.geoStand = geoStand;
     sg.patches = patches;
@@ -667,6 +908,14 @@ void schattenGeoBauen(std::size_t geoStand, bool patches, bool strahlen) {
         }
         sg.strahlen = kartegpu::dxr::geoSetzen(alle, dt);
     }
+    if (!ganzeKarte) { return; }
+    teileMs.geoKaesten = ms(t0, tKaesten);
+    teileMs.geoLeere = leereMs;
+    teileMs.geoPatches = patchMs;
+    teileMs.geoFlaechen = ms(tKaesten, tPinsel) - leereMs - patchMs;
+    teileMs.geoModelle = ms(tPinsel, tModelle);
+    teileMs.geoEimer = ms(tModelle, tEimer);
+    teileMs.geoHoch = ms(tHoch, Uhr::now());
 }
 
 // Ein Bild, das beim Bau der Schattengeometrie noch fehlte, ist jetzt geladen
@@ -1382,6 +1631,12 @@ struct Wuerfel {
     Vektor3f pos{0, 0, 0};
     float weite = 0;
     bool fertig = false;
+    // ECHTZIEHEN: der Platz im Atlas traegt schon gerechnete Schatten dieses Lichts - nach einer Aenderung der Schattengeometrie
+    // in seiner Huelle veraltet (fertig false), aber da; nicht bei einem neuen Platz (neues Licht, neue Groesse, neu verteilt)
+    bool inhalt = false;
+    // ECHTZIEHEN Schritt 2: waehrend eines Ziehens mit der Karte ohne das Gezogene und dem Gezogenen an einer Zwischenstelle gerechnet -
+    // nach dem Loslassen neu (mit der ganzen Karte)
+    bool imZiehen = false;
 };
 std::unordered_map<std::uint64_t, Wuerfel> g_wuerfel;
 SchattenAtlas g_atlas;
@@ -1396,13 +1651,19 @@ std::string g_meldung;      // die zuletzt in die Statuszeile geschriebene Meldu
 bool g_zaehlen = true;      // Wuerfel neu zaehlen (nach Verteilen, Rechnen, Pruefen) - nicht jedes Bild
 bool g_neuAnfang = true;    // ECHTRUCKLER: der naechste Aufruf faengt die Ansicht neu an (echtLichtNeuAnfang)
 std::size_t g_ladeStand = 0;   // ECHTRUCKLER: ladeZaehler beim letzten Aufruf
+int g_budgetRegel = 0;         // ECHTZIEHEN, Selbsttest: die Regel des Budgets (echtLichtBudgetRegel)
+bool g_veraltetZeigen = true;  // ECHTZIEHEN: Lichter mit veraltetem Wuerfel (inhalt, nicht fertig) mit ihm zeigen statt weglassen
 
-// ECHTRUCKLER: alle Wuerfel ungueltig - es gibt Wuerfel mit Platz im Atlas, aber keiner ist fertig
+// ECHTRUCKLER: alle Wuerfel ungueltig - es gibt Wuerfel mit Platz im Atlas, aber keiner ist fertig.
+// ECHTZIEHEN: und keiner hat schon gerechnete Schatten (inhalt) - alle Plaetze sind neu: neues Grafikgeraet, zurueck von den
+// Schattenstrahlen, alles neu verteilt. Eine Aenderung der Karte, die jeden Wuerfel trifft (ein Ziehschritt in einem Raum, den
+// jede Huelle deckt), ist kein neuer Anfang: bis ECHTZIEHEN bekam dann jedes Bild des Ziehens 1500 ms und rechnete alle Wuerfel
+// neu (Tester 20.11.: "moving things in the editor is much slower").
 bool alleWuerfelUngueltig() {
     bool mitPlatz = false;
     for (const auto& [k, x] : g_wuerfel) {
         if (!x.platz.gueltig()) { continue; }
-        if (x.fertig) { return false; }
+        if (x.fertig || (x.inhalt && g_budgetRegel != 2)) { return false; }   // Regel 2: wie ECHTRUCKLER (karte1 bis ECHTZIEHEN)
         mitPlatz = true;
     }
     return mitPlatz;
@@ -1471,10 +1732,12 @@ void wuerfelVerteilen(const karte::EchtLichtWelt& w) {
                 g_atlas.freigeben(x.platz);
                 x.platz = AtlasPlatz{};
                 x.fertig = false;
+                x.inhalt = false;
             }
             if (groessen[i] > 0 && !x.platz.gueltig()) {
                 x.platz = g_atlas.belegen(groessen[i]);
                 x.fertig = false;
+                x.inhalt = false;
                 gut = gut && x.platz.gueltig();
             }
         }
@@ -1484,7 +1747,10 @@ void wuerfelVerteilen(const karte::EchtLichtWelt& w) {
     // der Atlas nur, was die Lichter brauchen
     if ((!belegen(false) && g_wuerfelFest == 0) || g_atlas.belegteSeiten() * 2 < g_atlas.seiten()) {
         g_atlas.leeren();
-        for (auto& [k, x] : g_wuerfel) { x.platz = AtlasPlatz{}; }
+        for (auto& [k, x] : g_wuerfel) {
+            x.platz = AtlasPlatz{};
+            x.inhalt = false;
+        }
         (void)belegen(true);
     }
     g_atlas.kuerzen();
@@ -1493,6 +1759,7 @@ void wuerfelVerteilen(const karte::EchtLichtWelt& w) {
         for (auto& [k, x] : g_wuerfel) {
             x.platz = AtlasPlatz{};
             x.fertig = false;
+            x.inhalt = false;
         }
     }
     g_ohnePlatz = 0;
@@ -1539,6 +1806,7 @@ void wuerfelPruefen() {
         if (trifft) {
             x.fertig = false;
             g_zaehlen = true;
+            ++ed().echtLicht.wuerfelUngueltig;   // ECHTZIEHEN
         }
     }
     sg.alleGeaendert = false;
@@ -1571,7 +1839,11 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
     if (globalNeu.empty() && welt) { globalNeu = welt->wert("fog"); }
     if (w.geoStand != geoStand || globalAlt != globalNeu) {
         w.geoStand = geoStand;
-        w.nebel = karte::echtNebelSammeln(ed().karte, [](const std::string& sh) {
+        // ECHTZIEHEN: die Antworten je Shader merken (echtNebelSammeln fragt je Flaeche zweimal; die Antwort haengt nur am Namen)
+        std::unordered_map<std::string, karte::EchtNebelShader> merk;
+        w.nebel = karte::echtNebelSammeln(ed().karte, [&merk](const std::string& sh) {
+            const auto it = merk.find(sh);
+            if (it != merk.end()) { return it->second; }
             const karte::ShaderSkript& s = skript(sh);
             karte::EchtNebelShader r;
             r.nebel = s.nebelParms;
@@ -1580,6 +1852,7 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
             r.richtung = Vektor3f(static_cast<float>(s.nebelRichtung[0]), static_cast<float>(s.nebelRichtung[1]), static_cast<float>(s.nebelRichtung[2]));
             r.nichtZeichnen = s.nichtZeichnen;
             r.deckend = !s.durchscheinend && !s.himmel;
+            merk.emplace(sh, r);
             return r;
         });
         ed().echtLicht.nebel = w.nebel.size();
@@ -1918,7 +2191,8 @@ void auswahlRechnen(const karte::EchtLichtWelt& w, const Vektor3f& auge, const f
 // listenArt: siehe echtLichtBildVorbereiten (0 Schattenkarten, 1 DXR-Schattenstrahlen; wer die Liste nach einer weiteren
 // Groesse baut, liest sie hier)
 void listeRechnen(const karte::EchtLichtWelt& w, const float* vp, int kachelnX, int kachelnY, std::uint32_t listenArt, BlickMerk& m) {
-    const bool strahlen = listenArt == 1U;   // DXR: dieses Bild rechnet seine Schatten mit Strahlen
+    const bool strahlen = (listenArt & 1U) != 0U;   // DXR: dieses Bild rechnet seine Schatten mit Strahlen
+    const bool veraltet = (listenArt & 2U) != 0U;   // ECHTZIEHEN: veraltete Wuerfel zeigen (echtLichtVeraltetZeigen)
     struct Tief {
         const Wahl* x = nullptr;
         float tiefe = 0;
@@ -1956,7 +2230,7 @@ void listeRechnen(const karte::EchtLichtWelt& w, const float* vp, int kachelnX, 
     m.ohneSchatten = 0;
     for (const Wahl& x : wahl) {
         const Wuerfel* z = g_lichtWuerfel[x.i];
-        if (z != nullptr && z->platz.gueltig() && !z->fertig) {
+        if (z != nullptr && z->platz.gueltig() && !z->fertig && !(veraltet && z->inhalt)) {
             ++m.fehlend;
             continue;
         }
@@ -2043,12 +2317,84 @@ bool gleicheListe(const BlickMerk& a, const BlickMerk& b) {
 }  // namespace
 
 void echtLichtNeuAnfang() { g_neuAnfang = true; }
+void echtLichtBudgetRegel(int regel) { g_budgetRegel = regel; }
+void echtLichtSummen(bool an) { g_summen = an; }
+void echtLichtZiehenWieVorher(bool an) { g_ziehenWieVorher = an; }
+void echtLichtSchattenMitlaufen(bool an) { g_mitlaufen = an; }
+bool echtLichtZiehenLaeuft() { return ed().karte.undo.befehlOffen() && !g_ziehenWieVorher; }
+std::size_t echtLichtProbeAbweichungen(std::size_t* proben) {
+    if (proben != nullptr) { *proben = g_proben; }
+    return g_probeAbweichungen;
+}
+void echtLichtVeraltetZeigen(bool an) { g_veraltetZeigen = an; }
 
 EchtLichtMerkStand echtLichtMerkStand() { return g_merkStand; }
 void echtLichtMerkProbe(bool an) {
     g_merkProbe = an;
     g_merkProbeGelesen = true;
 }
+
+namespace {
+
+// ECHTZIEHEN Schritt 2: die Schattengeometrie des Ziehens - beim Beginn die Karte ohne das Gezogene (dieselben Eimer wie sonst; die
+// Wuerfel um die Stelle des Gezogenen vor dem Ziehen gelten danach nicht mehr), je neuem Stand das Gezogene; ungueltig werden die
+// Wuerfel, deren Huelle seine alte oder neue Lage trifft. Sie zeigen bis zum neuen Wuerfel ihren alten Schatten.
+void ziehSchattenPflegen(std::size_t geoStand, bool patches) {
+    Editor& e = ed();
+    ZiehSchatten& z = g_zieh;
+    std::vector<std::array<float, 6>> geaendert;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!z.aktiv) {
+        z.aktiv = true;
+        z.statisch = std::make_unique<SchattenGeo>();
+        schattenGeoBauen(*z.statisch, geoStand, patches, false, SchattenWas::OhneAuswahl);
+        // die Eimer der ganzen Karte vor dem Ziehen, die ohne das Gezogene anders sind: dort lag es
+        for (const auto& [k, x] : g_schatten.inhalt) {
+            const auto it = z.statisch->inhalt.find(k);
+            if (it == z.statisch->inhalt.end() || it->second.summe != x.summe) {
+                geaendert.push_back({x.mn[0], x.mn[1], x.mn[2], x.mx[0], x.mx[1], x.mx[2]});
+            }
+        }
+    }
+    if (z.stand != geoStand) {
+        z.stand = geoStand;
+        if (!z.dynamisch) { z.dynamisch = std::make_unique<SchattenGeo>(); }
+        schattenGeoBauen(*z.dynamisch, geoStand, patches, false, SchattenWas::NurAuswahl);
+        if (z.grenzenDa) { geaendert.push_back(z.grenzen); }
+        z.grenzenDa = false;
+        for (const kartegpu::SchattenTeil& t : z.dynamisch->teile) {
+            for (int i = 0; i < 3; ++i) {
+                const auto a = static_cast<std::size_t>(i);
+                z.grenzen[a] = z.grenzenDa ? std::min(z.grenzen[a], t.mn[i]) : t.mn[i];
+                z.grenzen[a + 3] = z.grenzenDa ? std::max(z.grenzen[a + 3], t.mx[i]) : t.mx[i];
+            }
+            z.grenzenDa = true;
+        }
+        if (z.grenzenDa) { geaendert.push_back(z.grenzen); }
+        z.teile = z.statisch->teile;
+        z.teile.insert(z.teile.end(), z.dynamisch->teile.begin(), z.dynamisch->teile.end());
+        ++e.echtLicht.ziehBauten;
+    }
+    for (auto& [k, x] : g_wuerfel) {
+        if (!x.fertig) { continue; }
+        for (const std::array<float, 6>& b : geaendert) {
+            float d2 = 0;
+            for (std::size_t i = 0; i < 3; ++i) {
+                const float v = x.pos[i] < b[i] ? b[i] - x.pos[i] : x.pos[i] > b[i + 3] ? x.pos[i] - b[i + 3] : 0.0F;
+                d2 += v * v;
+            }
+            if (d2 <= x.weite * x.weite) {
+                x.fertig = false;
+                g_zaehlen = true;
+                ++e.echtLicht.wuerfelUngueltig;
+                break;
+            }
+        }
+    }
+    e.echtLicht.ziehMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+}  // namespace
 
 void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite, int hoehe, std::size_t geoStand) {
     Editor& e = ed();
@@ -2059,7 +2405,8 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         const char* p = std::getenv("BHED_ECHTLICHT_MERKPROBE");
         g_merkProbe = p != nullptr && p[0] == '1';
     }
-    weltAktualisieren(geoStand);
+    const bool ziehen = e.karte.undo.befehlOffen() && !g_ziehenWieVorher;   // ECHTZIEHEN: ein Ziehen laeuft (Variante 2)
+    weltAktualisieren(geoStand, ziehen);
     const auto tWelt = std::chrono::steady_clock::now();
     bool geoNeu = false;
     static std::size_t schattenNeuGeladen = 0;   // Stufe 9d: nach Flush & Reload Shaders auch die Schattengeometrie (Shader-Regeln)
@@ -2067,12 +2414,34 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     // DXR (rc612): die Schattenart - Schattenstrahlen, wenn gewaehlt und moeglich (Direct3D 12 mit DXR 1.1), sonst Schattenkarten
     const bool strahlenWahl = strahlenGewaehlt() && kartegpu::dxr::moeglich();
     if (!strahlenGewaehlt() && g_schatten.strahlen) { kartegpu::dxr::loesen(); }   // abgewaehlt: die Strukturen gehen zurueck
-    if (g_schatten.geoStand != geoStand || g_schatten.patches != patches || g_schatten.geraet != kartegpu::geraetStand() ||
+    // ECHTZIEHEN Schritt 2: das Ziehen ist vorbei - was mit der Geometrie des Ziehens gerechnet wurde, rechnet neu
+    const bool mitlaufen = ziehen && g_mitlaufen && !strahlenWahl && !g_schatten.strahlen && g_schatten.geoStand != static_cast<std::size_t>(-1) &&
+                           (g_zieh.aktiv || auswahlWirftSchatten());
+    if (g_zieh.aktiv && !mitlaufen) {
+        for (auto& [k, x] : g_wuerfel) {
+            if (!x.imZiehen) { continue; }
+            x.imZiehen = false;
+            x.fertig = false;
+            g_zaehlen = true;
+        }
+        g_zieh.aktiv = false;
+        g_zieh.statisch.reset();
+        g_zieh.dynamisch.reset();
+        g_zieh.teile.clear();
+        g_zieh.stand = static_cast<std::size_t>(-1);
+        g_zieh.grenzenDa = false;
+    }
+    // ECHTZIEHEN: waehrend eines Ziehens nicht wegen der Geometrie (einmal danach); alles andere wie bisher
+    const bool geoAnders = g_schatten.geoStand != geoStand && !(ziehen && g_schatten.geoStand != static_cast<std::size_t>(-1));
+    if (geoAnders || g_schatten.patches != patches || g_schatten.geraet != kartegpu::geraetStand() ||
         schattenNeuGeladen != e.neuGeladen || g_schatten.strahlenWahl != strahlenWahl || (g_schatten.strahlen && !kartegpu::dxr::szeneSteht()) ||
         schattenBildDa()) {
         schattenNeuGeladen = e.neuGeladen;
         geoNeu = true;
-        schattenGeoBauen(geoStand, patches, strahlenWahl);
+        const auto tBau = std::chrono::steady_clock::now();
+        schattenGeoBauen(g_schatten, geoStand, patches, strahlenWahl);
+        ++e.echtLicht.geoBauten;   // ECHTZIEHEN
+        e.echtLicht.geoBauMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tBau).count();
         wuerfelPruefen();
         for (SonnenKarte& k : g_kaskade) { k.gueltig = false; }
         for (SonnenKarte& k : g_himmelKarten) { k.gueltig = false; }
@@ -2086,6 +2455,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     } else {
         wuerfelVerteilen(w);
     }
+    if (mitlaufen) { ziehSchattenPflegen(geoStand, patches); }   // ECHTZIEHEN Schritt 2
     e.echtLicht.lichter = w.lichter.size();
     const auto tGeo = std::chrono::steady_clock::now();
     const int kachelnX = std::max(1, (breite + kartegpu::kKachel - 1) / kartegpu::kKachel);
@@ -2132,9 +2502,11 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     // fest, gemerkt oder neu gerechnet - wie vorher nach Schritt 2. Was die Lichtliste (Schritt 5 und 6) ausser dem Stand
     // der Wuerfel und Sonnenkarten bestimmt, gehoert in listenArt: der Wert ist Teil des Schluessels der gemerkten Liste
     // und geht an listeRechnen (z. B. eine andere Schattenart: 1 statt 0 - sonst bliebe bei stehender Kamera die alte Liste).
-    const std::uint32_t listenArt = strahlen ? 1U : 0U;   // DXR: Schattenstrahlen (listeRechnen)
+    const std::uint32_t listenArt = (strahlen ? 1U : 0U) | (g_veraltetZeigen ? 2U : 0U);   // DXR: Schattenstrahlen; ECHTZIEHEN (listeRechnen)
     const auto tAuswahl = std::chrono::steady_clock::now();
-    // 3. Sonnenkarten: hoechstens eine Kaskade und zwei Himmelskarten je Bild neu
+    // 3. Sonnenkarten: hoechstens eine Kaskade und zwei Himmelskarten je Bild neu. ECHTZIEHEN: gueltig fuer den Stand der
+    // Schattengeometrie (ausserhalb eines Ziehens der Stand der Karte, waehrend eines Ziehens der davor)
+    const std::size_t schattenStand = g_schatten.geoStand;
     const Vektor3f wm = g_welt.grenzen.origin;
     const Vektor3f we = g_welt.grenzen.extents;
     const float radius = std::sqrt(we[0] * we[0] + we[1] * we[1] + we[2] * we[2]) + 64.0F;
@@ -2147,34 +2519,34 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         if (x.platz == -3) {
             hauptDa = true;
             SonnenKarte& k0 = g_kaskade[0];
-            if ((!k0.gueltig || k0.geoStand != geoStand || !gleicherOrt(k0.richtung, l.sonnenRichtung)) && sonnenBudget > 0) {
+            if ((!k0.gueltig || k0.geoStand != schattenStand || !gleicherOrt(k0.richtung, l.sonnenRichtung)) && sonnenBudget > 0) {
                 const float mi[3] = {wm[0], wm[1], wm[2]};
                 k0.gueltig = kartegpu::sonnenKaskade(0, r, mi, radius, radius + 64.0F, g_schatten.teile);
                 k0.richtung = l.sonnenRichtung;
-                k0.geoStand = geoStand;
+                k0.geoStand = schattenStand;
                 g_kaskade[1].gueltig = false;
                 --sonnenBudget;
             }
             SonnenKarte& k1 = g_kaskade[1];
             const Vektor3f dk = auge - k1.mitte;
             const bool weg = std::sqrt(dk[0] * dk[0] + dk[1] * dk[1] + dk[2] * dk[2]) > 256.0F;
-            if (k0.gueltig && (!k1.gueltig || k1.geoStand != geoStand || !gleicherOrt(k1.richtung, l.sonnenRichtung) || weg) && sonnenBudget > 0) {
+            if (k0.gueltig && (!k1.gueltig || k1.geoStand != schattenStand || !gleicherOrt(k1.richtung, l.sonnenRichtung) || weg) && sonnenBudget > 0) {
                 const float mi[3] = {auge[0], auge[1], auge[2]};
                 const Vektor3f dz = auge - wm;
                 const float tiefe = radius + std::sqrt(dz[0] * dz[0] + dz[1] * dz[1] + dz[2] * dz[2]) + 64.0F;
                 k1.gueltig = kartegpu::sonnenKaskade(1, r, mi, 1536.0F, tiefe, g_schatten.teile);
                 k1.richtung = l.sonnenRichtung;
                 k1.mitte = auge;
-                k1.geoStand = geoStand;
+                k1.geoStand = schattenStand;
                 --sonnenBudget;
             }
         } else if (x.platz >= 0) {
             SonnenKarte& k = g_himmelKarten[static_cast<std::size_t>(x.platz)];
-            if ((!k.gueltig || k.geoStand != geoStand || !gleicherOrt(k.richtung, l.sonnenRichtung)) && himmelBudget > 0) {
+            if ((!k.gueltig || k.geoStand != schattenStand || !gleicherOrt(k.richtung, l.sonnenRichtung)) && himmelBudget > 0) {
                 const float mi[3] = {wm[0], wm[1], wm[2]};
                 k.gueltig = kartegpu::himmelsSonne(x.platz, r, mi, radius, radius + 64.0F, g_schatten.teile);
                 k.richtung = l.sonnenRichtung;
-                k.geoStand = geoStand;
+                k.geoStand = schattenStand;
                 --himmelBudget;
             }
         }
@@ -2186,9 +2558,15 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     {
         const auto jetzt = std::chrono::steady_clock::now();
         // ECHTRUCKLER: nach Ereignissen, nicht nach dem Abstand zum letzten Aufruf (ein langes Bild derselben Ansicht bekommt kBildMs)
-        const bool neuAnfang = g_neuAnfang || g_ladeStand != e.ladeZaehler || alleWuerfelUngueltig();
+        const int grund = g_neuAnfang ? 1 : g_ladeStand != e.ladeZaehler ? 2 : alleWuerfelUngueltig() ? 3 : 0;
+        bool neuAnfang = grund != 0;
         g_neuAnfang = false;
         g_ladeStand = e.ladeZaehler;
+        // ECHTZIEHEN, Selbsttest (Vergleich): die Regel bis ECHTRUCKLER (45958daa9) - mehr als 0,25 s seit dem letzten Aufruf
+        static std::chrono::steady_clock::time_point uhrLetzter{};
+        if (g_budgetRegel == 1) { neuAnfang = std::chrono::duration<double>(jetzt - uhrLetzter).count() > 0.25; }
+        uhrLetzter = jetzt;
+        e.echtLicht.teile.grund = !neuAnfang ? 0 : grund != 0 ? grund : 4;   // 4: nur nach der Uhr
         const double budgetMs = neuAnfang ? kErstesBildMs : kBildMs;
         bool weiter = true;
         const auto rechnen = [&](Wuerfel* z) {
@@ -2200,9 +2578,12 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
             Wuerfel& x = *z;
             const float pos[3] = {x.pos[0], x.pos[1], x.pos[2]};
             x.fertig = true;
-            if (!kartegpu::schattenWuerfel(x.platz.seite, x.platz.wuerfel, x.platz.groesse, pos, x.weite, g_schatten.teile)) {
+            x.inhalt = true;
+            x.imZiehen = g_zieh.aktiv;
+            if (!kartegpu::schattenWuerfel(x.platz.seite, x.platz.wuerfel, x.platz.groesse, pos, x.weite, g_zieh.aktiv ? g_zieh.teile : g_schatten.teile)) {
                 g_atlas.freigeben(x.platz);   // geht nicht: ohne Schatten statt jedes Bild wieder
                 x.platz = AtlasPlatz{};
+                x.inhalt = false;
                 ++g_ohnePlatz;
             }
             ++e.echtLicht.schattenNeu;
@@ -2254,7 +2635,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
             WuerfelBild& b = wuerfelJetzt[k];
             b = WuerfelBild{};
             if (z != nullptr) {
-                b.da = z->fertig ? 2 : 1;
+                b.da = (z->fertig || (g_veraltetZeigen && z->inhalt)) ? 2 : 1;   // ECHTZIEHEN: veraltet gezeigt - dieselbe Liste wie fertig
                 b.groesse = z->platz.groesse;
                 b.seite = z->platz.seite;
                 b.wuerfel = z->platz.wuerfel;
@@ -2296,6 +2677,18 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     e.echtLicht.gezeichnet = m->gpu.size();
     const auto tEnde = std::chrono::steady_clock::now();
     e.echtLicht.lichtMs = std::chrono::duration<double, std::milli>(tEnde - t0).count();
+    {   // ECHTZIEHEN: die Teile dieses Aufrufs
+        const auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+            return std::chrono::duration<double, std::milli>(b - a).count();
+        };
+        auto& t = e.echtLicht.teile;
+        t.welt = ms(t0, tWelt);
+        t.geo = ms(tWelt, tGeo);
+        t.auswahl = ms(tGeo, tAuswahl);
+        t.sonnen = ms(tAuswahl, tSonnen);
+        t.liste = ms(tSonnen, tEnde) - e.echtLicht.wuerfelMs;
+        t.geoNeu = geoNeu;
+    }
     // ECHTRUCKLER: ein langer Aufruf schreibt auf, wohin seine Zeit ging (wie "D3D12: langes Bild" im Abgeber)
     if (e.echtLicht.lichtMs >= kLangerAufrufMs && diag::detailOn()) {
         const auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {

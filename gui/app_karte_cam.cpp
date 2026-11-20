@@ -1497,14 +1497,18 @@ void kameraZeichnen() {
     // Nebelpinsel oder ohne Echtzeit-Licht bleibt sie, wie sie war
     std::size_t nebelStand = 0;
     karte::NebelTeiler* nebelTeiler = echtLichtAktiv() ? nebelTeilerFuer(geoStand, nebelStand) : nullptr;
+    const auto tNebel = std::chrono::steady_clock::now();
     // TESTER1811: was sich im Spiel von selbst bewegt, bewegt sich im Echtzeit-Licht (Schalter Show motion) - nicht, solange die
     // gebaute Karte gezeigt wird (dort stehen die Pinsel nicht im Bild)
     const bool ohneBewegung = t1811Vorher("bewegung");   // Selbsttest: die Schalter gelten als aus (BHED_T1811_OHNE)
     const bool ohneWetter = t1811Vorher("wetter");
     const std::uint64_t bewegtSchl =
         bewegungPflegen(geoStand, mitKanten, echtLichtAktiv() && ed.echtLicht.bewegung && !ohneBewegung && !ed.echtLicht.gebackenZeigen && !lumpSpielbildGezeigt());
+    const auto tBewegt = std::chrono::steady_clock::now();
+    auto tGeo = tBewegt;
     if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten || g_geo.nebelStand != nebelStand || g_geo.bewegtSchl != bewegtSchl) {
         szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler, bewegtSchl != 0);
+        tGeo = std::chrono::steady_clock::now();
         g_geo.stand = geoStand;
         g_geo.nebelStand = nebelStand;
         g_geo.bewegtSchl = bewegtSchl;
@@ -1517,7 +1521,15 @@ void kameraZeichnen() {
         ++ed.restNeubauten;
         neu = true;
     }
-    if (neu) { ed.kameraNeubauMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+    if (neu) {
+        const auto tEnde = std::chrono::steady_clock::now();
+        const auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+            return std::chrono::duration<double, std::milli>(b - a).count();
+        };
+        ed.kameraNeubauMs = ms(t0, tEnde);
+        // ECHTZIEHEN: Nebel teilen, Bewegtes, Geometrie (0 ohne Neubau), Rest
+        ed.kameraNeubauTeile = {ms(t0, tNebel), ms(tNebel, tBewegt), ms(tBewegt, tGeo), ms(tGeo, tEnde)};
+    }
     Szene3& s = g_szene;
 
     // --- Schrift wie die 2D-Ansichten (Myriad Pro 8 pt -> Segoe UI)
@@ -1577,7 +1589,7 @@ void kameraZeichnen() {
     if (zeichnen && kartegpu::verfuegbar() && texturModus) {
         // NEBEL3 Punkt 1: folgt in diesem Bild das Echtzeit-Licht (dieselbe Bedingung wie echtJetzt unten, ohne das Schnell-Backen),
         // kommt die Tabelle von r_gammaShaders einmal am Ende ueber alles - das Spielbild darunter laesst seine dann aus
-        const bool echtFolgt = echtLichtAktiv() && g_geo.gpuAktuell && g_geo.dreiecke.gueltig();
+        const bool echtFolgt = echtLichtAktiv() && (g_geo.gpuAktuell || echtLichtZiehenLaeuft()) && g_geo.dreiecke.gueltig();
         spielbildSrv = spielbildFuerKamera(k, f.breite, f.hoehe, echtFolgt);
     }
     // rc609 J: die bearbeitete fertige Karte im Spielbild ersetzt die Pinsel wie das Schnell-Backen
@@ -1595,7 +1607,10 @@ void kameraZeichnen() {
         f.neuAnfang = false;
     }
     bool echtJetzt = !zeichnen && f.echtGezeigt;
-    if (zeichnen && !spielGebacken && echtLichtAktiv() && g_geo.gpuAktuell && g_geo.dreiecke.gueltig()) {
+    // ECHTZIEHEN (Variante 2): waehrend eines Ziehens auch im Bild mit neuer Geometrie - die Schattengeometrie hat seit Stufe 9c ihren
+    // eigenen Puffer (die Bedingung stammt aus Stufe 7, als die Wuerfel aus g_geo gezeichnet wurden); g_geo geht weiter unten in
+    // diesem Bild auf die Grafikkarte
+    if (zeichnen && !spielGebacken && echtLichtAktiv() && (g_geo.gpuAktuell || echtLichtZiehenLaeuft()) && g_geo.dreiecke.gueltig()) {
         if (f.neuAnfang) {
             echtLichtNeuAnfang();
             f.neuAnfang = false;
@@ -2194,8 +2209,11 @@ void kameraZeichnen() {
         // TESTER1811 Punkt 2: das Wetter der Karte (fx_snow, fx_rain ...) nach allem anderen, wie das Spielbild - abschaltbar
         // (Show weather); die Texturansicht ohne Echtzeit-Licht bleibt, wie sie ist
         if (echtJetzt && texturen && fuellen && ed.echtLicht.wetter && !ohneWetter) {
+            const auto tWetter = std::chrono::steady_clock::now();
             echtWetterZeichnen(k, f.breite, f.hoehe, geoStand, basis);
+            ed.echtLicht.wetterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tWetter).count();   // ECHTZIEHEN
         } else {
+            ed.echtLicht.wetterMs = 0;
             ed.echtLicht.wetterTeilchen = 0;
         }
         // rc610 R3: das Gluehen wie RB_DrawSurfs (tr_backend.cpp:1335-1389): die Stufen mit glow noch einmal in einen schwarzen

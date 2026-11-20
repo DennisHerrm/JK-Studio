@@ -1047,6 +1047,7 @@ struct Editor {
     double zeichenMs = 0.0;
     double ansichtenMs = 0.0;
     double kameraNeubauMs = 0.0;   // letzter Neubau der Kamera-Szene
+    std::array<double, 4> kameraNeubauTeile{};   // ECHTZIEHEN: davon Nebel teilen, Bewegtes, Geometrie, Rest (ms)
     double xyNeubauMs = 0.0;       // letzter Neubau einer 2D-Szene
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
     std::size_t restNeubauten = 0; // Neubauten des Rests (Auswahl, Punktentitaeten, Namen)
@@ -1206,6 +1207,34 @@ struct Editor {
         std::size_t wuerfelImAufruf = 0;
         std::size_t wuerfelAufrufe = 0;
         std::size_t wuerfelGross = 0;
+        // ECHTZIEHEN: was ein Aufruf von echtLichtBildVorbereiten tat (Selbsttest, Zeile "langer Aufruf") - die Teile des letzten
+        // Aufrufs (Prozessor, ms), der Grund des Budgets (0 klein, 1 die Ansicht faengt neu an, 2 Karte geladen, 3 kein Wuerfel
+        // fertig und keiner hat Schatten, 4 nur nach der Uhr: echtLichtBudgetRegel 1); gesamt: Neubauten der Schattengeometrie, ihre
+        // Dreiecke und Zeit, durch Aenderungen ungueltige Wuerfel
+        struct EchtTeile {
+            double welt = 0;      // Lichter der Karte (weltAktualisieren)
+            double geo = 0;       // Schattengeometrie neu (schattenGeoBauen, wuerfelPruefen) und Wuerfel verteilen
+            double auswahl = 0;   // Lichter im Bild
+            double sonnen = 0;    // Sonnenkarten
+            double liste = 0;     // Lichtliste und Nebel
+            int grund = 0;
+            bool geoNeu = false;  // in diesem Aufruf neu gebaut
+            // der letzte Neubau der Schattengeometrie, in Teilen: Kaesten der Pinsel, Flaechen der Pinsel (ohne die Pruefung zur
+            // Leere), Pruefung zur Leere, Patches, misc_model, Eimer (Grenzen, Pruefsummen), auf die Grafikkarte (und DXR)
+            double geoKaesten = 0, geoFlaechen = 0, geoLeere = 0, geoPatches = 0, geoModelle = 0, geoEimer = 0, geoHoch = 0;
+            // das letzte Sammeln der Lichter: aus der Geometrie (Flaechenlichter, Himmel), aus den Entities
+            double weltFlaechen = 0, weltEntitaeten = 0;
+            // nur mit echtLichtSummen(true): Pruefsummen der Schattengeometrie (Ecken, Art und Lage der Teile) und der Lichter
+            // (ohne Zeiger) nach dem letzten Bau - gleich zwischen zwei Programmen, wenn sie dasselbe bauen
+            std::uint64_t geoSumme = 0, weltSumme = 0;
+        } teile;
+        std::size_t geoBauten = 0;
+        std::size_t geoDreiecke = 0;      // Dreiecke aller Neubauten (in Eimer gelegt)
+        double geoBauMs = 0;              // Zeit aller Neubauten (schattenGeoBauen)
+        std::size_t wuerfelUngueltig = 0; // Wuerfel, die eine Aenderung der Schattengeometrie ungueltig machte
+        std::size_t geoAlleGeaendert = 0; // Neubauten, nach denen jeder Wuerfel neu galt (mehr als die Haelfte der Eimer anders)
+        std::size_t ziehBauten = 0;       // ECHTZIEHEN Schritt 2: Neubauten des Gezogenen waehrend eines Ziehens
+        double ziehMs = 0;                // ... ihre Zeit samt der Karte ohne das Gezogene beim Beginn
         double lichtMs = 0;                // Lichtliste + Schatten im letzten Bild (Prozessor)
         std::size_t nebel = 0;             // Stufe 9d: Nebel der Karte (Pinsel mit fogParms, globaler Nebel)
         bool effekte = true;               // Stufe 9d: fx_runner in der Echtzeit-Ansicht ("RealtimeEffects")
@@ -1220,6 +1249,7 @@ struct Editor {
         // wetterTeilchen: Teilchen im letzten Bild
         bool wetter = true;
         std::size_t wetterTeilchen = 0;
+        double wetterMs = 0;               // ECHTZIEHEN: das Wetter im letzten Bild (Prozessor)
         // DXR (rc612): Schattenart des Echtzeit-Lichts - Schattenstrahlen (Raytracing, nur Direct3D 12 mit DXR 1.1) statt
         // Schattenkarten ("BhedRaytracedShadows", Vorgabe aus); strahlenAktiv: das letzte Bild rechnete so
         bool schattenStrahlen = false;

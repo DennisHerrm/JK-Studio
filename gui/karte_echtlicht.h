@@ -52,6 +52,25 @@ void echtLichtBildVorbereiten(const karte::Vektor3f& auge, const float* vp, int 
 // ECHTRUCKLER: der naechste Aufruf von echtLichtBildVorbereiten faengt die Ansicht neu an und rechnet die ausstehenden
 // Schattenwuerfel bis kErstesBildMs statt kBildMs (die Kamera: Echtzeit-Licht gezeigt nach einem Bild ohne, Fenster wieder da)
 void echtLichtNeuAnfang();
+// ECHTZIEHEN, Selbsttest (Vergleich): die Regel fuer das grosse Budget der Schattenwuerfel - 0 die jetzige (Ereignisse; alle
+// Wuerfel neu), 1 bis ECHTRUCKLER (45958daa9, rc613: mehr als 0,25 s seit dem letzten Aufruf), 2 ECHTRUCKLER (karte1 bis
+// ECHTZIEHEN: auch wenn eine Aenderung der Karte jeden Wuerfel ungueltig machte)
+void echtLichtBudgetRegel(int regel);
+// ECHTZIEHEN (Selbsttest): nach jedem Bau Pruefsummen der Schattengeometrie und der Lichter (teile.geoSumme, teile.weltSumme)
+void echtLichtSummen(bool an);
+// ECHTZIEHEN (Variante 2): ein Ziehen laeuft (ein Befehl bleibt ueber Bilder offen) - das Echtzeit-Licht bleibt in jedem Bild an, Lichter
+// aus der Geometrie und Schattengeometrie bleiben bis nach dem Loslassen auf dem Stand davor. echtLichtZiehenWieVorher (Selbsttest):
+// wie bis ECHTZIEHEN (neu bauen in jedem Bild ohne neue Stelle, in Bildern mit neuer Geometrie kein Echtzeit-Licht).
+[[nodiscard]] bool echtLichtZiehenLaeuft();
+void echtLichtZiehenWieVorher(bool an);
+// ECHTZIEHEN Schritt 2: der Schatten des Gezogenen laeuft waehrend des Ziehens mit (Vorgabe an; aus: Selbsttest, Messung)
+void echtLichtSchattenMitlaufen(bool an);
+// ECHTZIEHEN (Selbsttest, mit echtLichtSummen): Abweichungen der Gegenproben der schnelleren Wege (Raster der Leere, gemerkte
+// Antworten der Shader) seit dem Start; proben: wie viele verglichen wurden
+[[nodiscard]] std::size_t echtLichtProbeAbweichungen(std::size_t* proben);
+// ECHTZIEHEN: ein Licht, dessen Schattenwuerfel nach einer Aenderung der Karte noch aussteht, aber schon einmal gerechnet war,
+// mit dem veralteten Wuerfel zeigen statt es wegzulassen (bis der neue fertig ist; danach dasselbe Bild). Vorgabe aus (wie rc613).
+void echtLichtVeraltetZeigen(bool an);
 // TEMPO (12.11.2026): echtLichtBildVorbereiten merkt je Blick die Auswahl der Lichter (Kamera und Lichterliste gleich) und
 // die Lichtliste fuer die Grafikkarte (dazu der Stand der Schattenwuerfel und Sonnenkarten gleich). Die Zaehler: wie oft
 // neu gerechnet, wie oft gemerkt genommen. Gegenprobe echtLichtMerkProbe(true) oder BHED_ECHTLICHT_MERKPROBE=1: bei jedem
