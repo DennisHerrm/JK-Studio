@@ -49,6 +49,9 @@ void echtNebelKaesten(std::size_t geoStand, std::vector<BspGeometry::Nebel>& kae
 // Stufe 9c: vp = Kameramatrix (spaltenweise, wie Zustand3::matrix), breite/hoehe
 // des Bilds (Kacheln); die Schattengeometrie baut die Funktion selbst aus der Karte.
 void echtLichtBildVorbereiten(const karte::Vektor3f& auge, const float* vp, int breite, int hoehe, std::size_t geoStand);
+// ECHTRUCKLER: der naechste Aufruf von echtLichtBildVorbereiten faengt die Ansicht neu an und rechnet die ausstehenden
+// Schattenwuerfel bis kErstesBildMs statt kBildMs (die Kamera: Echtzeit-Licht gezeigt nach einem Bild ohne, Fenster wieder da)
+void echtLichtNeuAnfang();
 // TEMPO (12.11.2026): echtLichtBildVorbereiten merkt je Blick die Auswahl der Lichter (Kamera und Lichterliste gleich) und
 // die Lichtliste fuer die Grafikkarte (dazu der Stand der Schattenwuerfel und Sonnenkarten gleich). Die Zaehler: wie oft
 // neu gerechnet, wie oft gemerkt genommen. Gegenprobe echtLichtMerkProbe(true) oder BHED_ECHTLICHT_MERKPROBE=1: bei jedem

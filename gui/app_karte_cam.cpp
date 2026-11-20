@@ -1452,6 +1452,11 @@ void kameraZeichnen() {
     const karte::KameraEinstellungen& c = ed.kameraE;
     KameraFenster& f = ed.kamFenster;
     const auto beginn = std::chrono::steady_clock::now();
+    // ECHTRUCKLER: das Fenster war im vorigen Bild des Programms nicht da (anderer Tab, geschlossen) - die Ansicht faengt neu an.
+    // Nach dem Programmbild, nicht nach gezeichneten Bildern: ein ruhendes Fenster zeichnet nach Bedarf, ist aber da.
+    const int programmBild = ImGui::GetFrameCount();
+    if (programmBild > f.programmBild + 1) { f.neuAnfang = true; }
+    f.programmBild = programmBild;
     const ImVec2 o = ImGui::GetWindowPos();
     const ImVec2 groesse = ImGui::GetWindowSize();
     f.bildX = o.x;
@@ -1579,8 +1584,22 @@ void kameraZeichnen() {
     const bool lumpBild = lumpSpielbildGezeigt();
     const bool spielGebacken = spielbildSrv != nullptr && (ed.echtLicht.gebackenZeigen || lumpBild);
     if (zeichnen) { ed.echtLicht.spielbildGezeigt = spielbildSrv != nullptr; }
+    // ECHTRUCKLER: soll die Kamera das Echtzeit-Licht nach einem Bild ohne zeigen (eingeschaltet, Textur-Modus, gebackene Ansicht
+    // vorbei), faengt die Ansicht neu an. Ohne das Bild mit neuer Geometrie (darin ruht das Echtzeit-Licht, die Geometrie liegt
+    // noch nicht auf der Grafikkarte). Bleibt das Bild stehen, faengt nichts neu an.
+    if (zeichnen) {
+        const bool echtSoll = !spielGebacken && echtLichtAktiv();
+        if (echtSoll && !f.echtSoll) { f.neuAnfang = true; }
+        f.echtSoll = echtSoll;
+    } else {
+        f.neuAnfang = false;
+    }
     bool echtJetzt = !zeichnen && f.echtGezeigt;
     if (zeichnen && !spielGebacken && echtLichtAktiv() && g_geo.gpuAktuell && g_geo.dreiecke.gueltig()) {
+        if (f.neuAnfang) {
+            echtLichtNeuAnfang();
+            f.neuAnfang = false;
+        }
         // Stufe 9c: die Schattengeometrie nach den Regeln von q3map2 baut echtlicht selbst
         echtLichtBildVorbereiten(k.ursprung, &vp[0], f.breite, f.hoehe, geoStand);
         echtJetzt = true;

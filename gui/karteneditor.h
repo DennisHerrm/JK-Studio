@@ -551,6 +551,10 @@ struct KameraFenster {
     bool echtGezeigt = false;
     bool gebackenGezeigt = false;
     std::string statistik;          // ShowStats des letzten gezeichneten Bilds
+    // ECHTRUCKLER: wann die Ansicht neu anfaengt (das grosse Budget der Schattenwuerfel, echtLichtNeuAnfang)
+    int programmBild = -1;          // ImGui::GetFrameCount() beim letzten Aufruf von kameraZeichnen (auch ohne neues Bild)
+    bool echtSoll = false;          // das letzte gezeichnete Bild sollte das Echtzeit-Licht zeigen
+    bool neuAnfang = false;         // gilt bis zum naechsten Bild mit Echtzeit-Licht (oder einem Bild, das stehen bleibt)
 };
 // Stufe 7 Punkt 6c (Tester: "terribly low mouse sensitivity" im 3D-Fenster):
 // der Mauszeiger, den der Freelook liest und zuruecksetzt. Im Programm ist es

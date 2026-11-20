@@ -1376,6 +1376,12 @@ bool kugelKacheln(const float* vp, const KachelEbenen& k, const Vektor3f& c, flo
 // Das erste Bild nach dem Einschalten rechnet alle (bis kErstesBildMs), danach jedes Bild bis kBildMs, die im Bild
 // zuerst; wer noch wartet, fehlt (sonst leuchtete es kurz durch die Waende), die Ecke zeigt den Fortschritt. Passt nicht
 // alles ins Budget, bekommen die kleinsten Huellen kleinere bzw. keine Wuerfel - die Statuszeile sagt es.
+// ECHTRUCKLER: "das erste Bild" kommt von Ereignissen, nicht von der Uhr - die Ansicht faengt neu an, wenn die Kamera das
+// Echtzeit-Licht nach einem Bild ohne zeigt (eingeschaltet, Textur-Modus, gebackene Ansicht vorbei) oder ihr Fenster wieder da
+// ist (anderer Tab, geschlossen; echtLichtNeuAnfang), wenn eine Karte geladen wurde (ladeZaehler) oder kein Wuerfel mehr fertig
+// ist (alle ungueltig: neue Karte, neues Grafikgeraet, zurueck von den Schattenstrahlen). Bis dahin galten mehr als 0,25 s seit
+// dem letzten Aufruf als neuer Anfang: auch ein einzelnes langes Bild derselben Ansicht (der Rechner ist beschaeftigt) gab dem
+// naechsten Bild 1500 ms, solange Wuerfel ausstanden - und machte es wieder lang.
 constexpr double kErstesBildMs = 1500.0;
 constexpr double kBildMs = 8.0;
 constexpr double kLangerAufrufMs = 100.0;   // ECHTRUCKLER: ab hier meldet echtLichtBildVorbereiten seine Zeiten im Protokoll
@@ -1397,7 +1403,19 @@ int g_wuerfelFestStand = 0;
 std::size_t g_ohnePlatz = 0;
 std::string g_meldung;      // die zuletzt in die Statuszeile geschriebene Meldung
 bool g_zaehlen = true;      // Wuerfel neu zaehlen (nach Verteilen, Rechnen, Pruefen) - nicht jedes Bild
-std::chrono::steady_clock::time_point g_letzterAufruf{};
+bool g_neuAnfang = true;    // ECHTRUCKLER: der naechste Aufruf faengt die Ansicht neu an (echtLichtNeuAnfang)
+std::size_t g_ladeStand = 0;   // ECHTRUCKLER: ladeZaehler beim letzten Aufruf
+
+// ECHTRUCKLER: alle Wuerfel ungueltig - es gibt Wuerfel mit Platz im Atlas, aber keiner ist fertig
+bool alleWuerfelUngueltig() {
+    bool mitPlatz = false;
+    for (const auto& [k, x] : g_wuerfel) {
+        if (!x.platz.gueltig()) { continue; }
+        if (x.fertig) { return false; }
+        mitPlatz = true;
+    }
+    return mitPlatz;
+}
 
 float wuerfelWeite(const EchtLicht& l) { return std::min(l.huelle, 65536.0F); }
 
@@ -2033,6 +2051,8 @@ bool gleicheListe(const BlickMerk& a, const BlickMerk& b) {
 
 }  // namespace
 
+void echtLichtNeuAnfang() { g_neuAnfang = true; }
+
 EchtLichtMerkStand echtLichtMerkStand() { return g_merkStand; }
 void echtLichtMerkProbe(bool an) {
     g_merkProbe = an;
@@ -2171,11 +2191,14 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     if (!hauptDa) { kartegpu::sonnenSchattenAus(); }
     const auto tSonnen = std::chrono::steady_clock::now();
     // 4. Schattenwuerfel: erst die der Lichter im Bild (nach Rang), dann die uebrigen - bis das Zeitbudget des Bilds
-    // erschoepft ist (das erste Bild nach dem Einschalten wartet laenger)
+    // erschoepft ist (das erste Bild, wenn die Ansicht neu anfaengt, wartet laenger)
     {
         const auto jetzt = std::chrono::steady_clock::now();
-        const double budgetMs = std::chrono::duration<double>(jetzt - g_letzterAufruf).count() > 0.25 ? kErstesBildMs : kBildMs;
-        g_letzterAufruf = jetzt;
+        // ECHTRUCKLER: nach Ereignissen, nicht nach dem Abstand zum letzten Aufruf (ein langes Bild derselben Ansicht bekommt kBildMs)
+        const bool neuAnfang = g_neuAnfang || g_ladeStand != e.ladeZaehler || alleWuerfelUngueltig();
+        g_neuAnfang = false;
+        g_ladeStand = e.ladeZaehler;
+        const double budgetMs = neuAnfang ? kErstesBildMs : kBildMs;
         bool weiter = true;
         const auto rechnen = [&](Wuerfel* z) {
             if (!weiter || z == nullptr || z->fertig || !z->platz.gueltig()) { return; }
