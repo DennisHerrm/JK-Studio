@@ -479,6 +479,17 @@ struct EffektNebel {
                                       const EffectCull* cull = nullptr,
                                       const EffektNebel* nebel = nullptr);
 
+// ECHTFX: was der letzte buildEffectMesh dieses Fadens rechnete - Zahlen, die nicht an der Last des Rechners haengen (Messung,
+// Selbsttest).
+struct EffektNetzZahlen {
+    std::size_t instanzen = 0;     // Effekte in der Liste
+    std::size_t durchgaenge = 0;   // lebende Durchgaenge (Wiederholungen) aller Effekte
+    std::size_t gezogen = 0;       // Teilchen gewuerfelt (ziehe), lebend oder nicht
+    std::size_t gezeichnet = 0;    // Teilchen im Netz (Vierecke, Baender, Blitze, Zylinder)
+    std::size_t stapel = 0;        // Stapel des Netzes
+};
+[[nodiscard]] EffektNetzZahlen letzteEffektNetzZahlen();
+
 // --- Pruefung 3: Decals als Marken im gemeinsamen Speicher ------------------
 //
 // Ein Decal legt der Zeitplaner beim Anlegen mit CG_ImpactMark als Marke ab

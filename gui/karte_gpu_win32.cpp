@@ -1336,6 +1336,8 @@ bool zustandSetzen(const Zustand3& z, bool linie) {
     return true;
 }
 
+EinmalZahlen g_einmalZahlen;   // ECHTFX
+
 bool dynamischFuellen(ID3D11Buffer*& vb, std::size_t& platz, const void* daten, std::size_t bytes) {
     ID3D11Device* d = geraet();
     if (d == nullptr) { return false; }
@@ -1355,6 +1357,10 @@ bool dynamischFuellen(ID3D11Buffer*& vb, std::size_t& platz, const void* daten, 
     if (bytes == 0) { return true; }
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(kontext()->Map(vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { return false; }
+    ++g_einmalZahlen.aufrufe;
+    ++g_einmalZahlen.verworfen;
+    g_einmalZahlen.verworfenBytes += platz;
+    g_einmalZahlen.geschrieben += bytes;
     std::memcpy(m.pData, daten, bytes);
     kontext()->Unmap(vb, 0);
     return true;
@@ -1435,6 +1441,8 @@ void linien(const std::vector<LinienPunkt>& p, const Zustand3& z) {
     if (!dynamischFuellen(g.einmalL, g.einmalLPlatz, p.data(), p.size() * sizeof(LinienPunkt))) { return; }
     ziehen3(g.einmalL, sizeof(LinienPunkt), 0, p.size(), z, true);
 }
+
+EinmalZahlen einmalZahlen() { return g_einmalZahlen; }
 
 
 // --- Stufe 7/9c: Echtzeit-Licht ----------------------------------------------------------

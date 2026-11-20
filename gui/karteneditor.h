@@ -1229,6 +1229,21 @@ struct Editor {
         std::size_t markenFlaechen = 0;    // reste2 Punkt 4: Flaechen, auf die Decals fallen koennen
         std::size_t effektEcken = 0;       // Stufe 9d: Ecken des Effektnetzes im letzten Bild
         double effektMs = 0;               // Stufe 9d: Effekte im letzten Bild (Prozessor: Teilchen, Netz, Zeichenaufrufe)
+        // ECHTFX: die Teile von effektMs im letzten Bild (Prozessor) und was sie rechneten
+        double effektVorMs = 0;            // Laeufer im Bild, cullrange
+        double effektFolgeMs = 0;          // Folgeeffekte (effectFollowUpsAt)
+        double effektNetzMs = 0;           // Teilchen zur Zeit (buildEffectMesh)
+        double effektMarkenMs = 0;         // Decals (Markenspeicher)
+        double effektZeichnenMs = 0;       // die Stapel zeichnen
+        double effektDreieckeMs = 0;       //   davon kartegpu::dreiecke
+        std::size_t effektInstanzen = 0;   // Laeufer im Bild (ohne Folgeeffekte)
+        std::size_t effektFolgen = 0;      // Folgeeffekte
+        std::size_t effektDurchgaenge = 0; // lebende Durchgaenge aller Effekte im Netz
+        std::size_t effektGezogen = 0;     // Teilchen gewuerfelt
+        std::size_t effektTeilchen = 0;    // Teilchen im Netz
+        std::size_t effektStapel = 0;      // Stapel des Netzes
+        std::size_t effektAufrufe = 0;     // Zeichenaufrufe (kartegpu::dreiecke)
+        std::uint64_t effektPruefsumme = 0;   // die Teilchen des letzten Netzes (Ecken: Ort, st, Farbe; Indizes; Stapel)
         bool portal = false;               // Stufe 9d: der Himmel zeigte im letzten Bild ein misc_skyportal
         bool spiegel = false;              // rc609 P: die Portalflaechen zeigten im letzten Bild eine Spiegel- oder Portalsicht
         bool spiegelPortal = false;        // rc609 P: ... und es war eine misc_portal_camera
@@ -1971,6 +1986,8 @@ void echtAnsichtSchalter(const char* kennung);
 void bewegungZeitFest(double ms);
 // TESTER1811 (Selbsttest): die Zeit des Wetters in der Echtzeit-Ansicht festhalten (ms); < 0: die Uhr
 void echtWetterZeitFest(double ms);
+// ECHTFX (Selbsttest): die Zeit der Effekte (fx_runner) in der Echtzeit-Ansicht festhalten (ms auf der Effektuhr); < 0: die Uhr
+void echtEffekteZeitFest(double ms);
 // rc609 K: das Fenster "Texturen der Karte" (app_karte_texturliste.cpp, Logik texturliste.h)
 void texturListeOeffnen();
 void texturListeZeichnen();

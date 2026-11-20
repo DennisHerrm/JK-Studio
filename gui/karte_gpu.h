@@ -202,6 +202,15 @@ void dreiecke(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zu
 void linien(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zustand3& z);
 void dreiecke(const std::vector<Punkt3>& p, const Zustand3& z);
 void linien(const std::vector<LinienPunkt>& p, const Zustand3& z);
+// ECHTFX: die Einmal-Puffer von dreiecke()/linien() mit std::vector seit dem Start - Aufrufe, geschriebene Bytes und wie oft
+// (und wie viele Bytes) ein Map(WRITE_DISCARD) dabei verworfen hat. Haengt nicht an der Last des Rechners (Selbsttest).
+struct EinmalZahlen {
+    std::uint64_t aufrufe = 0;
+    std::uint64_t geschrieben = 0;
+    std::uint64_t verworfen = 0;
+    std::uint64_t verworfenBytes = 0;
+};
+[[nodiscard]] EinmalZahlen einmalZahlen();
 
 // Bilder: 2D mit Mipmaps (GL_LINEAR_MIPMAP_LINEAR, anisotrop, GL_REPEAT) und
 // Wuerfel (6 gleich grosse Seiten +X -X +Y -Y +Z -Z, GL_LINEAR, GL_CLAMP).

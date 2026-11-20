@@ -569,6 +569,184 @@ std::vector<Schritt> effekte() {
     return s;
 }
 
+// --- ECHTFX: die Zeichenaufrufe der Effekte nach einem grossen Stapel (allein: BHED_STUFE9D_NUR=fxrot) ---------------------
+// echtEffekteZeichnen (gui/app_karte_echtfx.inc) zeichnet jeden Stapel des Effektnetzes mit kartegpu::dreiecke aus einem
+// std::vector. Der Puffer dahinter (einmal3, gui/karte_gpu_win32.cpp dynamischFuellen) waechst mit dem groessten Stapel und wurde
+// bei JEDEM Aufruf mit Map(WRITE_DISCARD) ganz verworfen; unter Direct3D 12 gibt der Abgeber dafuer jedes Mal einen frischen
+// Block in voller Groesse, ueber 64 KB eine eigene Ressource (gui/abgeber12_geraet_win32.cpp blockNehmen, hoechstens drei je
+// Groesse aufgehoben). Die Karte: ein Raum mit 24 Feuern (env/fire: drei Shader, je Teilchen gewuerfelt - fast jedes Teilchen ein
+// eigener Stapel) vor der Kamera und 12 Dampfstoessen (volumetric/pressurized_steam, ein Shader, in der Liste hintereinander)
+// hinter ihr. A: Blick auf die Feuer; B: Blick auf den Dampf (ein Stapel ueber 64 KB); C: wieder wie A. Gemessen je Abschnitt:
+// Effektzeit, Zeichenaufrufe und - ohne Uhr - die beim Zeichnen verworfenen Bytes je geschriebenem Byte. Dazu der Bildbeleg: zu
+// festen Zeiten der Effektuhr das Kamerabild (1920 x 1080, Pruefsumme und PNG) und die Pruefsumme der Teilchen des Netzes.
+constexpr int kFxRotBilder = 60;   // je Abschnitt; die ersten 10 schwingen ein
+
+std::string fxRotKarteExtra() {
+    std::string t;
+    char z[200];
+    for (int i = 0; i < 4; ++i) {   // Feuer vor der Kamera (Blick +x)
+        for (int j = 0; j < 6; ++j) {
+            std::snprintf(z, sizeof(z), "{\n\"classname\" \"fx_runner\"\n\"origin\" \"%d %d 16\"\n\"fxFile\" \"env/fire\"\n}\n", i * 100, -250 + j * 100);
+            t += z;
+        }
+    }
+    for (int j = 0; j < 12; ++j) {   // Dampf hinter ihr, hintereinander in der Liste (ein Stapel)
+        std::snprintf(z, sizeof(z), "{\n\"classname\" \"fx_runner\"\n\"origin\" \"-480 %d 16\"\n\"fxFile\" \"volumetric/pressurized_steam\"\n}\n", -275 + j * 50);
+        t += z;
+    }
+    return t;
+}
+
+struct FxRotAbschnitt {
+    std::vector<double> ms;
+    kartegpu::EinmalZahlen von;
+    kartegpu::EinmalZahlen bis;
+    double aufrufe = 0;
+    double teilchen = 0;
+    std::size_t groessterStapel = 0;
+    int bilder = 0;
+    [[nodiscard]] double mittel() const {
+        double s = 0;
+        for (const double x : ms) { s += x; }
+        return ms.empty() ? 0.0 : s / static_cast<double>(ms.size());
+    }
+    // verworfene Bytes je geschriebenem Byte der Einmal-Puffer
+    [[nodiscard]] double verworfenJeByte() const {
+        const double g = static_cast<double>(bis.geschrieben - von.geschrieben);
+        return g > 0 ? static_cast<double>(bis.verworfenBytes - von.verworfenBytes) / g : 0.0;
+    }
+    [[nodiscard]] std::string text() const {
+        char z[400];
+        std::snprintf(z, sizeof(z),
+                      "Effekte im Mittel %.2f ms, je Bild %.0f Zeichenaufrufe und %.0f Teilchen; Einmal-Puffer: %llu Aufrufe, %llu-mal verworfen, "
+                      "%.1f MB verworfen, %.2f MB geschrieben (%.1f verworfene Bytes je geschriebenem)",
+                      mittel(), aufrufe / std::max(1, bilder), teilchen / std::max(1, bilder),
+                      static_cast<unsigned long long>(bis.aufrufe - von.aufrufe), static_cast<unsigned long long>(bis.verworfen - von.verworfen),
+                      static_cast<double>(bis.verworfenBytes - von.verworfenBytes) / 1048576.0,
+                      static_cast<double>(bis.geschrieben - von.geschrieben) / 1048576.0, verworfenJeByte());
+        return z;
+    }
+};
+
+// n Bilder mit der Kamera in Blickrichtung gier (Grad); die ersten 10 schwingen ein, die uebrigen zaehlen
+Schritt fxRotAbschnitt(const std::string& was, float gier, int n, std::shared_ptr<FxRotAbschnitt> a) {
+    return {"ECHTFX Rot: " + was, [gier, n, a](int b) {
+                ke::Editor& e = ke::editor();
+                if (b == 0) {
+                    e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
+                    e.kamera.winkel = karte::Vektor3f(0.0F, gier, 0.0F);
+                    ke::neuZeichnen();
+                    return false;
+                }
+                if (b == 10) { a->von = kartegpu::einmalZahlen(); }
+                if (b > 10) {
+                    a->ms.push_back(e.echtLicht.effektMs);
+                    a->aufrufe += static_cast<double>(e.echtLicht.effektAufrufe);
+                    a->teilchen += static_cast<double>(e.echtLicht.effektTeilchen);
+                    ++a->bilder;
+                }
+                ke::neuZeichnen();
+                if (b < n) { return false; }
+                a->bis = kartegpu::einmalZahlen();
+                return true;
+            }};
+}
+
+std::vector<Schritt> fxRot() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto da = std::make_shared<bool>(false);
+    add(tu("ECHTFX Rot: env/fire und volumetric/pressurized_steam im Spiel", [da] {
+        const auto& sp = ke::editor().karteSpiel;
+        std::string t;
+        *da = sp && sp->fs.textLesen("effects/env/fire.efx", t) && sp->fs.textLesen("effects/volumetric/pressurized_steam.efx", t);
+        if (!*da) { diag::detail("Knopftest: ECHTFX Rot - env/fire oder volumetric/pressurized_steam fehlt im Spiel, Teil uebersprungen"); }
+    }));
+    add(tu("ECHTFX Rot: Raum mit 24 Feuern vor und 12 Dampfstoessen hinter der Kamera", [] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        raumSchreiben(false, false, fxRotKarteExtra());
+        (void)ke::karteOeffnen(raumKarte());
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.echtLicht.an = true;
+        e.echtLicht.backen = false;
+        e.echtLicht.effekte = true;
+        e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
+        e.kamera.winkel = karte::Vektor3f(0.0F, 0.0F, 0.0F);
+    }));
+    add(warteBis("ECHTFX Rot: Texturen", [] { return ke::kameraBilderFertig(); }, 3000));
+    add(pause(2.0));   // die Effekte laufen 600 ms nach dem Start an; danach leben alle Durchgaenge
+    auto a = std::make_shared<FxRotAbschnitt>();
+    auto b = std::make_shared<FxRotAbschnitt>();
+    auto c = std::make_shared<FxRotAbschnitt>();
+    add(fxRotAbschnitt("A, Blick auf die Feuer", 0.0F, kFxRotBilder, a));
+    add(fxRotAbschnitt("B, Blick auf den Dampf (ein Stapel ueber 64 KB)", 180.0F, 30, b));
+    add(fxRotAbschnitt("C, wieder auf die Feuer", 0.0F, kFxRotBilder, c));
+    add(pruefe("ECHTFX Rot: nach einem grossen Stapel kostet das Zeichnen der Effekte nicht mehr als vorher - hoechstens 4 verworfene Bytes je "
+               "geschriebenem in den Einmal-Puffern, Effektzeit hoechstens 3-mal A + 5 ms",
+               [da, a, b, c] {
+                   diag::detail("Knopftest: ECHTFX Rot - A: " + a->text());
+                   diag::detail("Knopftest: ECHTFX Rot - B: " + b->text());
+                   diag::detail("Knopftest: ECHTFX Rot - C: " + c->text());
+                   if (!*da) { return true; }
+                   return a->bilder > 0 && c->bilder > 0 && a->aufrufe / a->bilder > 100.0 && c->verworfenJeByte() <= 4.0 && a->verworfenJeByte() <= 4.0 &&
+                          c->mittel() <= 3.0 * a->mittel() + 5.0;
+               }));
+    // Bildbeleg: dieselben Teilchen und dasselbe Bild zu festen Zeiten der Effektuhr (Fassungen vergleichen ueber die Zeilen
+    // "ECHTFX Bild" und die PNG im Fotoordner)
+    for (const double zeit : {4000.0, 6100.0, 8250.0}) {
+        for (const float gier : {0.0F, 180.0F}) {
+            char name[64];
+            std::snprintf(name, sizeof(name), "echtfx_t%05.0f_%s", zeit, gier == 0.0F ? "feuer" : "dampf");
+            const std::string n = name;
+            add(tu("ECHTFX Bild: Effektuhr fest, Kamerabild 1920 x 1080: " + n, [zeit, gier] {
+                ke::Editor& e = ke::editor();
+                ke::echtEffekteZeitFest(zeit);
+                e.kamFenster.messBreite = 1920;
+                e.kamFenster.messHoehe = 1080;
+                e.kamera.ursprung = karte::Vektor3f(-300, 0, 96);
+                e.kamera.winkel = karte::Vektor3f(0.0F, gier, 0.0F);
+                ke::neuZeichnen();
+            }));
+            add({"ECHTFX Bild: 8 Bilder", [](int bild) {
+                     ke::neuZeichnen();
+                     return bild >= 8;
+                 }});
+            add(warteBis("ECHTFX Bild: Bilder fertig", [] { return ke::kameraBilderFertig(); }, 3000));
+            add(tu("ECHTFX Bild: " + n, [n, zeit] {
+                std::vector<unsigned char> px;
+                int w = 0;
+                int h = 0;
+                std::uint64_t hp = 1469598103934665603ULL;
+                if (ke::kameraBild(px, w, h)) {
+                    for (const unsigned char x : px) {
+                        hp ^= x;
+                        hp *= 1099511628211ULL;
+                    }
+                    if (const char* ordner = std::getenv("BHED_FOTOS"); ordner != nullptr && w > 0 && h > 0) {
+                        const std::string png = modell::texmalen::pngSchreiben(px.data(), w, h, false);
+                        std::ofstream(bhed::utf8Pfad(std::string(ordner) + "\\" + n + ".png"), std::ios::binary) << png;
+                    }
+                }
+                const ke::Editor& e = ke::editor();
+                char z[300];
+                std::snprintf(z, sizeof(z), "Knopftest: ECHTFX Bild %s: Effektuhr %.0f ms, Teilchen %zu, Ecken %zu, Stapel %zu, Netz %016llx, Kamerabild %d x %d %016llx", n.c_str(),
+                              zeit, e.echtLicht.effektTeilchen, e.echtLicht.effektEcken, e.echtLicht.effektStapel,
+                              static_cast<unsigned long long>(e.echtLicht.effektPruefsumme), w, h, static_cast<unsigned long long>(hp));
+                diag::detail(z);
+            }));
+        }
+    }
+    add(tu("ECHTFX Rot: Effektuhr wieder frei, Kamerabild in Fenstergroesse", [] {
+        ke::Editor& e = ke::editor();
+        ke::echtEffekteZeitFest(-1.0);
+        e.kamFenster.messBreite = 0;
+        e.kamFenster.messHoehe = 0;
+    }));
+    return s;
+}
+
 // --- Punkt 3: Skyportal --------------------------------------------------------------------
 std::vector<Schritt> portal() {
     std::vector<Schritt> s;
@@ -941,10 +1119,20 @@ std::vector<Schritt> visHinweis() {
 
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s;
+    // ECHTFX: allein der Teil fxrot (Rot/Gruen, Bildbeleg)
+    if (const char* nur = std::getenv("BHED_STUFE9D_NUR"); nur != nullptr && std::strcmp(nur, "fxrot") == 0) {
+        for (Schritt& x : mitEditorZeichner("ECHTFX", fxRot())) { s.push_back(std::move(x)); }
+        s.push_back(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {
+            ke::editor().echtLicht.an = false;
+            ke::neueKarte();
+        }));
+        return s;
+    }
     for (Schritt& x : visHinweis()) { s.push_back(std::move(x)); }
     for (Schritt& x : mitEditorZeichner("Stufe 9d/2", modellSchatten())) { s.push_back(std::move(x)); }
     for (Schritt& x : nebel()) { s.push_back(std::move(x)); }
     for (Schritt& x : effekte()) { s.push_back(std::move(x)); }
+    for (Schritt& x : mitEditorZeichner("ECHTFX", fxRot())) { s.push_back(std::move(x)); }
     for (Schritt& x : portal()) { s.push_back(std::move(x)); }
     for (Schritt& x : bruecke()) { s.push_back(std::move(x)); }
     s.push_back(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {

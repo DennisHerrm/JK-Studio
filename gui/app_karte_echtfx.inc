@@ -62,6 +62,35 @@ struct EchtFx {
     }
 };
 EchtFx g_fx;
+double g_effektZeitFest = -1.0;   // ECHTFX (Selbsttest): die Zeit der Effekte festhalten, < 0: die Uhr
+
+// ECHTFX (Selbsttest): Pruefsumme dessen, was das Netz zeichnet - FNV-1a ueber jede gezeichnete Ecke in Zeichenreihenfolge (Ort, st,
+// Farbe) mit dem Zustand ihres Stapels (Shader, depthHack, setShaderTime). Wie die Ecken auf Stapel verteilt sind, zaehlt nicht:
+// zwei Stapel gleichen Zustands hintereinander zeichnen dasselbe wie einer.
+std::uint64_t netzPruefsumme(const BspMesh& netz) {
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto dazu = [&h](const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        for (std::size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ULL;
+        }
+    };
+    for (const BspMesh::Batch& b : netz.batches) {
+        for (std::uint32_t i = b.firstIndex; i < b.firstIndex + b.numIndexes && i < netz.indexes.size(); ++i) {
+            const std::uint32_t ix = netz.indexes[i];
+            if (ix >= netz.verts.size()) { continue; }
+            const BspVertex& v = netz.verts[ix];
+            dazu(v.xyz, sizeof(v.xyz));
+            dazu(v.st, sizeof(v.st));
+            dazu(v.colour, sizeof(v.colour));
+            dazu(&b.shader, sizeof(b.shader));
+            dazu(&b.depthScale, sizeof(b.depthScale));
+            dazu(&b.shaderTime, sizeof(b.shaderTime));
+        }
+    }
+    return h;
+}
 
 // reste2 Punkt 4: die Welt fuer die Decals pflegen. Ein fertiger Bau gilt, wenn er nicht abgebrochen
 // wurde; ein Bau fuer einen alten Stand wird abgebrochen; ein neuer beginnt, wenn die Geometrie eine
@@ -285,6 +314,7 @@ bool gluehenNurHauptbild() {
     return an;
 }
 void echtEffekteGluehLeeren() { effektGluehListe().clear(); }
+void echtEffekteZeitFest(double ms) { g_effektZeitFest = ms; }
 
 // Die Effekte dieses Bilds zeichnen (nach dem Deckenden, im durchscheinenden Teil)
 void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t geoStand, const kartegpu::Zustand3& basis) {
@@ -297,8 +327,21 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
     }
     ed.echtLicht.effektEcken = 0;
     ed.echtLicht.effektMs = 0;
+    // ECHTFX: die Teile im letzten Bild
+    const auto msBis = [](std::chrono::steady_clock::time_point& von) {
+        const auto jetztUhr = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(jetztUhr - von).count();
+        von = jetztUhr;
+        return ms;
+    };
+    auto uhr = t0;
+    ed.echtLicht.effektVorMs = ed.echtLicht.effektFolgeMs = ed.echtLicht.effektNetzMs = 0;
+    ed.echtLicht.effektMarkenMs = ed.echtLicht.effektZeichnenMs = ed.echtLicht.effektDreieckeMs = 0;
+    ed.echtLicht.effektInstanzen = ed.echtLicht.effektFolgen = ed.echtLicht.effektDurchgaenge = 0;
+    ed.echtLicht.effektGezogen = ed.echtLicht.effektTeilchen = ed.echtLicht.effektStapel = ed.echtLicht.effektAufrufe = 0;
     if (g_fx.laeufer.empty()) { return; }
-    const double jetzt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_fx.start).count();
+    const double jetzt = g_effektZeitFest >= 0.0 ? g_effektZeitFest
+                                                 : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_fx.start).count();
     // die Achsen der Kamera (RB_SurfaceSprite: viewParms.ori.axis[1], [2])
     const float rechts[3] = {k.vright[0], k.vright[1], k.vright[2]};
     const float oben[3] = {k.vup[0], k.vup[1], k.vup[2]};
@@ -317,8 +360,12 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
         alle.push_back(l);
         alle.back().effect = eff;
     }
+    ed.echtLicht.effektInstanzen = alle.size();
+    ed.echtLicht.effektVorMs = msBis(uhr);
     const std::vector<EffectInstance> folge = effectFollowUpsAt(alle, jetzt, nullptr, [](const std::string& n) { return fxLaden(n); });
     alle.insert(alle.end(), folge.begin(), folge.end());
+    ed.echtLicht.effektFolgen = folge.size();
+    ed.echtLicht.effektFolgeMs = msBis(uhr);
     const bool decals = std::any_of(alle.begin(), alle.end(), [](const EffectInstance& l) {
         return std::any_of(l.effect->primitives.begin(), l.effect->primitives.end(), [](const efx::Primitive& pr) { return pr.type == efx::PrimitiveType::Decal; });
     });
@@ -333,7 +380,16 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
         const float augOrt[3] = {k.ursprung[0], k.ursprung[1], k.ursprung[2]};
         effektNebel.ansicht = ansichtNebelFuer(nebelKaesten, augOrt);
     }
+    ed.echtLicht.effektVorMs += msBis(uhr);   // dazu: Decals pflegen, Nebel
     BspMesh netz = buildEffectMesh(alle, jetzt, rechts, oben, &g_fx.plaetze, nullptr, &auge, effektNebel.nebel != nullptr ? &effektNebel : nullptr);
+    {
+        const EffektNetzZahlen z = letzteEffektNetzZahlen();
+        ed.echtLicht.effektDurchgaenge = z.durchgaenge;
+        ed.echtLicht.effektGezogen = z.gezogen;
+        ed.echtLicht.effektTeilchen = z.gezeichnet;
+        ed.echtLicht.effektStapel = z.stapel;
+    }
+    ed.echtLicht.effektNetzMs = msBis(uhr);
     // Ein Clientbild des Markenspeichers (cg.time ganze ms): die Decals seit dem letzten Bild, CG_AddMarks
     const int cgZeit = static_cast<int>(jetzt);
     const std::vector<EffektMarke> neue =
@@ -343,7 +399,9 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
     markenBild(g_fx.speicher, cgZeit, neue, naechstes, nullptr);
     g_fx.markenBis = cgZeit;
     (void)markenNetz(netz, g_fx.speicher, cgZeit, g_fx.plaetze);
+    ed.echtLicht.effektMarkenMs = msBis(uhr);
     ed.echtLicht.effektEcken = netz.verts.size();
+    ed.echtLicht.effektPruefsumme = g_effektZeitFest >= 0.0 ? netzPruefsumme(netz) : 0U;   // nur mit festgehaltener Effektuhr (Selbsttest)
     ed.echtLicht.effektNebelTeile = 0;
     for (const BspMesh::Batch& b : netz.batches) {
         if (b.numIndexes == 0) { continue; }
@@ -421,10 +479,16 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
                     zr.nebelAnpassung = anpassung;
                     ++ed.echtLicht.effektNebelTeile;
                 }
+                const auto d0 = std::chrono::steady_clock::now();
                 kartegpu::dreiecke(teil, zr);
+                ed.echtLicht.effektDreieckeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
+                ++ed.echtLicht.effektAufrufe;
             }
         } else if (!d.empty()) {
+            const auto d0 = std::chrono::steady_clock::now();
             kartegpu::dreiecke(d, z);
+            ed.echtLicht.effektDreieckeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
+            ++ed.echtLicht.effektAufrufe;
         }
         // die erste Stufe ist die, die die Effekte zeichnen (RE_RegisterShader): leuchtet sie, geht das Teilchen ins Gluehen
         if (const ShaderInfo* si = !name.empty() && se != nullptr && !se->istStandard() ? echtShaderInfo(name) : nullptr;
@@ -435,5 +499,6 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
             effektGluehListe().push_back(std::move(eg));
         }
     }
+    ed.echtLicht.effektZeichnenMs = msBis(uhr);
     ed.echtLicht.effektMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

@@ -1931,6 +1931,8 @@ void setzeEffektSpurWelt(const BspGeometry* geo, std::shared_ptr<const EffektSpu
 
 namespace {
 
+thread_local EffektNetzZahlen t_netzZahlen;
+
 // Pruefung 3: das Fenster, in dem baueEffekte die Decals als Marken sammelt,
 // statt Vierecke zu bauen (effektMarkenIn).
 struct MarkenFenster {
@@ -1980,6 +1982,8 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
         }
     }
     int quads = 0;
+    EffektNetzZahlen zahlen;
+    zahlen.instanzen = live.size();
     {
         std::vector<Vorrechnung> vor;
         sammleBahnen(live, nowMs, geo, false, vor);
@@ -2114,6 +2118,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
 
         const std::vector<double> starts =
             durchgaenge(inst, nowMs, laengsteMs(*inst.effect));
+        zahlen.durchgaenge += starts.size();
         for (const double began : starts) {
         const Plan plan = geplant(*inst.effect, planSamen(inst, began));
         const std::vector<efx::sim::Spawn>& spawns = *plan;
@@ -2133,6 +2138,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
             const Teilchen t = ziehe(inst, at, si, began, sp.timeMs, rnd);
+            ++zahlen.gezogen;
 
             // Der Shader dieses Primitivs. Wechselt er, faengt ein neuer
             // Zeichenaufruf an - sonst traegen Rauch und Feuer dasselbe
@@ -2381,6 +2387,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                     addQuad(mesh, centre, r2, u2, size, rgba.data());
                     nebelMerken(nebelAb, centre, size);
                     ++quads;
+                    ++zahlen.gezeichnet;
                     continue;
                 }
                 // --- Das Sprite, gedreht (RB_SurfaceSprite, :156) ---------
@@ -2400,6 +2407,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 addQuad(mesh, centre, r2, u2, size, rgba.data());
                 nebelMerken(nebelAb, centre, size);
                 ++quads;
+                ++zahlen.gezeichnet;
                 continue;
             }
 
@@ -2413,6 +2421,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 blitz(mesh, centre, e2.welt, auge, viewDir, size, rgba.data(),
                       t.flags, t.bounce, frame, alter / life, quads);
                 nebelMerken(nebelAb, centre, size);
+                ++zahlen.gezeichnet;
                 continue;
             }
 
@@ -2476,6 +2485,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 addBand(mesh, centre, ende, viewDir, size, rgba.data(), auge);
                 nebelMerken(nebelAb, centre, size);
                 ++quads;
+                ++zahlen.gezeichnet;
                 continue;
             }
 
@@ -2522,6 +2532,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                             std::max(size, 0.0F), hgt, rgba.data());
                 nebelMerken(nebelAb, centre, size);
                 quads += 12;
+                ++zahlen.gezeichnet;
                 continue;
             }
             ++quads;
@@ -2530,10 +2541,16 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
     }
 
     batchSchliessen();
+    if (fenster == nullptr) {
+        zahlen.stapel = mesh.batches.size();
+        t_netzZahlen = zahlen;
+    }
     return mesh;
 }
 
 }  // namespace
+
+EffektNetzZahlen letzteEffektNetzZahlen() { return t_netzZahlen; }
 
 BspMesh buildEffectMesh(const std::vector<EffectInstance>& live, double nowMs, const float right[3], const float up[3],
                         const EffectShaderSlots* slots, const BspGeometry* geo, const EffectCull* cull, const EffektNebel* nebel) {

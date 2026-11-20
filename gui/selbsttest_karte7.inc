@@ -960,6 +960,101 @@ std::vector<Schritt> ruckler() {
     return s;
 }
 
+// --- ECHTFX: die Effekte der Echtzeit-Ansicht auf der grossen Karte ueber eine lange Kamerafahrt (nur mit BHED_STUFE7_NUR=fxwelle
+// und BHED_KARTE_GROSS) ---
+// Die Kamera wie im frueheren Teil tempo der Gruppe tester1811 (ECHTRUCKLER): je Runde 30 + 10 Bilder Ruhe, dann 80 Bilder, in denen
+// sie sich je Bild um denselben Winkel weiterdreht und auf und ab nickt. Je Bild eine Zeile mit dem Bildabstand, den Teilen von
+// echtEffekteZeichnen und dem, was sie rechneten; je Runde Mittel und p99 des Bildabstands.
+std::vector<Schritt> fxwelle() {
+    std::vector<Schritt> s;
+    const char* pfad = std::getenv("BHED_KARTE_GROSS");
+    if (pfad == nullptr || pfad[0] == '\0') { return s; }
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    const std::string karte = pfad;
+    int runden = 10;
+    if (const char* r = std::getenv("BHED_FXWELLE_RUNDEN")) { runden = std::max(1, std::atoi(r)); }
+    int bilderJeRunde = 80;
+    if (const char* r = std::getenv("BHED_FXWELLE_BILDER")) { bilderJeRunde = std::max(40, std::atoi(r) / 4 * 4); }
+    add(tu("ECHTFX Welle: grosse Karte, Echtzeit-Licht an: " + karte, [karte] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(karte);
+        e.kamFenster.messBreite = 0;
+        e.kamFenster.messHoehe = 0;
+        e.filterMaske = 0;
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.echtLicht.backen = false;
+        e.echtLicht.spielbild = false;
+        e.echtLicht.effekte = true;
+        e.echtLicht.an = true;
+    }));
+    add(warteBis("ECHTFX Welle: Texturen der grossen Karte", [] { return ke::kameraBilderFertig(); }, 6000));
+    add(pause(1.0));
+    auto mittel = std::make_shared<std::vector<double>>();
+    auto p99 = std::make_shared<std::vector<double>>();
+    auto effektMittel = std::make_shared<std::vector<double>>();
+    for (int r = 0; r < runden; ++r) {
+        add({"ECHTFX Welle: 30 Bilder Ruhe", [](int b) { return b >= 30; }});
+        add(warteBis("ECHTFX Welle: Schatten und Bilder", [] { return ke::editor().echtLicht.wuerfelAusstehend == 0 && ke::kameraBilderFertig(); }, 60000));
+        add({"ECHTFX Welle: 10 Bilder Ruhe", [](int b) { return b >= 10; }});
+        auto zeiten = std::make_shared<std::vector<double>>();
+        auto effekt = std::make_shared<std::vector<double>>();
+        add({"ECHTFX Welle: Bilder, die Kamera dreht", [zeiten, effekt, bilderJeRunde, r](int b) {
+                 ke::Editor& e = ke::editor();
+                 if (b > 2) {
+                     const double ms = static_cast<double>(ImGui::GetIO().DeltaTime) * 1000.0;
+                     zeiten->push_back(ms);
+                     effekt->push_back(e.echtLicht.effektMs);
+                     const auto& l = e.echtLicht;
+                     char z[700];
+                     std::snprintf(z, sizeof(z),
+                                   "Knopftest: ECHTFX Welle %d/%d: Abstand %.1f ms, Effekte %.1f ms (vor %.1f, Folge %.1f, Netz %.1f, Marken %.1f, zeichnen %.1f, "
+                                   "davon dreiecke %.1f); Laeufer %zu, Folgeeffekte %zu, Durchgaenge %zu, gezogen %zu, Teilchen %zu, Stapel %zu, Aufrufe %zu, Ecken %zu",
+                                   r + 1, b, ms, l.effektMs, l.effektVorMs, l.effektFolgeMs, l.effektNetzMs, l.effektMarkenMs, l.effektZeichnenMs, l.effektDreieckeMs,
+                                   l.effektInstanzen, l.effektFolgen, l.effektDurchgaenge, l.effektGezogen, l.effektTeilchen, l.effektStapel, l.effektAufrufe,
+                                   l.effektEcken);
+                     diag::detail(z);
+                 }
+                 e.kamera.freiBewegen(6, (b / (bilderJeRunde / 4)) % 2 == 0 ? 1 : -1, e.kameraE);
+                 return b >= bilderJeRunde + 2;
+             }});
+        add(tu("ECHTFX Welle: Runde merken", [zeiten, effekt, mittel, p99, effektMittel] {
+            std::vector<double> v = *zeiten;
+            if (v.empty()) { return; }
+            std::sort(v.begin(), v.end());
+            double summe = 0.0;
+            for (const double x : v) { summe += x; }
+            mittel->push_back(summe / static_cast<double>(v.size()));
+            p99->push_back(v[std::min(v.size() - 1, v.size() * 99 / 100)]);
+            double se = 0.0;
+            for (const double x : *effekt) { se += x; }
+            effektMittel->push_back(effekt->empty() ? 0.0 : se / static_cast<double>(effekt->size()));
+        }));
+    }
+    add(tu("ECHTFX Welle: Ergebnis", [mittel, p99, effektMittel] {
+        const auto text = [](const std::vector<double>& v) {
+            std::string z;
+            char b[32];
+            for (const double x : v) {
+                std::snprintf(b, sizeof(b), " %.2f", x);
+                z += b;
+            }
+            return z;
+        };
+        diag::detail("Knopftest: ECHTFX Welle - Bildabstand Mittel je Runde (ms):" + text(*mittel) + "; p99:" + text(*p99) + "; Effekte Mittel:" +
+                     text(*effektMittel));
+    }));
+    add(tu("ECHTFX Welle: Echtzeit-Licht aus, Testkarte", [] {
+        ke::Editor& e = ke::editor();
+        e.echtLicht.an = false;
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(karteTestPfad("karte_kopie.map"));
+    }));
+    add(pause(0.3));
+    return s;
+}
+
 // --- Punkt 6b: Menues im Stil des Programms, Programm-Einstellungen im
 // View-Menue, Knopfgroesse (shank: "settings in den Map editor auch einbauen
 // das man theme und language aendern kann ... auch sollte man die buttons
@@ -1893,6 +1988,7 @@ std::vector<Schritt> schritte() {
     if (teil("backen")) { dazu(mitEditorZeichner("Stufe 7", backen())); }
     if (teil("gross")) { dazu(gross()); }
     if (teil("ruckler")) { dazu(ruckler()); }   // ECHTRUCKLER
+    if (nur != nullptr && std::strcmp(nur, "fxwelle") == 0) { dazu(fxwelle()); }   // ECHTFX: nur auf ausdruecklichen Wunsch (Messung)
     if (teil("menue")) { dazu(menue()); }
     if (teil("maus")) { dazu(maus()); }
     if (teil("bsp")) { dazu(bsp6e()); }
