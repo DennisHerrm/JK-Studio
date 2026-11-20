@@ -2153,14 +2153,23 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
             if (!drawable(pr.type)) {
                 continue;
             }
+            // ECHTFX: was dieser Durchlauf nicht baut, wird nicht gewuerfelt - im Markenfenster nur Decals, im Netz keine (dieselbe
+            // Bedingung wie unten), und im Netz nur, was zu nowMs lebt (lebtVorab: dieselben Zuege und Ausdruecke wie nach ziehe)
+            if ((pr.type == efx::PrimitiveType::Decal) != (fenster != nullptr)) {
+                continue;
+            }
+            if (fenster != nullptr) {
+                const double geboren = began + static_cast<double>(sp.timeMs);   // wie t.geborenMs
+                if (geboren <= fenster->vonMs || geboren > fenster->bisMs) {
+                    continue;
+                }
+            }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
-            // ECHTFX: Medium und Lebensdauer vorab - dieselben Zuege in derselben Reihenfolge wie am Anfang von ziehe, aus einer
-            // KOPIE des Stroms (siehe lebensdauerVorab). Der Stapel wechselt wie bisher fuer JEDES Teilchen (auch fuer ein totes),
-            // damit die Stapel und damit die Zeichenaufrufe genau dieselben bleiben; ganz gewuerfelt wird nur, was dieser Durchlauf
-            // baut.
-            efx::sim::Random probe = rnd;
-            const std::size_t medium = waehle(probe, pr.type == efx::PrimitiveType::Emitter ? pr.models.size() : pr.shaders.size());
-            const float lebenVorab = pr.life.set ? std::max(probe.pick(pr.life), 1.0F) : 50.0F;
+            if (fenster == nullptr && !lebtVorab(pr, rnd, began, sp.timeMs, nowMs)) {
+                continue;
+            }
+            const Teilchen t = ziehe(inst, at, si, began, sp.timeMs, rnd);
+            ++zahlen.gezogen;
 
             // Der Shader dieses Primitivs. Wechselt er, faengt ein neuer
             // Zeichenaufruf an - sonst traegen Rauch und Feuer dasselbe
@@ -2175,7 +2184,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // `steam2` und `steam3` nennt. Gemessen ueber die 391
                 // Effektdateien: von 1220 shaders-Bloecken nennen 323 mehr
                 // als eine Textur.
-                const std::size_t wahl = std::min(medium, pr.shaders.size() - 1U);
+                const std::size_t wahl = std::min(t.medium, pr.shaders.size() - 1U);
                 const std::string* schluessel = &pr.shaders[wahl];
                 auto gemerkt = slotMerk.find(schluessel);
                 if (gemerkt == slotMerk.end()) {
@@ -2223,29 +2232,20 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 ((pr.flags & efx::kFlagSetShaderTime) != 0U)
                     ? static_cast<float>(began * 0.001)
                     : 0.0F;
-            if (slot != aktuellerSlot || willDepth != aktuellerDepthScale ||
-                willTime != aktuelleShaderTime) {
-                batchSchliessen();
-                aktuellerSlot = slot;
-                aktuellerDepthScale = willDepth;
-                aktuelleShaderTime = willTime;
-            }
-            // ECHTFX: was dieser Durchlauf nicht baut, wird nicht gewuerfelt - im Markenfenster nur Decals, im Netz keine (dieselbe
-            // Bedingung wie unten), im Markenfenster nur die darin Geborenen, im Netz nur, was zu nowMs lebt - mit denselben
-            // Ausdruecken wie nach ziehe (geborenMs = durchgang + delayMs).
-            if ((pr.type == efx::PrimitiveType::Decal) != (fenster != nullptr)) {
-                continue;
-            }
-            {
-                const double geboren = began + static_cast<double>(sp.timeMs);
-                const double alterVorab = nowMs - geboren;
-                if (fenster != nullptr ? (geboren <= fenster->vonMs || geboren > fenster->bisMs)
-                                       : (alterVorab < 0.0 || alterVorab > static_cast<double>(lebenVorab))) {
-                    continue;
+            // ECHTFX/BILDSPEICHER: der Stapel wechselt erst, wenn dieses Teilchen wirklich Ecken bekommt (vor jedem addQuad/addBand/
+            // blitz/addCylinder). Bis hier schloss ihn schon ein Teilchen, das danach wegfiel (tot, killOnImpact, Groesse 0, hinter dem
+            // Auge) - dann folgten zwei Stapel gleichen Zustands, ein Zeichenaufruf mehr fuer dasselbe Bild. (In ECHTFX Teil 2 wieder
+            // herausgenommen, weil Fotos abwichen; die Abweichung macht NVIDIA mit Mehrfachabtastung - ohne sie und auf Intel Byte
+            // fuer Byte gleich, docs/intern/NOTIZEN_bildspeicher_2011.md.)
+            const auto stapelFuerEcken = [&]() {
+                if (slot != aktuellerSlot || willDepth != aktuellerDepthScale ||
+                    willTime != aktuelleShaderTime) {
+                    batchSchliessen();
+                    aktuellerSlot = slot;
+                    aktuellerDepthScale = willDepth;
+                    aktuelleShaderTime = willTime;
                 }
-            }
-            const Teilchen t = ziehe(inst, at, si, began, sp.timeMs, rnd);
-            ++zahlen.gezogen;
+            };
 
             const float life = t.life;
             const double age = nowMs - t.geborenMs;
@@ -2421,6 +2421,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                     }
                     // right = -left, wie beim Sprite (siehe unten).
                     const float r2[3] = {-l2[0], -l2[1], -l2[2]};
+                    stapelFuerEcken();
                     const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                     addQuad(mesh, centre, r2, u2, size, rgba.data());
                     nebelMerken(nebelAb, centre, size);
@@ -2441,6 +2442,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                     r2[k] = right[k] * dc + up[k] * ds;
                     u2[k] = up[k] * dc - right[k] * ds;
                 }
+                stapelFuerEcken();
                 const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addQuad(mesh, centre, r2, u2, size, rgba.data());
                 nebelMerken(nebelAb, centre, size);
@@ -2455,6 +2457,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // nach dem Anlegen).
                 const Ende2 e2 = zieheEnde2(t, inst, nowMs, centre, rnd, geo);
                 const int frame = static_cast<int>(rnd.next() * 1265536.0F);
+                stapelFuerEcken();
                 const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 blitz(mesh, centre, e2.welt, auge, viewDir, size, rgba.data(),
                       t.flags, t.bounce, frame, alter / life, quads);
@@ -2519,6 +2522,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 // Auch hier ist size die HALBE Breite: DoLine() in
                 // tr_surface.cpp setzt die eine Kante auf +spanWidth, die
                 // andere auf -spanWidth.
+                stapelFuerEcken();
                 const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addBand(mesh, centre, ende, viewDir, size, rgba.data(), auge);
                 nebelMerken(nebelAb, centre, size);
@@ -2565,6 +2569,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 for (float& c : axis) {
                     c /= al;
                 }
+                stapelFuerEcken();
                 const auto nebelAb = static_cast<std::uint32_t>(mesh.indexes.size());
                 addCylinder(mesh, centre, axis, std::max(r2, 0.0F),
                             std::max(size, 0.0F), hgt, rgba.data());
