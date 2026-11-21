@@ -50,6 +50,10 @@ float ortAbstand(const BoneMatrix& a, const BoneMatrix& b) {
 // Eine Aenderung der Schicht der Sequenz als ein Rueckgaengig-Schritt (wie der Zug in der Ansicht: modellIkZiehen ruft dieselben
 // Funktionen der Rechnung)
 void aendern(const std::function<void(modell::RigSchicht&)>& f) {
+    if (seq() == nullptr) {   // PRUEF2111: keine Sequenz (ein Klick davor kam nicht an) - FEHLER statt Absturz
+        meldeFehler("ENT2: keine Sequenz gewaehlt");
+        return;
+    }
     g_app->mtab.dok.aendern("ENT2 Griff", [&](modell::Inhalt& in) { f(in.rig.schichten[seq()->name]); }, false);
     g_app->modelDirty = true;
 }

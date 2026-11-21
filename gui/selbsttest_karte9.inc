@@ -402,15 +402,20 @@ std::vector<Schritt> schritte() {
                konsoleMit(Str::KeVbFertig) && konsoleText().find("'link1'") != std::string::npos;
     }));
     add(tu("Verbund: ein zweiter Brush in der ersten Gruppe (ein Befehl)", [vbGruppe, vbQuader] {
+        const auto g = vbGruppe(0);
+        if (!g) {   // PRUEF2111: die Klicks davor kamen nicht an - FEHLER statt Absturz
+            meldeFehler("Verbund: keine Gruppe da");
+            return;
+        }
         karte::Befehl b(ke::editor().karte.undo, "brushCreate");
-        vbGruppe(0)->kindEinfuegen(vbQuader(-100, 64));
+        g->kindEinfuegen(vbQuader(-100, 64));
     }));
     add(pause(0.3));
     add(pruefe("Verbund: die Kopie folgt (zwei Brushes)", [vbGruppe] { return vbGruppe(1) && vbGruppe(1)->kinder().size() == 2; }));
     add(tu("Verbund: Undo", [] { (void)ke::ausfuehren("Undo"); }));
     add(pause(0.3));
     add(pruefe("Verbund: ein Undo nimmt beides zurueck", [vbGruppe] {
-        return vbGruppe(0) && vbGruppe(0)->kinder().size() == 1 && vbGruppe(1)->kinder().size() == 1;
+        return vbGruppe(0) && vbGruppe(1) && vbGruppe(0)->kinder().size() == 1 && vbGruppe(1)->kinder().size() == 1;
     }));
     add(tu("Verbund: noch zwei Undo (Kopie, Brush)", [] {
         (void)ke::ausfuehren("Undo");

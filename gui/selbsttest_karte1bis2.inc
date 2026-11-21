@@ -20,6 +20,16 @@ std::string dateiInhalt(const std::string& pfad) {
     return o.str();
 }
 
+// PRUEF2111: der Shader der ersten Flaeche bzw. die Flaechen eines Pinsels, leer ohne Pinsel - kam ein Klick davor nicht an,
+// fehlt der Pinsel, und die Pruefung meldet FEHLER statt abzustuerzen.
+std::string ersterShader(const std::shared_ptr<karte::Pinsel>& p) {
+    return (p && !p->flaechen().empty()) ? p->flaechen()[0]->shader() : std::string();
+}
+const karte::Pinsel::Flaechen& flaechenOderLeer(const std::shared_ptr<karte::Pinsel>& p) {
+    static const karte::Pinsel::Flaechen leer;
+    return p ? p->flaechen() : leer;
+}
+
 // Punkt 3: Rahmen wie NRC - jedes Menue mit allen Eintraegen, die
 // Werkzeugleisten mit NRCs standardmaessig versteckten Knoepfen, das
 // Kontextmenue der Leisten, die vier Fensteranordnungen ueber die
@@ -1680,10 +1690,10 @@ std::vector<Schritt> karteneditorAuswahlSchritte() {
     add(tasteKombi(ImGuiKey_H, "H"));
     add(pruefe("H: versteckt und abgewaehlt, Knopf gedrueckt", [pinsel] {
         const ke::Editor& e = ke::editor();
-        return pinsel()->versteckt && e.karte.auswahl.anzahl() == 0 && ke::angehakt("HideSelected");
+        return pinsel() && pinsel()->versteckt && e.karte.auswahl.anzahl() == 0 && ke::angehakt("HideSelected");
     }));
     add(tasteKombi(ImGuiMod_Shift | ImGuiKey_H, "Umschalt+H"));
-    add(pruefe("Umschalt+H: wieder sichtbar", [pinsel] { return !pinsel()->versteckt && !ke::angehakt("HideSelected"); }));
+    add(pruefe("Umschalt+H: wieder sichtbar", [pinsel] { return pinsel() && !pinsel()->versteckt && !ke::angehakt("HideSelected"); }));
     add(klickWelt("M1-Klick auf den Pinsel", ImGuiMouseButton_Left, 0, ImVec2{32, 32}));
     add(tasteKombi(ImGuiMod_Alt | ImGuiKey_RightArrow, "Alt+Rechts"));
     add(pruefe("Alt+Rechts: um ein Raster (8) nach rechts", [grenzen, nah] { return nah(grenzen().origin[0], 8); }));
@@ -1856,7 +1866,8 @@ std::vector<Schritt> karteneditorAuswahlSchritte() {
     add(tasteKombi(ImGuiMod_Shift | ImGuiKey_V, "Umschalt+V"));
     add(pruefe("Umschalt+V: eingefuegt bei der Kamera (-256 0 32), gewaehlt (PasteToCamera)", [kinder, anzahl, nah] {
         const ke::Editor& e = ke::editor();
-        const auto p = std::dynamic_pointer_cast<karte::Pinsel>(e.karte.welt()->kinder().back());
+        const auto w = e.karte.welt();
+        const auto p = (w && !w->kinder().empty()) ? std::dynamic_pointer_cast<karte::Pinsel>(w->kinder().back()) : nullptr;
         const karte::Kasten b = p ? p->grenzen(e.karte.kontext) : karte::Kasten();
         return kinder() == 2 && anzahl() == 1 && nah(b.origin[0], -256) && nah(b.origin[1], 0) && nah(b.origin[2], 32);
     }));
@@ -1901,9 +1912,9 @@ std::vector<Schritt> karteneditorAuswahlSchritte() {
     }));
     add(pause(0.2));
     add(klickAn("Filterleiste: Knopf Hide Selected", knopfOrt("##knopfHideSelected")));
-    add(pruefe("Knopf Hide Selected: versteckt, Knopf gedrueckt", [pinsel] { return pinsel()->versteckt && ke::angehakt("HideSelected"); }));
+    add(pruefe("Knopf Hide Selected: versteckt, Knopf gedrueckt", [pinsel] { return pinsel() && pinsel()->versteckt && ke::angehakt("HideSelected"); }));
     add(klickAn("Filterleiste: Rechtsklick auf Hide Selected", knopfOrt("##knopfHideSelected"), 1));
-    add(pruefe("Rechtsklick: Show Hidden (FilterToolbarHandler)", [pinsel] { return !pinsel()->versteckt && !ke::angehakt("HideSelected"); }));
+    add(pruefe("Rechtsklick: Show Hidden (FilterToolbarHandler)", [pinsel] { return pinsel() && !pinsel()->versteckt && !ke::angehakt("HideSelected"); }));
     add(tu("Filterknoepfe wieder zeigen, nichts gewaehlt", [] {
         for (const kb::Knopf& k : kb::filterleiste()) {
             if (!k.trenner && k.befehl[0] != 0) { ke::editor().versteckteKnoepfe.erase(k.befehl); }
@@ -2114,11 +2125,11 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     add(pruefe("M1: gewaehlt, auf den Pinsel gesetzt (textureNameSetSelected), Status \"system/caulk W: ...\"", [pinsel] {
         ke::Editor& e = ke::editor();
         diag::detail("Knopftest: Texturen - Status " + e.statusTextur + ", Rueckgaengig " + e.karte.undo.undoName());
-        return e.texBro.shader == "textures/system/caulk" && pinsel()->flaechen()[0]->shader() == "textures/system/caulk" &&
+        return e.texBro.shader == "textures/system/caulk" && ersterShader(pinsel()) == "textures/system/caulk" &&
                e.karte.undo.undoName() == "textureNameSetSelected" && e.statusTextur.rfind("system/caulk W: ", 0) == 0;
     }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_Z, "Strg+Z"));
-    add(pruefe("Strg+Z: wieder common/caulk", [pinsel] { return pinsel()->flaechen()[0]->shader() == "textures/common/caulk"; }));
+    add(pruefe("Strg+Z: wieder common/caulk", [pinsel] { return ersterShader(pinsel()) == "textures/common/caulk"; }));
     add({"M3 auf eine andere Textur (waehlt nur)", [namen](int b) {
              static Schritt k;
              if (b == 0) {
@@ -2140,7 +2151,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     add(pruefe("M3: gewaehlt, der Pinsel behaelt seinen Shader", [pinsel] {
         ke::Editor& e = ke::editor();
         return e.texBro.shader != "textures/system/caulk" && e.texBro.shader.rfind("textures/system/", 0) == 0 &&
-               pinsel()->flaechen()[0]->shader() == "textures/common/caulk";
+               ersterShader(pinsel()) == "textures/common/caulk";
     }));
     // Filterfeld: Fokus unter der Maus, Tippen filtert, Esc leert
     add({"Maus ueber das Filterfeld", [](int b) {
@@ -2401,7 +2412,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     add(pause(0.2));
     add(pruefe("Apply: ersetzt, Rueckgaengig textureFindReplace", [pinsel] {
         ke::Editor& e = ke::editor();
-        return pinsel()->flaechen()[0]->shader() == "textures/system/nodraw" &&
+        return ersterShader(pinsel()) == "textures/system/nodraw" &&
                e.karte.undo.undoName() == "textureFindReplace -find textures/common/caulk -replace textures/system/nodraw";
     }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_Z, "Strg+Z"));
@@ -2414,7 +2425,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     add(klickAn("M1 auf system/caulk bei offenem Dialog", texturOrt("textures/system/caulk")));
     add(pruefe("bei offenem Find-Dialog: Find-Feld = system/caulk, nichts gesetzt", [pinsel] {
         ke::Editor& e = ke::editor();
-        return e.findenText == "system/caulk" && pinsel()->flaechen()[0]->shader() == "textures/common/caulk";
+        return e.findenText == "system/caulk" && ersterShader(pinsel()) == "textures/common/caulk";
     }));
     add(klick(ke::trK(Str::KeFrClose)));
     add(pause(0.2));
@@ -2536,7 +2547,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     add(pruefe("Alt+M3: die Flaeche zur Kamera hat system/nodraw, Rueckgaengig \"paintTexture\"", [pinsel] {
         ke::Editor& e = ke::editor();
         int neu = 0;
-        for (const auto& f : pinsel()->flaechen()) { neu += f->shader() == "textures/system/nodraw" ? 1 : 0; }
+        for (const auto& f : flaechenOderLeer(pinsel())) { neu += f->shader() == "textures/system/nodraw" ? 1 : 0; }
         diag::detail("Knopftest: Texturen - Alt+M3: " + std::to_string(neu) + " Flaechen, " + e.karte.undo.undoName());
         return neu == 1 && e.karte.undo.undoName() == "paintTexture";
     }));
@@ -2558,7 +2569,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
          }});
     add(pause(0.2));
     add(pruefe("Alt+M3 in 2D: die Oberseite hat system/nodraw", [pinsel] {
-        for (const auto& f : pinsel()->flaechen()) {
+        for (const auto& f : flaechenOderLeer(pinsel())) {
             if (f->ebene().normal()[2] > 0.5) { return f->shader() == "textures/system/nodraw"; }
         }
         return false;
@@ -3906,7 +3917,8 @@ std::size_t pinselAnzahl() {
 karte::Kasten pinselGrenzen(std::size_t i) {
     const auto w = ke::editor().karte.welt();
     if (!w || i >= w->kinder().size()) { return karte::Kasten(); }
-    return std::static_pointer_cast<karte::Pinsel>(w->kinder()[i])->grenzen(ke::editor().karte.kontext);
+    const auto p = std::dynamic_pointer_cast<karte::Pinsel>(w->kinder()[i]);   // PRUEF2111: an der Stelle kann ein Patch liegen
+    return p ? p->grenzen(ke::editor().karte.kontext) : karte::Kasten();
 }
 
 // Punkt 2: Clipper (X, Return, Shift+Return, Ctrl+Return, Strg+M1 in 2D, Doppelklick)
@@ -3991,7 +4003,8 @@ std::size_t pinselZahl() {
 karte::Kasten grenzenVon(std::size_t i) {
     const auto w = ke::editor().karte.welt();
     if (!w || i >= w->kinder().size()) { return karte::Kasten(); }
-    return std::static_pointer_cast<karte::Pinsel>(w->kinder()[i])->grenzen(ke::editor().karte.kontext);
+    const auto p = std::dynamic_pointer_cast<karte::Pinsel>(w->kinder()[i]);   // PRUEF2111: an der Stelle kann ein Patch liegen
+    return p ? p->grenzen(ke::editor().karte.kontext) : karte::Kasten();
 }
 
 bool kastenGleich(const karte::Kasten& b, const karte::Vektor3f& mn, const karte::Vektor3f& mx) {
@@ -4150,7 +4163,8 @@ std::vector<Schritt> csg() {
 std::size_t flaechenVon(std::size_t i) {
     const auto w = ke::editor().karte.welt();
     if (!w || i >= w->kinder().size()) { return 0; }
-    return std::static_pointer_cast<karte::Pinsel>(w->kinder()[i])->anzahl();
+    const auto p = std::dynamic_pointer_cast<karte::Pinsel>(w->kinder()[i]);
+    return p ? p->anzahl() : 0;
 }
 
 // Punkt 4: Grundformen (Strg+3..9, Prism..., Cone..., Sphere..., Rock..., Icosahedron...)
@@ -4228,7 +4242,12 @@ std::vector<Schritt> transformationen() {
         return tu("nur den Schneider waehlen", [] {
             ke::Editor& e = ke::editor();
             e.karte.auswahl.leeren();
-            e.karte.auswahl.waehlen(e.karte.welt(), e.karte.welt()->kinder().back());
+            const auto w = e.karte.welt();
+            if (w && !w->kinder().empty()) {
+                e.karte.auswahl.waehlen(w, w->kinder().back());
+            } else {
+                meldeFehler("nur den Schneider waehlen: kein Pinsel da");
+            }
             ke::auswahlGeaendert();
         });
     };
@@ -4312,8 +4331,11 @@ std::vector<Schritt> transformationen() {
     return s;
 }
 
+// PRUEF2111: ohne worldspawn (ke_grund 21.11.: ein Schritt davor kam nicht an, Return im Patch-Dialog loeschte die gewaehlte
+// worldspawn) gibt es kein Patch - FEHLER statt Absturz beim Lesen von w->kinder().
 std::shared_ptr<karte::Patch> patchNr(std::size_t i) {
     const auto w = ke::editor().karte.welt();
+    if (!w) { return nullptr; }
     std::size_t n = 0;
     for (const auto& c : w->kinder()) {
         if (c->art() == karte::Primitiv::Art::Patch) {
@@ -4325,8 +4347,10 @@ std::shared_ptr<karte::Patch> patchNr(std::size_t i) {
 }
 
 std::size_t patchZahl() {
+    const auto w = ke::editor().karte.welt();
     std::size_t n = 0;
-    for (const auto& c : ke::editor().karte.welt()->kinder()) { n += c->art() == karte::Primitiv::Art::Patch ? 1U : 0U; }
+    if (!w) { return n; }
+    for (const auto& c : w->kinder()) { n += c->art() == karte::Primitiv::Art::Patch ? 1U : 0U; }
     return n;
 }
 
@@ -4345,10 +4369,11 @@ std::vector<Schritt> patches() {
     }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_KeypadAdd, "Strg+Umschalt+Num+"));
     add(pruefe("Insert (2) First Columns: 11 breit", [] {
-        return patchNr(0)->breite() == 11 && ke::editor().karte.undo.undoName() == "patchInsertFirstColumns";
+        const auto p = patchNr(0);
+        return p && p->breite() == 11 && ke::editor().karte.undo.undoName() == "patchInsertFirstColumns";
     }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_M, "Strg+Umschalt+M"));
-    add(pruefe("Transpose: 3 x 11", [] { return patchNr(0)->breite() == 3 && patchNr(0)->hoehe() == 11; }));
+    add(pruefe("Transpose: 3 x 11", [] { return patchNr(0) && patchNr(0)->breite() == 3 && patchNr(0)->hoehe() == 11; }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_I, "Strg+I"));
     add(pruefe("Invert Matrix", [] { return ke::editor().karte.undo.undoName() == "patchInvert"; }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_N, "Strg+N"));
@@ -4378,7 +4403,13 @@ std::vector<Schritt> patches() {
     add(tu("nur den Zylinder waehlen", [] {
         ke::Editor& e = ke::editor();
         e.karte.auswahl.leeren();
-        e.karte.auswahl.waehlen(e.karte.welt(), patchNr(0));
+        // PRUEF2111: ohne Zylinder waehlte waehlen(welt, nullptr) die ganze worldspawn, und Return im Patch-Dialog loeschte sie
+        // (danach Absturz in patchNr) - jetzt FEHLER, nichts gewaehlt.
+        if (const auto p = patchNr(0)) {
+            e.karte.auswahl.waehlen(e.karte.welt(), p);
+        } else {
+            meldeFehler("nur den Zylinder waehlen: kein Patch da");
+        }
         ke::auswahlGeaendert();
     }));
     // Thicken (Strg+T)
@@ -4595,6 +4626,16 @@ std::shared_ptr<karte::Entitaet> lichtEntitaet() {
     return nullptr;
 }
 
+// PRUEF2111: ohne Licht (ein Klick davor kam nicht an) ist jede Aussage ueber das Licht falsch - FEHLER statt Absturz.
+bool lichtSichtbar(bool soll) {
+    const auto l = lichtEntitaet();
+    return l && l->sichtbar() == soll;
+}
+bool lichtSchicht(int schicht) {
+    const auto l = lichtEntitaet();
+    return l && l->schicht == schicht;
+}
+
 // Ein grosser Pinsel (-200..200)^3 dazu, allein gewaehlt
 Schritt grosserDazu(const std::string& was) {
     return tu(was, [] {
@@ -4613,15 +4654,28 @@ Schritt grosserDazu(const std::string& was) {
 }
 
 Schritt nurPinselWaehlen(const std::string& was, std::size_t i) {
-    return tu(was, [i] {
+    return tu(was, [i, was] {
         ke::Editor& e = ke::editor();
         e.karte.auswahl.leeren();
-        e.karte.auswahl.waehlen(e.karte.welt(), e.karte.welt()->kinder()[i]);
+        const auto w = e.karte.welt();
+        if (w && i < w->kinder().size()) {
+            e.karte.auswahl.waehlen(w, w->kinder()[i]);
+        } else {
+            meldeFehler(was + ": Pinsel " + std::to_string(i) + " fehlt");   // PRUEF2111: Index ohne Grenze
+        }
         ke::auswahlGeaendert();
     });
 }
 
-bool pinselSichtbar(std::size_t i) { return ke::editor().karte.welt()->kinder()[i]->sichtbar(); }
+// PRUEF2111: fehlt der Pinsel (ein Klick davor kam nicht an), ist die Stufe rot - auch fuer "!pinselSichtbar(i)".
+bool pinselSichtbar(std::size_t i) {
+    const auto w = ke::editor().karte.welt();
+    if (!w || i >= w->kinder().size()) {
+        meldeFehler("Pinsel " + std::to_string(i) + " fehlt");
+        return false;
+    }
+    return w->kinder()[i]->sichtbar();
+}
 
 std::string laufDatei(const char* name) { return (std::filesystem::current_path() / name).string(); }
 
@@ -4669,7 +4723,7 @@ std::vector<Schritt> auswahlDatei() {
     add(pruefe("Region Set Selection: angehakt, nur der zweite sichtbar, Auswahl leer", [] {
         const ke::Editor& e = ke::editor();
         return ke::angehakt("RegionSetSelection") && e.region.aktiv && !pinselSichtbar(0) && pinselSichtbar(1) && !pinselSichtbar(2) &&
-               !lichtEntitaet()->sichtbar() && e.karte.auswahl.anzahl() == 0 && std::fabs(e.region.min[0] - 32.0F) < 0.01F;
+               lichtSichtbar(false) && e.karte.auswahl.anzahl() == 0 && std::fabs(e.region.min[0] - 32.0F) < 0.01F;
     }));
     add(pause(0.3));
     add(foto("karteneditor_region"));
@@ -4684,7 +4738,7 @@ std::vector<Schritt> auswahlDatei() {
     }));
     add(tu("Region > Off", [] { (void)ke::ausfuehren("RegionOff"); }));
     add(pruefe("Region Off: alles sichtbar", [] {
-        return !ke::editor().region.aktiv && pinselSichtbar(0) && pinselSichtbar(2) && lichtEntitaet()->sichtbar() && !ke::angehakt("RegionSetSelection");
+        return !ke::editor().region.aktiv && pinselSichtbar(0) && pinselSichtbar(2) && lichtSichtbar(true) && !ke::angehakt("RegionSetSelection");
     }));
     add(tu("XY: Massstab 1 um (0 0 0), Region > Set XY", [] {
         ke::Editor& e = ke::editor();
@@ -4699,7 +4753,7 @@ std::vector<Schritt> auswahlDatei() {
         const float hb = 0.5F * static_cast<float>(v.breite);
         diag::detail("Knopftest: Stufe 2 - Set XY " + std::to_string(e.region.min[0]) + " .. " + std::to_string(e.region.max[0]));
         return e.region.aktiv && std::fabs(e.region.min[0] + hb) < 0.01F && std::fabs(e.region.max[0] - hb) < 0.01F &&
-               std::fabs(e.region.min[2] + 65472.0F) < 0.01F && pinselSichtbar(0) && lichtEntitaet()->sichtbar();
+               std::fabs(e.region.min[2] + 65472.0F) < 0.01F && pinselSichtbar(0) && lichtSichtbar(true);
     }));
     add(tu("Region > Off", [] { (void)ke::ausfuehren("RegionOff"); }));
     add(nurPinselWaehlen("nur den zweiten Pinsel waehlen", 1));
@@ -4707,7 +4761,7 @@ std::vector<Schritt> auswahlDatei() {
     add(pruefe("Set Brush: der zweite bestimmt den Bereich und ist geloescht, das Licht ausgeschlossen", [] {
         const ke::Editor& e = ke::editor();
         return e.region.aktiv && pinselZahl() == 2 && e.karte.undo.undoName() == "deleteSelected" && pinselSichtbar(0) &&
-               !lichtEntitaet()->sichtbar() && std::fabs(e.region.max[0] - 96.0F) < 0.01F;
+               lichtSichtbar(false) && std::fabs(e.region.max[0] - 96.0F) < 0.01F;
     }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_Z, "Strg+Z"));
     add(tu("Region > Off", [] { (void)ke::ausfuehren("RegionOff"); }));
@@ -4750,7 +4804,8 @@ std::vector<Schritt> auswahlDatei() {
     add(pause(0.2));
     add(pruefe("Find: Pinsel 1 (der zweite) gewaehlt, die 2D-Ansichten auf seine Mitte (64 0 32)", [] {
         const ke::Editor& e = ke::editor();
-        return !e.pinselSuche.offen && e.karte.auswahl.anzahl() == 1 && e.karte.auswahl.gewaehlt(e.karte.welt().get(), e.karte.welt()->kinder()[1].get()) &&
+        return !e.pinselSuche.offen && e.karte.auswahl.anzahl() == 1 && pinselZahl() > 1 &&
+               e.karte.auswahl.gewaehlt(e.karte.welt().get(), e.karte.welt()->kinder()[1].get()) &&
                std::fabs(e.xy[0].ansicht.ursprung[0] - 64.0F) < 0.01F && std::fabs(e.xy[1].ansicht.ursprung[2] - 32.0F) < 0.01F;
     }));
     add(tu("Misc > Find brush... nochmal", [] { (void)ke::ausfuehren("FindBrush"); }));
@@ -4872,24 +4927,24 @@ std::vector<Schritt> filter() {
     add(tasteKombi(ImGuiMod_Alt | ImGuiKey_6, "Alt+6"));
     add(pause(0.2));
     add(pruefe("Alt+6: Caulk-Filter an, der Caulk-Pinsel unsichtbar, Licht sichtbar", [] {
-        return ke::angehakt("FilterCaulk") && !pinsel()->sichtbar() && pinsel()->gefiltert && lichtEntitaet()->sichtbar();
+        return ke::angehakt("FilterCaulk") && pinsel() && !pinsel()->sichtbar() && pinsel()->gefiltert && lichtSichtbar(true);
     }));
     add(foto("karteneditor_filter_caulk"));
     add(klickXy("M1 auf den gefilterten Pinsel", ImGuiMouseButton_Left, ImVec2{32, 32}));
     add(pruefe("gefiltert: nicht waehlbar", [] { return ke::editor().karte.auswahl.anzahl() == 0; }));
     add(tasteKombi(ImGuiMod_Alt | ImGuiKey_6, "Alt+6"));
-    add(pruefe("Alt+6: wieder sichtbar", [] { return !ke::angehakt("FilterCaulk") && pinsel()->sichtbar(); }));
+    add(pruefe("Alt+6: wieder sichtbar", [] { return !ke::angehakt("FilterCaulk") && pinsel() && pinsel()->sichtbar(); }));
     add(tu("Filter > Lights", [] { (void)ke::ausfuehren("FilterLights"); }));
-    add(pruefe("Lights: das Licht gefiltert", [] { return ke::angehakt("FilterLights") && !lichtEntitaet()->sichtbar() && pinsel()->sichtbar(); }));
+    add(pruefe("Lights: das Licht gefiltert", [] { return ke::angehakt("FilterLights") && lichtSichtbar(false) && pinsel() && pinsel()->sichtbar(); }));
     add(tu("Filter > Invert filters", [] { (void)ke::ausfuehren("InvertFilters"); }));
     add(pruefe("Invert: Lights aus, alle anderen an - World und Entities filtern alles", [] {
         const ke::Editor& e = ke::editor();
-        return !ke::angehakt("FilterLights") && ke::angehakt("FilterWorldBrushes") && ke::angehakt("FilterSky") && !pinsel()->sichtbar() &&
-               !lichtEntitaet()->sichtbar() && e.filterMaske == (karte::filterUmkehren(0) & ~static_cast<unsigned int>(karte::EXCLUDE_LIGHTS));
+        return !ke::angehakt("FilterLights") && ke::angehakt("FilterWorldBrushes") && ke::angehakt("FilterSky") && pinsel() && !pinsel()->sichtbar() &&
+               lichtSichtbar(false) && e.filterMaske == (karte::filterUmkehren(0) & ~static_cast<unsigned int>(karte::EXCLUDE_LIGHTS));
     }));
     // ResetFilters steht bei dieser Fensterhoehe (wie in NRC) hinter dem Erweiterungsknopf
     add(tu("Filter > Reset filters", [] { (void)ke::ausfuehren("ResetFilters"); }));
-    add(pruefe("ResetFilters: nichts gefiltert", [] { return ke::editor().filterMaske == 0 && pinsel()->sichtbar() && lichtEntitaet()->sichtbar(); }));
+    add(pruefe("ResetFilters: nichts gefiltert", [] { return ke::editor().filterMaske == 0 && pinsel() && pinsel()->sichtbar() && lichtSichtbar(true); }));
     add(klickAn("Filterleiste: Knopf Patches", elementOrt("##knopfFilterPatches")));
     add(pruefe("Knopf Patches: FilterPatches an (SI_Exclude gespeichert)", [] {
         const auto it = g_app->settings.karte.find("SI_Exclude");
@@ -4917,12 +4972,12 @@ std::vector<Schritt> filter() {
     add(klickAn("Rechtsklick Caulk", elementOrt("##knopfFilterCaulk"), 1));
     add(pruefe("Rechtsklick Caulk: system/caulk", [] { return alleFlaechen("textures/system/caulk"); }));
     add(klickAn("Rechtsklick Details", elementOrt("##knopfFilterDetails"), 1));
-    add(pruefe("Rechtsklick Details: MakeDetail", [] { return pinsel()->istDetail(); }));
+    add(pruefe("Rechtsklick Details: MakeDetail", [] { return pinsel() && pinsel()->istDetail(); }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_D, "Strg+D"));
-    add(pruefe("Strg+D: der Detail-Pinsel gefiltert", [] { return ke::angehakt("FilterDetails") && !pinsel()->sichtbar(); }));
+    add(pruefe("Strg+D: der Detail-Pinsel gefiltert", [] { return ke::angehakt("FilterDetails") && pinsel() && !pinsel()->sichtbar(); }));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiKey_D, "Strg+D"));
     add(klickAn("Rechtsklick Structural", elementOrt("##knopfFilterStructural"), 1));
-    add(pruefe("Rechtsklick Structural: MakeStructural", [] { return !pinsel()->istDetail(); }));
+    add(pruefe("Rechtsklick Structural: MakeStructural", [] { return pinsel() && !pinsel()->istDetail(); }));
     add(klickAn("Rechtsklick Func_Groups", elementOrt("##knopfFilterFuncGroups"), 1));
     add(pruefe("Rechtsklick Func_Groups: func_group aus der Auswahl", [] {
         const ke::Editor& e = ke::editor();
@@ -4987,20 +5042,20 @@ std::vector<Schritt> ebenen() {
     add(klickAn("Rechtsklick auf Wald1", elementOrt("##ebene1"), 1));
     add(pause(0.2));
     add(klick(std::string(ke::trK(Str::KeLayMoveSel)) + "##ebenezuordnen"));
-    add(pruefe("Move Selection to This Layer: der Pinsel auf Wald1", [] { return pinsel()->schicht == 1; }));
+    add(pruefe("Move Selection to This Layer: der Pinsel auf Wald1", [] { return pinsel() && pinsel()->schicht == 1; }));
     add(klickAn("Auge von Wald1", ebenenSpalte(1, 14.0F)));
     add(pruefe("Auge: Wald1 versteckt, der Pinsel unsichtbar und abgewaehlt", [] {
-        return !pinsel()->sichtbar() && pinsel()->ebeneVersteckt && ke::editor().karte.auswahl.anzahl() == 0 && ke::editor().ebenenBro.sichtbar[1] == 0;
+        return pinsel() && !pinsel()->sichtbar() && pinsel()->ebeneVersteckt && ke::editor().karte.auswahl.anzahl() == 0 && ke::editor().ebenenBro.sichtbar[1] == 0;
     }));
     add(klickAn("Auge von Wald1 nochmal", ebenenSpalte(1, 14.0F)));
-    add(pruefe("Auge: wieder sichtbar", [] { return pinsel()->sichtbar(); }));
+    add(pruefe("Auge: wieder sichtbar", [] { return pinsel() && pinsel()->sichtbar(); }));
     add(klickAn("Auswahlsymbol von 0", ebenenSpalte(0, 42.0F)));
     add(pruefe("Select 0: nur das Licht", [] {
         const auto& k = ke::editor().karte;
         return k.auswahl.anzahl() == 1 && k.auswahl.gewaehlt(lichtEntitaet().get());
     }));
     add(ziehenAn("Umschalt+Klick auf das Auswahlsymbol von Wald1", ebenenSpalte(1, 42.0F), 0.0F, 0.0F, 0, ImGuiMod_Shift));
-    add(pruefe("Umschalt: das Licht auf Wald1", [] { return lichtEntitaet()->schicht == 1; }));
+    add(pruefe("Umschalt: das Licht auf Wald1", [] { return lichtSchicht(1); }));
     add(tu("Auswahl: nur der Pinsel", [] {
         ke::Editor& e = ke::editor();
         e.karte.auswahl.leeren();
@@ -5015,7 +5070,7 @@ std::vector<Schritt> ebenen() {
     }));
     add(foto("karteneditor_ebenen_menue"));
     add(klick("-> 0##ebenezu0"));
-    add(pruefe("-> 0: beide auf 0", [] { return pinsel()->schicht == 0 && lichtEntitaet()->schicht == 0; }));
+    add(pruefe("-> 0: beide auf 0", [] { return pinsel() && pinsel()->schicht == 0 && lichtSchicht(0); }));
     // Ziehen und Ablegen: eine zweite Ebene unter Wald1
     add(tu("New Layer B (direkt)", [] {
         (void)karte::ebeneNeu(ke::editor().karte, -1, "B");
@@ -5027,13 +5082,19 @@ std::vector<Schritt> ebenen() {
         const auto& k = ke::editor().karte;
         return k.schichten.size() == 3 && k.schichten[2].name == "B" && k.schichten[2].eltern == 1;
     }));
-    add(tu("Pinsel auf B", [] { pinsel()->schicht = 2; }));
+    add(tu("Pinsel auf B", [] {
+        if (const auto p = pinsel()) {
+            p->schicht = 2;
+        } else {
+            meldeFehler("Pinsel auf B: kein Pinsel da");
+        }
+    }));
     add(klickAn("Rechtsklick auf Wald1", elementOrt("##ebene1"), 1));
     add(pause(0.2));
     add(klick(std::string(ke::trK(Str::KeLayDelete)) + "##ebeneloeschen"));
     add(pruefe("Delete Wald1: B mit, der Pinsel auf 0 (B war aktuell -> erste oberste)", [] {
         const auto& k = ke::editor().karte;
-        return k.schichten.size() == 1 && pinsel()->schicht == 0 && k.aktuelleSchicht == 0;
+        return k.schichten.size() == 1 && pinsel() && pinsel()->schicht == 0 && k.aktuelleSchicht == 0;
     }));
     add(tu("Gruppendialog zu, Seite Entities", [] {
         ke::editor().gruppenDialogOffen = false;
@@ -6297,20 +6358,24 @@ std::vector<Schritt> befehlsWirkungen() {
     add(tasteKombi(ImGuiMod_Shift | ImGuiKey_P, "Umschalt+P"));
     add(pause(0.3));
     add(tasteKombi(ImGuiKey_Enter, "Return"));
-    add(pruefe("Ebene 3 x 3 gewaehlt", [] { return patchZahl() == 1 && patchNr(0)->breite() == 3 && patchNr(0)->hoehe() == 3; }));
+    add(pruefe("Ebene 3 x 3 gewaehlt", [] { return patchZahl() == 1 && patchNr(0) && patchNr(0)->breite() == 3 && patchNr(0)->hoehe() == 3; }));
     for (const auto& [name, b, h] : {std::tuple<const char*, int, int>{"PatchInsertLastColumn", 5, 3}, {"PatchDeleteLastColumn", 3, 3},
                                      {"PatchInsertFirstRow", 3, 5}, {"PatchInsertLastRow", 3, 7}, {"PatchDeleteFirstRow", 3, 5},
                                      {"PatchDeleteLastRow", 3, 3}, {"PatchInsertLastColumn", 5, 3}, {"PatchDeleteFirstColumn", 3, 3}}) {
         const std::string n = name;
         add(tu(n, [n] { (void)ke::ausfuehren(n); }));
         add(pruefe(n + ": " + std::to_string(b) + " x " + std::to_string(h), [b, h] {
-            return patchNr(0)->breite() == static_cast<std::size_t>(b) && patchNr(0)->hoehe() == static_cast<std::size_t>(h);
+            return patchNr(0) && patchNr(0)->breite() == static_cast<std::size_t>(b) && patchNr(0)->hoehe() == static_cast<std::size_t>(h);
         }));
     }
     add(tu("auf 5 x 5, einen Punkt verschieben", [] {
         (void)ke::ausfuehren("PatchInsertLastColumn");
         (void)ke::ausfuehren("PatchInsertLastRow");
         const auto p = patchNr(0);
+        if (!p || p->punkte().size() <= 6) {
+            meldeFehler("auf 5 x 5: kein Patch mit 5 x 5 Punkten");
+            return;
+        }
         std::vector<karte::PatchPunkt> q = p->punkte();
         q[6].vertex = q[6].vertex + karte::Vektor3f(20, 10, 0);
         p->punkteSetzen(q);
@@ -6328,11 +6393,11 @@ std::vector<Schritt> befehlsWirkungen() {
         rueck();
     }
     add(tu("InvertCurveTextureX", [stVorher] {
-        *stVorher = patchNr(0)->punkt(0, 0).texcoord;
+        if (const auto p = patchNr(0)) { *stVorher = p->punkt(0, 0).texcoord; }
         (void)ke::ausfuehren("InvertCurveTextureX");
     }));
     add(pruefe("InvertCurveTextureX: s gespiegelt (\"patchFlipTextureU\")", [stVorher] {
-        return patchNr(0)->punkt(0, 0).texcoord[0] != (*stVorher)[0] && ke::editor().karte.undo.undoName() == "patchFlipTextureU";
+        return patchNr(0) && patchNr(0)->punkt(0, 0).texcoord[0] != (*stVorher)[0] && ke::editor().karte.undo.undoName() == "patchFlipTextureU";
     }));
     add(grundzustand("Stufe 2/12: Grundzustand (Texturen)"));
     // --- Fit, Shift, Scale, Rotate (Surface Inspector-Befehle an der ganzen Auswahl)

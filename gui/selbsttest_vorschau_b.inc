@@ -6753,16 +6753,22 @@ Schritt antworteNein() {
                 // 164 000 Mal ins Leere, bis die Zeitgrenze kam. Nach 200
                 // Versuchen (mehr als Reiter offen sein koennen) ohne Speichern
                 // beenden und den Grund nennen.
+                // PRUEF2 (21.11.): auch die Frage des Karten-Editors ("Exit Radiant", Discard) zaehlt - kam der Klick dort nicht an
+                // (ke_grund mit einem View-Menue hoeher als der Schirm), klickte der Test bis zur Zeitgrenze (18 889 Mal) ins Leere
                 static int versuche = 0;
-                if ((g_app->askSaveOpen || g_app->frageOffen) && ++versuche > 200) {
+                karteneditor::Editor& kartenEditor = karteneditor::editor();
+                if ((g_app->askSaveOpen || g_app->frageOffen || kartenEditor.frageOffen) && ++versuche > 200) {
                     const ImVec2 gr = ImGui::GetIO().DisplaySize;
                     diag::detail("Knopftest: Speichernfrage nicht beantwortbar (Fenster " +
                                  std::to_string(static_cast<int>(gr.x)) + "x" +
                                  std::to_string(static_cast<int>(gr.y)) +
                                  (gr.x < 50.0F || gr.y < 50.0F ? ", minimiert" : "") +
+                                 (kartenEditor.frageOffen ? ", Frage des Karten-Editors" : "") +
                                  ") - beende ohne Speichern");
                     g_app->askSaveOpen = false;
                     g_app->frageOffen = false;
+                    kartenEditor.frageOffen = false;
+                    kartenEditor.beendenBeantwortet = true;
                     g_app->quitConfirmed = true;
                     g_app->wantQuit = true;
                     return true;
