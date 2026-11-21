@@ -2009,6 +2009,13 @@ karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand) {
     return t.teiler.get();
 }
 
+bool nebelPinselIst(const karte::Pinsel& p) {   // TEMPO Teil 3
+    for (const karte::EchtNebel& n : g_nebel.nebel) {
+        if (n.pinsel == &p) { return true; }
+    }
+    return false;
+}
+
 bool nebelSeiteVerdeckt(const karte::Flaeche& fl) {
     for (const karte::EchtNebel& n : g_nebel.nebel) {
         if (std::find(n.verdeckt.begin(), n.verdeckt.end(), &fl) != n.verdeckt.end()) { return true; }

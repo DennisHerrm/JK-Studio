@@ -651,6 +651,11 @@ Szene3 g_geo;
 Szene3 g_szene;
 // TEMPO: der Stand des Ladens (Editor::ladeZaehler), mit dem die Geometrie zuletzt auf die Grafikkarte ging
 std::size_t g_geoLadung = static_cast<std::size_t>(-1);
+// TEMPO Teil 3: der Plan des letzten vollen Neubaus der Geometrie (karte::kameraSzeneTeil) und was ausser den Primitiven an ihm haengt
+karte::KameraPlan g_geoPlan;
+std::uint64_t g_geoGlobal = 0;
+// TEMPO Teil 3 (Selbsttest): die Ecken der Geometrie bleiben im Speicher (Probe, Pruefsumme) - sonst gehen sie nach dem Hochladen
+std::vector<kartegpu::Punkt3> g_geoSchatten;
 
 // Darf das Echtzeit-Licht in diesem Bild laufen? Mit der Geometrie auf der Grafikkarte immer; im Bild mit neuer Geometrie (sie geht
 // weiter unten in diesem Bild hoch) waehrend eines Ziehens (ECHTZIEHEN) und - TEMPO - nach einer Aenderung derselben geladenen Karte,
@@ -848,7 +853,42 @@ std::uint64_t szenePruefsumme(const Szene3& s) {
     return h;
 }
 
-void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr, bool ohneBewegte = false) {
+karte::KameraSzenenOptionen szenenOptionen(karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel, bool ohneBewegte);
+void szeneAusRoh(Szene3& s, karte::KameraSzene& roh, karte::KameraTeil teil, bool mitKanten);
+
+// TEMPO Teil 3: was ausser den Primitiven an der Geometrie haengt - aendert es sich, baut die Kamera alles neu
+std::uint64_t geoGlobal(bool mitKanten, std::size_t nebelStand, std::uint64_t bewegtSchl) {
+    const Editor& ed = e();
+    std::uint64_t h = 1469598103934665603ULL;
+    for (const std::uint64_t w : {static_cast<std::uint64_t>(ed.ladeZaehler), static_cast<std::uint64_t>(ed.sichtStand),
+                                  static_cast<std::uint64_t>(karte::farbeAus(ed.farben.pinsel[0], ed.farben.pinsel[1], ed.farben.pinsel[2])), static_cast<std::uint64_t>(ed.neuGeladen),
+                                  static_cast<std::uint64_t>(mitKanten ? 1U : 0U), static_cast<std::uint64_t>(nebelStand), bewegtSchl,
+                                  static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&ed.karte))}) {
+        h = (h ^ w) * 1099511628211ULL;
+    }
+    return h;
+}
+
+bool tempoProbe() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_TEMPO_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+bool g_teilAus = false;   // Selbsttest: kameraGeometrieTeilAus - immer voll neu bauen (wie bis TEMPO Teil 3)
+
+void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr, bool ohneBewegte = false, bool probe = false) {
+    Editor& ed = e();
+    karte::KameraSzenenOptionen o = szenenOptionen(teil, mitKanten, nebel, ohneBewegte);
+    // TEMPO Teil 3: der volle Neubau der Geometrie zeichnet seinen Plan auf (nicht die Probe)
+    if (teil == karte::KameraTeil::Geometrie && !probe) { o.plan = &g_geoPlan; }
+    karte::KameraSzene roh = karte::kameraSzeneBauen(ed.karte, o);
+    if (teil == karte::KameraTeil::Geometrie && !probe) { spielPatchesBauen(roh.spielPatches); }   // NEBEL2 Punkt E
+    szeneAusRoh(s, roh, teil, mitKanten);
+}
+
+karte::KameraSzenenOptionen szenenOptionen(karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel, bool ohneBewegte) {
     Editor& ed = e();
     karte::KameraSzenenOptionen o;
     o.teil = teil;
@@ -870,8 +910,12 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
     // ECHTGLOW: ein Shader mit rgbGen lightingDiffuse (u. a.) zeichnet auf der Welt anders als an einer Entity - deren Flaechen in
     // einen eigenen Stapel (gefragt wird nur fuer Flaechen von Entities, die das Spiel zur Laufzeit zeichnet)
     o.weltEigen = [](const std::string& sh) { return shaderWeltEigen(sh); };
-    karte::KameraSzene roh = karte::kameraSzeneBauen(ed.karte, o);
-    if (teil == karte::KameraTeil::Geometrie) { spielPatchesBauen(roh.spielPatches); }   // NEBEL2 Punkt E
+    if (nebel != nullptr) { o.nebelPinsel = [](const karte::Pinsel& p) { return nebelPinselIst(p); }; }   // TEMPO Teil 3
+    return o;
+}
+
+void szeneAusRoh(Szene3& s, karte::KameraSzene& roh, karte::KameraTeil teil, bool mitKanten) {
+    Editor& ed = e();
     s.stapel.clear();
     s.dreieckDaten.clear();
     s.linienDaten.clear();
@@ -948,12 +992,67 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
     if (zaehlen && g_szeneSumme) { ed.tempo.szeneSumme = szenePruefsumme(s); }
 }
 
+// TEMPO Teil 3: nur die Ecken der seit dem letzten vollen Neubau geaenderten Pinsel und Patches ersetzen - in der Grafikkarte (und in
+// der Kopie fuer Probe und Pruefsumme). false: voll neu bauen. Mit der Probe danach ein voller Neubau zum Vergleich (Pruefsumme).
+bool geoTeilErsetzen(karte::NebelTeiler* nebel, bool ohneBewegte) {
+    Editor& ed = e();
+    const karte::KameraSzenenOptionen o = szenenOptionen(karte::KameraTeil::Geometrie, false, nebel, ohneBewegte);
+    std::vector<karte::KameraTeilErsatz> ersatz;
+    std::size_t neu = 0;
+    if (!karte::kameraSzeneTeil(ed.karte, o, g_geoPlan, ersatz, neu)) {
+        ++ed.tempo.szeneTeilAbgelehnt;
+        return false;
+    }
+    const bool kopie = tempoProbe() || g_szeneSumme;
+    if (kopie && g_geoSchatten.empty() && g_geo.dreieckAnzahl > 0) {
+        g_geoPlan.gueltig = false;   // ohne Kopie ist die Probe nicht moeglich - einmal voll
+        return false;
+    }
+    std::vector<kartegpu::Punkt3> punkte;
+    std::size_t ecken = 0;
+    for (const karte::KameraTeilErsatz& z : ersatz) {
+        if (z.stapel >= g_geo.stapel.size()) {
+            g_geoPlan.gueltig = false;
+            return false;
+        }
+        const std::size_t ab = g_geo.stapel[z.stapel].dreiecke.erstes + z.erstes;
+        punkte.clear();
+        for (const karte::KameraPunkt& p : z.punkte) { punkte.push_back(punkt3(p, false)); }
+        if (!g_geo.dreiecke.teilSetzen(ab * sizeof(kartegpu::Punkt3), punkte.data(), punkte.size() * sizeof(kartegpu::Punkt3))) {
+            g_geoPlan.gueltig = false;
+            return false;
+        }
+        if (kopie && ab + punkte.size() <= g_geoSchatten.size()) { std::copy(punkte.begin(), punkte.end(), g_geoSchatten.begin() + static_cast<std::ptrdiff_t>(ab)); }
+        ecken += punkte.size();
+    }
+    ++ed.tempo.szeneTeilNeubauten;
+    ed.tempo.szeneTeilPrimitive = neu;
+    ed.tempo.szeneTeilEcken = ecken;
+    if (kopie) {
+        Szene3 jetzt;
+        jetzt.stapel = g_geo.stapel;
+        jetzt.dreieckDaten = g_geoSchatten;
+        if (tempoProbe()) {
+            Szene3 voll;
+            szeneBauen(voll, karte::KameraTeil::Geometrie, false, nebel, ohneBewegte, true);
+            ++ed.tempo.probeVergleiche;
+            const bool gleich = szenePruefsumme(voll) == szenePruefsumme(jetzt);
+            if (!gleich) { ++ed.tempo.probeAbweichungen; }
+            diag::detail("TEMPO Probe Kamera-Geometrie: Vergleich " + std::to_string(ed.tempo.probeVergleiche) + ", " + std::to_string(neu) + " Primitive neu, " +
+                         (gleich ? "gleich" : "ABWEICHUNG") + " (bisher " + std::to_string(ed.tempo.probeAbweichungen) + " Abweichungen)");
+        }
+        if (g_szeneSumme) { ed.tempo.szeneSumme = szenePruefsumme(jetzt); }
+    }
+    return true;
+}
+
 }  // namespace
 
 #include "app_karte_bewegt.inc"   // TESTER1811: bewegte Entities in der Echtzeit-Ansicht
 #include "app_karte_echtwetter.inc"   // TESTER1811: das Wetter der Karte in der Echtzeit-Ansicht
 
 void kameraSzeneSumme(bool an) { g_szeneSumme = an; }
+void kameraGeometrieTeilAus(bool aus) { g_teilAus = aus; }
 
 std::string kameraSzeneMass() {
     char z[400];
@@ -1582,7 +1681,15 @@ void kameraZeichnen() {
     const auto tBewegt = std::chrono::steady_clock::now();
     auto tGeo = tBewegt;
     if (g_geo.stand != geoStand || g_geo.mitKanten != mitKanten || g_geo.nebelStand != nebelStand || g_geo.bewegtSchl != bewegtSchl) {
-        szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler, bewegtSchl != 0);
+        // TEMPO Teil 3: nach einer Aenderung derselben Karte nur die geaenderten Pinsel und Patches (dieselben Ecken wie ein voller Neubau)
+        const std::uint64_t global = geoGlobal(mitKanten, nebelStand, bewegtSchl);
+        const bool teil = !g_teilAus && !mitKanten && g_geo.mitKanten == mitKanten && g_geo.nebelStand == nebelStand && g_geo.bewegtSchl == bewegtSchl &&
+                          global == g_geoGlobal && g_geoPlan.gueltig && g_geo.gpuAktuell && g_geo.dreiecke.gueltig() && geoTeilErsetzen(nebelTeiler, bewegtSchl != 0);
+        if (!teil) {
+            szeneBauen(g_geo, karte::KameraTeil::Geometrie, mitKanten, nebelTeiler, bewegtSchl != 0);
+            g_geoGlobal = global;
+            g_geoSchatten.clear();
+        }
         tGeo = std::chrono::steady_clock::now();
         g_geo.stand = geoStand;
         g_geo.nebelStand = nebelStand;
@@ -1710,7 +1817,10 @@ void kameraZeichnen() {
                 q->dreiecke.setzen(q->dreieckDaten.data(), q->dreieckDaten.size() * sizeof(kartegpu::Punkt3));
                 q->linien.setzen(q->linienDaten.data(), q->linienDaten.size() * sizeof(kartegpu::LinienPunkt));
                 q->gpuAktuell = true;
-                if (q == &g_geo) { g_geoLadung = ed.ladeZaehler; }   // TEMPO (echtMitNeuerGeometrie)
+                if (q == &g_geo) {
+                    g_geoLadung = ed.ladeZaehler;   // TEMPO (echtMitNeuerGeometrie)
+                    if (tempoProbe() || g_szeneSumme) { g_geoSchatten = q->dreieckDaten; }   // TEMPO Teil 3 (Selbsttest)
+                }
                 // Punkt 12: die Daten liegen jetzt auf der Grafikkarte - die Kopien
                 // im Speicher freigeben (duel_mos_espa: rund 190 MB).
                 std::vector<kartegpu::Punkt3>().swap(q->dreieckDaten);

@@ -36,8 +36,11 @@
 #include "bhed/karte/xyansicht.h"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -123,6 +126,39 @@ struct KameraName {
 // Lichtradien und alles Ausgewaehlte) bei jedem Wechsel der Auswahl.
 enum class KameraTeil { Alles, Geometrie, Rest };
 
+// TEMPO Teil 3 (21.11.): der Plan eines Neubaus der Geometrie (KameraTeil::Geometrie ohne Kanten). Je besuchtem Primitiv (Pinsel, Patch)
+// und je besuchter Entity (danach, fuer ihr Modell: misc_model, model2) sein Aenderungsstand und seine Beitraege - je Flaeche bzw.
+// Modellflaeche der Stapel, die erste Ecke darin und die Zahl der Ecken - in der Folge des Baus. kameraSzeneTeil rechnet damit nur die
+// Geaenderten neu: hat die Karte dieselben Primitive in derselben Folge und fuellt jedes Geaenderte dieselben Stapel mit denselben Zahlen,
+// sind alle uebrigen Ecken, die Stapel und ihre Folge dieselben wie bei einem vollen Neubau (stapel() legt Stapel in der Folge des
+// ersten Gebrauchs an; die Folge der Aufrufe ist dieselbe).
+struct KameraPlanBeitrag {
+    std::uint32_t stapel = 0;
+    std::size_t erstes = 0;   // Ecke in KameraStapel::dreiecke
+    std::size_t anzahl = 0;
+};
+struct KameraPlanEintrag {
+    const void* entitaet = nullptr;
+    const void* primitiv = nullptr;   // nullptr: die Entity selbst (danach ihre Modellflaechen)
+    std::uint64_t stand = 0;          // Aenderungsstand (Pinsel samt Flaechen und deren Filter; Patch; Entity) und Klasse der Entity
+    std::uint32_t von = 0;            // Beitraege [von, bis)
+    std::uint32_t bis = 0;
+    bool nebelPinsel = false;         // ein Nebelpinsel: seine verdeckten Seiten haengen an anderen Pinseln - immer neu
+    bool teilbar = false;             // allein neu rechenbar (Pinsel; Patch ausserhalb der Nebel)
+};
+struct KameraPlan {
+    bool gueltig = false;
+    std::vector<KameraPlanEintrag> eintraege;
+    std::vector<KameraPlanBeitrag> beitraege;
+    std::map<std::string, std::size_t> stapelIndex;   // Shader-Stapel: Schluessel wie stapel() (Shader klein, mit Zusatz fuer laufzeit)
+};
+// Die neu gerechneten Ecken eines Beitrags (kameraSzeneTeil): sie ersetzen KameraStapel::dreiecke[erstes ..] des Stapels
+struct KameraTeilErsatz {
+    std::uint32_t stapel = 0;
+    std::size_t erstes = 0;
+    std::vector<KameraPunkt> punkte;
+};
+
 struct KameraSzenenOptionen {
     KameraTeil teil = KameraTeil::Alles;
     bool kanten = false;        // Polygon-Umrisse bauen (Wireframe, Textured+Wire)
@@ -149,6 +185,10 @@ struct KameraSzenenOptionen {
     // ECHTGLOW (Selbsttest): die Flaechen der Modelle wie bis ECHTGLOW - je Dreieck jede Ecke neu in die Welt (Gegenprobe und
     // Zeitvergleich; dieselben Ecken wie der schnellere Weg)
     bool modellJeDreieck = false;
+    // TEMPO Teil 3: nicht leer - ein Neubau der Geometrie (ohne Kanten) zeichnet hier seinen Plan auf (kameraSzeneTeil)
+    KameraPlan* plan = nullptr;
+    // TEMPO Teil 3: true fuer einen Nebelpinsel (mit nebelSeiteVerdeckt: seine Seiten haengen an anderen Pinseln)
+    std::function<bool(const Pinsel&)> nebelPinsel;
 };
 
 struct KameraSzene {
@@ -173,6 +213,11 @@ struct KameraSzene {
 };
 
 [[nodiscard]] KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o);
+// TEMPO Teil 3: nur die seit dem Plan geaenderten Primitive neu rechnen (siehe KameraPlan) - true: `ersatz` traegt ihre neuen Ecken, alles
+// andere bleibt wie im letzten Neubau, der Plan hat die neuen Staende; `neu` zaehlt die neu gerechneten. false: ein voller Neubau ist noetig
+// (andere Primitive oder Folge, andere Zahlen, Patch im Nebel, Modell einer Entity geaendert) - der Plan gilt dann nicht mehr.
+[[nodiscard]] bool kameraSzeneTeil(const Karte& karte, const KameraSzenenOptionen& o, KameraPlan& plan, std::vector<KameraTeilErsatz>& ersatz,
+                                   std::size_t& neu);
 
 // --- Einzelteile (auch fuer den Test) -----------------------------------------
 

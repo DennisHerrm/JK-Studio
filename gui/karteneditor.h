@@ -1059,6 +1059,13 @@ struct Editor {
         std::size_t nebelAbfragen = 0;        // nebelListe: Fragen nach einem Shader (echtNebelSammeln)
         std::size_t nebelNachgeschlagen = 0;  // ... davon in der Tabelle nachgeschlagen
         std::size_t grasNachgeschlagen = 0;   // grasFlaechenSammeln: Shader klein geschrieben und in der Tabelle der Stufen gesucht
+        // TEMPO Teil 3: Teil-Neubauten der Kamera-Geometrie (nur Geaendertes), ihre neu gerechneten Primitive und Ecken (letzter), abgelehnt
+        std::size_t szeneTeilNeubauten = 0;
+        std::size_t szeneTeilPrimitive = 0;
+        std::size_t szeneTeilEcken = 0;
+        std::size_t szeneTeilAbgelehnt = 0;
+        std::size_t probeVergleiche = 0;      // BHED_TEMPO_PROBE=1: voller Neubau gegen Teil-Neubau verglichen
+        std::size_t probeAbweichungen = 0;
     };
     TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
@@ -1675,6 +1682,8 @@ void schrittWieEingabe();
 [[nodiscard]] std::string xySzeneMass();
 // TEMPO: die Pruefsumme der Kamera-Geometrie bei jedem Neubau rechnen (Editor::TempoZahlen::szeneSumme) - nur Selbsttest
 void kameraSzeneSumme(bool an);
+// TEMPO Teil 3 (Selbsttest): die Kamera-Geometrie immer voll neu bauen (wie bis TEMPO Teil 3)
+void kameraGeometrieTeilAus(bool aus);
 // DisableFreeMove (auch bei Fokusverlust)
 void freelookBeenden();
 // Fuer den Selbsttest: ein Bildpunkt der Kamera (Geraetepunkte im Fenster)

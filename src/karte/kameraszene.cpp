@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -529,6 +530,22 @@ void flaecheFuellen(const std::vector<KameraPunkt>& ecken, const Flaeche& fl, co
 
 namespace {
 
+// TEMPO Teil 3: Aenderungsstaende fuer den Plan (KameraPlan) - Pinsel samt Flaechen (und ihrem Filter), Patch; die Klasse der Entity
+// (worldspawn, func_group, misc_model entscheiden ueber eigene Stapel)
+std::uint64_t standMisch(std::uint64_t h, std::uint64_t w) { return h ^ (w + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2)); }
+
+std::uint64_t primitivStand(const Primitiv& p, const Entitaet& ent) {
+    std::uint64_t h = standMisch(p.aenderungsStand(), static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ent.klasse())));
+    if (p.art() == Primitiv::Art::Pinsel) {
+        for (const auto& fl : static_cast<const Pinsel&>(p).flaechen()) { h = standMisch(h, fl->aenderungsStand() * 2U + (fl->gefiltert ? 1U : 0U)); }
+    }
+    return h;
+}
+
+std::uint64_t entitaetStand(const Entitaet& ent) {
+    return standMisch(ent.aenderungsStand(), static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ent.klasse())));
+}
+
 // NEBEL2 Punkt E: der Nebel einer Flaeche mit diesem Kasten wie FogDrawSurfaces (MinMax::test gegen den Kasten des Nebelpinsels, die
 // Nebel in ihrer Reihenfolge, der letzte gewinnt) - die Nummer im Bild (NebelPinsel::index) oder -1
 int nebelFuerKasten(const NebelTeiler& teiler, const std::array<float, 3>& mn, const std::array<float, 3>& mx) {
@@ -616,11 +633,15 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
     std::string letzterShader;
     bool letzterGueltig = false;
     std::size_t letzterStapel = 0;
+    std::size_t stapelNr = 0;   // TEMPO Teil 3: der Index des Stapels, den stapel() zuletzt gab (Plan)
     // ECHTGLOW: laufzeit - die Flaeche einer Entity, die das Spiel zur Laufzeit zeichnet, mit einem Shader, der auf der Welt anders
     // zeichnet (KameraSzenenOptionen::weltEigen): eigener Stapel wie je Nebel
     const auto stapel = [&](StapelArt art, const std::string& shader, Farbe farbe, int nebelZwang = -1, bool laufzeit = false) -> KameraStapel& {
         const bool eigen = nebelZwang >= 0 || laufzeit;
-        if (art == StapelArt::Shader && !eigen && letzterGueltig && letzterShader == shader) { return s.stapel[letzterStapel]; }
+        if (art == StapelArt::Shader && !eigen && letzterGueltig && letzterShader == shader) {
+            stapelNr = letzterStapel;
+            return s.stapel[letzterStapel];
+        }
         std::map<std::string, std::size_t>* sm = nullptr;
         std::map<Farbe, std::size_t>* fm = nullptr;
         std::string schluessel;
@@ -636,12 +657,16 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     letzterGueltig = true;
                     letzterStapel = it->second;
                 }
+                stapelNr = it->second;
                 return s.stapel[it->second];
             }
         } else {
             fm = art == StapelArt::Fuellung ? &fuellStapel : &additivStapel;
             const auto it = fm->find(farbe);
-            if (it != fm->end()) { return s.stapel[it->second]; }
+            if (it != fm->end()) {
+                stapelNr = it->second;
+                return s.stapel[it->second];
+            }
         }
         KameraStapel neu;
         neu.art = art;
@@ -660,7 +685,33 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
         } else {
             (*fm)[farbe] = s.stapel.size() - 1;
         }
+        stapelNr = s.stapel.size() - 1;
         return s.stapel.back();
+    };
+    // TEMPO Teil 3: der Plan (KameraPlan) - je Primitiv bzw. Entity ein Eintrag, der Eintrag davor endet mit dem naechsten
+    KameraPlan* const plan = (o.plan != nullptr && o.teil == KameraTeil::Geometrie && !o.kanten) ? o.plan : nullptr;
+    if (plan != nullptr) {
+        plan->gueltig = false;
+        plan->eintraege.clear();
+        plan->beitraege.clear();
+        plan->stapelIndex.clear();
+    }
+    const auto planBeginn = [&](const void* ent, const void* prim, std::uint64_t stand, bool teilbar, bool nebelPinsel) {
+        if (plan == nullptr) { return; }
+        if (!plan->eintraege.empty()) { plan->eintraege.back().bis = static_cast<std::uint32_t>(plan->beitraege.size()); }
+        KameraPlanEintrag e;
+        e.entitaet = ent;
+        e.primitiv = prim;
+        e.stand = stand;
+        e.von = static_cast<std::uint32_t>(plan->beitraege.size());
+        e.bis = e.von;
+        e.teilbar = teilbar;
+        e.nebelPinsel = nebelPinsel;
+        plan->eintraege.push_back(e);
+    };
+    const auto planBeitrag = [&](std::size_t nr, std::size_t vorher, std::size_t nachher) {
+        if (plan == nullptr) { return; }
+        plan->beitraege.push_back({static_cast<std::uint32_t>(nr), vorher, nachher - vorher});
     };
     // Objekte und Matrix-Wechsel je Zustand (OpenGLStateBucket::render: der
     // erste zaehlt immer, dann jeder Wechsel); 0 = Einheitsmatrix, sonst die
@@ -711,6 +762,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
             if (p->art() == Primitiv::Art::Pinsel) {
                 const auto& pinsel = static_cast<const Pinsel&>(*p);
                 pinsel.bRep(k);
+                planBeginn(ent.get(), p.get(), primitivStand(*p, *ent), true, o.nebelPinsel && o.nebelSeiteVerdeckt && o.nebelPinsel(pinsel));
                 const Kasten g = pinsel.grenzen(k);
                 if (rest) {
                     s.etagen.push_back({g, selbstGew});
@@ -730,8 +782,11 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     if (!rest) {
                         // Nur Geometrie: alle Umrisse in kanten (die Auswahl zeichnet der Rest)
                         KameraStapel& st = stapel(StapelArt::Shader, fl->shader(), 0xFFFFFFFFU, -1, lz(fl->shader()));
+                        const std::size_t nr = stapelNr;
+                        const std::size_t vorher = st.dreiecke.size();
                         flaecheFuellen(ecken, *fl, o, st.dreiecke, o.kanten ? &st.kanten : nullptr);   // NEBEL613
                         objekt(st, nullptr);
+                        planBeitrag(nr, vorher, st.dreiecke.size());   // TEMPO Teil 3
                         continue;
                     }
                     std::vector<KameraPunkt> nurWahl;
@@ -760,10 +815,12 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 const PatchTesselierung& t = patch.tesselierung();
                 std::vector<KameraPunkt> nurWahl;
                 KameraStapel* stp = geometrie ? &stapel(StapelArt::Shader, patch.shader(), 0xFFFFFFFFU, -1, lz(patch.shader())) : nullptr;
+                const std::size_t patchNr = stapelNr;   // TEMPO Teil 3
                 // NEBEL2 Punkt E: beruehrt der Patch einen Nebel, zeichnet die Echtzeit-Ansicht ihn wie das Spiel (Spiel-Gitter, geteilt wie
                 // q3map2); hier dann nur Umriss und Auswahl aus der Tessellierung des Editors
                 const std::size_t spielVorher = s.spielPatches.size();
                 const bool imNebel = geometrie && spielPatchesImNebel(patch, o, s.spielPatches);
+                planBeginn(ent.get(), p.get(), primitivStand(*p, *ent), !imNebel, false);   // TEMPO Teil 3
                 std::vector<KameraPunkt> nurUmriss;
                 std::vector<KameraPunkt>& dreieckZiel = (stp != nullptr && !imNebel) ? stp->dreiecke : (imNebel ? nurUmriss : nurWahl);
                 const std::size_t vorher = dreieckZiel.size();
@@ -815,6 +872,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     }
                 }
                 if (stp != nullptr) { objekt(*stp, nullptr); }
+                if (stp != nullptr && !imNebel) { planBeitrag(patchNr, vorher, dreieckZiel.size()); }   // TEMPO Teil 3
                 if (gew) {
                     tintObjekt(nullptr);
                     overlayObjekt(nullptr);
@@ -823,6 +881,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 }
             }
         }
+        planBeginn(ent.get(), nullptr, entitaetStand(*ent), false, false);   // TEMPO Teil 3: die Entity (ihre Modellflaechen folgen)
         // MRESTE Teil 3: misc_model (von q3map2 eingebacken) und misc_model_* (vom Spiel aufgestellt, kartenModelleAufstellen) zeigt das
         // Spielbild selbst - ihr Modell gehoert zur Geometrie wie das model2 und die Pinsel; der Rest allein zeichnet nur die Auswahl,
         // sonst lag es im Spielbild ein zweites Mal im Editor-Licht darueber
@@ -889,6 +948,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     zwang = nebelFuerKasten(*o.nebel, mn, mx);
                 }
                 KameraStapel& st = stapel(StapelArt::Shader, sh, 0xFFFFFFFFU, zwang, lz(sh));
+                const std::size_t modellNr = stapelNr;   // TEMPO Teil 3
                 const std::size_t vorher = st.dreiecke.size();
                 std::vector<KameraKante>* const kantenZiel = o.kanten ? (entGew ? &st.kantenGewaehlt : &st.kanten) : nullptr;
                 // wie polygonFuellung fuer ein Dreieck: die drei Ecken, je Kante (a, b) mit der dritten Ecke
@@ -925,6 +985,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                     }
                 }
                 objekt(st, ent.get());
+                planBeitrag(modellNr, vorher, st.dreiecke.size());   // TEMPO Teil 3
                 if (entGew) {
                     tintObjekt(ent.get());
                     overlayObjekt(ent.get());
@@ -1102,7 +1163,110 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
         }
     }
     for (const KameraStapel& st : s.stapel) { s.dreieckAnzahl += st.dreiecke.size() / 3; }
+    if (plan != nullptr) {
+        if (!plan->eintraege.empty()) { plan->eintraege.back().bis = static_cast<std::uint32_t>(plan->beitraege.size()); }
+        plan->stapelIndex = shaderStapel;
+        plan->gueltig = true;
+    }
     return s;
+}
+
+// --- TEMPO Teil 3: nur die geaenderten Primitive neu -------------------------------------------------------------------------
+bool kameraSzeneTeil(const Karte& karte, const KameraSzenenOptionen& o, KameraPlan& plan, std::vector<KameraTeilErsatz>& ersatz, std::size_t& neu) {
+    ersatz.clear();
+    neu = 0;
+    if (!plan.gueltig || o.teil != KameraTeil::Geometrie || o.kanten) { return false; }
+    plan.gueltig = false;   // erst am Ende wieder (ein Abbruch verlangt einen vollen Neubau)
+    const Kontext& k = karte.kontext;
+    std::size_t i = 0;
+    std::vector<KameraPunkt> ecken;
+    std::vector<KameraTeilErsatz> neuErsatz;
+    // ein neu gerechneter Beitrag: derselbe Stapel und dieselbe Zahl wie im Plan, sonst Abbruch
+    const auto beitrag = [&](const KameraPlanEintrag& e, std::uint32_t& b, const std::string& schluessel, std::vector<KameraPunkt>&& punkte) {
+        const auto it = plan.stapelIndex.find(schluessel);
+        if (it == plan.stapelIndex.end() || b >= e.bis) { return false; }
+        const KameraPlanBeitrag& alt = plan.beitraege[b];
+        if (alt.stapel != it->second || alt.anzahl != punkte.size()) { return false; }
+        ++b;
+        if (!punkte.empty()) { neuErsatz.push_back({alt.stapel, alt.erstes, std::move(punkte)}); }
+        return true;
+    };
+    for (const auto& ent : karte.entitaeten()) {
+        if (!ent->sichtbar()) { continue; }
+        if (o.entitaetWahl && !o.entitaetWahl(*ent)) { continue; }
+        const bool welt = ent->klassenname() == "worldspawn";
+        const bool entLaufzeit = o.weltEigen && !welt && klein(ent->klassenname()) != "func_group" && klein(ent->klassenname()) != "misc_model";
+        const auto schluessel = [&](const std::string& sh) {
+            std::string s = klein(sh);
+            if (entLaufzeit && o.weltEigen(sh)) { s += "\nL"; }
+            return s;
+        };
+        for (const auto& p : ent->kinder()) {
+            if (!p->sichtbar()) { continue; }
+            if (i >= plan.eintraege.size()) { return false; }
+            KameraPlanEintrag& e = plan.eintraege[i++];
+            if (e.primitiv != p.get() || e.entitaet != ent.get()) { return false; }
+            const std::uint64_t stand = primitivStand(*p, *ent);
+            if (stand == e.stand && !e.nebelPinsel) { continue; }
+            if (!e.teilbar) { return false; }
+            std::uint32_t b = e.von;
+            if (p->art() == Primitiv::Art::Pinsel) {
+                const auto& pinsel = static_cast<const Pinsel&>(*p);
+                pinsel.bRep(k);
+                for (const auto& fl : pinsel.flaechen()) {   // wie kameraSzeneBauen, nur Geometrie
+                    if (!fl->traegtBei() || fl->gefiltert) { continue; }
+                    const Wicklung& w = fl->wicklung();
+                    const Vektor3d& nd = fl->ebene().normal();
+                    const Vektor3f n(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
+                    ecken.clear();
+                    for (std::size_t j = 0; j < w.numpoints; ++j) {
+                        const Vektor3d& v = w[j].vertex;
+                        ecken.push_back({Vektor3f(static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])), n, w[j].texcoord, 0xFFFFFFFFU});
+                    }
+                    std::vector<KameraPunkt> punkte;
+                    flaecheFuellen(ecken, *fl, o, punkte, nullptr);
+                    if (!beitrag(e, b, schluessel(fl->shader()), std::move(punkte))) { return false; }
+                }
+            } else {
+                const auto& patch = static_cast<const Patch&>(*p);
+                std::vector<KameraSpielPatch> nebelStuecke;
+                if (spielPatchesImNebel(patch, o, nebelStuecke)) { return false; }
+                const PatchTesselierung& t = patch.tesselierung();
+                std::vector<KameraPunkt> punkte;
+                const auto punktAus = [&](unsigned int index) {
+                    const NetzPunkt& v = t.vertices[index];
+                    return KameraPunkt{v.vertex, v.normal, v.texcoord, 0xFFFFFFFFU};
+                };
+                for (std::size_t sIdx = 0; sIdx < t.numStrips; ++sIdx) {   // wie kameraSzeneBauen (GL_QUAD_STRIP)
+                    const unsigned int* q = t.indices.data() + (sIdx * t.lenStrips);
+                    for (std::size_t j = 0; j + 3 < t.lenStrips; j += 2) {
+                        const KameraPunkt a = punktAus(q[j]);
+                        const KameraPunkt bb = punktAus(q[j + 1]);
+                        const KameraPunkt c = punktAus(q[j + 3]);
+                        const KameraPunkt d = punktAus(q[j + 2]);
+                        punkte.push_back(a);
+                        punkte.push_back(bb);
+                        punkte.push_back(d);
+                        punkte.push_back(d);
+                        punkte.push_back(bb);
+                        punkte.push_back(c);
+                    }
+                }
+                if (!beitrag(e, b, schluessel(patch.shader()), std::move(punkte))) { return false; }
+            }
+            if (b != e.bis) { return false; }
+            e.stand = stand;
+            ++neu;
+        }
+        // die Entity selbst: ihr Modell (misc_model, model2) wird nicht allein neu gerechnet
+        if (i >= plan.eintraege.size()) { return false; }
+        KameraPlanEintrag& e = plan.eintraege[i++];
+        if (e.primitiv != nullptr || e.entitaet != ent.get() || e.stand != entitaetStand(*ent)) { return false; }
+    }
+    if (i != plan.eintraege.size()) { return false; }
+    ersatz = std::move(neuErsatz);
+    plan.gueltig = true;
+    return true;
 }
 
 }  // namespace bhed::karte

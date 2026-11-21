@@ -37,6 +37,8 @@ namespace bhed::gui::karteneditor {
 // NEBEL613: die Nebelpinsel der Karte fuer die Geometrie der Kamera (FogDrawSurfaces/ChopFaceSurfaceByBrush wie q3map2) -
 // nullptr ohne Nebelpinsel; stand aendert sich nur, wenn sich die Pinsel der Nebel aendern (0 ohne). shaderOhneNebel: q3map_noFog.
 [[nodiscard]] karte::NebelTeiler* nebelTeilerFuer(std::size_t geoStand, std::size_t& stand);
+// TEMPO Teil 3: ist p ein Nebelpinsel der Liste von nebelTeilerFuer (seine verdeckten Seiten haengen an anderen Pinseln)?
+[[nodiscard]] bool nebelPinselIst(const karte::Pinsel& p);
 [[nodiscard]] bool shaderOhneNebel(const std::string& shader);
 // NEBEL3 Punkt 3: die Nebel des Bilds als Kaesten in der Reihenfolge der Nebelliste des Echtzeit-Lichts (Platz = der Nebel im
 // Shader, Zustand3::nebelZwang) - fuer bhed::objektNebelFuer (R_SpriteFogNum); farbeRG: parms.color[0..1] je Nebel

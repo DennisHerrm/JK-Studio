@@ -1101,6 +1101,7 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             EchtNebel n;
             n.shader = nebelShader;
             n.quelle = ep.get();
+            n.pinsel = &p;   // TEMPO Teil 3
             n.farbe = ns.farbe;
             n.tcScale = 1.0F / (std::max(ns.tiefe, 1.0F) * 8.0F);
             n.tiefe = ns.tiefe;

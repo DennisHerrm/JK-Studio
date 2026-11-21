@@ -43,6 +43,7 @@ namespace bhed::karte {
 class Karte;
 class Entitaet;
 class Flaeche;
+class Pinsel;
 
 // q3map2.h: pointScale, spotScale, areaScale, linearScale, falloffTolerance
 inline constexpr float kEchtPunktSkala = 7500.0F;
@@ -206,6 +207,7 @@ struct EchtNebel {
     float ebene[4]{0, 0, 0, 0};       // t = dot(p, ebene.xyz) + ebene.w: Tiefe unter der Flaeche
     std::vector<float> ebenen;        // je vier: Normale (nach aussen), Abstand
     const Entitaet* quelle = nullptr;
+    const Pinsel* pinsel = nullptr;   // TEMPO Teil 3: der Nebelpinsel (nicht beim globalen)
     std::vector<const Flaeche*> verdeckt;   // NEBEL613: Seiten ohne sichtbaren Teil (q3map2 legt sie und ihre Rueckseite nicht an)
     bool kasten = false;              // NEBEL613: der Kasten des Pinsels (aus den Ecken seiner Seiten), nicht beim globalen
     float mins[3]{0, 0, 0};

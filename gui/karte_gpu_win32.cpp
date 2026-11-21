@@ -1562,6 +1562,14 @@ void Puffer3::setzen(const void* daten, std::size_t bytes) {
     }
 }
 
+bool Puffer3::teilSetzen(std::size_t ab, const void* daten, std::size_t bytes) {
+    if (!bereit() || !gueltig() || ab + bytes > m_platz) { return false; }
+    if (bytes == 0) { return true; }
+    D3D11_BOX box{static_cast<UINT>(ab), 0, 0, static_cast<UINT>(ab + bytes), 1, 1};
+    ::bhed::render::hochladen(kontext(), static_cast<ID3D11Buffer*>(m_vb), 0, &box, daten, 0, 0);
+    return true;
+}
+
 void dreiecke(const Puffer3& p, std::size_t erstes, std::size_t anzahl, const Zustand3& z) {
     ziehen3(Zugriff3::vb(p), sizeof(Punkt3), erstes, anzahl, z, false);
 }

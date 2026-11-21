@@ -98,6 +98,8 @@ public:
     Puffer3(const Puffer3&) = delete;
     Puffer3& operator=(const Puffer3&) = delete;
     void setzen(const void* daten, std::size_t bytes);
+    // TEMPO Teil 3: einen Bereich ersetzen (ab Byte `ab`, im vorhandenen Puffer); false, wenn der Puffer fehlt oder zu klein ist
+    bool teilSetzen(std::size_t ab, const void* daten, std::size_t bytes);
     [[nodiscard]] bool gueltig() const;
 
 private:
