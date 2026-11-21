@@ -73,6 +73,22 @@ int main(int argc, char** argv) {
         pruefe(!fehler.empty() && art != bhed::SchreibFehler::Keiner, std::string("Fehler beim ") + namen[stufe] + ": mit Meldung");
     }
 
+    // PRUEF4: der Haken mit Pfad-Endung trifft nur die passende Datei (einmal), andere laufen normal
+    {
+        const fs::path andere = ordner / "andere.txt";
+        schreibeRoh(datei, alt);
+        bhed::sicherSchreibenFehlerEinbauen(2, "probe.ent");
+        const bool anderesOk = bhed::sicherSchreiben(andere.string(), "x");
+        const bool erster = bhed::sicherSchreiben(datei.string(), neu);
+        const bool zweiter = bhed::sicherSchreiben(datei.string(), neu);
+        pruefe(anderesOk && lies(andere) == "x", "Haken mit Endung: eine andere Datei wird normal geschrieben");
+        pruefe(!erster, "Haken mit Endung: die passende Datei scheitert");
+        pruefe(zweiter && lies(datei) == neu, "Haken mit Endung: gilt nur einmal");
+        bhed::sicherSchreibenFehlerEinbauen(3, "probe.ent");
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        pruefe(bhed::sicherSchreiben(datei.string(), neu) && !tmpDa(datei), "Haken mit Endung: 0 loescht alle");
+    }
+
     // Gesperrt (ein anderes Programm haelt die Datei offen, wie das Spiel seine .pk3)
     schreibeRoh(datei, alt);
     {

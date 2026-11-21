@@ -4,8 +4,11 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 #include "bhed/utf8pfad.h"
 
 #ifdef _WIN32
@@ -21,6 +24,24 @@
 namespace bhed {
 namespace {
 int g_fehlerStufe = 0;
+// PRUEF4: Fehler nur fuer Pfade mit dieser Endung (Selbsttest); Zugriff unter der Sperre (auch Hintergrundfaeden sichern)
+std::mutex g_fehlerSperre;
+std::vector<std::pair<std::string, int>> g_fehlerEndungen;
+
+int fehlerStufeFuer(const std::string& pfad) {
+    const std::lock_guard<std::mutex> l(g_fehlerSperre);
+    for (auto it = g_fehlerEndungen.begin(); it != g_fehlerEndungen.end(); ++it) {
+        const std::string& e = it->first;
+        if (pfad.size() >= e.size() && pfad.compare(pfad.size() - e.size(), e.size(), e) == 0) {
+            const int s = it->second;
+            g_fehlerEndungen.erase(it);
+            return s;
+        }
+    }
+    const int s = g_fehlerStufe;
+    g_fehlerStufe = 0;
+    return s;
+}
 
 void tmpWeg(const std::filesystem::path& tmp) {
     std::error_code ec;
@@ -28,7 +49,20 @@ void tmpWeg(const std::filesystem::path& tmp) {
 }
 }  // namespace
 
-void sicherSchreibenFehlerEinbauen(int stufe) { g_fehlerStufe = stufe; }
+void sicherSchreibenFehlerEinbauen(int stufe) {
+    const std::lock_guard<std::mutex> l(g_fehlerSperre);
+    g_fehlerStufe = stufe;
+    if (stufe == 0) { g_fehlerEndungen.clear(); }
+}
+
+void sicherSchreibenFehlerEinbauen(int stufe, const std::string& endung) {
+    const std::lock_guard<std::mutex> l(g_fehlerSperre);
+    if (stufe == 0) {
+        g_fehlerEndungen.clear();
+        return;
+    }
+    g_fehlerEndungen.emplace_back(endung, stufe);
+}
 
 bool dateiGesperrt(const std::string& pfad) {
 #ifdef _WIN32
@@ -69,8 +103,7 @@ bool dateiErsetzen(const std::string& von, const std::string& nach, SchreibFehle
 }
 
 bool sicherSchreiben(const std::string& pfad, const std::string& inhalt, std::string* fehler, SchreibFehler* art) {
-    const int stufe = g_fehlerStufe;
-    g_fehlerStufe = 0;
+    const int stufe = fehlerStufeFuer(pfad);
     const auto nein = [fehler, art](SchreibFehler a, const std::string& t) {
         if (fehler != nullptr) { *fehler = t; }
         if (art != nullptr) { *art = a; }

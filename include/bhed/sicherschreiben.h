@@ -41,6 +41,10 @@ enum class SchreibFehler {
 // an dieser Stelle - 1 beim Schreiben (nach der Haelfte), 2 beim Schliessen,
 // 3 beim Umbenennen; 0 = aus. Gilt fuer genau einen Aufruf.
 void sicherSchreibenFehlerEinbauen(int stufe);
+// PRUEF4: wie oben, aber nur fuer den naechsten Aufruf, dessen Pfad auf endung endet - andere Aufrufe
+// laufen normal (im Selbsttest sichert nebenher z. B. das Programm seine Einstellungen). Mehrere
+// Eintraege sind moeglich, jeder gilt einmal; sicherSchreibenFehlerEinbauen(0) loescht alle.
+void sicherSchreibenFehlerEinbauen(int stufe, const std::string& endung);
 
 }  // namespace bhed
 #endif
