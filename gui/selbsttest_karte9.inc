@@ -153,6 +153,31 @@ std::vector<Schritt> schritte() {
         for (const auto& en : ed.karte.entitaeten()) { modell = modell || en->wert("classname") == "misc_model"; }
         return ed.karte.welt()->kinder().size() == *vorher && !modell;
     }));
+    // PRUEF4 (B12): die Dateien des Imports wurden ohne Pruefung nach dem Schliessen geschrieben; ging das Modell nicht, fehlte es still
+    // (oder lag halb im Import-Ordner). Jetzt bhed::sicherSchreiben - nichts eingefuegt, der Dialog bleibt offen, die Konsole sagt es.
+    add(tu("PRUEF4 B12: noch einmal laden, Einfuegen mit Fehler beim Schliessen von models/import/geo_test.obj", [vorher] {
+        karteDialogeZu();
+        ke::konsoleLeeren();
+        *vorher = ke::editor().karte.welt()->kinder().size();
+        if (!ke::geoImportLaden(platform::settingsDirectory() + "\\geo_test.obj")) { meldeFehler("PRUEF4: geo_test.obj nicht lesbar"); }
+        bhed::sicherSchreibenFehlerEinbauen(2, "geo_test.obj");
+    }));
+    add(pause(0.4));
+    add(klick(std::string(ke::trK(Str::KeGiEinfuegen)) + "##gieinfuegen", "###geoimport"));
+    add(pause(0.5));
+    add(pruefe("PRUEF4 B12: Einfuegen mit Fehler - nichts eingefuegt, Dialog offen, Konsole \"Could not write\"", [vorher] {
+        const ke::Editor& ed = ke::editor();
+        const std::size_t n = ed.karte.welt()->kinder().size();
+        diag::detail("Knopftest: PRUEF4 Geometrie - neue Kinder " + std::to_string(n - *vorher) + ", Dialog " + std::to_string(ed.geoImport.offen ? 1 : 0) +
+                     ", Meldung " + std::to_string(konsoleMit(Str::KePkFehler) ? 1 : 0));
+        return n == *vorher && ed.geoImport.offen && konsoleMit(Str::KePkFehler);
+    }));
+    add(tu("PRUEF4 B12: Fehler aus, Dialog zu (eingefuegt? dann Undo)", [vorher] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        karteDialogeZu();
+        if (ke::editor().karte.welt()->kinder().size() != *vorher) { (void)ke::ausfuehren("Undo"); }
+    }));
+    add(pause(0.3));
     // --- Punkt 3: Modell per Ziehen -------------------------------------------------------
     // Ein Wuerfel als .obj mit .mtl und Bild wird (wie WM_DROPFILES) auf die Mitte der aktiven
     // 2D-Ansicht abgelegt: MD3, Bild und Shader liegen im Import-Ordner, das misc_model steht
@@ -244,6 +269,30 @@ std::vector<Schritt> schritte() {
         }
         return true;
     }));
+    // PRUEF4 (B12): bis 21.11. meldete ein Schreibfehler der MD3 "Cannot read <quelle>: write" und pruefte vor dem Schliessen
+    auto p4Abgelegt = std::make_shared<int>(-1);
+    add(tu("PRUEF4 B12: Modell ziehen mit Fehler beim Schliessen von geo_wuerfel.md3 (sicherSchreiben)", [p4Abgelegt] {
+        karteDialogeZu();
+        ke::konsoleLeeren();
+        const ke::Editor& ed = ke::editor();
+        const ke::XyFenster& f = ed.xy[static_cast<std::size_t>(ed.aktivXy)];
+        bhed::sicherSchreibenFehlerEinbauen(2, "geo_wuerfel.md3");
+        *p4Abgelegt = ke::modellAbgelegt(platform::settingsDirectory() + "\\ablage\\Geo Wuerfel.obj",
+                                         ImVec2(f.bildX + static_cast<float>(f.ansicht.breite / 2), f.bildY + static_cast<float>(f.ansicht.hoehe / 2)))
+                          ? 1
+                          : 0;
+        bhed::sicherSchreibenFehlerEinbauen(0);
+    }));
+    add(pruefe("PRUEF4 B12: Modell ziehen mit Fehler - false, kein misc_model, Konsole \"Could not write\" statt \"Cannot read\"", [p4Abgelegt] {
+        bool modell = false;
+        for (const auto& en : ke::editor().karte.entitaeten()) { modell = modell || en->wert("classname") == "misc_model"; }
+        diag::detail("Knopftest: PRUEF4 Modell ziehen - Rueckgabe " + std::to_string(*p4Abgelegt) + ", misc_model " + std::to_string(modell ? 1 : 0));
+        return *p4Abgelegt == 0 && !modell && konsoleMit(Str::KePkFehler) && !konsoleMit(Str::KeGiFehler);
+    }));
+    add(tu("PRUEF4 B12: abgelegt? dann Undo", [p4Abgelegt] {
+        if (*p4Abgelegt == 1) { (void)ke::ausfuehren("Undo"); }
+    }));
+    add(pause(0.3));
     // --- Punkt 4: Sprungweite und Platz ------------------------------------------------------
     // View > Check jumps and space > Check (Machtstufe 2): im Raum des Tutorials gibt es
     // Stehplaetze auf dem Boden, Kanten an den Waenden; die Anzeige hat Linien; Clear leert.
@@ -646,6 +695,32 @@ std::vector<Schritt> schritte() {
     }));
     add(pause(0.3));
     add(pruefe("Blender: die Karte wie vorher", [blVorher] { return ke::editor().karte.welt()->kinder().size() == *blVorher; }));
+    // PRUEF4 (B12): Export for Blender mit Fehler beim Schliessen - bis 21.11. "geschrieben" und eine halbe .glb
+    auto blErg = std::make_shared<int>(-1);
+    add(tu("PRUEF4 B12: ein Brush, Export for Blender mit Fehler beim Schliessen von blender_test.glb (sicherSchreiben)", [blErg, vbQuader] {
+        karteDialogeZu();
+        ke::konsoleLeeren();
+        ke::Editor& ed = ke::editor();
+        {
+            karte::Befehl b(ed.karte.undo, "brushCreate");
+            auto p = vbQuader(64, -32);
+            ed.karte.welt()->kindEinfuegen(p);
+            ed.karte.auswahl.leeren();
+            ed.karte.auswahl.waehlen(ed.karte.welt(), p);
+        }
+        bhed::sicherSchreibenFehlerEinbauen(2, "blender_test.glb");
+        *blErg = ke::blenderExport(platform::settingsDirectory() + "\\blender_test.glb") ? 1 : 0;
+        bhed::sicherSchreibenFehlerEinbauen(0);
+    }));
+    add(pruefe("PRUEF4 B12: Export for Blender mit Fehler - false, Konsole \"Could not write\", kein \"Cannot read\", keine .tmp", [blErg] {
+        std::error_code ec;
+        const bool tmp = std::filesystem::exists(std::filesystem::path(platform::settingsDirectory() + "\\blender_test.glb.tmp"), ec);
+        diag::detail("Knopftest: PRUEF4 Blender - Rueckgabe " + std::to_string(*blErg) + ", tmp " + std::to_string(tmp ? 1 : 0));
+        return *blErg == 0 && konsoleMit(Str::KePkFehler) && !konsoleMit(Str::KeGiFehler) && !tmp;
+    }));
+    add(tu("PRUEF4 B12: Brush weg (Undo)", [] { (void)ke::ausfuehren("Undo"); }));
+    add(pause(0.3));
+    add(pruefe("PRUEF4 B12: die Karte wie vorher", [blVorher] { return ke::editor().karte.welt()->kinder().size() == *blVorher; }));
 
     // --- Punkt 11: Asset-Browser ---------------------------------------------------------------
     // Modelle und Klaenge aus dem Spiel, die Suche (Name findet, Unsinn findet nichts); ein Modell

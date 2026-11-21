@@ -25,6 +25,7 @@
 #include "bhed/karte/modellimport.h"
 #include "bhed/karte/rueckgaengig.h"
 #include "bhed/karte/spielbeschreibung.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,20 @@ using i18n::Str;
 Editor& e() { return editor(); }
 
 fs::path pfadVon(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
+// PRUEF4 (B12): die Dateien des Imports und des Exports - bis 21.11. ofstream mit dem Zustand vor dem Schliessen (ein Fehler beim Leeren
+// liess eine halbe Datei als geschrieben stehen) bzw. gar nicht geprueft, und ein Schreibfehler hiess "Cannot read <quelle>: write".
+// Jetzt bhed::sicherSchreiben (legt den Ordner an, die alte Datei bleibt) und die Meldung nennt das Ziel und den Grund.
+bool importSchreiben(const fs::path& ziel, const std::string& inhalt) {
+    const std::u8string u = ziel.u8string();
+    const std::string p(u.begin(), u.end());
+    std::string grund;
+    if (bhed::sicherSchreiben(p, inhalt, &grund)) { return true; }
+    char t[1400];
+    std::snprintf(t, sizeof(t), trK(Str::KePkFehler), p.c_str(), grund.c_str());
+    fehler(t);
+    return false;
+}
 
 std::string endungVon(const std::string& pfad) {
     const std::u8string u = pfadVon(pfad).extension().u8string();
@@ -265,17 +280,12 @@ void geoImportEinfuegen() {
     if (!modellTeile.empty()) {
         const std::string stamm = stammVon(z.datei);
         const fs::path ordner = pfadVon(platform::settingsDirectory() + "\\import") / "models" / "import";
-        std::error_code ec;
-        fs::create_directories(ordner, ec);
-        std::ofstream f(ordner / (stamm + ".obj"), std::ios::binary);
-        f << karte::modellObj(modellTeile, o);
-        if (f) {
-            modell = "models/import/" + stamm + ".obj";
-            const std::u8string u = (ordner / (stamm + ".obj")).u8string();
-            char t[1400];
-            std::snprintf(t, sizeof(t), trK(Str::KeGiModellDatei), std::string(u.begin(), u.end()).c_str());
-            ausgabe(t);
-        }
+        if (!importSchreiben(ordner / (stamm + ".obj"), karte::modellObj(modellTeile, o))) { return; }   // nichts eingefuegt, der Dialog bleibt
+        modell = "models/import/" + stamm + ".obj";
+        const std::u8string u = (ordner / (stamm + ".obj")).u8string();
+        char t[1400];
+        std::snprintf(t, sizeof(t), trK(Str::KeGiModellDatei), std::string(u.begin(), u.end()).c_str());
+        ausgabe(t);
     }
     std::vector<const karte::Entitaet*> weg;   // ASEB: die umgewandelten misc_model
     std::vector<std::shared_ptr<karte::Entitaet>> halten;
@@ -304,11 +314,7 @@ void geoImportEinfuegen() {
                 alt = o2.str();
             }
             if (alt == inhalt) { return; }
-            std::error_code ec;
-            fs::create_directories(ziel.parent_path(), ec);
-            std::ofstream f(ziel, std::ios::binary);
-            f.write(inhalt.data(), static_cast<std::streamsize>(inhalt.size()));
-            if (f) { ++z.bilderGeschrieben; }
+            if (importSchreiben(ziel, inhalt)) { ++z.bilderGeschrieben; }
         };
         for (const karte::ImportBild& b : z.bilder.bilder) {
             ablegen(b.pfad, b.inhalt);
@@ -435,17 +441,8 @@ bool blenderExport(const std::string& pfadWahl) {
     } else {
         inhalt = r.obj;   // NRCs brushexport schreibt die .obj schon mit Y oben
     }
-    std::ofstream f(pfadVon(pfad), std::ios::binary);
-    f.write(inhalt.data(), static_cast<std::streamsize>(inhalt.size()));
-    if (!f) {
-        std::snprintf(t, sizeof(t), trK(Str::KeGiFehler), pfad.c_str(), "write");
-        fehler(t);
-        return false;
-    }
-    if (!glb && !r.mtl.empty()) {
-        std::ofstream m(pfadVon(r.mtlPfad), std::ios::binary);
-        m << r.mtl;
-    }
+    if (!importSchreiben(pfadVon(pfad), inhalt)) { return false; }
+    if (!glb && !r.mtl.empty() && !importSchreiben(pfadVon(r.mtlPfad), r.mtl)) { return false; }
     std::snprintf(t, sizeof(t), trK(Str::KeBlFertig), pfad.c_str());
     ausgabe(t);
     return true;
@@ -504,16 +501,7 @@ bool modellAbgelegt(const std::string& pfad, ImVec2 punkt) {
     // in den Import-Ordner (eigener Suchordner, nie der Spielordner)
     const fs::path wurzel = pfadVon(platform::settingsDirectory() + "\\import");
     for (const karte::Md3Paket::Datei& d : paket.dateien) {
-        const fs::path ziel = wurzel / pfadVon(d.pfad);
-        std::error_code ec;
-        fs::create_directories(ziel.parent_path(), ec);
-        std::ofstream f(ziel, std::ios::binary);
-        f.write(d.inhalt.data(), static_cast<std::streamsize>(d.inhalt.size()));
-        if (!f) {
-            std::snprintf(t, sizeof(t), trK(Str::KeGiFehler), pfad.c_str(), "write");
-            fehler(t);
-            return false;
-        }
+        if (!importSchreiben(wurzel / pfadVon(d.pfad), d.inhalt)) { return false; }
     }
     const karte::Vektor3f ort = ablageOrt(punkt);
     {
@@ -587,15 +575,7 @@ ModellUmwandlung modellUmwandeln(const std::string& vfsPfad) {
             alt = o.str();
         }
         if (alt == d.inhalt) { continue; }   // gleich: kein neuer Stand (die Live-Wache laedt sonst neu)
-        std::error_code ec;
-        fs::create_directories(ziel.parent_path(), ec);
-        std::ofstream f(ziel, std::ios::binary);
-        f.write(d.inhalt.data(), static_cast<std::streamsize>(d.inhalt.size()));
-        if (!f) {
-            std::snprintf(t, sizeof(t), trK(Str::KeGiFehler), vfsPfad.c_str(), "write");
-            fehler(t);
-            return {};
-        }
+        if (!importSchreiben(ziel, d.inhalt)) { return {}; }
     }
     if (ersterOrdner) { ed.spielKennung.clear(); }   // EnginePath_Realise: der neue Import-Ordner kommt in den Suchpfad
     std::snprintf(t, sizeof(t), trKN(Str::KeMoUmgewandelt, paket.flaechen, paket.dreiecke), vfsPfad.c_str(), paket.modellPfad.c_str(),
