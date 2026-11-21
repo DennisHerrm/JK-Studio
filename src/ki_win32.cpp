@@ -15,6 +15,7 @@
 #include <winhttp.h>
 
 #include "bhed/ki.h"
+#include "bhed/sicherschreiben.h"
 
 #include <atomic>
 #include <chrono>
@@ -67,6 +68,14 @@ bool oeffnen(const std::string& blob, std::string& klar) {
     SecureZeroMemory(aus.pbData, aus.cbData);
     LocalFree(aus.pbData);
     return true;
+}
+
+bool geheimSchreiben(const std::string& pfad, const std::string& klar) {
+    std::string blob;
+    if (!schuetzen(klar, blob)) { return false; }
+    // PRUEF4 (B12): bis 21.11. (gui/ki.cpp schreibeGeheim) abgeschnitten und der Zustand des Stroms VOR dem Schliessen - ein Fehler
+    // beim Leeren (volles Laufwerk) hiess "stored", der alte Schluessel war weg. Jetzt bhed::sicherSchreiben: die alte Datei bleibt.
+    return sicherSchreiben(pfad, blob);
 }
 
 std::string zufallsToken() {

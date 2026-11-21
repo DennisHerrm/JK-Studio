@@ -248,6 +248,8 @@ void nullen(std::vector<std::pair<std::string, std::string>>& kopf);
 // DPAPI (CryptProtectData, an den angemeldeten Benutzer gebunden).
 [[nodiscard]] bool schuetzen(const std::string& klar, std::string& blob);
 [[nodiscard]] bool oeffnen(const std::string& blob, std::string& klar);
+// PRUEF4 (B12): klar schuetzen und als Datei pfad (UTF-8) schreiben - API-Schluessel, MCP-Token, Verlauf.
+[[nodiscard]] bool geheimSchreiben(const std::string& pfad, const std::string& klar);
 // 32 Zufallsbytes (BCryptGenRandom) als 64 Hexzeichen.
 [[nodiscard]] std::string zufallsToken();
 // POST ueber WinHTTP. `sicher` = TLS mit Zertifikatspruefung (Vorgabe von WinHTTP).

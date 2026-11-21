@@ -183,13 +183,7 @@ bool leseGeheim(const char* name, std::string& klar) {
     return ki::oeffnen(o.str(), klar);
 }
 
-bool schreibeGeheim(const char* name, const std::string& klar) {
-    std::string blob;
-    if (!ki::schuetzen(klar, blob)) { return false; }
-    std::ofstream f(datei(name), std::ios::binary | std::ios::trunc);
-    f.write(blob.data(), static_cast<std::streamsize>(blob.size()));
-    return static_cast<bool>(f);
-}
+bool schreibeGeheim(const char* name, const std::string& klar) { return ki::geheimSchreiben(platform::settingsDirectory() + "\\" + name, klar); }
 
 void loescheGeheim(const char* name) {
     std::error_code ec;

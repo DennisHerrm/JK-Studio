@@ -29,7 +29,10 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <random>
 #include <string>
 #include <thread>
@@ -38,6 +41,7 @@
 
 #include "bhed/json.h"
 #include "bhed/ki.h"
+#include "bhed/sicherschreiben.h"
 
 namespace {
 
@@ -631,6 +635,34 @@ void windowsProben() {
     std::string kaputt = blob;
     kaputt[kaputt.size() / 2] = static_cast<char>(kaputt[kaputt.size() / 2] ^ 0x5A);
     expect("DPAPI: veraenderter Blob laesst sich nicht oeffnen", !bhed::ki::oeffnen(kaputt, zurueck));
+    // PRUEF4 (B12): Schluessel, Token und Verlauf auf der Platte - bis 21.11. abgeschnitten und der Zustand vor dem Schliessen
+    // (ein Fehler beim Leeren hiess "stored", der alte Schluessel war weg). Jetzt bhed::sicherSchreiben: die alte Datei bleibt.
+    {
+        const std::filesystem::path p = std::filesystem::temp_directory_path() / "bhed_kitest_geheim.bin";
+        const std::u8string u8 = p.u8string();
+        const std::string pfad(u8.begin(), u8.end());
+        const auto lesen = [&p] {
+            std::ifstream f(p, std::ios::binary);
+            std::ostringstream o;
+            o << f.rdbuf();
+            std::string klar;
+            return bhed::ki::oeffnen(o.str(), klar) ? klar : std::string("(nicht lesbar)");
+        };
+        std::error_code ec;
+        std::filesystem::remove(p, ec);
+        expect("Geheim: schreiben und wieder oeffnen", bhed::ki::geheimSchreiben(pfad, "sk-ant-erst") && lesen() == "sk-ant-erst");
+        for (int stufe = 1; stufe <= 3; ++stufe) {
+            bhed::sicherSchreibenFehlerEinbauen(stufe);
+            const bool ok = bhed::ki::geheimSchreiben(pfad, "sk-ant-zweit");
+            bhed::sicherSchreibenFehlerEinbauen(0);
+            const std::string jetzt = lesen();
+            std::printf("  Geheim, Fehler %d: Rueckgabe %s, Inhalt %s\n", stufe, ok ? "true" : "false", jetzt.c_str());
+            expect(("Geheim: Fehler " + std::to_string(stufe) + " (1 Schreiben, 2 Schliessen, 3 Ersetzen) meldet false, der alte Schluessel bleibt").c_str(),
+                   !ok && jetzt == "sk-ant-erst" && !std::filesystem::exists(std::filesystem::path(p.wstring() + L".tmp"), ec));
+        }
+        expect("Geheim: danach wieder schreibbar", bhed::ki::geheimSchreiben(pfad, "sk-ant-dritt") && lesen() == "sk-ant-dritt");
+        std::filesystem::remove(p, ec);
+    }
     const std::string t1 = bhed::ki::zufallsToken();
     const std::string t2 = bhed::ki::zufallsToken();
     expect("Token: 64 Hexzeichen, jedes Mal anders", t1.size() == 64 && t1 != t2 && t1.find_first_not_of("0123456789abcdef") == std::string::npos);
