@@ -33,6 +33,7 @@
 #include "bhed/areaportal.h"
 #include "bhed/bsp.h"
 #include "bhed/bspgeo.h"
+#include "bhed/efxvorrat.h"   // EFXGRENZE Teil 3
 #include "bhed/gpucam.h"
 #include "bhed/gpuskin.h"
 #include "bhed/kollision.h"
@@ -102,6 +103,9 @@ struct Szene {
     EffectShaderSlots effektPlaetze;
     std::vector<EffectInstance> effektLaeufer;
     std::vector<EffectInstance> effektLaeuferPortal;   // Portal-Entities (G_PortalifyEntities): nur im Himmelsportal
+    // EFXGRENZE Teil 3: Effekte wie im Spiel - die Buchhaltung des Vorrats (Auge: die Kamera der Hauptsicht), fuer beide Listen
+    WanduhrVorrat effektVorrat;
+    const ::bhed::EffektVorrat* effektVorratJetzt = nullptr;   // (karteneditor::EffektVorrat ist die Zaehlung von ECHTFX)
     BspMesh effektNetz;
     BspMesh effektNetzPortal;
     AreaPortale portale;   // Stand beim Laden: welche Gebietsportale offen sind (portalOffenImSpiel)
@@ -186,6 +190,12 @@ void effektNetzBauen(Szene& s, const Camera& cam, int breite, int hoehe, float z
     if (!g_app->showEffects || laeufer.empty()) { return; }
     const double ms = static_cast<double>(zeit) * 1000.0;
     std::vector<EffectInstance> alle = laeufer;
+    // EFXGRENZE Teil 3: Effekte wie im Spiel (Vorrat MAX_EFFECTS 1200, ein fx_runner nur im Schnappschuss der Kamera, cullrange) -
+    // die Hauptsicht bringt die Buchhaltung auf diese Zeit, das Himmelsportal (vorher gezeichnet) nimmt den Stand des letzten Bilds
+    if (!portal) {
+        s.effektVorratJetzt = wanduhrVorratBis(s.effektVorrat, s.effektLaeufer, s.effektLaeuferPortal, &s.geo, &s.portale, cam.pos, ms);
+    }
+    wanduhrVorratAnhaengen(g_app->effekteWieImSpiel ? s.effektVorratJetzt : nullptr, alle);
     const std::vector<EffectInstance> folgen = effectFollowUpsAt(alle, ms, &s.geo, [&s](const std::string& name) -> const efx::Effect* {
         const auto it = s.effekte.find("effects/" + name + ".efx");
         return it == s.effekte.end() || it->second.primitives.empty() ? nullptr : &it->second;
@@ -548,6 +558,17 @@ int sichtZeichnen(Szene& s, const Camera& cam, int breite, int hoehe, float zeit
     BspMesh& effekte = art == Sicht::Himmel ? s.effektNetzPortal : s.effektNetz;
     effektNetzBauen(s, cam, breite, hoehe, zeit, art == Sicht::Himmel, effekte);
     if (!portal) {
+        g_stand.effektVorrat = s.effektVorratJetzt != nullptr ? s.effektVorratJetzt->zahlen().aktiv : -1;
+        g_stand.effektGeraeumt = s.effektVorratJetzt != nullptr ? s.effektVorratJetzt->zahlen().geraeumt : 0U;
+        g_stand.effektGezogen = letzteEffektNetzZahlen().gezogen;
+        g_stand.effektSpielen = 0;
+        const double jetztMs = static_cast<double>(zeit) * 1000.0;
+        for (const EffectInstance& i : s.effektLaeufer) {
+            if (i.effect == nullptr || !i.loops || i.intervalMs <= 1.0F || jetztMs < i.startMs) { continue; }
+            const double b = i.startMs + std::floor((jetztMs - i.startMs) / static_cast<double>(i.intervalMs)) * static_cast<double>(i.intervalMs);
+            const int q = s.effektVorratJetzt != nullptr ? s.effektVorratJetzt->quelle(wanduhrSchluessel(i)) : -1;
+            if (q < 0 || !s.effektVorratJetzt->durchgangGestrichen(q, b)) { ++g_stand.effektSpielen; }
+        }
         g_stand.effektLaeufer = static_cast<int>(s.effektLaeufer.size());
         g_stand.effektEcken = static_cast<int>(effekte.verts.size());
     } else if (art == Sicht::Himmel) {

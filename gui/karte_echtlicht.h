@@ -264,6 +264,12 @@ struct SpielbildStand {
     int effektLaeufer = 0;     // rc608 Teil 13c: laufende fx_runner und die Ecken ihres Netzes im Hauptbild
     int effektEcken = 0;
     int portalEffektEcken = 0; // die Effekte der Portal-Entities in der Szene des Himmelsportals
+    // EFXGRENZE Teil 3: Effekte wie im Spiel im Hauptbild - der Vorrat (-1: Schalter aus), vorzeitig geraeumt, Teilchen im Netz,
+    // Laeufer, deren letzter Durchgang spielt
+    int effektVorrat = -1;
+    std::size_t effektGeraeumt = 0;
+    std::size_t effektGezogen = 0;
+    int effektSpielen = 0;
     bool spiegel = false;      // rc609 P: eine Spiegel- oder Portalsicht stand unter den Portalflaechen
     bool portalKamera = false; //   ... und es war eine misc_portal_camera
     int spiegelGlueh = 0;      // p_render: Gluehaufrufe der Spiegel-/Portalsicht (RB_DrawSurfs je Sicht)
