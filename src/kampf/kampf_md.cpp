@@ -176,7 +176,7 @@ struct KnochenStart {
 };
 thread_local std::vector<KnochenStart>* t_starts = nullptr;
 // KAMPF a: die Welt der Machtkraefte (Ziele, Sicht, Spuren) - Ruempfe nach den Zielen (unten).
-bool machtSpur(trace_t* results, const vec3_t start, const vec3_t end, int pass);
+bool machtSpur(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass, int maske);
 int machtImKasten(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int max);
 bool machtSicht(const vec3_t a, const vec3_t b);
 void freieSpur(trace_t* results, const vec3_t, const vec3_t, const vec3_t, const vec3_t end, int, int, int, int) {
@@ -239,9 +239,11 @@ struct GameImport {
     // anderen Figuren nicht: niemand getroffen. In der Beispielszene stimmt das (beide SET_SOLID false: kein
     // CONTENTS_BODY); OFFEN fuer Stufe 2 (NOTIZEN_kampf_1911.md). Die Haltung zwischen den Zuegen zeichnet die
     // Vorschau ohnehin aus ihrem eigenen Zustand.
-    static void trace(trace_t* results, const vec3_t start, const vec3_t, const vec3_t, const vec3_t end, int pass, int, int = 0, int = 0) {
-        // KAMPF a: die Spuren von ForceShootLightning beantwortet die Vorschau (KampfZiel::spurHand, KampfTaktEingabe::linie*).
-        if (machtSpur(results, start, end, pass)) { return; }
+    static void trace(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass, int maske,
+                      int = 0, int = 0) {
+        // KAMPF a: die Spuren von ForceShootLightning beantwortet die Vorschau (KampfZiel::spurHand, KampfTaktEingabe::linie*);
+        // KAMPF a3: die des Stosses die Welt der Vorschau (KampfTaktEingabe::weltSpur) und die Kaesten der Figuren.
+        if (machtSpur(results, start, mins, maxs, end, pass, maske)) { return; }
         *results = trace_t{};
         VectorCopy(end, results->endpos);
     }
@@ -369,6 +371,17 @@ static void G_PlayEffect(const char* name, const vec3_t org, const vec3_t dir) {
 }
 // cvars der Kraefte (g_main.cpp MD)
 static cvar_t* const g_saberRestrictForce = &c_null;      // "0" (g_main.cpp:853)
+// KAMPF a3 (G_Throw, ForceThrow_JKA): g_gravity "800" (g_main.cpp:791; gelesen wird nur, ob sie groesser 0 ist), g_knockback
+// "1000" (g_main.cpp:795), g_sabermustreturn "0" (g_main.cpp:1050)
+cvar_t c_achthundert{"800", 800.0F, 800};
+cvar_t c_tausend{"1000", 1000.0F, 1000};
+static cvar_t* const g_gravity = &c_achthundert;
+static cvar_t* const g_knockback = &c_tausend;
+static cvar_t* const g_SaberMustReturn = &c_null;
+// cg_view.cpp: die Entity unter dem Fadenkreuz des Spielers - in der Zwischensequenz zielt niemand (ENTITYNUM_NONE). player
+// (g_entities[0]) liest ForceThrow_JKA nur in Zweigen fuer Gegenstaende und den Spieler als Werfer.
+static thread_local int g_crosshairEntNum = ENTITYNUM_NONE;
+static thread_local gentity_t* player = nullptr;
 static cvar_t* const g_DebugSaberCombat = &c_null;        // "0" (g_main.cpp:998)
 static cvar_t* const g_lightningdamage = &c_null;         // "0" (g_main.cpp:1000)
 static cvar_t* const d_combatinfo = &c_null;              // nur Meldungen
@@ -721,11 +734,35 @@ void ForceHeal(gentity_t*) { unerwartet("ForceHeal"); }
 void ForceProtect(gentity_t*) { unerwartet("ForceProtect"); }
 void ForceAbsorb(gentity_t*) { unerwartet("ForceAbsorb"); }
 void ForceRage(gentity_t*) { unerwartet("ForceRage"); }
-void ForceJump(gentity_t*, const usercmd_t*) { unerwartet("ForceJump"); }
 void ForceTelepathy(gentity_t*) { unerwartet("ForceTelepathy"); }
 void ForceGrip(gentity_t*) { unerwartet("ForceGrip"); }
+// --- KAMPF a3: was der Stoss (ForceThrow_JKA, WP_ForceKnockdown) an Stellen ruft, die keine Figur betreffen ---
+// Geschuetze, Gegenstaende, Tueren, Geschosse und Hazard Trooper sind keine Ziele der Vorschau (sie gibt die Figuren der
+// Szene): gemeldet.
+void WP_KnockdownTurret(gentity_t*) { unerwartet("WP_KnockdownTurret"); }
+void WP_DropWeapon(gentity_t*, vec3_t) { unerwartet("WP_DropWeapon"); }
+static void WP_ForceThrowHazardTrooper(gentity_t*, gentity_t*, const qboolean) { unerwartet("WP_ForceThrowHazardTrooper"); }
+void GEntity_UseFunc(gentity_t*, gentity_t*, gentity_t*) { unerwartet("GEntity_UseFunc"); }
+void JET_FlyStart(gentity_t*) { unerwartet("JET_FlyStart"); }   // ForceJump mit Raketenrucksack (NPC_utils.cpp)
+void AddSightEvent(gentity_t*, vec3_t, float, alertEventLevel_e, float) { unerwartet("AddSightEvent"); }
+void G_ReflectMissileAuto(gentity_t*, gentity_t*, vec3_t) { unerwartet("G_ReflectMissileAuto"); }
+void G_ReflectMissileNPC(gentity_t*, gentity_t*, vec3_t) { unerwartet("G_ReflectMissileNPC"); }
+void G_MissileBouncedoffSaber(gentity_t*, gentity_t*, vec3_t) { unerwartet("G_MissileBouncedoffSaber"); }
+// g_vehicles.cpp:309-317: ohne Fahrzeug (G_IsRidingVehicle gibt nullptr) kehrt sie sofort zurueck - Reiter rechnet die
+// Vorschau nicht (kampfszene.cpp).
+void G_KnockOffVehicle(gentity_t*, const gentity_t*, const qboolean) {}
+// AI_BobaFett.cpp:309 ff.: nur CLASS_BOBAFETT rettet sich aus dem Niederwurf - fuer ihn gemeldet.
+qboolean Boba_StopKnockdown(gentity_t* self, const gentity_t*, const vec3_t, qboolean) {
+    if (self->client->NPC_class != CLASS_BOBAFETT) { return qfalse; }
+    unerwartet("Boba_StopKnockdown");
+    return qfalse;
+}
+// g_functions.cpp:355 (die Schmerzfunktion des Ziels, NPC_Pain): WP_ForceKnockdown ruft sie mit Schaden 0 und MOD_MELEE -
+// gemeldet wie G_Damage (Treffer am Koerper sind Teil c); den Schmerz ersetzt im selben Aufruf die Animation des Niederwurfs.
+void GEntity_PainFunc(gentity_t* self, gentity_t*, gentity_t*, const vec3_t, int damage, int mod, int) {
+    if (t_macht != nullptr) { t_macht->schaden.push_back({self->s.number, damage, mod}); }
+}
 void ForceGrasp(gentity_t*) { unerwartet("ForceGrasp"); }
-void ForceThrow_JKA(gentity_t*, qboolean, qboolean) { unerwartet("ForceThrow_JKA"); }
 void ForceThrow_MD(gentity_t*, qboolean, qboolean) { unerwartet("ForceThrow_MD"); }
 void ForceRepulse(gentity_t*, qboolean, qboolean) { unerwartet("ForceRepulse"); }
 void ForceJediRepulse(gentity_t*) { unerwartet("ForceJediRepulse"); }
@@ -770,8 +807,81 @@ const ZielEntity* zielMitMitte(const vec3_t p) {
     return nullptr;
 }
 // (die Ruempfe zu den Vorausdeklarationen vor GameImport - im selben namenlosen Namensraum)
-bool machtSpur(trace_t* results, const vec3_t start, const vec3_t end, int) {
-    if (t_eingabe == nullptr || !t_eingabe->lageDa || !fastGleich(start, t_eingabe->handL)) { return false; }
+// KAMPF a3: ein Kasten (mins/maxs) von start nach end gegen den Kasten einer Figur (absmin/absmax): der Bruchteil des
+// Eintritts, innen: der Anfang liegt schon darin (dann gilt 0; endInnen: auch das Ende).
+float kastenSchnitt(const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, const gentity_t& g, bool& innen,
+                    bool& endInnen) {
+    float t0 = 0.0F;
+    float t1 = 1.0F;
+    innen = true;
+    endInnen = true;
+    for (int i = 0; i < 3; ++i) {
+        const float lo = g.absmin[i] - maxs[i];
+        const float hi = g.absmax[i] - mins[i];
+        if (start[i] < lo || start[i] > hi) { innen = false; }
+        if (end[i] < lo || end[i] > hi) { endInnen = false; }
+        const float d = end[i] - start[i];
+        if (std::fabs(d) < 1.0e-9F) {
+            if (start[i] < lo || start[i] > hi) { return -1.0F; }
+            continue;
+        }
+        float a = (lo - start[i]) / d;
+        float b = (hi - start[i]) / d;
+        if (a > b) { std::swap(a, b); }
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, b);
+        if (t0 > t1) { return -1.0F; }
+    }
+    return t0 <= 1.0F ? t0 : -1.0F;
+}
+// KAMPF a3: jede andere Spur in der Machtphase (ForceThrow_JKA, G_CheckForLedge) - die Welt fragt die Vorschau
+// (KampfTaktEingabe::weltSpur), die Figuren (Werfer und Ziele, CONTENTS_BODY bzw. CONTENTS_CORPSE) stehen hier.
+void weltSpurMitFiguren(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass,
+                        int maske) {
+    static const vec3_t kNull{0.0F, 0.0F, 0.0F};
+    const float* lo = mins != nullptr ? mins : kNull;
+    const float* hi = maxs != nullptr ? maxs : kNull;
+    *results = trace_t{};
+    float bruch = 1.0F;
+    if (t_eingabe->weltSpur) {
+        const KampfSpur w = t_eingabe->weltSpur(start, lo, hi, end, maske);
+        bruch = w.fraction;
+        results->startsolid = w.startsolid ? qtrue : qfalse;
+        results->allsolid = w.allsolid ? qtrue : qfalse;
+        if (w.fraction < 1.0F || w.startsolid) { results->entityNum = ENTITYNUM_WORLD; }
+    }
+    const auto figur = [&](const gentity_t* g) {
+        if (g == nullptr || g->s.number == pass || (g->contents & maske) == 0) { return; }
+        bool innen = false;
+        bool endInnen = false;
+        const float f = kastenSchnitt(start, end, lo, hi, *g, innen, endInnen);
+        if (innen) {
+            results->startsolid = qtrue;
+            if (endInnen) {
+                results->allsolid = qtrue;
+                bruch = 0.0F;
+                results->entityNum = g->s.number;
+            }
+            return;
+        }
+        if (f >= 0.0F && f < bruch) {
+            bruch = f;
+            results->entityNum = g->s.number;
+        }
+    };
+    figur(NPC);
+    if (t_ziele != nullptr) {
+        for (const ZielEntity& z : *t_ziele) { figur(&z.gent); }
+    }
+    results->fraction = bruch;
+    for (int i = 0; i < 3; ++i) { results->endpos[i] = start[i] + bruch * (end[i] - start[i]); }
+}
+bool machtSpur(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass, int maske) {
+    if (t_eingabe == nullptr) { return false; }
+    if (!t_eingabe->lageDa || !fastGleich(start, t_eingabe->handL)) {
+        weltSpurMitFiguren(results, start, mins, maxs, end, pass, maske);
+        return true;
+    }
     *results = trace_t{};
     if (const ZielEntity* z = zielMitMitte(end)) {
         VectorCopy(end, results->endpos);
@@ -807,10 +917,29 @@ int machtImKasten(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int m
     }
     return n;
 }
-bool machtSicht(const vec3_t a, const vec3_t) {
-    if (const ZielEntity* z = zielMitMitte(a)) { return z->ziel->sichtHand; }
+bool machtSicht(const vec3_t a, const vec3_t b) {
+    // ForceShootLightning: inPVS( Mitte des Ziels, handLPoint ) - vorab beantwortet (KampfZiel::sichtHand)
+    if (t_eingabe != nullptr && fastGleich(b, t_eingabe->handL)) {
+        if (const ZielEntity* z = zielMitMitte(a)) { return z->ziel->sichtHand; }
+    }
+    // KAMPF a3: ForceThrow_JKA fragt inPVS( Mitte des Ziels, eyePoint ) - die Welt der Vorschau
+    if (t_eingabe != nullptr) { return !t_eingabe->weltSicht || t_eingabe->weltSicht(a, b); }
     unerwartet("inPVS");
     return true;
+}
+// KAMPF a3: CQuake3GameInterface::Set, Fall SET_FORCE_PUSH_FAKE (Q3_Interface.cpp:10210-10228) woertlich - im Kameramodus
+// ist g_SerenityJediEngineMode 0 (G_SetSJEModeScope), dann ForceThrow_JKA.
+void skriptStossFake(int entID) {
+    enum { SET_FORCE_PUSH_FAKE = 1 };
+    gentity_t* ent = &g_entities[entID];
+    switch (SET_FORCE_PUSH_FAKE) {
+#define KAMPF_SCHEIBE_ABSCHNITT_stossFake
+#include "kampf_md_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_stossFake
+    default:
+        break;
+    }
+    (void)ent;
 }
 }  // namespace
 
@@ -1205,8 +1334,10 @@ public:
                 }
                 VectorAdd(gent_.currentOrigin, gent_.mins, gent_.absmin);
                 VectorAdd(gent_.currentOrigin, gent_.maxs, gent_.absmax);
+                VectorCopy(e.geschw, ps.velocity);   // KAMPF a3
             }
             client_.playerTeam = e.team.empty() ? TEAM_FREE : nummerVon(teamTafel(), e.team, TEAM_FREE);
+            gent_.contents = CONTENTS_BODY;   // NPC_Begin (KAMPF a3: die Spuren der Ziele treffen auch den Werfer)
         }
         // --- was die Vorschau in diesem Denkbild von der Figur weiss ---
         ps.groundEntityNum = e.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
@@ -1288,11 +1419,26 @@ public:
         pml.msec = std::clamp(e.msec, 1, 200);
         pml.frametime = static_cast<float>(pml.msec) * 0.001F;
         // --- KAMPF a: ClientThink_real -> WP_ForcePowersUpdate vor dem Pmove (g_active.cpp:5238) ---
+        const int stossVorher = ps.powerups[PW_FORCE_PUSH];   // KAMPF a3: vor WP_ForcePowersUpdate (ForceThrow aus SET_FORCE_PUSH)
         std::vector<ZielEntity> ziele;
         MachtMeldung meldung;
         std::size_t machtAb = starts.size();
         if (macht_) {
             zieleAufbauen(e, ziele);
+            // KAMPF a3: player (g_entities[0]) - ForceThrow_JKA liest an einer Stelle player statt self
+            // (PM_KnockDownAnim(player->client->ps.legsAnim), wp_saber.cpp:26969 ff.). Ist der Spieler unter den Zielen, ist er es; sonst
+            // steht er, wie ClientSpawn ihn setzt (BOTH_STAND1).
+            static thread_local gclient_t spielerClient;
+            static thread_local gentity_t spielerVorgabe;
+            spielerClient = gclient_t{};
+            spielerClient.ps.legsAnim = BOTH_STAND1;
+            spielerClient.ps.torsoAnim = BOTH_STAND1;
+            spielerVorgabe = gentity_t{};
+            spielerVorgabe.client = &spielerClient;
+            player = &spielerVorgabe;
+            for (ZielEntity& z : ziele) {
+                if (z.gent.s.number == 0) { player = &z.gent; }
+            }
             t_ziele = &ziele;
             t_eingabe = &e;
             t_macht = &meldung;
@@ -1311,6 +1457,13 @@ public:
             if (ps.weapon == WP_SABER) { PM_WeaponLightsaber(); }
             PM_TorsoAnimation();
         }
+        // --- KAMPF a3: ICARUS am Ende von NPC_Think, nach ClientThink (NPC.cpp): Befehle, die sofort wirken ---
+        if (macht_) {
+            for (const KampfMachtBefehl& b : e.machtSofort) {
+                if (b.kraft == "PUSH_FAKE") { skriptStossFake(nummer_); }
+            }
+            a.stossBis = ps.powerups[PW_FORCE_PUSH] != stossVorher ? ps.powerups[PW_FORCE_PUSH] : 0;
+        }
         if (macht_) {
             zieleMelden(ziele, starts, a);
             a.machtKlaenge = std::move(meldung.klaenge);
@@ -1322,6 +1475,7 @@ public:
             t_ziele = nullptr;
             t_eingabe = nullptr;
             t_macht = nullptr;
+            player = nullptr;
             t_blitzZahlung = nullptr;
             for (const ZielEntity& z : ziele) {
                 if (z.gent.s.number != nummer_) { t_feld[z.gent.s.number] = nullptr; }
@@ -1413,6 +1567,9 @@ private:
             g.health = k.gesundheit;
             zps.stats[STAT_HEALTH] = k.gesundheit;
             g.takedamage = qtrue;   // NPC_Begin bzw. der Spieler (ClientSpawn)
+            g.contents = k.gesundheit > 0 ? CONTENTS_BODY : CONTENTS_CORPSE;   // KAMPF a3 (die Spuren des Stosses)
+            VectorCopy(k.geschw, zps.velocity);
+            c.charNoKnockback = k.keinRueckstoss ? 1 : 0;
             for (int j = 0; j < 3; ++j) {
                 g.currentOrigin[j] = k.ort[j];
                 g.currentAngles[j] = k.winkel[j];
@@ -1429,6 +1586,7 @@ private:
             zps.saber[0].blade[0].length = k.schwertAn ? 40.0F : 0.0F;
             zps.saber[0].blade[0].lengthMax = 40.0F;
             zps.groundEntityNum = k.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+            g.s.groundEntityNum = zps.groundEntityNum;   // KAMPF a3: BG_PlayerStateToEntityState (ForceJump liest s.groundEntityNum)
             c.NPC_class = nummerVon(klassenTafel(), k.klasse, CLASS_NONE);
             c.playerTeam = nummerVon(teamTafel(), k.team, TEAM_FREE);
             z.npc.rank = rangVon(k.rang);
@@ -1511,7 +1669,13 @@ private:
                     if (b.wert == z.client.ps.saberBlocked) { f.geblockt = b.name; }
                 }
             }
-            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty()) { a.ziele.push_back(std::move(f)); }
+            // KAMPF a3: G_Throw (wp_saber.cpp:1678) addiert auf ps.velocity und setzt pm_time
+            if (!VectorCompare(z.client.ps.velocity, z.ziel->geschw)) {
+                f.geworfen = true;
+                VectorSubtract(z.client.ps.velocity, z.ziel->geschw, f.wurf);
+                f.wurfZeit = z.client.ps.pm_time;
+            }
+            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty() || f.geworfen) { a.ziele.push_back(std::move(f)); }
         }
     }
     // Was fuer DIESE Figur an Animationen begann (im Kontakt stehen die Starts beider Figuren in einer Liste).

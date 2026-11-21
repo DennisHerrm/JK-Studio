@@ -996,6 +996,9 @@ struct Actor {    std::string name;        // der Name aus dem affect
     std::shared_ptr<const KampfQuelle> machtQuelle;
     std::shared_ptr<const KampfPlan> machtFolge;
     std::vector<std::pair<double, double>> machtSchock;   // ps.powerups[PW_SHOCKED]: von ms bis ms (die Huelle, cg_players.cpp:4756 OJ)
+    // KAMPF a3: G_Throw eines Stosses an dieser Figur (Zeit, was zu ps.velocity kam, pm_time) - die App reicht es wie den
+    // Rueckstoss aus G_Damage an die Wege (stossWege): die Figur verlaesst den Skriptweg, ihr naechster Weg beginnt am neuen Ort.
+    std::vector<LaufStoss> machtWurf;
     std::vector<std::size_t> laufStuecke;
     LaufZustand laufZustand;
     bool laufZustandDa = false;
@@ -1238,7 +1241,7 @@ void kampfEinrechnen(const Actor& a, ActorState& st, double ms);
 // (die Orte und Hoehen stehen dann fest) mit Haenden und Auge aus dem gezeichneten Skelett (hilfe.haende, augenPunkt) und
 // den Spuren der Welt. Rechnet den Plan jeder Figur mit Kraeften neu (er bleibt derselbe) und legt die Folgen an den
 // Zielen ab (Actor::machtFolge, machtSchock).
-void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const NavWelt* welt);
+void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<const NavWelt>& weltHalt);
 [[nodiscard]] Scene buildScene(const Script& s, const MapData& map,
                                const SzenenHilfe* hilfe = nullptr);
 

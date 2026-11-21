@@ -154,6 +154,29 @@ enum HL_NONE
 enum MOD_FORCE_LIGHTNING
 enum thinkF_G_RunObject
 define EF_NODRAW
+define CONTENTS_LIGHTSABER
+define EF_BOUNCE_HALF
+define EF_MISSILE_STICK
+define FL_FORCE_PULLABLE_ONLY
+define MASK_FORCE_PUSH
+define MASK_OPAQUE
+define PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME
+define SCF_DONT_FLEE
+define SVF_GLASS_BRUSH
+enum AEL_DISCOVERED
+enum INV_SECURITY_KEY
+enum IT_HOLDABLE
+enum MOVER_POS1
+define CONTENTS_LAVA
+define CONTENTS_OPAQUE
+define CONTENTS_SLIME
+define JSF_AMBUSH
+enum MT_FLYSWIM
+define M_PI
+define FORCE_JUMP_CHARGE_TIME
+define PMF_JUMP_HELD
+define SFL_NO_FLIPS
+enum FJ_BACKWARD
 struct saberMoveData_t
 tabelle parryDebounce
 tabelle saberMoveData
@@ -161,6 +184,10 @@ tabelle transitionMove
 tabelle saberMoveTransitionAngle
 tabelle forcePowerNeeded
 tabelle forceSpeedValue
+tabelle forcePushPullRadius
+tabelle forcePushCone
+tabelle forcePullCone
+tabelle forceJumpStrength
 # --- der Kern: Zugwahl und Zug setzen
 funktion PM_WeaponLightsaber
 funktion PM_SetSaberMove
@@ -377,12 +404,44 @@ kopf ForceHeal
 kopf ForceProtect
 kopf ForceAbsorb
 kopf ForceRage
-kopf ForceJump
 kopf ForceTelepathy
 kopf ForceGrip
-kopf ForceThrow
 funktion WP_ForcePowerRegenerate
 funktion Q3_SetForcePower
 funktion Q3_SetForcePowerLevel
 kopf G_PlayEffect
 kopf G_AddVoiceEvent
+# KAMPF a3 (21.11.): der Stoss - SET_FORCE_PUSH_FAKE ruft ForceThrow sofort (Q3_Interface.cpp:9502), SET_FORCE_PUSH ueber
+# WP_CheckForcedPowers (wp_saber.cpp:14181); am Ziel WP_ResistForcePush bzw. WP_ForceKnockdown und G_Throw
+funktion ForceThrow
+funktion WP_ResistForcePush
+funktion WP_ForceThrowable
+funktion WP_ForceKnockdown
+funktion G_Throw
+abschnitt CQuake3GameInterface::Set stossFake case SET_FORCE_PUSH_FAKE: ||| case SET_FORCE_PULL:
+funktion Jedi_WaitingAmbush
+funktion NPC_SetPainEvent
+funktion Jedi_PlayBlockedPushSound
+funktion PM_PickAnim
+funktion PM_KnockDownAnim
+funktion PM_InOnGroundAnim
+funktion ShouldPlayerResistForceThrow
+funktion PM_SaberCanInterruptMove
+funktion Jedi_StopKnockdown
+kopf WP_KnockdownTurret
+kopf GEntity_PainFunc
+kopf WP_DropWeapon
+kopf Boba_StopKnockdown
+kopf G_KnockOffVehicle
+funktion G_CheckLedgeDive
+funktion G_CheckForLedge
+kopf WP_ForceThrowHazardTrooper
+kopf GEntity_UseFunc
+funktion PM_SaberInDeflect
+funktion G_TryingPullAttack
+kopf AddSightEvent
+funktion vectoyaw
+# KAMPF a3: Jedi_StopKnockdown / jedi_stop_knockdown - ein Jedi mit FP_LEVITATION springt aus dem Niederwurf (Salto)
+funktion ForceJump
+funktion WP_GetVelocityForForceJump
+kopf JET_FlyStart

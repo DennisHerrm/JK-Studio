@@ -61,6 +61,10 @@ struct entityState_t {
     int eType = 0;
     int eFlags = 0;
     int powerups = 0;
+    // KAMPF a3: apos (WP_ForceThrowable: aufgestellte Geschuetze) und origin - nur in Zweigen fuer andere Entities als Figuren
+    trajectory_t apos;
+    vec3_t origin{};
+    int groundEntityNum = 0;   // KAMPF a3: ForceJump (s.groundEntityNum)
 };
 
 // --- saberInfo_t (q_shared.h) --------------------------------------------------
@@ -181,6 +185,9 @@ struct playerState_t {
     int saberAttackSequence = 0;
     int saberRiposteTime = 0;
     int saberLockTime = 0;
+    // KAMPF a3 (ForceThrow): moveDir (Ziele eines Stosses, die sich bewegen) und pullAttackTime
+    vec3_t moveDir{};
+    int pullAttackTime = 0;
     int saberLockEnemy = ENTITYNUM_NONE;
     int saberEventFlags = 0;
     int saberEntityNum = ENTITYNUM_NONE;   // ps.saberEntityNum: das Schwert ist da (nicht 0), aber kein eigenes Entity in der Vorschau
@@ -328,6 +335,11 @@ struct gclient_t {
         float legsFpsMod = 1.0F;
     } renderInfo;
     qboolean IsAiming = qfalse;
+    // KAMPF a3 (ForceThrow, Jedi_WaitingAmbush): noclip, der Zeitpunkt, ab dem das Bild des Stosses verblasst (cgame), und
+    // der usercmd der Figur (G_TryingPullAttack)
+    bool noclip = false;
+    int pushEffectFadeTime = 0;
+    usercmd_t usercmd;
     // KAMPF a: missionStats.forceUsed (nur fuer den Spieler gezaehlt, WP_ForcePowerStart)
     struct {
         struct {
@@ -379,6 +391,28 @@ struct gentity_t {
     int chestBolt = -1;
     int nextthink = 0;
     int e_ThinkFunc = 0;
+    // KAMPF a3: was ForceThrow an Entities liest und schreibt (g_shared.h:1034-1281 OJ); die Felder fuer Gegenstaende, Mover
+    // und Geschosse bleiben fuer Figuren in ihren Vorgaben (keine Gegenstaende, keine Mover in der Liste der Ziele).
+    int contents = 0;
+    int damage = 0;
+    int splashDamage = 0;
+    int splashRadius = 0;
+    int methodOfDeath = 0;
+    int max_health = 100;
+    int svFlags = 0;
+    int moverState = 0;
+    vec3_t pos1{};
+    vec3_t pos2{};
+    float physicsBounce = 0.0F;   // 0: G_Throw nimmt die Masse 200
+    struct gitem_t* item = nullptr;
+    int forcePushTime = 0;
+    int forcePuller = 0;
+    int clipmask = 0x00000121;   // MASK_NPCSOLID (NPC_Begin) - G_CheckForLedge
+};
+// gitem_t (bg_public.h): nur die Felder, die ForceThrow fuer Gegenstaende liest (nicht erreichbar: keine Gegenstaende).
+struct gitem_t {
+    int giType = 0;
+    int giTag = 0;
 };
 
 // --- pmove_t, pml_t (bg_public.h, bg_local.h) -----------------------------------
@@ -514,6 +548,33 @@ inline float DistanceSquared(const vec3_t a, const vec3_t b) {
     return x * x + y * y + z * z;
 }
 static const vec3_t vec3_origin = {0.0F, 0.0F, 0.0F};
+// KAMPF a3: q_shared.h/q_math.c (VectorClear, VectorLengthSquared, VectorNormalize2) und Q_stricmp (q_shared.c, ohne
+// Gross/klein)
+inline void VectorClear(vec3_t a) { a[0] = a[1] = a[2] = 0.0F; }
+inline float VectorLengthSquared(const vec3_t v) { return v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; }
+inline float VectorNormalize2(const vec3_t v, vec3_t out) {
+    const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length) {
+        const float ilength = 1 / length;
+        out[0] = v[0] * ilength;
+        out[1] = v[1] * ilength;
+        out[2] = v[2] * ilength;
+    } else {
+        out[0] = out[1] = out[2] = 0.0F;
+    }
+    return length;
+}
+inline int Q_stricmp(const char* s1, const char* s2) {
+    if (s1 == nullptr || s2 == nullptr) { return s1 == s2 ? 0 : (s1 == nullptr ? -1 : 1); }
+    for (;; ++s1, ++s2) {
+        int c1 = static_cast<unsigned char>(*s1);
+        int c2 = static_cast<unsigned char>(*s2);
+        if (c1 >= 'A' && c1 <= 'Z') { c1 += 'a' - 'A'; }
+        if (c2 >= 'A' && c2 <= 'Z') { c2 += 'a' - 'A'; }
+        if (c1 != c2) { return c1 < c2 ? -1 : 1; }
+        if (c1 == 0) { return 0; }
+    }
+}
 // KAMPF a: shared/qcommon/q_math.c:511-539 und :616-651 (woertlich bis auf die Schreibweise; InFOV, ForceLightningDamage)
 inline float AngleNormalize360(float angle) { return (360.0f / 65536) * ((int)(angle * (65536 / 360.0f)) & 65535); }
 inline float AngleNormalize180(float angle) {

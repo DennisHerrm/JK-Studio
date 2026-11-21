@@ -80,6 +80,8 @@ KampfStueck stueckAus(const KampfAnimStart& s, int t, bool angriff, bool schlag,
 // KAMPF a: was die Kraefte in diesem Denkbild meldeten.
 void planMacht(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
     p.blitz.push_back(static_cast<std::uint8_t>(a.blitz));
+    p.stoss.push_back(a.stossBis > 0 ? 1 : 0);   // KAMPF a3
+    if (a.stossBis > 0) { p.stossBild.emplace_back(static_cast<double>(t), static_cast<double>(a.stossBis)); }
     for (KampfMachtKlang& k : a.machtKlaenge) { p.machtKlaenge.push_back({static_cast<double>(t), std::move(k)}); }
     if (a.schleife != z.schleife) {
         p.schleife.emplace_back(static_cast<double>(t), a.schleife);
@@ -167,6 +169,7 @@ KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit, const std::function<bool(i
             // Auslauf: das Skript hat das Feuern beendet (oder die Figur ist weg) - der laufende Zug spielt zu Ende.
             e.feuer = false;
             e.macht.clear();
+            e.machtSofort.clear();   // KAMPF a3
             ohneEingabeSeit += kKampfDenkMs;
             if ((!z.zugVorher && !z.machtVorher) || ohneEingabeSeit > nachlaufMs) { break; }
         }
@@ -215,6 +218,7 @@ bool KampfLauf::schritt() {
         e.torsoSkriptTimer = 0;
         e.feuer = false;
         e.macht.clear();
+        e.machtSofort.clear();   // KAMPF a3
         z_->ohneEingabeSeit += kKampfDenkMs;
         if ((!z_->plan.zugVorher && !z_->plan.machtVorher) || z_->ohneEingabeSeit > q_->nachlaufMs) {
             z_->zuEnde = true;

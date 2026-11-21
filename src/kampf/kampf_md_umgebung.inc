@@ -61,6 +61,10 @@ struct entityState_t {
     int eType = 0;
     int eFlags = 0;
     int powerups = 0;
+    // KAMPF a3: apos (WP_ForceThrowable: aufgestellte Geschuetze) und origin - nur in Zweigen fuer andere Entities als Figuren
+    trajectory_t apos;
+    vec3_t origin{};
+    int groundEntityNum = 0;   // KAMPF a3: ForceJump (s.groundEntityNum)
 };
 
 // --- saberInfo_t (q_shared.h) --------------------------------------------------
@@ -119,6 +123,7 @@ struct saberInfo_t {
     int holsterPlace = 0;
     int forceRestrictions = 0;   // KAMPF a: .sab "forceRestrict" (WP_ForcePowerUsable)
     int soundOn = 0;             // KAMPF a: Klang beim Zuenden (nur im Repulse-Fall, nie erreicht)
+    int soundOff = 0;            // KAMPF a3: Klang beim Ausschalten (WP_DeactivateSaber am Ziel eines Stosses)
     const char* swingSound[3]{nullptr, nullptr, nullptr};
     bladeInfo_t blade[8];
     [[nodiscard]] qboolean Active() const {
@@ -126,6 +131,10 @@ struct saberInfo_t {
             if (blade[i].active) { return qtrue; }
         }
         return qfalse;
+    }
+    // KAMPF a3: q_shared.h:1618 MD (WP_DeactivateSaber)
+    void Deactivate() {
+        for (int i = 0; i < numBlades; i++) { blade[i].active = qfalse; }
     }
     void Activate() {
         for (int i = 0; i < numBlades; i++) { blade[i].active = qtrue; }
@@ -182,6 +191,9 @@ struct playerState_t {
     int saberAttackSequence = 0;
     int saberRiposteTime = 0;
     int saberLockTime = 0;
+    // KAMPF a3 (ForceThrow_JKA): moveDir (Ziele eines Stosses, die sich bewegen) und pullAttackTime
+    vec3_t moveDir{};
+    int pullAttackTime = 0;
     int saberLockEnemy = ENTITYNUM_NONE;
     int saberEventFlags = 0;
     int saberEntityNum = ENTITYNUM_NONE;   // ps.saberEntityNum: das Schwert ist da (nicht 0), aber kein eigenes Entity in der Vorschau
@@ -248,6 +260,18 @@ struct playerState_t {
         return disarmBonus;
     }
     [[nodiscard]] qboolean SaberActive() const { return (saber[0].Active() || (dualSabers && saber[1].Active())) ? qtrue : qfalse; }
+    // KAMPF a3: q_shared.h:1961 MD
+    void SaberDeactivate() {
+        saber[0].Deactivate();
+        saber[1].Deactivate();
+    }
+    // KAMPF a3: q_shared.h:1903 und :1652 MD (WP_DeactivateSaber mit clear_length)
+    void SetSaberLength(float length) {
+        for (int i = 0; i < saber[0].numBlades; i++) { saber[0].blade[i].length = length; }
+        if (dualSabers) {
+            for (int i = 0; i < saber[1].numBlades; i++) { saber[1].blade[i].length = length; }
+        }
+    }
     void SaberActivate() {
         saber[0].Activate();
         if (dualSabers) { saber[1].Activate(); }
@@ -289,6 +313,7 @@ struct CGhoul2Info_v {
 // --- gentity_t, gclient_t, gNPC_t (g_shared.h, b_public.h) ---------------------
 struct gNPC_t {
     int rank = RANK_CREWMAN;
+    int blockedSpeechDebounceTime = 0;   // KAMPF a3: jedi_play_blocked_push_sound
     int behaviorState = BS_CINEMATIC;
     int scriptFlags = 0;
     int aiFlags = 0;
@@ -347,6 +372,9 @@ struct gclient_t {
         float legsFpsMod = 1.0F;
     } renderInfo;
     qboolean IsAiming = qfalse;
+    bool noclip = false;   // KAMPF a3: jedi_waiting_ambush
+    int charNoKnockback = 0;   // KAMPF a3: .npc "noKnockback" (NPC_stats.cpp:4160-4168 MD; jedi_is_kick_resistant)
+    int MassiveBounceAnimTime = 0;   // KAMPF a3: G_HandleMassiveBounce
 };
 struct gentity_t {
     entityState_t s;
@@ -395,6 +423,28 @@ struct gentity_t {
     int nextthink = 0;
     int e_ThinkFunc = 0;
     qboolean noclip = qfalse;
+    // KAMPF a3: was ForceThrow_JKA an Entities liest und schreibt (g_shared.h MD); die Felder fuer Gegenstaende, Mover und
+    // Geschosse bleiben fuer Figuren in ihren Vorgaben (keine Gegenstaende, keine Mover in der Liste der Ziele).
+    int contents = 0;
+    int damage = 0;
+    int splashDamage = 0;
+    int splashRadius = 0;
+    int methodOfDeath = 0;
+    int svFlags = 0;
+    int moverState = 0;
+    vec3_t pos1{};
+    vec3_t pos2{};
+    float physicsBounce = 0.0F;   // 0: G_Throw nimmt die Masse 200
+    struct gitem_t* item = nullptr;
+    int forcePushTime = 0;
+    int forcePuller = 0;
+    int max_health = 100;
+    int clipmask = 0x00000121;   // MASK_NPCSOLID (NPC_Begin) - G_CheckForLedge
+};
+// gitem_t (bg_public.h): nur die Felder, die ForceThrow_JKA fuer Gegenstaende liest (nicht erreichbar: keine Gegenstaende).
+struct gitem_t {
+    int giType = 0;
+    int giTag = 0;
 };
 
 // --- pmove_t, pml_t (bg_public.h, bg_local.h) -----------------------------------
@@ -529,6 +579,21 @@ inline float DistanceSquared(const vec3_t a, const vec3_t b) {
     return x * x + y * y + z * z;
 }
 static const vec3_t vec3_origin = {0.0F, 0.0F, 0.0F};
+// KAMPF a3: q_shared.h (VectorClear, VectorLengthSquared)
+inline void VectorClear(vec3_t a) { a[0] = a[1] = a[2] = 0.0F; }
+inline float VectorLengthSquared(const vec3_t v) { return v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; }
+inline float VectorNormalize2(const vec3_t v, vec3_t out) {
+    const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length) {
+        const float ilength = 1 / length;
+        out[0] = v[0] * ilength;
+        out[1] = v[1] * ilength;
+        out[2] = v[2] * ilength;
+    } else {
+        out[0] = out[1] = out[2] = 0.0F;
+    }
+    return length;
+}
 inline float VectorLength(const vec3_t v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 inline void CrossProduct(const vec3_t v1, const vec3_t v2, vec3_t cross) {
     cross[0] = v1[1] * v2[2] - v1[2] * v2[1];

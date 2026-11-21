@@ -1,15 +1,15 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_oj_liste.txt (Pruefsumme d7cbefa72af09664)
+// Liste: kampf_oj_liste.txt (Pruefsumme 51233e8118426179)
 // Quelle: OpenJK, https://github.com/JACoders/OpenJK
 // Stand der Quelle: Commit 260c59c29071 vom 29.09.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
 // Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
 // Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp, G_Timer.cpp, NPC.cpp,
-//   NPC_combat.cpp, NPC_senses.cpp, NPC_sounds.cpp, Q3_Interface.cpp, ai.h, anims.h, b_public.h, bg_panimate.cpp,
-//   bg_pmove.cpp, bg_public.h, bstate.h, cg_weapons.cpp, channels.h, g_active.cpp, g_combat.cpp, g_functions.h,
-//   g_items.cpp, g_local.h, g_missile.cpp, g_shared.h, g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, hitlocs.h,
-//   q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h,
-//   wp_saberLoad.cpp.
+//   NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp, NPC_utils.cpp, Q3_Interface.cpp, ai.h,
+//   anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h, bstate.h, cg_weapons.cpp, channels.h,
+//   g_active.cpp, g_combat.cpp, g_functions.cpp, g_functions.h, g_items.cpp, g_items.h, g_local.h, g_missile.cpp,
+//   g_public.h, g_shared.h, g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, hitlocs.h, q_color.h, q_math.h, q_shared.h,
+//   statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -4986,6 +4986,102 @@ typedef enum
 } thinkFunc_t;
 // --- #define EF_NODRAW: bg_public.h:215
 #define	EF_NODRAW				0x00000080	// may have an event, but no model (unspawned items)
+// --- #define CONTENTS_LIGHTSABER: surfaceflags.h:51
+#define CONTENTS_LIGHTSABER		(0x00040000u)	// ""
+// --- #define EF_BOUNCE_HALF: bg_public.h:213
+#define	EF_BOUNCE_HALF			0x00000020	// for missiles
+// --- #define EF_MISSILE_STICK: bg_public.h:214
+#define EF_MISSILE_STICK		0x00000040	// missiles that stick to the wall.
+// --- #define FL_FORCE_PULLABLE_ONLY: g_local.h:70
+#define FL_FORCE_PULLABLE_ONLY	0x00040000	// cannot be force pushed
+// --- #define CONTENTS_LAVA: surfaceflags.h:34
+#define	CONTENTS_LAVA			(0x00000002u)	//
+// --- #define CONTENTS_OPAQUE: surfaceflags.h:48
+#define CONTENTS_OPAQUE			(0x00008000u)	// defaults to on, when off, solid can be seen through
+// --- #define CONTENTS_SLIME: surfaceflags.h:50
+#define CONTENTS_SLIME			(0x00020000u)	// CHC needs this since we use same tools
+// --- #define MASK_OPAQUE: bg_public.h:720
+#define	MASK_OPAQUE				(CONTENTS_OPAQUE|CONTENTS_SLIME|CONTENTS_LAVA)//was CONTENTS_SOLID, not CONTENTS_OPAQUE...?
+// --- #define MASK_FORCE_PUSH: wp_saber.h:173
+#define MASK_FORCE_PUSH (MASK_OPAQUE|CONTENTS_SOLID)
+// --- #define PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME: wp_saber.h:143
+#define	PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME	4000	//player stays down after a knockdown for 4 whole seconds before automatically doing one of the slow get-ups
+// --- #define SCF_DONT_FLEE: b_public.h:77
+#define	SCF_DONT_FLEE		0x00008000	//NPC never flees
+// --- #define SVF_GLASS_BRUSH: g_public.h:62
+#define SVF_GLASS_BRUSH			0x08000000	// Ent is a glass brush
+// --- enum mit AEL_DISCOVERED: g_local.h:161-168
+enum alertEventLevel_e
+{
+	AEL_MINOR,			//Enemy responds to the sound, but only by looking
+	AEL_SUSPICIOUS,		//Enemy looks at the sound, and will also investigate it
+	AEL_DISCOVERED,		//Enemy knows the player is around, and will actively hunt
+	AEL_DANGER,			//Enemy should try to find cover
+	AEL_DANGER_GREAT,	//Enemy should run like hell!
+};
+// --- enum mit INV_SECURITY_KEY: g_items.h:103-115
+enum //# item_e
+{
+	INV_ELECTROBINOCULARS,
+	INV_BACTA_CANISTER,
+	INV_SEEKER,
+	INV_LIGHTAMP_GOGGLES,
+	INV_SENTRY,
+	//# #eol
+	INV_GOODIE_KEY,	// don't want to include keys in the icarus list
+	INV_SECURITY_KEY,
+
+	INV_MAX						// Be sure to update MAX_INVENTORY
+};
+// --- enum mit IT_HOLDABLE: bg_public.h:646-657
+typedef enum
+{
+	IT_BAD,
+	IT_WEAPON,
+	IT_AMMO,
+	IT_ARMOR,
+	IT_HEALTH,
+	IT_HOLDABLE,
+	IT_BATTERY,
+	IT_HOLOCRON,
+
+} itemType_t;
+// --- enum mit MOVER_POS1: g_shared.h:172-178
+typedef enum
+{
+	MOVER_POS1,
+	MOVER_POS2,
+	MOVER_1TO2,
+	MOVER_2TO1
+} moverState_t;
+// --- #define JSF_AMBUSH: wp_saber.h:30
+#define JSF_AMBUSH		16	//ambusher Jedi
+// --- enum mit MT_FLYSWIM: g_shared.h:675-682
+typedef enum //# movetype_e
+{
+	MT_STATIC = 0,
+	MT_WALK,
+	MT_RUNJUMP,
+	MT_FLYSWIM,
+	NUM_MOVETYPES
+} movetype_t;
+// --- #define M_PI: q_math.h:40
+#define M_PI		3.14159265358979323846f	// matches value in gcc v2 math.h
+// --- #define FORCE_JUMP_CHARGE_TIME: wp_saber.h:195
+#define FORCE_JUMP_CHARGE_TIME 1000.0f	//Force jump reaches maximum power in one second
+// --- #define PMF_JUMP_HELD: bg_public.h:107
+#define	PMF_JUMP_HELD		(1<<1)//2
+// --- #define SFL_NO_FLIPS: q_shared.h:961
+#define SFL_NO_FLIPS				(1<<17)//if set, cannot do flips
+// --- enum mit FJ_BACKWARD: wp_saber.h:186-193
+enum
+{
+	FJ_FORWARD,
+	FJ_BACKWARD,
+	FJ_RIGHT,
+	FJ_LEFT,
+	FJ_UP
+};
 // --- struct saberMoveData_t: wp_saber.h:452-464
 typedef struct
 {
@@ -5434,14 +5530,10 @@ void ForceProtect( gentity_t *self );
 void ForceAbsorb( gentity_t *self );
 // wp_saber.cpp:12225 (Rumpf in der Umgebung)
 void ForceRage( gentity_t *self );
-// wp_saber.cpp:12415 (Rumpf in der Umgebung)
-void ForceJump( gentity_t *self, usercmd_t *ucmd );
 // wp_saber.cpp:10309 (Rumpf in der Umgebung)
 void ForceTelepathy( gentity_t *self );
 // wp_saber.cpp:10516 (Rumpf in der Umgebung)
 void ForceGrip( gentity_t *self );
-// wp_saber.cpp:8945 (Rumpf in der Umgebung)
-void ForceThrow( gentity_t *self, qboolean pull, qboolean fake = qfalse );
 // wp_saber.cpp:12613
 void WP_ForcePowerRegenerate( gentity_t *self, int overrideAmt );
 // Q3_Interface.cpp:6162
@@ -5452,6 +5544,66 @@ static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel );
 void G_PlayEffect( int fxID, const int modelIndex, const int boltIndex, const int entNum, const vec3_t origin, int iLoopTime = qfalse, qboolean isRelative = qfalse );
 // NPC_sounds.cpp:46 (Rumpf in der Umgebung)
 void G_AddVoiceEvent( gentity_t *self, int event, int speakDebounceTime );
+// wp_saber.cpp:8945
+void ForceThrow( gentity_t *self, qboolean pull, qboolean fake = qfalse );
+// wp_saber.cpp:8409
+void WP_ResistForcePush( gentity_t *self, gentity_t *pusher, qboolean noPenalty );
+// wp_saber.cpp:8658
+qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *self, qboolean pull, float cone, float radius, vec3_t forward );
+// wp_saber.cpp:8495
+void WP_ForceKnockdown( gentity_t *self, gentity_t *pusher, qboolean pull, qboolean strongKnockdown, qboolean breakSaberLock );
+// wp_saber.cpp:478
+void G_Throw( gentity_t *targ, const vec3_t newDir, float push );
+// AI_Jedi.cpp:6262
+qboolean Jedi_WaitingAmbush( gentity_t *self );
+// NPC_reactions.cpp:157
+void NPC_SetPainEvent( gentity_t *self );
+// AI_Jedi.cpp:173
+void Jedi_PlayBlockedPushSound( gentity_t *self );
+// bg_panimate.cpp:4350
+int PM_PickAnim( gentity_t *self, int minAnim, int maxAnim );
+// bg_panimate.cpp:7158
+qboolean PM_KnockDownAnim( int anim );
+// bg_panimate.cpp:6573
+qboolean PM_InOnGroundAnim ( playerState_t *ps );
+// wp_saber.cpp:8866
+static qboolean ShouldPlayerResistForceThrow( gentity_t *player, gentity_t *attacker, qboolean pull );
+// bg_panimate.cpp:1540
+qboolean PM_SaberCanInterruptMove( int move, int anim );
+// AI_Jedi.cpp:221
+qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pushDir );
+// wp_saber.cpp:8296 (Rumpf in der Umgebung)
+void WP_KnockdownTurret( gentity_t *self, gentity_t *pas );
+// g_functions.cpp:339 (Rumpf in der Umgebung)
+void GEntity_PainFunc(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, const vec3_t point, int damage, int mod,int hitLoc=HL_NONE);
+// wp_saber.cpp:8239 (Rumpf in der Umgebung)
+void WP_DropWeapon( gentity_t *dropper, vec3_t velocity );
+// AI_BobaFett.cpp:297 (Rumpf in der Umgebung)
+qboolean Boba_StopKnockdown(gentity_t *self, gentity_t *pusher, const vec3_t pushDir, qboolean forceKnockdown = qfalse);
+// g_vehicles.cpp:318 (Rumpf in der Umgebung)
+void G_KnockOffVehicle( gentity_t *pRider, gentity_t *self, qboolean bPull );
+// g_combat.cpp:3514
+int G_CheckLedgeDive( gentity_t *self, float checkDist, const vec3_t checkVel, qboolean tryOpposite, qboolean tryPerp );
+// g_combat.cpp:5228
+static int G_CheckForLedge( gentity_t *self, vec3_t fallCheckDir, float checkDist );
+// wp_saber.cpp:8320 (Rumpf in der Umgebung)
+void WP_ForceThrowHazardTrooper( gentity_t *self, gentity_t *trooper, qboolean pull );
+// g_functions.cpp:243 (Rumpf in der Umgebung)
+void GEntity_UseFunc(gentity_t *self, gentity_t *other, gentity_t *activator);
+// bg_panimate.cpp:1426
+qboolean PM_SaberInDeflect( int move );
+// wp_saber.cpp:4132
+qboolean G_TryingPullAttack( gentity_t *self, usercmd_t *cmd, qboolean amPulling );
+// NPC_senses.cpp:812 (Rumpf in der Umgebung)
+void AddSightEvent( gentity_t *owner, vec3_t position, float radius, alertEventLevel_e alertLevel, float addLight=0.0f );
+// g_utils.cpp:717
+float vectoyaw( const vec3_t vec );
+// wp_saber.cpp:12415
+void ForceJump( gentity_t *self, usercmd_t *ucmd );
+// wp_saber.cpp:12345
+int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd );
+// NPC_utils.cpp:1647 (Rumpf in der Umgebung)
+void JET_FlyStart( gentity_t *self );
 // --- Tabelle parryDebounce: wp_saber.cpp:323-329
 int parryDebounce[NUM_FORCE_POWER_LEVELS] =
 {
@@ -5860,6 +6012,38 @@ float forceSpeedValue[NUM_FORCE_POWER_LEVELS] =
 	0.75f,
 	0.5f,
 	0.25f
+};
+// --- Tabelle forcePushPullRadius: wp_saber.cpp:241-247
+float forcePushPullRadius[NUM_FORCE_POWER_LEVELS] =
+{
+	0,//none
+	384,//256,
+	448,//384,
+	512
+};
+// --- Tabelle forcePushCone: wp_saber.cpp:249-255
+float forcePushCone[NUM_FORCE_POWER_LEVELS] =
+{
+	1.0f,//none
+	1.0f,
+	0.8f,
+	0.6f
+};
+// --- Tabelle forcePullCone: wp_saber.cpp:257-263
+float forcePullCone[NUM_FORCE_POWER_LEVELS] =
+{
+	1.0f,//none
+	1.0f,
+	1.0f,
+	0.8f
+};
+// --- Tabelle forceJumpStrength: wp_saber.cpp:217-223
+float forceJumpStrength[NUM_FORCE_POWER_LEVELS] =
+{
+	JUMP_VELOCITY,//normal jump
+	420,
+	590,
+	840
 };
 // --- Funktion PM_WeaponLightsaber: bg_pmove.cpp:11916-12890
 void PM_WeaponLightsaber(void)
@@ -17277,6 +17461,2465 @@ static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel )
 		self->client->ps.forcePowersKnown &= ~( 1 << forcePower );
 	}
 }
+// --- Funktion ForceThrow: wp_saber.cpp:8945-10025
+void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
+{//FIXME: pass in a target ent so we (an NPC) can push/pull just one targeted ent.
+	//shove things in front of you away
+	float		dist;
+	gentity_t	*ent, *forwardEnt = NULL;
+	gentity_t	*entityList[MAX_GENTITIES];
+	gentity_t	*push_list[MAX_GENTITIES];
+	int			numListedEntities = 0;
+	vec3_t		mins, maxs;
+	vec3_t		v;
+	int			i, e;
+	int			ent_count = 0;
+	int			radius;
+	vec3_t		center, ent_org, size, forward, right, end, dir, fwdangles = {0};
+	float		dot1, cone;
+	trace_t		tr;
+	int			anim, hold, soundIndex, cost, actualCost;
+	qboolean	noResist = qfalse;
+
+	if ( self->health <= 0 )
+	{
+		return;
+	}
+	if ( self->client->ps.leanofs )
+	{//can't force-throw while leaning
+		return;
+	}
+	if ( self->client->ps.forcePowerDebounce[FP_PUSH] > level.time )
+	{//already pushing- now you can't haul someone across the room, sorry
+		return;
+	}
+	if ( self->client->ps.forcePowerDebounce[FP_PULL] > level.time )
+	{//already pulling- now you can't haul someone across the room, sorry
+		return;
+	}
+	if ( self->client->ps.pullAttackTime > level.time )
+	{//already pull-attacking
+		return;
+	}
+	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	{//can't force throw/pull when zoomed in or in cinematic
+		return;
+	}
+	if ( self->client->ps.saberLockTime > level.time )
+	{
+		if ( pull || self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_3 )
+		{//this can be a way to break out
+			return;
+		}
+		//else, I'm breaking my half of the saberlock
+		self->client->ps.saberLockTime = 0;
+		self->client->ps.saberLockEnemy = ENTITYNUM_NONE;
+	}
+
+	if ( self->client->ps.legsAnim == BOTH_KNOCKDOWN3
+		|| (self->client->ps.torsoAnim == BOTH_FORCE_GETUP_F1 && self->client->ps.torsoAnimTimer > 400)
+		|| (self->client->ps.torsoAnim == BOTH_FORCE_GETUP_F2 && self->client->ps.torsoAnimTimer > 900)
+		|| (self->client->ps.torsoAnim == BOTH_GETUP3 && self->client->ps.torsoAnimTimer > 500)
+		|| (self->client->ps.torsoAnim == BOTH_GETUP4 && self->client->ps.torsoAnimTimer > 300)
+		|| (self->client->ps.torsoAnim == BOTH_GETUP5 && self->client->ps.torsoAnimTimer > 500) )
+	{//we're face-down, so we'd only be force-push/pulling the floor
+		return;
+	}
+	if ( pull )
+	{
+		radius = forcePushPullRadius[self->client->ps.forcePowerLevel[FP_PULL]];
+	}
+	else
+	{
+		radius = forcePushPullRadius[self->client->ps.forcePowerLevel[FP_PUSH]];
+	}
+
+	if ( !radius )
+	{//no ability to do this yet
+		return;
+	}
+
+	if ( pull )
+	{
+		cost = forcePowerNeeded[FP_PULL];
+		if ( !WP_ForcePowerUsable( self, FP_PULL, cost ) )
+		{
+			return;
+		}
+		//make sure this plays and that you cannot press fire for about 200ms after this
+		anim = BOTH_FORCEPULL;
+		soundIndex = G_SoundIndex( "sound/weapons/force/pull.wav" );
+		hold = 200;
+	}
+	else
+	{
+		cost = forcePowerNeeded[FP_PUSH];
+		if ( !WP_ForcePowerUsable( self, FP_PUSH, cost ) )
+		{
+			return;
+		}
+		//make sure this plays and that you cannot press fire for about 1 second after this
+		anim = BOTH_FORCEPUSH;
+		soundIndex = G_SoundIndex( "sound/weapons/force/push.wav" );
+		hold = 650;
+	}
+
+	int parts = SETANIM_TORSO;
+	if ( !PM_InKnockDown( &self->client->ps ) )
+	{
+		if ( self->client->ps.saberLockTime > level.time )
+		{
+			self->client->ps.saberLockTime = 0;
+			self->painDebounceTime = level.time + 2000;
+			hold += 1000;
+			parts = SETANIM_BOTH;
+		}
+		else if ( !VectorLengthSquared( self->client->ps.velocity ) && !(self->client->ps.pm_flags&PMF_DUCKED))
+		{
+			parts = SETANIM_BOTH;
+		}
+	}
+	NPC_SetAnim( self, parts, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+	self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+	self->client->ps.saberBlocked = BLOCKED_NONE;
+	if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+	{
+		hold = floor( hold*g_timescale->value );
+	}
+	self->client->ps.weaponTime = hold;//was 1000, but want to swing sooner
+	//do effect... FIXME: build-up or delay this until in proper part of anim
+	self->client->ps.powerups[PW_FORCE_PUSH] = level.time + self->client->ps.torsoAnimTimer + 500;
+	//reset to 0 in case it's still > 0 from a previous push
+	self->client->pushEffectFadeTime = 0;
+
+	G_Sound( self, soundIndex );
+
+	if ( (!pull && self->client->ps.forcePowersForced&(1<<FP_PUSH))
+		|| (pull && self->client->ps.forcePowersForced&(1<<FP_PULL))
+		|| (pull&&self->client->NPC_class==CLASS_KYLE&&(self->spawnflags&1)&&TIMER_Done( self, "kyleTakesSaber" )) )
+	{
+		noResist = qtrue;
+	}
+
+	VectorCopy( self->client->ps.viewangles, fwdangles );
+	//fwdangles[1] = self->client->ps.viewangles[1];
+	AngleVectors( fwdangles, forward, right, NULL );
+	VectorCopy( self->currentOrigin, center );
+
+	if ( pull )
+	{
+		cone = forcePullCone[self->client->ps.forcePowerLevel[FP_PULL]];
+	}
+	else
+	{
+		cone = forcePushCone[self->client->ps.forcePowerLevel[FP_PUSH]];
+	}
+
+	//	if ( cone >= 1.0f )
+	{//must be pointing right at them
+		VectorMA( self->client->renderInfo.eyePoint, radius, forward, end );
+		gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, end, self->s.number, MASK_OPAQUE|CONTENTS_SOLID|CONTENTS_BODY|CONTENTS_ITEM|CONTENTS_CORPSE, (EG2_Collision)0, 0 );//was MASK_SHOT, changed to match crosshair trace
+		if ( tr.entityNum < ENTITYNUM_WORLD )
+		{//found something right in front of self,
+			forwardEnt = &g_entities[tr.entityNum];
+			if ( !forwardEnt->client && !Q_stricmp( "func_static", forwardEnt->classname ) )
+			{
+				if ( (forwardEnt->spawnflags&1/*F_PUSH*/)||(forwardEnt->spawnflags&2/*F_PULL*/) )
+				{//push/pullable
+					if ( (forwardEnt->spawnflags&32/*SOLITARY*/) )
+					{//can only push/pull ME, ignore all others
+						if ( forwardEnt->NPC_targetname == NULL
+							|| (self->targetname&&Q_stricmp( forwardEnt->NPC_targetname, self->targetname ) == 0) )
+						{//anyone can push it or only 1 person can push it and it's me
+							push_list[0] = forwardEnt;
+							ent_count = numListedEntities = 1;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if ( forwardEnt )
+	{
+		if ( G_TryingPullAttack( self, &self->client->usercmd, qtrue ) )
+		{//we're going to try to do a pull attack on our forwardEnt
+			if ( WP_ForceThrowable( forwardEnt, forwardEnt, self, pull, cone, radius, forward ) )
+			{//we will actually pull-attack him, so don't pull him or anything else here
+				//activate the power, here, though, so the later check that actually does the pull attack knows we tried to pull
+				self->client->ps.forcePowersActive |= (1<<FP_PULL);
+				self->client->ps.forcePowerDebounce[FP_PULL] = level.time + 100; //force-pulling
+				return;
+			}
+		}
+	}
+
+	if ( !numListedEntities )
+	{
+		for ( i = 0 ; i < 3 ; i++ )
+		{
+			mins[i] = center[i] - radius;
+			maxs[i] = center[i] + radius;
+		}
+
+		numListedEntities = gi.EntitiesInBox( mins, maxs, entityList, MAX_GENTITIES );
+
+		for ( e = 0 ; e < numListedEntities ; e++ )
+		{
+			ent = entityList[ e ];
+
+			if ( !WP_ForceThrowable( ent, forwardEnt, self, pull, cone, radius, forward ) )
+			{
+				continue;
+			}
+
+			//this is all to see if we need to start a saber attack, if it's in flight, this doesn't matter
+			// find the distance from the edge of the bounding box
+			for ( i = 0 ; i < 3 ; i++ )
+			{
+				if ( center[i] < ent->absmin[i] )
+				{
+					v[i] = ent->absmin[i] - center[i];
+				} else if ( center[i] > ent->absmax[i] )
+				{
+					v[i] = center[i] - ent->absmax[i];
+				} else
+				{
+					v[i] = 0;
+				}
+			}
+
+			VectorSubtract( ent->absmax, ent->absmin, size );
+			VectorMA( ent->absmin, 0.5, size, ent_org );
+
+			//see if they're in front of me
+			VectorSubtract( ent_org, center, dir );
+			VectorNormalize( dir );
+			if ( cone < 1.0f )
+			{//must be within the forward cone
+				if ( ent->client && !pull
+					&& ent->client->ps.forceGripEntityNum == self->s.number
+					&& (self->s.eFlags&EF_FORCE_GRIPPED) )
+				{//this is the guy that's force-gripping me, use a wider cone regardless of force power level
+					if ( (dot1 = DotProduct( dir, forward )) < cone-0.3f )
+						continue;
+				}
+				else if ( ent->client && !pull
+					&& ent->client->ps.forceDrainEntityNum == self->s.number
+					&& (self->s.eFlags&EF_FORCE_DRAINED) )
+				{//this is the guy that's force-draining me, use a wider cone regardless of force power level
+					if ( (dot1 = DotProduct( dir, forward )) < cone-0.3f )
+						continue;
+				}
+				else if ( ent->s.eType == ET_MISSILE )//&& ent->s.eType != ET_ITEM && ent->e_ThinkFunc != thinkF_G_RunObject )
+				{//missiles are easier to force-push, never require direct trace (FIXME: maybe also items and general physics objects)
+					if ( (dot1 = DotProduct( dir, forward )) < cone-0.3f )
+						continue;
+				}
+				else if ( (dot1 = DotProduct( dir, forward )) < cone )
+				{
+					continue;
+				}
+			}
+			else if ( ent->s.eType == ET_MISSILE )
+			{//a missile and we're at force level 1... just use a small cone, but not ridiculously small
+				if ( (dot1 = DotProduct( dir, forward )) < 0.75f )
+				{
+					continue;
+				}
+			}//else is an NPC or brush entity that our forward trace would have to hit
+
+			dist = VectorLength( v );
+
+			//Now check and see if we can actually deflect it
+			//method1
+			//if within a certain range, deflect it
+			if ( ent->s.eType == ET_MISSILE && cone >= 1.0f )
+			{//smaller radius on missile checks at force push 1
+				if ( dist >= 192 )
+				{
+					continue;
+				}
+			}
+			else if ( dist >= radius )
+			{
+				continue;
+			}
+
+			//in PVS?
+			if ( !ent->bmodel && !gi.inPVS( ent_org, self->client->renderInfo.eyePoint ) )
+			{//must be in PVS
+				continue;
+			}
+
+			if ( ent != forwardEnt )
+			{//don't need to trace against forwardEnt again
+			//really should have a clear LOS to this thing...
+				gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, ent_org, self->s.number, MASK_FORCE_PUSH, (EG2_Collision)0, 0 );//was MASK_SHOT, but changed to match above trace and crosshair trace
+				if ( tr.fraction < 1.0f && tr.entityNum != ent->s.number )
+				{//must have clear LOS
+					continue;
+				}
+			}
+
+			// ok, we are within the radius, add us to the incoming list
+			push_list[ent_count] = ent;
+			ent_count++;
+		}
+	}
+
+	if ( ent_count )
+	{
+		for ( int x = 0; x < ent_count; x++ )
+		{
+			if ( push_list[x]->client )
+			{
+				vec3_t	pushDir;
+				float	knockback = pull?0:200;
+
+				//SIGH band-aid...
+				if ( push_list[x]->s.number >= MAX_CLIENTS
+					&& self->s.number < MAX_CLIENTS )
+				{
+					if ( (push_list[x]->client->ps.forcePowersActive&(1<<FP_GRIP))
+						//&& push_list[x]->client->ps.forcePowerDebounce[FP_GRIP] < level.time
+						&& push_list[x]->client->ps.forceGripEntityNum == self->s.number )
+					{
+						WP_ForcePowerStop( push_list[x], FP_GRIP );
+					}
+					if ( (push_list[x]->client->ps.forcePowersActive&(1<<FP_DRAIN))
+						//&& push_list[x]->client->ps.forcePowerDebounce[FP_DRAIN] < level.time
+						&& push_list[x]->client->ps.forceDrainEntityNum == self->s.number )
+					{
+						WP_ForcePowerStop( push_list[x], FP_DRAIN );
+					}
+				}
+
+				if ( Rosh_BeingHealed( push_list[x] ) )
+				{
+					continue;
+				}
+				if ( push_list[x]->client->NPC_class == CLASS_HAZARD_TROOPER
+					&& push_list[x]->health > 0 )
+				{//living hazard troopers resist push/pull
+					WP_ForceThrowHazardTrooper( self, push_list[x], pull );
+					continue;
+				}
+				if ( fake )
+				{//always resist
+					WP_ResistForcePush( push_list[x], self, qfalse );
+					continue;
+				}
+//FIXMEFIXMEFIXMEFIXMEFIXME: extern a lot of this common code when I have the time!!!
+				int powerLevel, powerUse;
+				if (pull)
+				{
+					powerLevel = self->client->ps.forcePowerLevel[FP_PULL];
+					powerUse = FP_PULL;
+				}
+				else
+				{
+					powerLevel = self->client->ps.forcePowerLevel[FP_PUSH];
+					powerUse = FP_PUSH;
+				}
+				int modPowerLevel = WP_AbsorbConversion( push_list[x], push_list[x]->client->ps.forcePowerLevel[FP_ABSORB], self, powerUse, powerLevel, forcePowerNeeded[self->client->ps.forcePowerLevel[powerUse]] );
+				if (push_list[x]->client->NPC_class==CLASS_ASSASSIN_DROID ||
+					push_list[x]->client->NPC_class==CLASS_HAZARD_TROOPER)
+				{
+					modPowerLevel = 0;	// devides throw by 10
+				}
+
+				//First, if this is the player we're push/pulling, see if he can counter it
+				if ( modPowerLevel != -1
+					&& !noResist
+					&& InFront( self->currentOrigin, push_list[x]->client->renderInfo.eyePoint, push_list[x]->client->ps.viewangles, 0.3f ) )
+				{//absorbed and I'm in front of them
+					//counter it
+					if ( push_list[x]->client->ps.forcePowerLevel[FP_ABSORB] > FORCE_LEVEL_2 )
+					{//no reaction at all
+					}
+					else
+					{
+						WP_ResistForcePush( push_list[x], self, qfalse );
+						push_list[x]->client->ps.saberMove = push_list[x]->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+						push_list[x]->client->ps.saberBlocked = BLOCKED_NONE;
+					}
+					continue;
+				}
+				else if ( !push_list[x]->s.number )
+				{//player
+					if ( !noResist && ShouldPlayerResistForceThrow(push_list[x], self, pull) )
+					{
+						WP_ResistForcePush( push_list[x], self, qfalse );
+						push_list[x]->client->ps.saberMove = push_list[x]->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+						push_list[x]->client->ps.saberBlocked = BLOCKED_NONE;
+						continue;
+					}
+				}
+				else if ( push_list[x]->client && Jedi_WaitingAmbush( push_list[x] ) )
+				{
+					WP_ForceKnockdown( push_list[x], self, pull, qtrue, qfalse );
+					continue;
+				}
+
+				G_KnockOffVehicle( push_list[x], self, pull );
+
+				if ( !pull
+					&& push_list[x]->client->ps.forceDrainEntityNum == self->s.number
+					&& (self->s.eFlags&EF_FORCE_DRAINED) )
+				{//stop them from draining me now, dammit!
+					WP_ForcePowerStop( push_list[x], FP_DRAIN );
+				}
+
+				//okay, everyone else (or player who couldn't resist it)...
+				if ( ((self->s.number == 0 && Q_irand( 0, 2 ) ) || Q_irand( 0, 2 ) ) && push_list[x]->client && push_list[x]->health > 0 //a living client
+						&& push_list[x]->client->ps.weapon == WP_SABER //Jedi
+						&& push_list[x]->health > 0 //alive
+						&& push_list[x]->client->ps.forceRageRecoveryTime < level.time //not recobering from rage
+						&& ((self->client->NPC_class != CLASS_DESANN&&Q_stricmp("Yoda",self->NPC_type)) || !Q_irand( 0, 2 ) )//only 30% chance of resisting a Desann push
+						&& push_list[x]->client->ps.groundEntityNum != ENTITYNUM_NONE //on the ground
+						&& InFront( self->currentOrigin, push_list[x]->currentOrigin, push_list[x]->client->ps.viewangles, 0.3f ) //I'm in front of him
+						&& ( push_list[x]->client->ps.powerups[PW_FORCE_PUSH] > level.time ||//he's pushing too
+								(push_list[x]->s.number != 0 && push_list[x]->client->ps.weaponTime < level.time)//not the player and not attacking (NPC jedi auto-defend against pushes)
+						   )
+					)
+				{//Jedi don't get pushed, they resist as long as they aren't already attacking and are on the ground
+					if ( push_list[x]->client->ps.saberLockTime > level.time )
+					{//they're in a lock
+						if ( push_list[x]->client->ps.saberLockEnemy != self->s.number )
+						{//they're not in a lock with me
+							continue;
+						}
+						else if ( pull || self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_3 ||
+							push_list[x]->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2 )
+						{//they're in a lock with me, but my push is too weak
+							continue;
+						}
+						else
+						{//we will knock them down
+							self->painDebounceTime = 0;
+							self->client->ps.weaponTime = 500;
+							if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+							{
+								self->client->ps.weaponTime = floor( self->client->ps.weaponTime * g_timescale->value );
+							}
+						}
+					}
+					int resistChance = Q_irand(0, 2);
+					if ( push_list[x]->s.number >= MAX_CLIENTS )
+					{//NPC
+						if ( g_spskill->integer == 1 )
+						{//stupid tweak for graham
+							resistChance = Q_irand(0, 3);
+						}
+					}
+					if ( noResist ||
+							( !pull
+							&& modPowerLevel == -1
+							&& self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2
+							&& !resistChance
+							&& push_list[x]->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_3 )
+						)
+					{//a level 3 push can even knock down a jedi
+						if ( PM_InKnockDown( &push_list[x]->client->ps ) )
+						{//can't knock them down again
+							continue;
+						}
+						WP_ForceKnockdown( push_list[x], self, pull, qfalse, qtrue );
+					}
+					else
+					{
+						WP_ResistForcePush( push_list[x], self, qfalse );
+					}
+				}
+				else
+				{
+					//UGH: FIXME: for enemy jedi, they should probably always do force pull 3, and not your weapon (if player?)!
+					//shove them
+					if ( push_list[x]->NPC
+						&& push_list[x]->NPC->jumpState == JS_JUMPING )
+					{//don't interrupt a scripted jump
+						//WP_ResistForcePush( push_list[x], self, qfalse );
+						push_list[x]->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+						continue;
+					}
+
+					if ( push_list[x]->s.number
+						&& (push_list[x]->message || (push_list[x]->flags&FL_NO_KNOCKBACK)) )
+					{//an NPC who has a key
+						//don't push me... FIXME: maybe can pull the key off me?
+						WP_ForceKnockdown( push_list[x], self, pull, qfalse, qfalse );
+						continue;
+					}
+					if ( pull )
+					{
+						VectorSubtract( self->currentOrigin, push_list[x]->currentOrigin, pushDir );
+						if ( self->client->ps.forcePowerLevel[FP_PULL] >= FORCE_LEVEL_3
+							&& self->client->NPC_class == CLASS_KYLE
+							&& (self->spawnflags&1)
+							&& TIMER_Done( self, "kyleTakesSaber" )
+							&& push_list[x]->client
+							&& push_list[x]->client->ps.weapon == WP_SABER
+							&& !push_list[x]->client->ps.saberInFlight
+							&& push_list[x]->client->ps.saberEntityNum < ENTITYNUM_WORLD
+							&& !PM_InOnGroundAnim( &push_list[x]->client->ps ) )
+						{
+							vec3_t throwVec;
+							VectorScale( pushDir, 10.0f, throwVec );
+							WP_SaberLose( push_list[x], throwVec );
+							NPC_SetAnim( push_list[x], SETANIM_BOTH, BOTH_LOSE_SABER, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+							push_list[x]->client->ps.torsoAnimTimer += 500;
+							push_list[x]->client->ps.pm_time = push_list[x]->client->ps.weaponTime = push_list[x]->client->ps.torsoAnimTimer;
+							push_list[x]->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+							push_list[x]->client->ps.saberMove = LS_NONE;
+							push_list[x]->aimDebounceTime = level.time + push_list[x]->client->ps.torsoAnimTimer;
+							VectorClear( push_list[x]->client->ps.velocity );
+							VectorClear( push_list[x]->client->ps.moveDir );
+							//Kyle will stand around for a bit, too...
+							self->client->ps.pm_time = self->client->ps.weaponTime = 2000;
+							self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+							self->painDebounceTime = level.time + self->client->ps.weaponTime;
+							TIMER_Set( self, "kyleTakesSaber", Q_irand( 60000, 180000 ) );//don't do this again for a while
+							G_AddVoiceEvent( self, Q_irand(EV_TAUNT1,EV_TAUNT3), Q_irand( 4000, 6000 ) );
+							VectorClear( self->client->ps.velocity );
+							VectorClear( self->client->ps.moveDir );
+							continue;
+						}
+						else if ( push_list[x]->NPC
+							&& (push_list[x]->NPC->scriptFlags&SCF_DONT_FLEE) )
+						{//*SIGH*... if an NPC can't flee, they can't run after and pick up their weapon, do don't drop it
+						}
+						else if ( self->client->ps.forcePowerLevel[FP_PULL] > FORCE_LEVEL_1
+							&& push_list[x]->client->NPC_class != CLASS_ROCKETTROOPER//rockettroopers never drop their weapon
+							&& push_list[x]->client->NPC_class != CLASS_VEHICLE
+							&& push_list[x]->client->NPC_class != CLASS_BOBAFETT
+							&& push_list[x]->client->NPC_class != CLASS_TUSKEN
+							&& push_list[x]->client->NPC_class != CLASS_HAZARD_TROOPER
+							&& push_list[x]->client->NPC_class != CLASS_ASSASSIN_DROID
+							&& push_list[x]->s.weapon != WP_SABER
+							&& push_list[x]->s.weapon != WP_MELEE
+							&& push_list[x]->s.weapon != WP_THERMAL
+							&& push_list[x]->s.weapon != WP_CONCUSSION	// so rax can't drop his
+							)
+						{//yank the weapon - NOTE: level 1 just knocks them down, not take weapon
+							//FIXME: weapon yank anim if not a knockdown?
+							if ( InFront( self->currentOrigin, push_list[x]->currentOrigin, push_list[x]->client->ps.viewangles, 0.0f ) )
+							{//enemy has to be facing me, too...
+								WP_DropWeapon( push_list[x], pushDir );
+							}
+						}
+						knockback += VectorNormalize( pushDir );
+						if ( knockback > 200 )
+						{
+							knockback = 200;
+						}
+						if ( self->client->ps.forcePowerLevel[FP_PULL] < FORCE_LEVEL_3 )
+						{//maybe just knock them down
+							knockback /= 3;
+						}
+					}
+					else
+					{
+						VectorSubtract( push_list[x]->currentOrigin, self->currentOrigin, pushDir );
+						knockback -= VectorNormalize( pushDir );
+						if ( knockback < 100 )
+						{
+							knockback = 100;
+						}
+						//scale for push level
+						if ( self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_2 )
+						{//maybe just knock them down
+							knockback /= 3;
+						}
+						else if ( self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2 )
+						{//super-hard push
+							//Hmm, maybe in this case can even nudge/knockdown a jedi?  Especially if close?
+							//knockback *= 5;
+						}
+					}
+
+					if ( modPowerLevel != -1 )
+					{
+						if ( !modPowerLevel )
+						{
+							knockback /= 10.0f;
+						}
+						else if ( modPowerLevel == 1 )
+						{
+							knockback /= 6.0f;
+						}
+						else// if ( modPowerLevel == 2 )
+						{
+							knockback /= 2.0f;
+						}
+					}
+					//actually push/pull the enemy
+					G_Throw( push_list[x], pushDir, knockback );
+					//make it so they don't actually hurt me when pulled at me...
+					push_list[x]->forcePuller = self->s.number;
+
+					if ( push_list[x]->client->ps.groundEntityNum != ENTITYNUM_NONE )
+					{//if on the ground, make sure they get shoved up some
+						if ( push_list[x]->client->ps.velocity[2] < knockback )
+						{
+							push_list[x]->client->ps.velocity[2] = knockback;
+						}
+					}
+
+					if ( push_list[x]->health > 0 )
+					{//target is still alive
+						if ( (push_list[x]->s.number||(cg.renderingThirdPerson&&!cg.zoomMode)) //NPC or 3rd person player
+							&& ((!pull&&self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_2 && push_list[x]->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_1) //level 1 push
+								|| (pull && self->client->ps.forcePowerLevel[FP_PULL] < FORCE_LEVEL_2 && push_list[x]->client->ps.forcePowerLevel[FP_PULL] < FORCE_LEVEL_1)) )//level 1 pull
+						{//NPC or third person player (without force push/pull skill), and force push/pull level is at 1
+							WP_ForceKnockdown( push_list[x], self, pull, (qboolean)(!pull&&knockback>150), qfalse );
+						}
+						else if ( !push_list[x]->s.number )
+						{//player, have to force an anim on him
+							WP_ForceKnockdown( push_list[x], self, pull, (qboolean)(!pull&&knockback>150), qfalse );
+						}
+						else
+						{//NPC and force-push/pull at level 2 or higher
+							WP_ForceKnockdown( push_list[x], self, pull, (qboolean)(!pull&&knockback>100), qfalse );
+						}
+					}
+					push_list[x]->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+				}
+			}
+			else if ( !fake )
+			{//not a fake push/pull
+				if ( push_list[x]->s.weapon == WP_SABER && (push_list[x]->contents&CONTENTS_LIGHTSABER) )
+				{//a thrown saber, just send it back
+					/*
+					if ( pull )
+					{//steal it?
+					}
+					else */if ( push_list[x]->owner && push_list[x]->owner->client && push_list[x]->owner->client->ps.SaberActive() && push_list[x]->s.pos.trType == TR_LINEAR && push_list[x]->owner->client->ps.saberEntityState != SES_RETURNING )
+					{//it's on and being controlled
+						//FIXME: prevent it from damaging me?
+						if ( self->s.number == 0 || Q_irand( 0, 2 ) )
+						{//certain chance of throwing it aside and turning it off?
+							//give it some velocity away from me
+							//FIXME: maybe actually push or pull it?
+							if ( Q_irand( 0, 1 ) )
+							{
+								VectorScale( right, -1, right );
+							}
+							G_ReflectMissile( self, push_list[x], right );
+							//FIXME: isn't turning off!!!
+							WP_SaberDrop( push_list[x]->owner, push_list[x] );
+						}
+						else
+						{
+							WP_SaberReturn( push_list[x]->owner, push_list[x] );
+						}
+						//different effect?
+					}
+				}
+				else if ( push_list[x]->s.eType == ET_MISSILE
+					&& push_list[x]->s.pos.trType != TR_STATIONARY
+					&& (push_list[x]->s.pos.trType != TR_INTERPOLATE||push_list[x]->s.weapon != WP_THERMAL) )//rolling and stationary thermal detonators are dealt with below
+				{
+					vec3_t dir2Me;
+					VectorSubtract( self->currentOrigin, push_list[x]->currentOrigin, dir2Me );
+					float dot = DotProduct( push_list[x]->s.pos.trDelta, dir2Me );
+					if ( pull )
+					{//deflect rather than reflect?
+					}
+					else
+					{
+						if ( push_list[x]->s.eFlags&EF_MISSILE_STICK )
+						{//caught a sticky in-air
+							push_list[x]->s.eType = ET_MISSILE;
+							push_list[x]->s.eFlags &= ~EF_MISSILE_STICK;
+							push_list[x]->s.eFlags |= EF_BOUNCE_HALF;
+							push_list[x]->splashDamage /= 3;
+							push_list[x]->splashRadius /= 3;
+							push_list[x]->e_ThinkFunc = thinkF_WP_Explode;
+							push_list[x]->nextthink = level.time + Q_irand( 500, 3000 );
+						}
+						if ( dot >= 0 )
+						{//it's heading towards me
+							G_ReflectMissile( self, push_list[x], forward );
+						}
+						else
+						{
+							VectorScale( push_list[x]->s.pos.trDelta, 1.25f, push_list[x]->s.pos.trDelta );
+						}
+						//deflect sound
+						//G_Sound( push_list[x], G_SoundIndex( va("sound/weapons/blaster/reflect%d.wav", Q_irand( 1, 3 ) ) ) );
+						//push_list[x]->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+					}
+					if ( push_list[x]->s.eType == ET_MISSILE
+						&& push_list[x]->s.weapon == WP_ROCKET_LAUNCHER
+						&& push_list[x]->damage < 60 )
+					{//pushing away a rocket raises it's damage to the max for NPCs
+						push_list[x]->damage = 60;
+					}
+				}
+				else if ( push_list[x]->svFlags & SVF_GLASS_BRUSH )
+				{//break the glass
+					trace_t tr;
+					vec3_t	pushDir;
+					float	damage = 800;
+
+					AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+					VectorNormalize( forward );
+					VectorMA( self->client->renderInfo.eyePoint, radius, forward, end );
+					gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, end, self->s.number, MASK_SHOT, (EG2_Collision)0, 0 );
+					if ( tr.entityNum != push_list[x]->s.number || tr.fraction == 1.0 || tr.allsolid || tr.startsolid )
+					{//must be pointing right at it
+						continue;
+					}
+
+					if ( pull )
+					{
+						VectorSubtract( self->client->renderInfo.eyePoint, tr.endpos, pushDir );
+					}
+					else
+					{
+						VectorSubtract( tr.endpos, self->client->renderInfo.eyePoint, pushDir );
+					}
+					/*
+					VectorSubtract( push_list[x]->absmax, push_list[x]->absmin, size );
+					VectorMA( push_list[x]->absmin, 0.5, size, center );
+					if ( pull )
+					{
+						VectorSubtract( self->client->renderInfo.eyePoint, center, pushDir );
+					}
+					else
+					{
+						VectorSubtract( center, self->client->renderInfo.eyePoint, pushDir );
+					}
+					*/
+					damage -= VectorNormalize( pushDir );
+					if ( damage < 200 )
+					{
+						damage = 200;
+					}
+					VectorScale( pushDir, damage, pushDir );
+
+					G_Damage( push_list[x], self, self, pushDir, tr.endpos, damage, 0, MOD_UNKNOWN );
+				}
+				else if ( !Q_stricmp( "func_static", push_list[x]->classname ) )
+				{//force-usable func_static
+					if ( !pull && (push_list[x]->spawnflags&1/*F_PUSH*/) )
+					{
+						if ( push_list[x]->NPC_targetname == NULL
+							|| (self->targetname&&Q_stricmp( push_list[x]->NPC_targetname, self->targetname ) == 0) )
+						{//anyone can pull it or only 1 person can push it and it's me
+							GEntity_UseFunc( push_list[x], self, self );
+						}
+					}
+					else if ( pull && (push_list[x]->spawnflags&2/*F_PULL*/) )
+					{
+						if ( push_list[x]->NPC_targetname == NULL
+							|| (self->targetname&&Q_stricmp( push_list[x]->NPC_targetname, self->NPC_targetname ) == 0) )
+						{//anyone can push it or only 1 person can push it and it's me
+							GEntity_UseFunc( push_list[x], self, self );
+						}
+					}
+				}
+				else if ( !Q_stricmp( "func_door", push_list[x]->classname ) && (push_list[x]->spawnflags&2/*MOVER_FORCE_ACTIVATE*/) )
+				{//push/pull the door
+					vec3_t	pos1, pos2;
+
+					AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+					VectorNormalize( forward );
+					VectorMA( self->client->renderInfo.eyePoint, radius, forward, end );
+					gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, end, self->s.number, MASK_SHOT, (EG2_Collision)0, 0 );
+					if ( tr.entityNum != push_list[x]->s.number || tr.fraction == 1.0 || tr.allsolid || tr.startsolid )
+					{//must be pointing right at it
+						continue;
+					}
+
+					if ( VectorCompare( vec3_origin, push_list[x]->s.origin ) )
+					{//does not have an origin brush, so pos1 & pos2 are relative to world origin, need to calc center
+						VectorSubtract( push_list[x]->absmax, push_list[x]->absmin, size );
+						VectorMA( push_list[x]->absmin, 0.5, size, center );
+						if ( (push_list[x]->spawnflags&1) && push_list[x]->moverState == MOVER_POS1 )
+						{//if at pos1 and started open, make sure we get the center where it *started* because we're going to add back in the relative values pos1 and pos2
+							VectorSubtract( center, push_list[x]->pos1, center );
+						}
+						else if ( !(push_list[x]->spawnflags&1) && push_list[x]->moverState == MOVER_POS2 )
+						{//if at pos2, make sure we get the center where it *started* because we're going to add back in the relative values pos1 and pos2
+							VectorSubtract( center, push_list[x]->pos2, center );
+						}
+						VectorAdd( center, push_list[x]->pos1, pos1 );
+						VectorAdd( center, push_list[x]->pos2, pos2 );
+					}
+					else
+					{//actually has an origin, pos1 and pos2 are absolute
+						VectorCopy( push_list[x]->currentOrigin, center );
+						VectorCopy( push_list[x]->pos1, pos1 );
+						VectorCopy( push_list[x]->pos2, pos2 );
+					}
+
+					if ( Distance( pos1, self->client->renderInfo.eyePoint ) < Distance( pos2, self->client->renderInfo.eyePoint ) )
+					{//pos1 is closer
+						if ( push_list[x]->moverState == MOVER_POS1 )
+						{//at the closest pos
+							if ( pull )
+							{//trying to pull, but already at closest point, so screw it
+								continue;
+							}
+						}
+						else if ( push_list[x]->moverState == MOVER_POS2 )
+						{//at farthest pos
+							if ( !pull )
+							{//trying to push, but already at farthest point, so screw it
+								continue;
+							}
+						}
+					}
+					else
+					{//pos2 is closer
+						if ( push_list[x]->moverState == MOVER_POS1 )
+						{//at the farthest pos
+							if ( !pull )
+							{//trying to push, but already at farthest point, so screw it
+								continue;
+							}
+						}
+						else if ( push_list[x]->moverState == MOVER_POS2 )
+						{//at closest pos
+							if ( pull )
+							{//trying to pull, but already at closest point, so screw it
+								continue;
+							}
+						}
+					}
+					GEntity_UseFunc( push_list[x], self, self );
+				}
+				else if ( push_list[x]->s.eType == ET_MISSILE/*thermal resting on ground*/
+					|| push_list[x]->s.eType == ET_ITEM
+					|| push_list[x]->e_ThinkFunc == thinkF_G_RunObject || Q_stricmp( "limb", push_list[x]->classname ) == 0 )
+				{//general object, toss it
+					vec3_t	pushDir, kvel;
+					float	knockback = pull?0:200;
+					float	mass = 200;
+
+					if ( pull )
+					{
+						if ( push_list[x]->s.eType == ET_ITEM )
+						{//pull it to a little higher point
+							vec3_t	adjustedOrg;
+							VectorCopy( self->currentOrigin, adjustedOrg );
+							adjustedOrg[2] += self->maxs[2]/3;
+							VectorSubtract( adjustedOrg, push_list[x]->currentOrigin, pushDir );
+						}
+						else if ( self->enemy //I have an enemy
+							//&& push_list[x]->s.eType != ET_ITEM //not an item
+							&& self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2 //have push 3 or greater
+							&& InFront(push_list[x]->currentOrigin, self->currentOrigin, self->currentAngles, 0.25f)//object is generally in front of me
+							&& InFront(self->enemy->currentOrigin, self->currentOrigin, self->currentAngles, 0.75f)//enemy is pretty much right in front of me
+							&& !InFront(push_list[x]->currentOrigin, self->enemy->currentOrigin, self->enemy->currentAngles, -0.25f)//object is generally behind enemy
+							//FIXME: check dist to enemy and clear LOS to enemy and clear Path between object and enemy?
+							&& ( (self->NPC&&(noResist||Q_irand(0,RANK_CAPTAIN)<self->NPC->rank) )//NPC with enough skill
+								||( self->s.number<MAX_CLIENTS ) )
+							)
+						{//if I have an auto-enemy & he's in front of me, push it toward him!
+							/*
+							if ( targetedObjectMassTotal + push_list[x]->mass > TARGETED_OBJECT_PUSH_MASS_MAX )
+							{//already pushed too many things
+								//FIXME: pick closest?
+								continue;
+							}
+							targetedObjectMassTotal += push_list[x]->mass;
+							*/
+							VectorSubtract( self->enemy->currentOrigin, push_list[x]->currentOrigin, pushDir );
+						}
+						else
+						{
+							VectorSubtract( self->currentOrigin, push_list[x]->currentOrigin, pushDir );
+						}
+						knockback += VectorNormalize( pushDir );
+						if ( knockback > 200 )
+						{
+							knockback = 200;
+						}
+						if ( push_list[x]->s.eType == ET_ITEM
+							&& push_list[x]->item
+							&& push_list[x]->item->giType == IT_HOLDABLE
+							&& push_list[x]->item->giTag == INV_SECURITY_KEY )
+						{//security keys are pulled with less enthusiasm
+							if ( knockback > 100 )
+							{
+								knockback = 100;
+							}
+						}
+						else if ( knockback > 200 )
+						{
+							knockback = 200;
+						}
+					}
+					else
+					{
+						if ( self->enemy //I have an enemy
+							&& push_list[x]->s.eType != ET_ITEM //not an item
+							&& self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2 //have push 3 or greater
+							&& InFront(push_list[x]->currentOrigin, self->currentOrigin, self->currentAngles, 0.25f)//object is generally in front of me
+							&& InFront(self->enemy->currentOrigin, self->currentOrigin, self->currentAngles, 0.75f)//enemy is pretty much right in front of me
+							&& InFront(push_list[x]->currentOrigin, self->enemy->currentOrigin, self->enemy->currentAngles, 0.25f)//object is generally in front of enemy
+							//FIXME: check dist to enemy and clear LOS to enemy and clear Path between object and enemy?
+							&& ( (self->NPC&&(noResist||Q_irand(0,RANK_CAPTAIN)<self->NPC->rank) )//NPC with enough skill
+								||( self->s.number<MAX_CLIENTS ) )
+							)
+						{//if I have an auto-enemy & he's in front of me, push it toward him!
+							/*
+							if ( targetedObjectMassTotal + push_list[x]->mass > TARGETED_OBJECT_PUSH_MASS_MAX )
+							{//already pushed too many things
+								//FIXME: pick closest?
+								continue;
+							}
+							targetedObjectMassTotal += push_list[x]->mass;
+							*/
+							VectorSubtract( self->enemy->currentOrigin, push_list[x]->currentOrigin, pushDir );
+						}
+						else
+						{
+							VectorSubtract( push_list[x]->currentOrigin, self->currentOrigin, pushDir );
+						}
+						knockback -= VectorNormalize( pushDir );
+						if ( knockback < 100 )
+						{
+							knockback = 100;
+						}
+					}
+					//FIXME: if pull a FL_FORCE_PULLABLE_ONLY, clear the flag, assuming it's no longer in solid?  or check?
+					VectorCopy( push_list[x]->currentOrigin, push_list[x]->s.pos.trBase );
+					push_list[x]->s.pos.trTime = level.time;								// move a bit on the very first frame
+					if ( push_list[x]->s.pos.trType != TR_INTERPOLATE )
+					{//don't do this to rolling missiles
+						push_list[x]->s.pos.trType = TR_GRAVITY;
+					}
+
+					if ( push_list[x]->e_ThinkFunc == thinkF_G_RunObject && push_list[x]->physicsBounce )
+					{//it's a pushable misc_model_breakable, use it's mass instead of our one-size-fits-all mass
+						mass = push_list[x]->physicsBounce;//same as push_list[x]->mass, right?
+					}
+					if ( mass < 50 )
+					{//???
+						mass = 50;
+					}
+					if ( g_gravity->value > 0 )
+					{
+						VectorScale( pushDir, g_knockback->value * knockback / mass * 0.8, kvel );
+						kvel[2] = pushDir[2] * g_knockback->value * knockback / mass * 1.5;
+					}
+					else
+					{
+						VectorScale( pushDir, g_knockback->value * knockback / mass, kvel );
+					}
+					VectorAdd( push_list[x]->s.pos.trDelta, kvel, push_list[x]->s.pos.trDelta );
+					if ( g_gravity->value > 0 )
+					{
+						if ( push_list[x]->s.pos.trDelta[2] < knockback )
+						{
+							push_list[x]->s.pos.trDelta[2] = knockback;
+						}
+					}
+					//no trDuration?
+					if ( push_list[x]->e_ThinkFunc != thinkF_G_RunObject )
+					{//objects spin themselves?
+						//spin it
+						//FIXME: messing with roll ruins the rotational center???
+						push_list[x]->s.apos.trTime = level.time;
+						push_list[x]->s.apos.trType = TR_LINEAR;
+						VectorClear( push_list[x]->s.apos.trDelta );
+						push_list[x]->s.apos.trDelta[1] = Q_irand( -800, 800 );
+					}
+
+					if ( Q_stricmp( "limb", push_list[x]->classname ) == 0 )
+					{//make sure it runs it's physics
+						push_list[x]->e_ThinkFunc = thinkF_LimbThink;
+						push_list[x]->nextthink = level.time + FRAMETIME;
+					}
+					push_list[x]->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+					push_list[x]->forcePuller = self->s.number;//remember this regardless
+					if ( push_list[x]->item && push_list[x]->item->giTag == INV_SECURITY_KEY )
+					{
+						AddSightEvent( player, push_list[x]->currentOrigin, 128, AEL_DISCOVERED );//security keys are more important
+					}
+					else
+					{
+						AddSightEvent( player, push_list[x]->currentOrigin, 128, AEL_SUSPICIOUS );//hmm... or should this always be discovered?
+					}
+				}
+				else if ( push_list[x]->s.weapon == WP_TURRET
+					&& !Q_stricmp( "PAS", push_list[x]->classname )
+					&& push_list[x]->s.apos.trType == TR_STATIONARY )
+				{//a portable turret
+					WP_KnockdownTurret( self, push_list[x] );
+				}
+			}
+		}
+		if ( pull )
+		{
+			if ( self->client->ps.forcePowerLevel[FP_PULL] > FORCE_LEVEL_2 )
+			{//at level 3, can pull multiple, so it costs more
+				actualCost = forcePowerNeeded[FP_PULL]*ent_count;
+				if ( actualCost > 50 )
+				{
+					actualCost = 50;
+				}
+				else if ( actualCost < cost )
+				{
+					actualCost = cost;
+				}
+			}
+			else
+			{
+				actualCost = cost;
+			}
+			WP_ForcePowerStart( self, FP_PULL, actualCost );
+		}
+		else
+		{
+			if ( self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_2 )
+			{//at level 3, can push multiple, so costs more
+				actualCost = forcePowerNeeded[FP_PUSH]*ent_count;
+				if ( actualCost > 50 )
+				{
+					actualCost = 50;
+				}
+				else if ( actualCost < cost )
+				{
+					actualCost = cost;
+				}
+			}
+			else if ( self->client->ps.forcePowerLevel[FP_PUSH] > FORCE_LEVEL_1 )
+			{//at level 2, can push multiple, so costs more
+				actualCost = floor(forcePowerNeeded[FP_PUSH]*ent_count/1.5f);
+				if ( actualCost > 50 )
+				{
+					actualCost = 50;
+				}
+				else if ( actualCost < cost )
+				{
+					actualCost = cost;
+				}
+			}
+			else
+			{
+				actualCost = cost;
+			}
+			WP_ForcePowerStart( self, FP_PUSH, actualCost );
+		}
+	}
+	else
+	{//didn't push or pull anything?  don't penalize them too much
+		if ( pull )
+		{
+			WP_ForcePowerStart( self, FP_PULL, 5 );
+		}
+		else
+		{
+			WP_ForcePowerStart( self, FP_PUSH, 5 );
+		}
+	}
+	if ( pull )
+	{
+		if ( self->NPC )
+		{//NPCs can push more often
+			//FIXME: vary by rank and game skill?
+			self->client->ps.forcePowerDebounce[FP_PULL] = level.time + 200;
+		}
+		else
+		{
+			self->client->ps.forcePowerDebounce[FP_PULL] = level.time + self->client->ps.torsoAnimTimer + 500;
+		}
+	}
+	else
+	{
+		if ( self->NPC )
+		{//NPCs can push more often
+			//FIXME: vary by rank and game skill?
+			self->client->ps.forcePowerDebounce[FP_PUSH] = level.time + 200;
+		}
+		else
+		{
+			self->client->ps.forcePowerDebounce[FP_PUSH] = level.time + self->client->ps.torsoAnimTimer + 500;
+		}
+	}
+}
+// --- Funktion WP_ResistForcePush: wp_saber.cpp:8409-8491
+void WP_ResistForcePush( gentity_t *self, gentity_t *pusher, qboolean noPenalty )
+{
+	int parts;
+	qboolean runningResist = qfalse;
+
+	if ( !self || self->health <= 0 || !self->client || !pusher || !pusher->client )
+	{
+		return;
+	}
+
+	//NOTE: don't interrupt big anims with this!
+	if ( !PM_SaberCanInterruptMove( self->client->ps.saberMove, self->client->ps.torsoAnim ) )
+	{//can't interrupt my current torso anim/sabermove with this, so ignore it entirely!
+		return;
+	}
+
+	if ( (!self->s.number
+			||( self->NPC && (self->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
+			||( self->client && self->client->NPC_class == CLASS_SHADOWTROOPER )
+			/*
+			|| self->client->NPC_class == CLASS_DESANN
+			|| !Q_stricmp("Yoda",self->NPC_type)
+			|| self->client->NPC_class == CLASS_LUKE*/
+		  )
+		&& (VectorLengthSquared( self->client->ps.velocity ) > 10000 || self->client->ps.forcePowerLevel[FP_PUSH] >= FORCE_LEVEL_3 || self->client->ps.forcePowerLevel[FP_PULL] >= FORCE_LEVEL_3 ) )
+	{
+		runningResist = qtrue;
+	}
+
+	if ( !runningResist
+		&& self->client->ps.groundEntityNum != ENTITYNUM_NONE
+		&& !PM_SpinningSaberAnim( self->client->ps.legsAnim )
+		&& !PM_FlippingAnim( self->client->ps.legsAnim )
+		&& !PM_RollingAnim( self->client->ps.legsAnim )
+		&& !PM_InKnockDown( &self->client->ps )
+		&& !PM_CrouchAnim( self->client->ps.legsAnim ))
+	{//if on a surface and not in a spin or flip, play full body resist
+		parts = SETANIM_BOTH;
+	}
+	else
+	{//play resist just in torso
+		parts = SETANIM_TORSO;
+	}
+	NPC_SetAnim( self, parts, BOTH_RESISTPUSH, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+
+	if ( !noPenalty )
+	{
+		if ( !runningResist )
+		{
+			VectorClear( self->client->ps.velocity );
+			//still stop them from attacking or moving for a bit, though
+			//FIXME: maybe push just a little (like, slide)?
+			self->client->ps.weaponTime = 1000;
+			if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+			{
+				self->client->ps.weaponTime = floor( self->client->ps.weaponTime * g_timescale->value );
+			}
+			self->client->ps.pm_time = self->client->ps.weaponTime;
+			self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+			//play the full body push effect on me
+			self->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+		}
+		else
+		{
+			self->client->ps.weaponTime = 600;
+			if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+			{
+				self->client->ps.weaponTime = floor( self->client->ps.weaponTime * g_timescale->value );
+			}
+		}
+	}
+	//play my force push effect on my hand
+	//self->client->ps.powerups[PW_FORCE_PUSH] = level.time + self->client->ps.torsoAnimTimer + 500;
+
+	//reset to 0 in case it's still > 0 from a previous push
+	//self->client->pushEffectFadeTime = 0;
+	if ( !pusher //???
+		|| pusher == self->enemy//my enemy tried to push me
+		|| (pusher->client && pusher->client->playerTeam != self->client->playerTeam) )//someone not on my team tried to push me
+	{
+		Jedi_PlayBlockedPushSound( self );
+	}
+}
+// --- Funktion WP_ForceThrowable: wp_saber.cpp:8658-8864
+qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *self, qboolean pull, float cone, float radius, vec3_t forward )
+{
+	if (ent == self)
+		return qfalse;
+	if ( ent->owner == self && ent->s.weapon != WP_THERMAL )//can push your own thermals
+		return qfalse;
+	if ( !(ent->inuse) )
+		return qfalse;
+	if ( ent->NPC && ent->NPC->scriptFlags & SCF_NO_FORCE )
+	{
+		if ( ent->s.weapon == WP_SABER )
+		{//Hmm, should jedi do the resist behavior?  If this is on, perhaps it's because of a cinematic?
+			WP_ResistForcePush( ent, self, qtrue );
+		}
+		return qfalse;
+	}
+	if ( (ent->flags&FL_FORCE_PULLABLE_ONLY) && !pull )
+	{//simple HACK: cannot force-push ammo rack items (because they may start in solid)
+		return qfalse;
+	}
+	//FIXME: don't push it if I already pushed it a little while ago
+	if ( ent->s.eType != ET_MISSILE )
+	{
+		if ( ent->client )
+		{
+			if ( ent->client->ps.pullAttackTime > level.time )
+			{
+				return qfalse;
+			}
+		}
+		if ( cone >= 1.0f )
+		{//must be pointing right at them
+			if ( ent != forwardEnt )
+			{//must be the person I'm looking right at
+				if ( ent->client && !pull
+					&& ent->client->ps.forceGripEntityNum == self->s.number
+					&& (self->s.eFlags&EF_FORCE_GRIPPED) )
+				{//this is the guy that's force-gripping me, use a wider cone regardless of force power level
+				}
+				else
+				{
+					if ( ent->client && !pull
+						&& ent->client->ps.forceDrainEntityNum == self->s.number
+						&& (self->s.eFlags&EF_FORCE_DRAINED) )
+					{//this is the guy that's force-draining me, use a wider cone regardless of force power level
+					}
+					else
+					{
+						return qfalse;
+					}
+				}
+			}
+		}
+		if ( ent->s.eType != ET_ITEM && ent->e_ThinkFunc != thinkF_G_RunObject )//|| !(ent->flags&FL_DROPPED_ITEM) )//was only dropped items
+		{
+			//FIXME: need pushable objects
+			if ( ent->s.eFlags & EF_NODRAW )
+			{
+				return qfalse;
+			}
+			if ( !ent->client )
+			{
+				if ( Q_stricmp( "lightsaber", ent->classname ) != 0 )
+				{//not a lightsaber
+					if ( !(ent->svFlags&SVF_GLASS_BRUSH) )
+					{//and not glass
+						if ( Q_stricmp( "func_door", ent->classname ) != 0 || !(ent->spawnflags & 2/*MOVER_FORCE_ACTIVATE*/) )
+						{//not a force-usable door
+							if ( Q_stricmp( "func_static", ent->classname ) != 0 || (!(ent->spawnflags&1/*F_PUSH*/)&&!(ent->spawnflags&2/*F_PULL*/)) || (ent->spawnflags&32/*SOLITARY*/) )
+							{//not a force-usable func_static or, it is one, but it's solitary, so you only press it when looking right at it
+								if ( Q_stricmp( "limb", ent->classname ) )
+								{//not a limb
+									if ( ent->s.weapon == WP_TURRET && !Q_stricmp( "PAS", ent->classname ) && ent->s.apos.trType == TR_STATIONARY )
+									{//can knock over placed turrets
+										if ( !self->s.number || self->enemy != ent )
+										{//only NPCs who are actively mad at this turret can push it over
+											return qfalse;
+										}
+									}
+									else
+									{
+										return qfalse;
+									}
+								}
+							}
+						}
+						else if ( ent->moverState != MOVER_POS1 && ent->moverState != MOVER_POS2 )
+						{//not at rest
+							return qfalse;
+						}
+					}
+				}
+				//return qfalse;
+			}
+			else if ( ent->client->NPC_class == CLASS_MARK1 )
+			{//can't push Mark1 unless push 3
+				if ( pull || self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_3 )
+				{
+					return qfalse;
+				}
+			}
+			else if ( ent->client->NPC_class == CLASS_GALAKMECH
+				|| ent->client->NPC_class == CLASS_ATST
+				|| ent->client->NPC_class == CLASS_RANCOR
+				|| ent->client->NPC_class == CLASS_WAMPA
+				|| ent->client->NPC_class == CLASS_SAND_CREATURE )
+			{//can't push ATST or Galak or Rancor or Wampa
+				return qfalse;
+			}
+			else if ( ent->s.weapon == WP_EMPLACED_GUN )
+			{//FIXME: maybe can pull them out?
+				return qfalse;
+			}
+			else if ( ent->client->playerTeam == self->client->playerTeam && self->enemy && self->enemy != ent )
+			{//can't accidently push a teammate while in combat
+				return qfalse;
+			}
+			else if ( G_IsRidingVehicle( ent )
+				&& (ent->s.eFlags&EF_NODRAW) )
+			{//can't push/pull anyone riding *inside* vehicle
+				return qfalse;
+			}
+		}
+		else if ( ent->s.eType == ET_ITEM )
+		{
+			if ( (ent->flags&FL_NO_KNOCKBACK) )
+			{
+				return qfalse;
+			}
+			if ( ent->item
+				&& ent->item->giType == IT_HOLDABLE
+				&& ent->item->giTag == INV_SECURITY_KEY )
+				//&& (ent->flags&FL_DROPPED_ITEM) ???
+			{//dropped security keys can't be pushed?  But placed ones can...?  does this make any sense?
+				if ( !pull || self->s.number )
+				{//can't push, NPC's can't do anything to it
+					return qfalse;
+				}
+				else
+				{
+					if ( g_crosshairEntNum != ent->s.number )
+					{//player can pull it if looking *right* at it
+						if ( cone >= 1.0f )
+						{//we did a forwardEnt trace
+							if ( forwardEnt != ent )
+							{//must be pointing right at them
+								return qfalse;
+							}
+						}
+						else if ( forward )
+						{//do a forwardEnt trace
+							trace_t tr;
+							vec3_t end;
+							VectorMA( self->client->renderInfo.eyePoint, radius, forward, end );
+							gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, end, self->s.number, MASK_OPAQUE|CONTENTS_SOLID|CONTENTS_BODY|CONTENTS_ITEM|CONTENTS_CORPSE, (EG2_Collision)0, 0 );//was MASK_SHOT, changed to match crosshair trace
+							if ( tr.entityNum != ent->s.number )
+							{//last chance
+								return qfalse;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		switch ( ent->s.weapon )
+		{//only missiles with mass are force-pushable
+		case WP_SABER:
+		case WP_FLECHETTE:
+		case WP_ROCKET_LAUNCHER:
+		case WP_CONCUSSION:
+		case WP_THERMAL:
+		case WP_TRIP_MINE:
+		case WP_DET_PACK:
+			break;
+		//only alt-fire of this weapon is force-pushable
+		case WP_REPEATER:
+			if ( ent->methodOfDeath != MOD_REPEATER_ALT )
+			{//not an alt-fire missile
+				return qfalse;
+			}
+			break;
+		//everything else cannot be pushed
+		case WP_ATST_SIDE:
+			if ( ent->methodOfDeath != MOD_EXPLOSIVE )
+			{//not a rocket
+				return qfalse;
+			}
+			break;
+		default:
+			return qfalse;
+			break;
+		}
+
+		if ( ent->s.pos.trType == TR_STATIONARY && (ent->s.eFlags&EF_MISSILE_STICK) )
+		{//can't force-push/pull stuck missiles (detpacks, tripmines)
+			return qfalse;
+		}
+		if ( ent->s.pos.trType == TR_STATIONARY && ent->s.weapon != WP_THERMAL )
+		{//only thermal detonators can be pushed once stopped
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+// --- Funktion WP_ForceKnockdown: wp_saber.cpp:8495-8656
+void WP_ForceKnockdown( gentity_t *self, gentity_t *pusher, qboolean pull, qboolean strongKnockdown, qboolean breakSaberLock )
+{
+	if ( !self || !self->client || !pusher || !pusher->client )
+	{
+		return;
+	}
+
+	if ( self->client->NPC_class == CLASS_ROCKETTROOPER )
+	{
+		return;
+	}
+	else if ( PM_LockedAnim( self->client->ps.legsAnim ) )
+	{//stuck doing something else
+		return;
+	}
+	else if ( Rosh_BeingHealed( self ) )
+	{
+		return;
+	}
+
+	//break out of a saberLock?
+	if ( self->client->ps.saberLockTime > level.time )
+	{
+		if ( breakSaberLock
+			|| (pusher && self->client->ps.saberLockEnemy == pusher->s.number) )
+		{
+			self->client->ps.saberLockTime = 0;
+			self->client->ps.saberLockEnemy = ENTITYNUM_NONE;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	if ( self->health > 0 )
+	{
+		if ( !self->s.number )
+		{
+			NPC_SetPainEvent( self );
+		}
+		else
+		{
+			GEntity_PainFunc( self, pusher, pusher, self->currentOrigin, 0, MOD_MELEE );
+		}
+
+		vec3_t	pushDir;
+		if ( pull )
+		{
+			VectorSubtract( pusher->currentOrigin, self->currentOrigin, pushDir );
+		}
+		else
+		{
+			VectorSubtract( self->currentOrigin, pusher->currentOrigin, pushDir );
+		}
+
+		//FIXME: sometimes do this for some NPC force-users, too!
+		if ( Boba_StopKnockdown( self, pusher, pushDir, qtrue ) )
+		{//He can backflip instead of be knocked down
+			return;
+		}
+		else if ( Jedi_StopKnockdown( self, pusher, pushDir ) )
+		{//They can backflip instead of be knocked down
+			return;
+		}
+
+		G_CheckLedgeDive( self, 72, pushDir, qfalse, qfalse );
+
+		if ( !PM_SpinningSaberAnim( self->client->ps.legsAnim )
+			&& !PM_FlippingAnim( self->client->ps.legsAnim )
+			&& !PM_RollingAnim( self->client->ps.legsAnim )
+			&& !PM_InKnockDown( &self->client->ps ) )
+		{
+			int knockAnim = BOTH_KNOCKDOWN1;//default knockdown
+			if ( pusher->client->NPC_class == CLASS_DESANN && self->client->NPC_class != CLASS_LUKE )
+			{//desann always knocks down, unless you're Luke
+				strongKnockdown = qtrue;
+			}
+			if ( !self->s.number
+				&& !strongKnockdown
+				&& ( (!pull&&(self->client->ps.forcePowerLevel[FP_PUSH]>FORCE_LEVEL_1||!g_spskill->integer)) || (pull&&(self->client->ps.forcePowerLevel[FP_PULL]>FORCE_LEVEL_1||!g_spskill->integer)) )	)
+			{//player only knocked down if pushed *hard*
+				if ( self->s.weapon == WP_SABER )
+				{//temp HACK: these are the only 2 pain anims that look good when holding a saber
+					knockAnim = PM_PickAnim( self, BOTH_PAIN2, BOTH_PAIN3 );
+				}
+				else
+				{
+					knockAnim = PM_PickAnim( self, BOTH_PAIN1, BOTH_PAIN18 );
+				}
+			}
+			else if ( PM_CrouchAnim( self->client->ps.legsAnim ) )
+			{//crouched knockdown
+				knockAnim = BOTH_KNOCKDOWN4;
+			}
+			else
+			{//plain old knockdown
+				vec3_t pLFwd, pLAngles = {0,self->client->ps.viewangles[YAW],0};
+				vec3_t sFwd, sAngles = {0,pusher->client->ps.viewangles[YAW],0};
+				AngleVectors( pLAngles, pLFwd, NULL, NULL );
+				AngleVectors( sAngles, sFwd, NULL, NULL );
+				if ( DotProduct( sFwd, pLFwd ) > 0.2f )
+				{//pushing him from behind
+					//FIXME: check to see if we're aiming below or above the waist?
+					if ( pull )
+					{
+						knockAnim = BOTH_KNOCKDOWN1;
+					}
+					else
+					{
+						knockAnim = BOTH_KNOCKDOWN3;
+					}
+				}
+				else
+				{//pushing him from front
+					if ( pull )
+					{
+						knockAnim = BOTH_KNOCKDOWN3;
+					}
+					else
+					{
+						knockAnim = BOTH_KNOCKDOWN1;
+					}
+				}
+			}
+			if ( knockAnim == BOTH_KNOCKDOWN1 && strongKnockdown )
+			{//push *hard*
+				knockAnim = BOTH_KNOCKDOWN2;
+			}
+			NPC_SetAnim( self, SETANIM_BOTH, knockAnim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			if ( self->s.number >= MAX_CLIENTS )
+			{//randomize getup times - but not for boba
+				int addTime;
+				if ( self->client->NPC_class == CLASS_BOBAFETT )
+				{
+					addTime = Q_irand( -500, 0 );
+				}
+				else
+				{
+					addTime = Q_irand( -300, 300 );
+				}
+				self->client->ps.legsAnimTimer += addTime;
+				self->client->ps.torsoAnimTimer += addTime;
+			}
+			else
+			{//player holds extra long so you have more time to decide to do the quick getup
+				if ( PM_KnockDownAnim( self->client->ps.legsAnim ) )
+				{
+					self->client->ps.legsAnimTimer += PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME;
+					self->client->ps.torsoAnimTimer += PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME;
+				}
+			}
+			//
+			if ( pusher->NPC && pusher->enemy == self )
+			{//pushed pushed down his enemy
+				G_AddVoiceEvent( pusher, Q_irand( EV_GLOAT1, EV_GLOAT3 ), 3000 );
+				pusher->NPC->blockedSpeechDebounceTime = level.time + 3000;
+			}
+		}
+	}
+	self->forcePushTime = level.time + 600; // let the push effect last for 600 ms
+}
+// --- Funktion G_Throw: wp_saber.cpp:478-545
+void G_Throw( gentity_t *targ, const vec3_t newDir, float push )
+//----------------------------------------------------------
+{
+	vec3_t	kvel;
+	float	mass;
+
+	if ( targ
+		&& targ->client
+		&& ( targ->client->NPC_class == CLASS_ATST
+			|| targ->client->NPC_class == CLASS_RANCOR
+			|| targ->client->NPC_class == CLASS_SAND_CREATURE ) )
+	{//much to large to *ever* throw
+		return;
+	}
+
+	if ( targ->physicsBounce > 0 )	//overide the mass
+	{
+		mass = targ->physicsBounce;
+	}
+	else
+	{
+		mass = 200;
+	}
+
+	if ( g_gravity->value > 0 )
+	{
+		VectorScale( newDir, g_knockback->value * (float)push / mass * 0.8, kvel );
+		if ( !targ->client || targ->client->ps.groundEntityNum != ENTITYNUM_NONE )
+		{//give them some z lift to get them off the ground
+			kvel[2] = newDir[2] * g_knockback->value * (float)push / mass * 1.5;
+		}
+	}
+	else
+	{
+		VectorScale( newDir, g_knockback->value * (float)push / mass, kvel );
+	}
+
+	if ( targ->client )
+	{
+		VectorAdd( targ->client->ps.velocity, kvel, targ->client->ps.velocity );
+	}
+	else if ( targ->s.pos.trType != TR_STATIONARY && targ->s.pos.trType != TR_LINEAR_STOP && targ->s.pos.trType != TR_NONLINEAR_STOP )
+	{
+		VectorAdd( targ->s.pos.trDelta, kvel, targ->s.pos.trDelta );
+		VectorCopy( targ->currentOrigin, targ->s.pos.trBase );
+		targ->s.pos.trTime = level.time;
+	}
+
+	// set the timer so that the other client can't cancel
+	// out the movement immediately
+	if ( targ->client && !targ->client->ps.pm_time )
+	{
+		int		t;
+
+		t = push * 2;
+
+		if ( t < 50 )
+		{
+			t = 50;
+		}
+		if ( t > 200 )
+		{
+			t = 200;
+		}
+		targ->client->ps.pm_time = t;
+		targ->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+	}
+}
+// --- Funktion Jedi_WaitingAmbush: AI_Jedi.cpp:6262-6269
+qboolean Jedi_WaitingAmbush( gentity_t *self )
+{
+	if ( (self->spawnflags&JSF_AMBUSH) && self->client->noclip )
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion NPC_SetPainEvent: NPC_reactions.cpp:157-166
+void NPC_SetPainEvent( gentity_t *self )
+{
+	if ( !self->NPC || !(self->NPC->aiFlags&NPCAI_DIE_ON_IMPACT) )
+	{
+        if ( !Q3_TaskIDPending( self, TID_CHAN_VOICE ) )
+        {
+            G_AddEvent( self, EV_PAIN, floor((float)self->health/self->max_health*100.0f) );
+        }
+	}
+}
+// --- Funktion Jedi_PlayBlockedPushSound: AI_Jedi.cpp:173-184
+void Jedi_PlayBlockedPushSound( gentity_t *self )
+{
+	if ( !self->s.number )
+	{
+		G_AddVoiceEvent( self, EV_PUSHFAIL, 3000 );
+	}
+	else if ( self->health > 0 && self->NPC && self->NPC->blockedSpeechDebounceTime < level.time )
+	{
+		G_AddVoiceEvent( self, EV_PUSHFAIL, 3000 );
+		self->NPC->blockedSpeechDebounceTime = level.time + 3000;
+	}
+}
+// --- Funktion PM_PickAnim: bg_panimate.cpp:4350-4368
+int PM_PickAnim( gentity_t *self, int minAnim, int maxAnim )
+{
+	int anim;
+	int count = 0;
+
+	if ( !self )
+	{
+		return Q_irand(minAnim, maxAnim);
+	}
+
+	do
+	{
+		anim = Q_irand(minAnim, maxAnim);
+		count++;
+	}
+	while ( !PM_HasAnimation( self, anim ) && count < 1000 );
+
+	return anim;
+}
+// --- Funktion PM_KnockDownAnim: bg_panimate.cpp:7158-7182
+qboolean PM_KnockDownAnim( int anim )
+{
+	switch ( anim )
+	{
+	case BOTH_KNOCKDOWN1:
+	case BOTH_KNOCKDOWN2:
+	case BOTH_KNOCKDOWN3:
+	case BOTH_KNOCKDOWN4:
+	case BOTH_KNOCKDOWN5:
+	/*
+	//special anims:
+	case BOTH_RELEASED:
+	case BOTH_LK_DL_ST_T_SB_1_L:
+	case BOTH_PLAYER_PA_3_FLY:
+	*/
+		return qtrue;
+		break;
+	/*
+	default:
+		return PM_InGetUp( ps );
+		break;
+	*/
+	}
+	return qfalse;
+}
+// --- Funktion PM_InOnGroundAnim: bg_panimate.cpp:6573-6639
+qboolean PM_InOnGroundAnim ( playerState_t *ps )
+{
+	switch( ps->legsAnim )
+	{
+	case BOTH_DEAD1:
+	case BOTH_DEAD2:
+	case BOTH_DEAD3:
+	case BOTH_DEAD4:
+	case BOTH_DEAD5:
+	case BOTH_DEADFORWARD1:
+	case BOTH_DEADBACKWARD1:
+	case BOTH_DEADFORWARD2:
+	case BOTH_DEADBACKWARD2:
+	case BOTH_LYINGDEATH1:
+	case BOTH_LYINGDEAD1:
+	case BOTH_SLEEP1:			//# laying on back-rknee up-rhand on torso
+		return qtrue;
+		break;
+	case BOTH_KNOCKDOWN1:		//#
+	case BOTH_KNOCKDOWN2:		//#
+	case BOTH_KNOCKDOWN3:		//#
+	case BOTH_KNOCKDOWN4:		//#
+	case BOTH_KNOCKDOWN5:		//#
+	case BOTH_LK_DL_ST_T_SB_1_L:
+	case BOTH_RELEASED:
+		if ( ps->legsAnimTimer < 500 )
+		{//pretty much horizontal by this point
+			return qtrue;
+		}
+		break;
+	case BOTH_PLAYER_PA_3_FLY:
+		if ( ps->legsAnimTimer < 300 )
+		{//pretty much horizontal by this point
+			return qtrue;
+		}
+		/*
+		else if ( ps->clientNum < MAX_CLIENTS
+			&& ps->legsAnimTimer < 300 + PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME )
+		{
+			return qtrue;
+		}
+		*/
+		break;
+	case BOTH_GETUP1:
+	case BOTH_GETUP2:
+	case BOTH_GETUP3:
+	case BOTH_GETUP4:
+	case BOTH_GETUP5:
+	case BOTH_GETUP_CROUCH_F1:
+	case BOTH_GETUP_CROUCH_B1:
+	case BOTH_FORCE_GETUP_F1:
+	case BOTH_FORCE_GETUP_F2:
+	case BOTH_FORCE_GETUP_B1:
+	case BOTH_FORCE_GETUP_B2:
+	case BOTH_FORCE_GETUP_B3:
+	case BOTH_FORCE_GETUP_B4:
+	case BOTH_FORCE_GETUP_B5:
+	case BOTH_FORCE_GETUP_B6:
+		if ( ps->legsAnimTimer > PM_AnimLength( g_entities[ps->clientNum].client->clientInfo.animFileIndex, (animNumber_t)ps->legsAnim )-400 )
+		{//still pretty much horizontal at this point
+			return qtrue;
+		}
+		break;
+	}
+
+	return qfalse;
+}
+// --- Funktion ShouldPlayerResistForceThrow: wp_saber.cpp:8866-8943
+static qboolean ShouldPlayerResistForceThrow( gentity_t *player, gentity_t *attacker, qboolean pull )
+{
+	if ( player->health <= 0 )
+	{
+		return qfalse;
+	}
+
+	if ( !player->client )
+	{
+		return qfalse;
+	}
+
+	if ( player->client->ps.forceRageRecoveryTime >= level.time )
+	{
+		return qfalse;
+	}
+
+	//wasn't trying to grip/drain anyone
+	if ( player->client->ps.torsoAnim == BOTH_FORCEGRIP_HOLD ||
+			player->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_START ||
+			player->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_HOLD )
+	{
+		return qfalse;
+	}
+
+	//only 30% chance of resisting a Desann or yoda push
+	if ( (attacker->client->NPC_class == CLASS_DESANN || Q_stricmp("Yoda",attacker->NPC_type) == 0) && Q_irand( 0, 2 ) > 0 )
+	{
+		return qfalse;
+	}
+
+	//on the ground
+	if ( player->client->ps.groundEntityNum == ENTITYNUM_NONE )
+	{
+		return qfalse;
+	}
+
+	//not knocked down already
+	if ( PM_InKnockDown( &player->client->ps ) )
+	{
+		return qfalse;
+	}
+
+	//not involved in a saberLock
+	if ( player->client->ps.saberLockTime >= level.time )
+	{
+		return qfalse;
+	}
+
+	//not attacking or otherwise busy
+	if ( player->client->ps.weaponTime >= level.time )
+	{
+		return qfalse;
+	}
+
+	//using saber or fists
+	if ( player->client->ps.weapon != WP_SABER && player->client->ps.weapon != WP_MELEE )
+	{
+		return qfalse;
+	}
+
+	forcePowers_t forcePower = (pull ? FP_PULL : FP_PUSH);
+	int attackingForceLevel = attacker->client->ps.forcePowerLevel[forcePower];
+	int defendingForceLevel = player->client->ps.forcePowerLevel[forcePower];
+
+	if ( player->client->ps.powerups[PW_FORCE_PUSH] > level.time ||
+		Q_irand( 0, Q_max(0, defendingForceLevel - attackingForceLevel)*2 + 1 ) > 0 )
+	{
+		// player was pushing, or player's force push/pull is high enough to try to stop me
+		if ( InFront( attacker->currentOrigin, player->client->renderInfo.eyePoint, player->client->ps.viewangles, 0.3f ) )
+		{
+			//I'm in front of player
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+// --- Funktion PM_SaberCanInterruptMove: bg_panimate.cpp:1540-1692
+qboolean PM_SaberCanInterruptMove( int move, int anim )
+{
+	if ( PM_InAnimForSaberMove( anim, move ) )
+	{
+		switch( move )
+		{
+		case LS_A_BACK:
+		case LS_A_BACK_CR:
+		case LS_A_BACKSTAB:
+		case LS_ROLL_STAB:
+		case LS_A_LUNGE:
+		case LS_A_JUMP_T__B_:
+		case LS_A_FLIP_STAB:
+		case LS_A_FLIP_SLASH:
+		case LS_JUMPATTACK_DUAL:
+		case LS_JUMPATTACK_CART_LEFT:
+		case LS_JUMPATTACK_CART_RIGHT:
+		case LS_JUMPATTACK_STAFF_LEFT:
+		case LS_JUMPATTACK_STAFF_RIGHT:
+		case LS_BUTTERFLY_LEFT:
+		case LS_BUTTERFLY_RIGHT:
+		case LS_A_BACKFLIP_ATK:
+		case LS_SPINATTACK_DUAL:
+		case LS_SPINATTACK:
+		case LS_LEAP_ATTACK:
+		case LS_SWOOP_ATTACK_RIGHT:
+		case LS_SWOOP_ATTACK_LEFT:
+		case LS_TAUNTAUN_ATTACK_RIGHT:
+		case LS_TAUNTAUN_ATTACK_LEFT:
+		case LS_KICK_S:
+		case LS_KICK_BF:
+		case LS_KICK_RL:
+		case LS_STABDOWN:
+		case LS_STABDOWN_STAFF:
+		case LS_STABDOWN_DUAL:
+		case LS_DUAL_SPIN_PROTECT:
+		case LS_STAFF_SOULCAL:
+		case LS_A1_SPECIAL:
+		case LS_A2_SPECIAL:
+		case LS_A3_SPECIAL:
+		case LS_UPSIDE_DOWN_ATTACK:
+		case LS_PULL_ATTACK_STAB:
+		case LS_PULL_ATTACK_SWING:
+		case LS_SPINATTACK_ALORA:
+		case LS_DUAL_FB:
+		case LS_DUAL_LR:
+		case LS_HILT_BASH:
+			return qfalse;
+		}
+
+		if ( PM_SaberInAttackPure( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInStart( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInTransition( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInBounce( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInBrokenParry( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInDeflect( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInParry( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInKnockaway( move ) )
+		{
+			return qfalse;
+		}
+		if ( PM_SaberInReflect( move ) )
+		{
+			return qfalse;
+		}
+	}
+	switch ( anim )
+	{
+	case BOTH_A2_STABBACK1:
+	case BOTH_ATTACK_BACK:
+	case BOTH_CROUCHATTACKBACK1:
+	case BOTH_ROLL_STAB:
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+	case BOTH_FJSS_TR_BL:
+	case BOTH_FJSS_TL_BR:
+	case BOTH_LUNGE2_B__T_:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_JUMPFLIPSLASHDOWN1://#
+	case BOTH_JUMPFLIPSTABDOWN://#
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK7:
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK7:
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_VS_ATR_S:
+	case BOTH_VS_ATL_S:
+	case BOTH_VT_ATR_S:
+	case BOTH_VT_ATL_S:
+	case BOTH_A7_KICK_S:
+	case BOTH_A7_KICK_BF:
+	case BOTH_A7_KICK_RL:
+	case BOTH_STABDOWN:
+	case BOTH_STABDOWN_STAFF:
+	case BOTH_STABDOWN_DUAL:
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+	case BOTH_A1_SPECIAL:
+	case BOTH_A2_SPECIAL:
+	case BOTH_A3_SPECIAL:
+	case BOTH_FLIP_ATTACK7:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_ALORA_SPIN_SLASH:
+	case BOTH_A6_FB:
+	case BOTH_A6_LR:
+	case BOTH_A7_HILT:
+	case BOTH_LK_S_DL_S_SB_1_W:
+	case BOTH_LK_S_DL_T_SB_1_W:
+	case BOTH_LK_S_ST_S_SB_1_W:
+	case BOTH_LK_S_ST_T_SB_1_W:
+	case BOTH_LK_S_S_S_SB_1_W:
+	case BOTH_LK_S_S_T_SB_1_W:
+	case BOTH_LK_DL_DL_S_SB_1_W:
+	case BOTH_LK_DL_DL_T_SB_1_W:
+	case BOTH_LK_DL_ST_S_SB_1_W:
+	case BOTH_LK_DL_ST_T_SB_1_W:
+	case BOTH_LK_DL_S_S_SB_1_W:
+	case BOTH_LK_DL_S_T_SB_1_W:
+	case BOTH_LK_ST_DL_S_SB_1_W:
+	case BOTH_LK_ST_DL_T_SB_1_W:
+	case BOTH_LK_ST_ST_S_SB_1_W:
+	case BOTH_LK_ST_ST_T_SB_1_W:
+	case BOTH_LK_ST_S_S_SB_1_W:
+	case BOTH_LK_ST_S_T_SB_1_W:
+	case BOTH_HANG_ATTACK:
+		return qfalse;
+	}
+	return qtrue;
+}
+// --- Funktion Jedi_StopKnockdown: AI_Jedi.cpp:221-292
+qboolean Jedi_StopKnockdown( gentity_t *self, gentity_t *pusher, const vec3_t pushDir )
+{
+	if ( self->s.number < MAX_CLIENTS || !self->NPC )
+	{//only NPCs
+		return qfalse;
+	}
+
+	if ( self->client->ps.forcePowerLevel[FP_LEVITATION] < FORCE_LEVEL_1 )
+	{//only force-users
+		return qfalse;
+	}
+
+	if ( self->client->moveType == MT_FLYSWIM )
+	{//can't knock me down when I'm flying
+		return qtrue;
+	}
+
+	if ( self->NPC && (self->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
+	{//bosses always get out of a knockdown
+	}
+	else if ( Q_irand( 0, RANK_CAPTAIN+5 ) > self->NPC->rank )
+	{//lower their rank, the more likely they are fall down
+		return qfalse;
+	}
+
+	vec3_t	pDir, fwd, right, ang = {0, self->currentAngles[YAW], 0};
+	float	fDot, rDot;
+	int		strafeTime = Q_irand( 1000, 2000 );
+
+	AngleVectors( ang, fwd, right, NULL );
+	VectorNormalize2( pushDir, pDir );
+	fDot = DotProduct( pDir, fwd );
+	rDot = DotProduct( pDir, right );
+
+	//flip or roll with it
+	usercmd_t	tempCmd;
+	if ( fDot >= 0.4f )
+	{
+		tempCmd.forwardmove = 127;
+		TIMER_Set( self, "moveforward", strafeTime );
+	}
+	else if ( fDot <= -0.4f )
+	{
+		tempCmd.forwardmove = -127;
+		TIMER_Set( self, "moveback", strafeTime );
+	}
+	else if ( rDot > 0 )
+	{
+		tempCmd.rightmove = 127;
+		TIMER_Set( self, "strafeRight", strafeTime );
+		TIMER_Set( self, "strafeLeft", -1 );
+	}
+	else
+	{
+		tempCmd.rightmove = -127;
+		TIMER_Set( self, "strafeLeft", strafeTime );
+		TIMER_Set( self, "strafeRight", -1 );
+	}
+	G_AddEvent( self, EV_JUMP, 0 );
+	if ( !Q_irand( 0, 1 ) )
+	{//flip
+		self->client->ps.forceJumpCharge = 280;//FIXME: calc this intelligently?
+		ForceJump( self, &tempCmd );
+	}
+	else
+	{//roll
+		TIMER_Set( self, "duck", strafeTime );
+	}
+	self->painDebounceTime = 0;//so we do something
+
+	return qtrue;
+}
+// --- Funktion G_CheckLedgeDive: g_combat.cpp:3514-3592
+int G_CheckLedgeDive( gentity_t *self, float checkDist, const vec3_t checkVel, qboolean tryOpposite, qboolean tryPerp )
+{
+	//		Intelligent Ledge-Diving Deaths:
+	//		If I'm an NPC, check for nearby ledges and fall off it if possible
+	//		How should/would/could this interact with knockback if we already have some?
+	//		Ideally - apply knockback if there are no ledges or a ledge in that dir
+	//		But if there is a ledge and it's not in the dir of my knockback, fall off the ledge instead
+	if ( !self || !self->client )
+	{
+		return 0;
+	}
+
+	vec3_t	fallForwardDir, fallRightDir;
+	vec3_t	angles = {0};
+	int		cliff_fall = 0;
+
+	if ( checkVel && !VectorCompare( checkVel, vec3_origin ) )
+	{//already moving in a dir
+		angles[1] = vectoyaw( self->client->ps.velocity );
+		AngleVectors( angles, fallForwardDir, fallRightDir, NULL );
+	}
+	else
+	{//try forward first
+		angles[1] = self->client->ps.viewangles[1];
+		AngleVectors( angles, fallForwardDir, fallRightDir, NULL );
+	}
+	VectorNormalize( fallForwardDir );
+	float fallDist = G_CheckForLedge( self, fallForwardDir, checkDist );
+	if ( fallDist >= 128 )
+	{
+		VectorClear( self->client->ps.velocity );
+		G_Throw( self, fallForwardDir, 85 );
+		self->client->ps.velocity[2] = 100;
+		self->client->ps.groundEntityNum = ENTITYNUM_NONE;
+	}
+	else if ( tryOpposite )
+	{
+		VectorScale( fallForwardDir, -1, fallForwardDir );
+		fallDist = G_CheckForLedge( self, fallForwardDir, checkDist );
+		if ( fallDist >= 128 )
+		{
+			VectorClear( self->client->ps.velocity );
+			G_Throw( self, fallForwardDir, 85 );
+			self->client->ps.velocity[2] = 100;
+			self->client->ps.groundEntityNum = ENTITYNUM_NONE;
+		}
+	}
+	if ( !cliff_fall && tryPerp )
+	{//try sides
+		VectorNormalize( fallRightDir );
+		fallDist = G_CheckForLedge( self, fallRightDir, checkDist );
+		if ( fallDist >= 128 )
+		{
+			VectorClear( self->client->ps.velocity );
+			G_Throw( self, fallRightDir, 85 );
+			self->client->ps.velocity[2] = 100;
+		}
+		else
+		{
+			VectorScale( fallRightDir, -1, fallRightDir );
+			fallDist = G_CheckForLedge( self, fallRightDir, checkDist );
+			if ( fallDist >= 128 )
+			{
+				VectorClear( self->client->ps.velocity );
+				G_Throw( self, fallRightDir, 85 );
+				self->client->ps.velocity[2] = 100;
+			}
+		}
+	}
+	if ( fallDist >= 256 )
+	{
+		cliff_fall = 2;
+	}
+	else if ( fallDist >= 128 )
+	{
+		cliff_fall = 1;
+	}
+	return cliff_fall;
+}
+// --- Funktion G_CheckForLedge: g_combat.cpp:5228-5254
+static int G_CheckForLedge( gentity_t *self, vec3_t fallCheckDir, float checkDist )
+{
+	vec3_t	start, end;
+	trace_t	tr;
+
+	VectorMA( self->currentOrigin, checkDist, fallCheckDir, end );
+	//Should have clip burshes masked out by now and have bbox resized to death size
+	gi.trace( &tr, self->currentOrigin, self->mins, self->maxs, end, self->s.number, self->clipmask, (EG2_Collision)0, 0 );
+	if ( tr.allsolid || tr.startsolid )
+	{
+		return 0;
+	}
+	VectorCopy( tr.endpos, start );
+	VectorCopy( start, end );
+	end[2] -= 256;
+
+	gi.trace( &tr, start, self->mins, self->maxs, end, self->s.number, self->clipmask, (EG2_Collision)0, 0 );
+	if ( tr.allsolid || tr.startsolid )
+	{
+		return 0;
+	}
+	if ( tr.fraction >= 1.0 )
+	{
+		return (start[2]-tr.endpos[2]);
+	}
+	return 0;
+}
+// --- Funktion PM_SaberInDeflect: bg_panimate.cpp:1426-1433
+qboolean PM_SaberInDeflect( int move )
+{
+	if ( move >= LS_D1_BR && move <= LS_D1_B_ )
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion G_TryingPullAttack: wp_saber.cpp:4132-4175
+qboolean G_TryingPullAttack( gentity_t *self, usercmd_t *cmd, qboolean amPulling )
+{
+	if ( g_saberNewControlScheme->integer )
+	{//use the new control scheme: force focus button
+		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
+		{
+			if ( self && self->client )
+			{
+				if ( self->client->ps.forcePowerLevel[FP_PULL] >= FORCE_LEVEL_3 )
+				{//force pull 3
+					if ( amPulling
+						|| (self->client->ps.forcePowersActive&(1<<FP_PULL))
+						|| self->client->ps.forcePowerDebounce[FP_PULL] > level.time ) //force-pulling
+					{//pulling
+						return qtrue;
+					}
+				}
+			}
+		}
+		else
+		{
+			return qfalse;
+		}
+	}
+	else
+	{//use the old control scheme
+		if ( (cmd->buttons&BUTTON_ATTACK) )
+		{//pressing attack
+			if ( self && self->client )
+			{
+				if ( self->client->ps.forcePowerLevel[FP_PULL] >= FORCE_LEVEL_3 )
+				{//force pull 3
+					if ( amPulling
+						|| (self->client->ps.forcePowersActive&(1<<FP_PULL))
+						|| self->client->ps.forcePowerDebounce[FP_PULL] > level.time ) //force-pulling
+					{//pulling
+						return qtrue;
+					}
+				}
+			}
+		}
+	}
+	return qfalse;
+}
+// --- Funktion vectoyaw: g_utils.cpp:717-736
+float vectoyaw( const vec3_t vec ) {
+	float	yaw;
+
+	if (vec[YAW] == 0 && vec[PITCH] == 0) {
+		yaw = 0;
+	} else {
+		if (vec[PITCH]) {
+			yaw = ( atan2( vec[YAW], vec[PITCH]) * 180 / M_PI );
+		} else if (vec[YAW] > 0) {
+			yaw = 90;
+		} else {
+			yaw = 270;
+		}
+		if (yaw < 0) {
+			yaw += 360;
+		}
+	}
+
+	return yaw;
+}
+// --- Funktion ForceJump: wp_saber.cpp:12415-12560
+void ForceJump( gentity_t *self, usercmd_t *ucmd )
+{
+	if ( self->client->ps.forcePowerDuration[FP_LEVITATION] > level.time )
+	{
+		return;
+	}
+	if ( !WP_ForcePowerUsable( self, FP_LEVITATION, 0 ) )
+	{
+		return;
+	}
+	if ( self->s.groundEntityNum == ENTITYNUM_NONE )
+	{
+		return;
+	}
+	if ( self->client->ps.pm_flags&PMF_JUMP_HELD )
+	{
+		return;
+	}
+	if ( self->health <= 0 )
+	{
+		return;
+	}
+	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	{//can't force jump when zoomed in or in cinematic
+		return;
+	}
+	if ( self->client->ps.saberLockTime > level.time )
+	{//FIXME: can this be a way to break out?
+		return;
+	}
+
+	if ( self->client->NPC_class == CLASS_BOBAFETT
+		|| self->client->NPC_class == CLASS_ROCKETTROOPER )
+	{
+		if ( self->client->ps.forceJumpCharge > 300 )
+		{
+			JET_FlyStart(NPC);
+		}
+		else
+		{
+			G_AddEvent( self, EV_JUMP, 0 );
+		}
+	}
+	else
+	{
+		G_SoundOnEnt( self, CHAN_BODY, "sound/weapons/force/jump.wav" );
+	}
+
+	float forceJumpChargeInterval = forceJumpStrength[self->client->ps.forcePowerLevel[FP_LEVITATION]]/(FORCE_JUMP_CHARGE_TIME/FRAMETIME);
+
+	int anim;
+	vec3_t	jumpVel;
+
+	switch( WP_GetVelocityForForceJump( self, jumpVel, ucmd ) )
+	{
+	case FJ_FORWARD:
+		if ( ((self->client->NPC_class == CLASS_BOBAFETT||self->client->NPC_class == CLASS_ROCKETTROOPER) && self->client->ps.forceJumpCharge > 300 )
+			|| (self->client->ps.saber[0].saberFlags&SFL_NO_FLIPS)
+			|| (self->client->ps.dualSabers && (self->client->ps.saber[1].saberFlags&SFL_NO_FLIPS) )
+			|| ( self->NPC &&
+				self->NPC->rank != RANK_CREWMAN &&
+				self->NPC->rank <= RANK_LT_JG ) )
+		{//can't do acrobatics
+			anim = BOTH_FORCEJUMP1;
+		}
+		else
+		{
+			if ( self->client->NPC_class == CLASS_ALORA && Q_irand( 0, 3 ) )
+			{
+				anim = Q_irand( BOTH_ALORA_FLIP_1, BOTH_ALORA_FLIP_3 );
+			}
+			else
+			{
+				anim = BOTH_FLIP_F;
+			}
+		}
+		break;
+	case FJ_BACKWARD:
+		if ( ((self->client->NPC_class == CLASS_BOBAFETT||self->client->NPC_class == CLASS_ROCKETTROOPER) && self->client->ps.forceJumpCharge > 300 )
+			|| (self->client->ps.saber[0].saberFlags&SFL_NO_FLIPS)
+			|| (self->client->ps.dualSabers && (self->client->ps.saber[1].saberFlags&SFL_NO_FLIPS) )
+			|| ( self->NPC &&
+				self->NPC->rank != RANK_CREWMAN &&
+				self->NPC->rank <= RANK_LT_JG ) )
+		{//can't do acrobatics
+			anim = BOTH_FORCEJUMPBACK1;
+		}
+		else
+		{
+			anim = BOTH_FLIP_B;
+		}
+		break;
+	case FJ_RIGHT:
+		if ( ((self->client->NPC_class == CLASS_BOBAFETT||self->client->NPC_class == CLASS_ROCKETTROOPER) && self->client->ps.forceJumpCharge > 300 )
+			|| (self->client->ps.saber[0].saberFlags&SFL_NO_FLIPS)
+			|| (self->client->ps.dualSabers && (self->client->ps.saber[1].saberFlags&SFL_NO_FLIPS) )
+			|| ( self->NPC &&
+				self->NPC->rank != RANK_CREWMAN &&
+				self->NPC->rank <= RANK_LT_JG ) )
+		{//can't do acrobatics
+			anim = BOTH_FORCEJUMPRIGHT1;
+		}
+		else
+		{
+			anim = BOTH_FLIP_R;
+		}
+		break;
+	case FJ_LEFT:
+		if ( ((self->client->NPC_class == CLASS_BOBAFETT||self->client->NPC_class == CLASS_ROCKETTROOPER) && self->client->ps.forceJumpCharge > 300 )
+			|| (self->client->ps.saber[0].saberFlags&SFL_NO_FLIPS)
+			|| (self->client->ps.dualSabers && (self->client->ps.saber[1].saberFlags&SFL_NO_FLIPS) )
+			|| ( self->NPC &&
+				self->NPC->rank != RANK_CREWMAN &&
+				self->NPC->rank <= RANK_LT_JG ) )
+		{//can't do acrobatics
+			anim = BOTH_FORCEJUMPLEFT1;
+		}
+		else
+		{
+			anim = BOTH_FLIP_L;
+		}
+		break;
+	default:
+	case FJ_UP:
+		anim = BOTH_JUMP1;
+		break;
+	}
+
+	int	parts = SETANIM_BOTH;
+	if ( self->client->ps.weaponTime )
+	{//FIXME: really only care if we're in a saber attack anim.. maybe trail length?
+		parts = SETANIM_LEGS;
+	}
+
+	NPC_SetAnim( self, parts, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+
+	//FIXME: sound effect
+	self->client->ps.forceJumpZStart = self->currentOrigin[2];//remember this for when we land
+	VectorCopy( jumpVel, self->client->ps.velocity );
+	//wasn't allowing them to attack when jumping, but that was annoying
+	//self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
+
+	WP_ForcePowerStart( self, FP_LEVITATION, self->client->ps.forceJumpCharge/forceJumpChargeInterval/(FORCE_JUMP_CHARGE_TIME/FRAMETIME)*forcePowerNeeded[FP_LEVITATION] );
+	//self->client->ps.forcePowerDuration[FP_LEVITATION] = level.time + self->client->ps.weaponTime;
+	self->client->ps.forceJumpCharge = 0;
+}
+// --- Funktion WP_GetVelocityForForceJump: wp_saber.cpp:12345-12413
+int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd )
+{
+	float pushFwd = 0, pushRt = 0;
+	vec3_t	view, forward, right;
+	VectorCopy( self->client->ps.viewangles, view );
+	view[0] = 0;
+	AngleVectors( view, forward, right, NULL );
+	if ( ucmd->forwardmove && ucmd->rightmove )
+	{
+		if ( ucmd->forwardmove > 0 )
+		{
+			pushFwd = 50;
+		}
+		else
+		{
+			pushFwd = -50;
+		}
+		if ( ucmd->rightmove > 0 )
+		{
+			pushRt = 50;
+		}
+		else
+		{
+			pushRt = -50;
+		}
+	}
+	else if ( ucmd->forwardmove || ucmd->rightmove )
+	{
+		if ( ucmd->forwardmove > 0 )
+		{
+			pushFwd = 100;
+		}
+		else if ( ucmd->forwardmove < 0 )
+		{
+			pushFwd = -100;
+		}
+		else if ( ucmd->rightmove > 0 )
+		{
+			pushRt = 100;
+		}
+		else if ( ucmd->rightmove < 0 )
+		{
+			pushRt = -100;
+		}
+	}
+	VectorMA( self->client->ps.velocity, pushFwd, forward, jumpVel );
+	VectorMA( self->client->ps.velocity, pushRt, right, jumpVel );
+	jumpVel[2] += self->client->ps.forceJumpCharge;//forceJumpStrength;
+	if ( pushFwd > 0 && self->client->ps.forceJumpCharge > 200 )
+	{
+		return FJ_FORWARD;
+	}
+	else if ( pushFwd < 0 && self->client->ps.forceJumpCharge > 200 )
+	{
+		return FJ_BACKWARD;
+	}
+	else if ( pushRt > 0 && self->client->ps.forceJumpCharge > 200 )
+	{
+		return FJ_RIGHT;
+	}
+	else if ( pushRt < 0 && self->client->ps.forceJumpCharge > 200 )
+	{
+		return FJ_LEFT;
+	}
+	else
+	{//FIXME: jump straight up anim
+		return FJ_UP;
+	}
+}
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
 // --- Abschnitt schaden aus WP_SaberDamageTrace: wp_saber.cpp:4575-4905
@@ -18251,6 +20894,12 @@ static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel )
 			}
 			WP_ForcePowerDrain( self, forcePower, 0 );
 		}
+		break;
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_stossFake   // Stueck aus CQuake3GameInterface::Set - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt stossFake aus CQuake3GameInterface::Set: Q3_Interface.cpp:9502-9504
+	case SET_FORCE_PUSH_FAKE:
+		ForceThrow( &g_entities[entID], qfalse, qtrue );
 		break;
 #endif
 // clang-format on

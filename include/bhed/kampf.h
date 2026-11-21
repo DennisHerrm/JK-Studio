@@ -177,6 +177,24 @@ struct KampfTaktEingabe {
     // Die Spur der Linie des Blitzes (Stufe 1 und 2: gi.trace von handLPoint 2048 nach vorn, wp_saber.cpp:11268 OJ).
     int linieEntity = -1;        // entityNum des ersten Treffers; -1: frei (ENTITYNUM_NONE)
     float linieEnde[3]{};
+    // --- KAMPF a3: der Stoss ---
+    // Befehle, die das Skript in DIESEM Denkbild nach ClientThink ausfuehrt und die sofort wirken (ICARUS laeuft am Ende von
+    // NPC_Think, NPC.cpp:2529-2531 OJ): SET_FORCE_PUSH_FAKE ruft ForceThrow( ent, qfalse, qtrue ) ohne den Wert zu lesen
+    // (Q3_Interface.cpp:9502 OJ; Movie Duels im Kameramodus ForceThrow_JKA, :10210-10228). Kraft "PUSH_FAKE".
+    std::vector<struct KampfMachtBefehl> machtSofort;
+    float geschw[3]{};           // ps.velocity (mit lageDa; ForceThrow: im Stand SETANIM_BOTH)
+    // Die Welt fuer Spuren, die nicht vorab beantwortet sind (ForceThrow: von eyePoint nach vorn und zu den Zielen,
+    // G_CheckForLedge): ein Kasten gegen die Welt ohne Figuren - die Figuren (Ziele und Werfer) rechnet die Scheibe selbst
+    // gegen ihre Kaesten. Fehlt sie: frei. weltSicht: gi.inPVS (fehlt sie: sichtbar).
+    std::function<struct KampfSpur(const float* start, const float* mins, const float* maxs, const float* end, int maske)> weltSpur;
+    std::function<bool(const float* a, const float* b)> weltSicht;
+};
+// KAMPF a3: das Ergebnis einer Spur gegen die Welt (trace_t ohne Ebene).
+struct KampfSpur {
+    float fraction = 1.0F;
+    float endpos[3]{};
+    bool startsolid = false;
+    bool allsolid = false;
 };
 
 // Was PM_SetAnimFinal in diesem Denkbild neu gestartet hat.
@@ -226,6 +244,8 @@ struct KampfZiel {
     // Was die Vorschau fuer dieses Ziel beantwortet (sie hat die Welt):
     bool sichtHand = true;       // gi.inPVS(Mitte des Ziels, handLPoint der Figur)
     int spurHand = -1;           // gi.trace(handLPoint -> Mitte): entityNum des ersten Treffers (-1: frei)
+    float geschw[3]{};           // KAMPF a3: ps.velocity (G_Throw addiert, WP_ResistForcePush liest)
+    bool keinRueckstoss = false; // KAMPF a3: Movie Duels .npc "noKnockback" (client->charNoKnockback, NPC_stats.cpp:4160-4168 MD)
 };
 // Ein Klang, den eine Kraft ausloest (G_SoundOnEnt, G_Sound).
 struct KampfMachtKlang {
@@ -255,6 +275,11 @@ struct KampfZielFolge {
     int schockBis = 0;           // ps.powerups[PW_SHOCKED] (level.time-Zeit, cg_players.cpp:4756: die Huelle)
     std::vector<KampfAnimStart> starts;   // NPC_SetAnim am Ziel (BOTH_RESISTPUSH, Paraden ...)
     std::string geblockt;        // ps.saberBlocked danach ("BLOCKED_UPPER_LEFT"), leer: unveraendert
+    // KAMPF a3: G_Throw am Ziel (ps.velocity danach minus davor) und ps.pm_time danach (PMF_TIME_KNOCKBACK) - die Vorschau
+    // setzt das Ziel auf einen Weg wie beim Rueckstoss aus G_Damage (stossWege), der Skriptweg geht vom neuen Ort weiter.
+    bool geworfen = false;
+    float wurf[3]{};
+    int wurfZeit = 0;
 };
 
 struct KampfTaktAusgabe {
@@ -284,6 +309,9 @@ struct KampfTaktAusgabe {
     // Die Machtphase: eine Kraft laeuft (forcePowersActive), das Skript haelt eine (forcePowersForced) oder eine
     // Machtanimation laeuft noch (PM_ForceAnim mit Timer). Solange gehoert der Oberkoerper dem Plan.
     bool machtPhase = false;
+    // KAMPF a3: ForceThrow kam in diesem Denkbild bis zum Bild des Stosses (ps.powerups[PW_FORCE_PUSH] neu gesetzt: bis
+    // wann, level.time-Zeit; 0 kein Stoss). Erst danach sucht er Ziele - fuer dieses Denkbild gibt die Vorschau sie.
+    int stossBis = 0;
     // Stellen der Scheibe, die fuer einen Kino-NPC nicht erreichbar sein duerfen,
     // wurden doch erreicht (Name der Funktion) - dann stimmt eine Annahme der
     // Umgebung nicht. Leer im Normalfall; die Tests pruefen das.
@@ -417,11 +445,14 @@ struct KampfPlan {
         KampfMachtEffekt effekt;
     };
     std::vector<MachtEffekt> machtEffekte;
+    // KAMPF a3: je Denkbild ab abMs - ForceThrow kam bis zum Bild (KampfTaktAusgabe::stossBis > 0)
+    std::vector<std::uint8_t> stoss;
+    std::vector<std::pair<double, double>> stossBild;   // ps.powerups[PW_FORCE_PUSH]: von (Denkbild) bis (ms)
     int wuerfe = 0;
     std::vector<std::string> unerwartet;
     [[nodiscard]] bool leer() const noexcept { return torso.empty() && beine.empty(); }
     [[nodiscard]] bool hatMacht() const noexcept {
-        return !machtKlaenge.empty() || !schleife.empty() || !zielFolgen.empty() || !machtEffekte.empty() ||
+        return !machtKlaenge.empty() || !schleife.empty() || !zielFolgen.empty() || !machtEffekte.empty() || !stossBild.empty() ||
                std::find_if(blitz.begin(), blitz.end(), [](std::uint8_t b) { return b != 0; }) != blitz.end();
     }
 };

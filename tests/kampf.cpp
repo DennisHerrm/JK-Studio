@@ -703,6 +703,133 @@ void machtProbe(bool md) {
         pruefe(widersteht, r + "ein Boss (NPCAI_BOSS_CHARACTER) widersteht dem Blitz mit BOTH_RESISTPUSH");
     }
 }
+
+// --- KAMPF a3: der Stoss (SET_FORCE_PUSH_FAKE, SET_FORCE_PUSH) ------------------------------------------------------
+// Ein Werfer mit FP_PUSH der .npc (Stufe), ohne Waffe, nur Kraefte.
+KampfFigurWerte stosserWerte(int stufe) {
+    KampfFigurWerte w = werferWerte(0);
+    w.kraefte.clear();
+    if (stufe > 0) { w.kraefte["FP_PUSH"] = stufe; }
+    return w;
+}
+struct StossBefehl {
+    int denkbild = 0;
+    bool sofort = true;   // SET_FORCE_PUSH_FAKE (sonst SET_FORCE_PUSH)
+    int wert = 1;
+};
+MachtLauf stossLauf(bool md, const KampfFigurWerte& w, int denkbilder, const std::vector<StossBefehl>& befehle,
+                    const std::vector<KampfZiel>& ziele) {
+    MachtLauf l;
+    const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+    if (!f) { return l; }
+    for (int i = 0; i < denkbilder; ++i) {
+        KampfTaktEingabe e = stehend(1000 + i * kKampfDenkMs);
+        for (const StossBefehl& b : befehle) {
+            if (b.denkbild != i) { continue; }
+            if (b.sofort) {
+                e.machtSofort.push_back({"PUSH_FAKE", false, b.wert});
+            } else {
+                e.macht.push_back({"FP_PUSH", false, b.wert});
+            }
+        }
+        e.ziele = ziele;
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        for (const std::string& u : a.unerwartet) { l.unerwartet.push_back(u); }
+        l.takte.push_back(std::move(a));
+    }
+    return l;
+}
+std::string zielText(const MachtLauf& l, int nummer) {
+    std::string s;
+    for (std::size_t i = 0; i < l.takte.size(); ++i) {
+        for (const KampfZielFolge& f : l.takte[i].ziele) {
+            if (f.nummer != nummer) { continue; }
+            s += std::to_string(i) + ":";
+            for (const KampfAnimStart& st : f.starts) { s += (st.torso ? "T:" : "B:") + st.anim + " "; }
+            if (f.geworfen) {
+                s += "Wurf(" + std::to_string(static_cast<int>(f.wurf[0])) + "," + std::to_string(static_cast<int>(f.wurf[1])) + "," +
+                     std::to_string(static_cast<int>(f.wurf[2])) + ";" + std::to_string(f.wurfZeit) + ") ";
+            }
+        }
+    }
+    return s;
+}
+
+void stossProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // ForceThrow (wp_saber.cpp:9053 OJ) bzw. ForceThrow_JKA (Movie Duels: push.mp3)
+    const std::string klang = md ? "sound/weapons/force/push.mp3" : "sound/weapons/force/push.wav";
+    // --- SET_FORCE_PUSH_FAKE: sofort im Denkbild des Befehls (Q3_Interface.cpp:9502 OJ, :10210 MD -> ForceThrow(_JKA) fake) ---
+    {
+        const std::vector<KampfZiel> ziele{zielVor(7, 100.0F, 0.0F), zielVor(8, -100.0F, 0.0F)};
+        const MachtLauf l = stossLauf(md, stosserWerte(3), 30, {{2, true, 1}}, ziele);
+        if (l.takte.size() < 30) {
+            pruefe(false, r + "keine Figur fuer den Stoss");
+            return;
+        }
+        const KampfTaktAusgabe& s = l.takte[2];
+        std::string klaenge;
+        for (const KampfMachtKlang& k : s.machtKlaenge) { klaenge += k.datei + "@" + std::to_string(k.kanal) + " "; }
+        bool beine = false;
+        for (const KampfAnimStart& st : s.starts) { beine = beine || (!st.torso && st.anim == "BOTH_FORCEPUSH"); }
+        pruefe(l.takte[1].stossBis == 0 && s.stossBis > 1100 && hatStart(l, "BOTH_FORCEPUSH", 2) && beine &&
+                   s.machtPhase,
+               r + "SET_FORCE_PUSH_FAKE: ForceThrow im Denkbild des Befehls - BOTH_FORCEPUSH im Stand mit den Beinen (SETANIM_BOTH), "
+                   "das Bild bis " + std::to_string(s.stossBis) + " (level.time + torsoAnimTimer + 500); " + startsText(s));
+        pruefe(klaenge.find(klang + "@0") != std::string::npos, r + "G_Sound " + klang + " - gemeldet: " + klaenge);
+        // fake: jedes Ziel im Kegel widersteht (WP_ResistForcePush), keins wird geworfen; das Ziel dahinter merkt nichts
+        const std::string vorn = zielText(l, 7);
+        const std::string hinten = zielText(l, 8);
+        pruefe(vorn.find("BOTH_RESISTPUSH") != std::string::npos && vorn.find("Wurf") == std::string::npos && hinten.empty(),
+               r + "fake: das Ziel vor dem Werfer widersteht (" + vorn + "), das dahinter nicht (" + hinten + ")");
+        int stoesse = 0;
+        for (const KampfTaktAusgabe& a : l.takte) { stoesse += a.stossBis > 0 ? 1 : 0; }
+        pruefe(stoesse == 1, r + "ein Befehl, ein Stoss (" + std::to_string(stoesse) + ")");
+        pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Stoss" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    }
+    // --- jede Zeile ein Stoss, auch "false" (der Wert wird nicht gelesen); zwei Zeilen im Abstand von 2 s ---
+    {
+        const MachtLauf l = stossLauf(md, stosserWerte(3), 70, {{2, true, 1}, {42, true, 0}}, {});
+        int stoesse = 0;
+        for (const KampfTaktAusgabe& a : l.takte) { stoesse += a.stossBis > 0 ? 1 : 0; }
+        pruefe(stoesse == 2, r + "SET_FORCE_PUSH_FAKE \"false\" stoesst auch (" + std::to_string(stoesse) + " Stoesse)");
+        // md_tfu/cin1: "true", 100 ms spaeter "false" - der zweite kommt in die Sperre des ersten: ForceThrow setzt einem NPC
+        // forcePowerDebounce[FP_PUSH] = level.time + torsoAnimTimer + 500 (wp_saber.cpp:10022 OJ, :28474 MD) und kehrt solange
+        // zurueck (:8972 OJ)
+        const MachtLauf k = stossLauf(md, stosserWerte(3), 30, {{2, true, 1}, {4, true, 0}}, {});
+        int kurz = 0;
+        for (const KampfTaktAusgabe& a : k.takte) { kurz += a.stossBis > 0 ? 1 : 0; }
+        pruefe(kurz == 1, r + "zwei Zeilen im Abstand von 100 ms: der zweite Stoss faellt in forcePowerDebounce[FP_PUSH] des ersten (" +
+                              std::to_string(kurz) + " Stoss)");
+    }
+    // --- ohne FP_PUSH der .npc: forcePushPullRadius[0] == 0 - kein Stoss ---
+    {
+        const MachtLauf l = stossLauf(md, stosserWerte(0), 10, {{2, true, 1}}, {});
+        bool etwas = false;
+        for (const KampfTaktAusgabe& a : l.takte) { etwas = etwas || a.stossBis > 0 || !a.starts.empty(); }
+        pruefe(!etwas, r + "ohne FP_PUSH kein Stoss (forcePushPullRadius[0] == 0)");
+    }
+    // --- SET_FORCE_PUSH "true": WP_CheckForcedPowers -> ForceThrow im naechsten Denkbild, einmal; das Ziel faellt und fliegt ---
+    {
+        std::vector<KampfZiel> ziele{zielVor(7, 80.0F, 0.0F)};
+        ziele[0].rang = "crewman";
+        const MachtLauf l = stossLauf(md, stosserWerte(3), 30, {{2, false, 1}}, ziele);
+        int stoesse = 0;
+        int erster = -1;
+        for (std::size_t i = 0; i < l.takte.size(); ++i) {
+            if (l.takte[i].stossBis > 0) {
+                ++stoesse;
+                if (erster < 0) { erster = static_cast<int>(i); }
+            }
+        }
+        pruefe(stoesse == 1 && erster == 2, r + "SET_FORCE_PUSH true: ein Stoss im Denkbild nach dem Befehl (" + std::to_string(stoesse) +
+                                                ", in " + std::to_string(erster) + ")");
+        const std::string vorn = zielText(l, 7);
+        pruefe(vorn.find("Wurf(") != std::string::npos, r + "das Ziel wird geworfen (G_Throw): " + vorn);
+        pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim echten Stoss" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    }
+}
 }  // namespace
 
 int main() {
@@ -736,6 +863,8 @@ int main() {
     regelwerk(false);
     machtProbe(true);
     machtProbe(false);
+    stossProbe(true);
+    stossProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }
