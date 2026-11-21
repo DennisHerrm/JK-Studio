@@ -27,6 +27,7 @@
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
 #include "karte_gpu.h"
+#include "karte_echtlicht.h"   // TEMPO3: aenderungsLauf
 
 #include <imgui_internal.h>
 
@@ -75,6 +76,18 @@ struct Szene {
     std::size_t geoStand = static_cast<std::size_t>(-1);
     Sicht geoSicht = Sicht::XY;
     std::vector<Linie> geo;
+    // TEMPO3 (21.11.): der Plan von geo - je sichtbarer Entity ihr Aenderungsstand (mit Klasse: die Farbe), je sichtbarem Primitiv sein
+    // Stand und sein Bereich in geo. Nach einer Aenderung nur die geaenderten Primitive neu (geoTeil), sonst alles.
+    struct GeoPlanEintrag {
+        const karte::Primitiv* primitiv = nullptr;
+        std::uint64_t stand = 0;
+        std::uint32_t von = 0;
+        std::uint32_t bis = 0;
+    };
+    bool planGueltig = false;
+    std::uint64_t planGlobal = 0;
+    std::vector<std::pair<const karte::Entitaet*, std::uint64_t>> planEntitaeten;
+    std::vector<GeoPlanEintrag> plan;
     kartegpu::Puffer gpuGeo;
     bool geoGpuAktuell = false;
     std::size_t stand = static_cast<std::size_t>(-1);
@@ -172,25 +185,188 @@ Farbe entitaetsFarbe(const karte::Entitaet& ent) {
     return kl != nullptr ? karte::farbeAus(kl->farbe[0], kl->farbe[1], kl->farbe[2]) : karte::farbeAus(0, 0.5F, 0);
 }
 
-// Die Kanten aller sichtbaren Pinsel und Patches in ihrer Farbe (der Teil der
-// Szene, der nicht an der Auswahl haengt).
-void geoBauen(Szene& s, Sicht sicht) {
+// Die Kanten eines Primitivs in seiner Farbe
+void primitivKanten(const karte::Primitiv& p, Sicht sicht, Farbe farbe, std::vector<Linie>& aus) {
+    const karte::Kontext& k = e().karte.kontext;
+    if (p.art() == karte::Primitiv::Art::Pinsel) {
+        karte::pinselKanten(static_cast<const karte::Pinsel&>(p), k, sicht, farbe, aus);
+    } else {
+        karte::patchGitter(static_cast<const karte::Patch&>(p), farbe, aus);
+    }
+}
+
+// TEMPO3: was ausser den Primitiven an geo haengt - Sicht und Filter, Laden, die Farbe der Pinsel (worldspawn), die Karte
+std::uint64_t geoPlanGlobal(Sicht sicht) {
+    const Editor& ed = e();
+    std::uint64_t h = 1469598103934665603ULL;
+    for (const std::uint64_t w : {static_cast<std::uint64_t>(ed.sichtStand), static_cast<std::uint64_t>(ed.ladeZaehler),
+                                  static_cast<std::uint64_t>(farbe3(ed.farben.pinsel)), static_cast<std::uint64_t>(sicht),
+                                  static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&ed.karte))}) {
+        h = (h ^ w) * 1099511628211ULL;
+    }
+    return h;
+}
+
+bool g_xyTeilAus = false;   // Selbsttest (BHED_TEMPO_VORHER): immer alles neu wie bis TEMPO3
+
+// TEMPO3: nur die geaenderten Primitive neu - dieselben sichtbaren Entities (unveraendert) und Primitive in derselben Folge, sonst false
+bool geoTeil(Szene& s, Sicht sicht) {
     Editor& ed = e();
-    s.geo.clear();
-    s.geoSicht = sicht;
-    const karte::Kontext& k = ed.karte.kontext;
+    if (!s.planGueltig || g_xyTeilAus || sicht != s.geoSicht || s.planGlobal != geoPlanGlobal(sicht)) { return false; }
+    s.planGueltig = false;   // erst am Ende wieder
+    const AenderungsLauf& lauf = aenderungsLauf();
+    std::vector<std::uint32_t> neu;
+    std::vector<std::uint64_t> neuStand;
+    std::vector<Farbe> neuFarbe;
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    std::size_t se = 0;
+    std::size_t sp = 0;
     for (const auto& ent : ed.karte.entitaeten()) {
-        if (!ent->sichtbar()) { continue; }
-        const Farbe farbe = entitaetsFarbe(*ent);
+        if (!ent->sichtbar()) {
+            pi += ent->kinder().size();
+            ++ei;
+            continue;
+        }
+        if (se >= s.planEntitaeten.size() || s.planEntitaeten[se].first != ent.get() || s.planEntitaeten[se].second != lauf.entStandVon(ei, *ent)) {
+            return false;
+        }
+        ++se;
+        ++ei;
+        bool farbeDa = false;
+        Farbe farbe = 0;
         for (const auto& p : ent->kinder()) {
-            if (!p->sichtbar()) { continue; }
-            if (p->art() == karte::Primitiv::Art::Pinsel) {
-                karte::pinselKanten(static_cast<const karte::Pinsel&>(*p), k, sicht, farbe, s.geo);
-            } else {
-                karte::patchGitter(static_cast<const karte::Patch&>(*p), farbe, s.geo);
+            if (p->sichtbar()) {
+                if (sp >= s.plan.size() || s.plan[sp].primitiv != p.get()) { return false; }
+                const std::uint64_t st = lauf.standVon(pi, *p);
+                if (st != s.plan[sp].stand) {
+                    if (!farbeDa) {
+                        farbe = entitaetsFarbe(*ent);
+                        farbeDa = true;
+                    }
+                    neu.push_back(static_cast<std::uint32_t>(sp));
+                    neuStand.push_back(st);
+                    neuFarbe.push_back(farbe);
+                }
+                ++sp;
             }
+            ++pi;
         }
     }
+    if (se != s.planEntitaeten.size() || sp != s.plan.size()) { return false; }
+    // die Kanten der geaenderten; gleich viele wie vorher: an ihre Stelle, sonst geo neu in Folge
+    std::vector<std::vector<Linie>> kanten(neu.size());
+    bool gleichViele = true;
+    for (std::size_t k = 0; k < neu.size(); ++k) {
+        const Szene::GeoPlanEintrag& pe = s.plan[neu[k]];
+        primitivKanten(*pe.primitiv, sicht, neuFarbe[k], kanten[k]);
+        gleichViele = gleichViele && kanten[k].size() == pe.bis - pe.von;
+    }
+    if (gleichViele) {
+        for (std::size_t k = 0; k < neu.size(); ++k) { std::copy(kanten[k].begin(), kanten[k].end(), s.geo.begin() + s.plan[neu[k]].von); }
+    } else {
+        std::vector<Linie> geo;
+        geo.reserve(s.geo.size());
+        std::size_t k = 0;
+        for (std::size_t i = 0; i < s.plan.size(); ++i) {
+            Szene::GeoPlanEintrag& pe = s.plan[i];
+            const auto von = static_cast<std::uint32_t>(geo.size());
+            if (k < neu.size() && neu[k] == i) {
+                geo.insert(geo.end(), kanten[k].begin(), kanten[k].end());
+                ++k;
+            } else {
+                geo.insert(geo.end(), s.geo.begin() + pe.von, s.geo.begin() + pe.bis);
+            }
+            pe.von = von;
+            pe.bis = static_cast<std::uint32_t>(geo.size());
+        }
+        s.geo = std::move(geo);
+    }
+    for (std::size_t k = 0; k < neu.size(); ++k) { s.plan[neu[k]].stand = neuStand[k]; }
+    // Probe (BHED_TEMPO_PROBE=1): alles neu und verglichen - die Linien Byte fuer Byte und der Plan
+    static const bool probe = [] {
+        const char* v = std::getenv("BHED_TEMPO_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    if (probe) {
+        std::vector<Linie> voll;
+        std::vector<Szene::GeoPlanEintrag> plan;
+        std::size_t qi = 0;
+        for (const auto& ent : ed.karte.entitaeten()) {
+            if (!ent->sichtbar()) {
+                qi += ent->kinder().size();
+                continue;
+            }
+            const Farbe farbe = entitaetsFarbe(*ent);
+            for (const auto& p : ent->kinder()) {
+                if (p->sichtbar()) {
+                    Szene::GeoPlanEintrag pe;
+                    pe.primitiv = p.get();
+                    pe.stand = lauf.standVon(qi, *p);
+                    pe.von = static_cast<std::uint32_t>(voll.size());
+                    primitivKanten(*p, sicht, farbe, voll);
+                    pe.bis = static_cast<std::uint32_t>(voll.size());
+                    plan.push_back(pe);
+                }
+                ++qi;
+            }
+        }
+        bool gleich = voll.size() == s.geo.size() && (voll.empty() || std::memcmp(voll.data(), s.geo.data(), voll.size() * sizeof(Linie)) == 0) &&
+                      plan.size() == s.plan.size();
+        for (std::size_t i = 0; gleich && i < plan.size(); ++i) {
+            gleich = plan[i].primitiv == s.plan[i].primitiv && plan[i].stand == s.plan[i].stand && plan[i].von == s.plan[i].von && plan[i].bis == s.plan[i].bis;
+        }
+        ++ed.tempo.xyProbeVergleiche;
+        if (!gleich) { ++ed.tempo.xyProbeAbweichungen; }
+        diag::detail("TEMPO Probe 2D-Kanten: Vergleich " + std::to_string(ed.tempo.xyProbeVergleiche) + ", " + std::to_string(neu.size()) + " Primitive neu, " +
+                     std::to_string(s.geo.size()) + " Linien, " + (gleich ? std::string("gleich") : std::string("ABWEICHUNG")) + " (bisher " +
+                     std::to_string(ed.tempo.xyProbeAbweichungen) + " Abweichungen)");
+        if (!gleich) { return false; }   // dann alles neu
+    }
+    ++ed.tempo.xyTeilNeubauten;
+    ed.tempo.xyTeilPrimitive += neu.size();
+    s.geoGpuAktuell = false;
+    s.planGueltig = true;
+    return true;
+}
+
+// Die Kanten aller sichtbaren Pinsel und Patches in ihrer Farbe (der Teil der
+// Szene, der nicht an der Auswahl haengt). TEMPO3: dabei der Plan; nach einer Aenderung nur das Geaenderte (geoTeil)
+void geoBauen(Szene& s, Sicht sicht) {
+    Editor& ed = e();
+    if (geoTeil(s, sicht)) { return; }
+    s.geo.clear();
+    s.geoSicht = sicht;
+    s.plan.clear();
+    s.planEntitaeten.clear();
+    const AenderungsLauf& lauf = aenderungsLauf();
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    for (const auto& ent : ed.karte.entitaeten()) {
+        if (!ent->sichtbar()) {
+            pi += ent->kinder().size();
+            ++ei;
+            continue;
+        }
+        s.planEntitaeten.emplace_back(ent.get(), lauf.entStandVon(ei, *ent));
+        ++ei;
+        const Farbe farbe = entitaetsFarbe(*ent);
+        for (const auto& p : ent->kinder()) {
+            if (p->sichtbar()) {
+                Szene::GeoPlanEintrag pe;
+                pe.primitiv = p.get();
+                pe.stand = lauf.standVon(pi, *p);
+                pe.von = static_cast<std::uint32_t>(s.geo.size());
+                primitivKanten(*p, sicht, farbe, s.geo);
+                pe.bis = static_cast<std::uint32_t>(s.geo.size());
+                s.plan.push_back(pe);
+                ++ed.tempo.xyVollPrimitive;
+            }
+            ++pi;
+        }
+    }
+    s.planGlobal = geoPlanGlobal(sicht);
+    s.planGueltig = true;
     s.geoGpuAktuell = false;
 }
 
@@ -1182,5 +1358,7 @@ void xyBefehl(const std::string& name) {
         for (const int i : xyFenster()) { ed.xy[static_cast<std::size_t>(i)].ansicht.aufGrenzen(b); }
     }
 }
+
+void xyGeoTeilAus(bool aus) { g_xyTeilAus = aus; }   // TEMPO3 Schritt 4
 
 }  // namespace bhed::gui::karteneditor

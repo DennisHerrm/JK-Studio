@@ -28,10 +28,12 @@
 #include "bhed/gpushader.h"
 #include "bhed/i18n.h"
 #include "bhed/karte/echtlicht.h"
+#include "bhed/karte/kameraszene.h"   // TEMPO3: kameraPrimitivStand (gemeinsamer Lauf)
 #include "bhed/karte/kartenformat.h"
 #include "bhed/karte/optimierer.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/karte/rueckgaengig.h"   // TEMPO3: aenderungenGesamt, objekteZerstoert
 #include "bhed/karte/spielkollision.h"
 #include "bhed/mapview.h"
 #include "bhed/schattenatlas.h"
@@ -201,6 +203,47 @@ bool tempoProbeAn() {
         return v != nullptr && v[0] == '1';
     }();
     return an;
+}
+
+// TEMPO3: der gemeinsame Lauf (aenderungsLauf) und wofuer er gilt - der Zaehler aller Aenderungsstaende (jedes sichern() und jede
+// gezaehlte Aenderung), die zerstoerten Objekte (ein neues an derselben Adresse) und der Stand der Geometrie (Undo, Laden, Sicht)
+struct LaufStand {
+    bool gueltig = false;
+    std::uint64_t aenderungen = 0;
+    std::uint64_t zerstoert = 0;
+    std::size_t geo = 0;
+    const karte::Karte* karte = nullptr;
+    bool operator==(const LaufStand& o) const {
+        return gueltig == o.gueltig && aenderungen == o.aenderungen && zerstoert == o.zerstoert && geo == o.geo && karte == o.karte;
+    }
+};
+AenderungsLauf g_lauf;
+LaufStand g_laufStand;
+bool g_laufAus = false;
+std::size_t flaechenZahl(const karte::Primitiv& p) {
+    return p.art() == karte::Primitiv::Art::Pinsel ? static_cast<const karte::Pinsel&>(p).flaechen().size() : 1U;
+}
+void laufRechnen(AenderungsLauf& l, bool zaehlen) {
+    l.entitaeten.clear();
+    l.entStand.clear();
+    l.primitive.clear();
+    l.entNr.clear();
+    l.stand.clear();
+    l.kamera.clear();
+    std::size_t flaechen = 0;
+    for (const auto& ep : ed().karte.entitaeten()) {
+        const auto nr = static_cast<std::uint32_t>(l.entitaeten.size());
+        l.entitaeten.push_back(ep.get());
+        l.entStand.push_back(entitaetAenderung(*ep));
+        for (const auto& prim : ep->kinder()) {
+            l.primitive.push_back(prim.get());
+            l.entNr.push_back(nr);
+            l.stand.push_back(primitivAenderung(*prim));
+            l.kamera.push_back(karte::kameraPrimitivStand(*prim, *ep));
+            flaechen += flaechenZahl(*prim);
+        }
+    }
+    if (zaehlen) { ed().tempo.standFlaechen += flaechen; }
 }
 
 struct LichtWelt {
@@ -439,12 +482,13 @@ void lichterVoll(std::vector<EchtLicht>& flaechen, karte::Kasten& grenzenAus, Li
     Vektor3f mx(0, 0, 0);
     std::uint32_t nr = 0;
     std::uint32_t kastenNr = 0;
+    const AenderungsLauf& lauf = aenderungsLauf();   // TEMPO3
     for (const auto& e : ed().karte.entitaeten()) {
-        pl.entitaeten.emplace_back(e.get(), entitaetAenderung(*e));
+        pl.entitaeten.emplace_back(e.get(), lauf.entStandVon(pl.entitaeten.size(), *e));
         for (const auto& p : e->kinder()) {
             LichtPlanEintrag le;
             le.primitiv = p.get();
-            le.stand = primitivAenderung(*p);
+            le.stand = lauf.standVon(nr, *p);
             le.entitaet = static_cast<std::uint32_t>(pl.entitaeten.size() - 1);
             le.von = nr == 0 || nr > bis.size() ? 0U : bis[nr - 1];
             le.bis = nr < bis.size() ? bis[nr] : le.von;
@@ -518,12 +562,13 @@ bool lichterTeil(LichtWelt& w) {
     std::vector<std::uint32_t> neu;
     std::size_t ei = 0;
     std::size_t pi = 0;
+    const AenderungsLauf& lauf = aenderungsLauf();   // TEMPO3: die Staende aus dem gemeinsamen Lauf
     for (const auto& ep : e.karte.entitaeten()) {
-        if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != entitaetAenderung(*ep)) { return false; }
+        if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != lauf.entStandVon(ei, *ep)) { return false; }
         ++ei;
         for (const auto& prim : ep->kinder()) {
             if (pi >= pl.eintraege.size() || pl.eintraege[pi].primitiv != prim.get()) { return false; }
-            if (pl.eintraege[pi].veraltet || primitivAenderung(*prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
+            if (pl.eintraege[pi].veraltet || lauf.standVon(pi, *prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
             ++pi;
         }
     }
@@ -1393,12 +1438,13 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         std::vector<std::uint32_t> neu;
         std::size_t ei = 0;
         std::size_t pi = 0;
+        const AenderungsLauf& lauf = aenderungsLauf();   // TEMPO3: die Staende aus dem gemeinsamen Lauf
         for (const auto& ep : ed().karte.entitaeten()) {
-            if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != entitaetAenderung(*ep)) { return false; }
+            if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != lauf.entStandVon(ei, *ep)) { return false; }
             ++ei;
             for (const auto& prim : ep->kinder()) {
                 if (pi >= pl.eintraege.size() || pl.eintraege[pi].primitiv != prim.get()) { return false; }
-                if (primitivAenderung(*prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
+                if (lauf.standVon(pi, *prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
                 ++pi;
             }
         }
@@ -1629,11 +1675,12 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     SchattenPlan* const plan = ganzeKarte ? &sg.plan : nullptr;
     if (plan != nullptr) { *plan = SchattenPlan(); }
     std::uint32_t kastenNr = 0;
+    const AenderungsLauf* const lauf = plan != nullptr ? &aenderungsLauf() : nullptr;   // TEMPO3
     for (const auto& ep : ed().karte.entitaeten()) {
         const karte::Entitaet& ent = *ep;
         const bool istWelt = ep == welt || ent.klassenname() == "func_group";
         const int wirft = entitaetWirft(ent, istWelt);
-        if (plan != nullptr) { plan->entitaeten.emplace_back(&ent, entitaetAenderung(ent)); }
+        if (plan != nullptr) { plan->entitaeten.emplace_back(&ent, lauf->entStandVon(plan->entitaeten.size(), ent)); }
         for (const auto& prim : ent.kinder()) {
             if (!ganzeKarte && gezogen(ent, prim.get()) != nurAuswahl) { continue; }   // ECHTZIEHEN Schritt 2
             rohAb = roh.size();
@@ -1641,7 +1688,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
             if (plan != nullptr) {
                 SchattenPlanEintrag e;
                 e.primitiv = prim.get();
-                e.stand = primitivAenderung(*prim);
+                e.stand = lauf->standVon(plan->eintraege.size(), *prim);
                 e.entitaet = static_cast<std::uint32_t>(plan->entitaeten.size() - 1);
                 e.von = static_cast<std::uint32_t>(rohAb);
                 e.bis = static_cast<std::uint32_t>(roh.size());
@@ -2827,6 +2874,168 @@ struct NebelWelt {
 };
 NebelWelt g_nebel;
 
+namespace {
+
+// Die Antworten der Shader fuer echtNebelSammeln. ECHTZIEHEN: je Shader gemerkt (echtNebelSammeln fragt je Flaeche zweimal; die Antwort
+// haengt nur am Namen); TEMPO: die Flaechen eines Pinsels haben meist denselben Shader - die letzte Antwort vorweg (ohne Hash des Namens)
+struct NebelFrager {
+    std::unordered_map<std::string, karte::EchtNebelShader> merk;
+    std::string letzter;
+    karte::EchtNebelShader letzteAntwort;
+    bool letzteDa = false;
+    karte::EchtNebelShader operator()(const std::string& sh) {
+        ++ed().tempo.nebelAbfragen;
+        if (letzteDa && sh == letzter) { return letzteAntwort; }
+        ++ed().tempo.nebelNachgeschlagen;
+        const auto it = merk.find(sh);
+        if (it != merk.end()) {
+            letzter = sh;
+            letzteAntwort = it->second;
+            letzteDa = true;
+            return it->second;
+        }
+        const karte::ShaderSkript& s = skript(sh);
+        karte::EchtNebelShader r;
+        r.nebel = s.nebelParms;
+        r.farbe = Vektor3f(static_cast<float>(s.nebelFarbe[0]), static_cast<float>(s.nebelFarbe[1]), static_cast<float>(s.nebelFarbe[2]));
+        r.tiefe = static_cast<float>(s.nebelTiefe);
+        r.richtung = Vektor3f(static_cast<float>(s.nebelRichtung[0]), static_cast<float>(s.nebelRichtung[1]), static_cast<float>(s.nebelRichtung[2]));
+        r.nichtZeichnen = s.nichtZeichnen;
+        r.deckend = !s.durchscheinend && !s.himmel;
+        merk.emplace(sh, r);
+        letzter = sh;
+        letzteAntwort = r;
+        letzteDa = true;
+        return r;
+    }
+};
+
+// TEMPO3 (21.11.): der Plan des Nebels - je Entity und Primitiv der Aenderungsstand, wichtig: ein Nebelpinsel der Liste oder ein deckender
+// Pinsel, der einen Pruefpunkt einer Seite enthaelt (aendert er sich, wird voll gesammelt); die Pruefpunkte (echtNebelSammeln)
+struct NebelPlan {
+    bool gueltig = false;
+    std::vector<std::pair<const karte::Entitaet*, std::uint64_t>> entitaeten;
+    std::vector<const karte::Primitiv*> primitive;
+    std::vector<std::uint64_t> stand;
+    std::vector<char> wichtig;
+    karte::EchtNebelProben proben;
+};
+NebelPlan g_nebelPlan;
+bool g_nebelTeilAus = false;   // Selbsttest (BHED_TEMPO_VORHER): immer voll sammeln wie bis TEMPO3
+
+void nebelPlanAufzeichnen(NebelPlan& pl, const std::vector<karte::EchtNebel>& nebel) {
+    const AenderungsLauf& lauf = aenderungsLauf();
+    pl.entitaeten.clear();
+    pl.primitive.clear();
+    pl.stand.clear();
+    std::size_t pi = 0;
+    for (const auto& ep : ed().karte.entitaeten()) {
+        pl.entitaeten.emplace_back(ep.get(), lauf.entStandVon(pl.entitaeten.size(), *ep));
+        for (const auto& prim : ep->kinder()) {
+            pl.primitive.push_back(prim.get());
+            pl.stand.push_back(lauf.standVon(pi++, *prim));
+        }
+    }
+    pl.wichtig.assign(pl.primitive.size(), 0);
+    std::set<const karte::Primitiv*> w;
+    bool veraltet = false;
+    for (const karte::EchtNebel& n : nebel) {
+        if (n.pinsel == nullptr) { continue; }
+        w.insert(n.pinsel);
+        veraltet = veraltet || n.pinsel->bRepVeraltet();   // das Sammeln las alte Wicklungen: beim naechsten Mal voll
+    }
+    w.insert(pl.proben.decken.begin(), pl.proben.decken.end());
+    if (!w.empty()) {
+        for (std::size_t i = 0; i < pl.primitive.size(); ++i) { pl.wichtig[i] = w.count(pl.primitive[i]) != 0 ? 1 : 0; }
+    }
+    pl.gueltig = !veraltet;
+}
+
+// Probe: zwei Listen des Nebels gleich (alles, was echtNebelSammeln liefert) und dieselben Pruefpunkte
+std::string nebelVergleich(const std::vector<karte::EchtNebel>& a, const karte::EchtNebelProben& pa, const std::vector<karte::EchtNebel>& b,
+                           const karte::EchtNebelProben& pb) {
+    if (a.size() != b.size()) { return "Zahl " + std::to_string(a.size()) + " statt " + std::to_string(b.size()); }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const karte::EchtNebel& x = a[i];
+        const karte::EchtNebel& y = b[i];
+        const bool gleich = x.shader == y.shader && std::memcmp(&x.farbe, &y.farbe, sizeof(x.farbe)) == 0 && x.tcScale == y.tcScale && x.tiefe == y.tiefe &&
+                            x.global == y.global && x.hatFlaeche == y.hatFlaeche && std::memcmp(x.ebene, y.ebene, sizeof(x.ebene)) == 0 && x.ebenen == y.ebenen &&
+                            x.quelle == y.quelle && x.pinsel == y.pinsel && x.verdeckt == y.verdeckt && x.kasten == y.kasten &&
+                            std::memcmp(x.mins, y.mins, sizeof(x.mins)) == 0 && std::memcmp(x.maxs, y.maxs, sizeof(x.maxs)) == 0;
+        if (!gleich) { return "Nebel " + std::to_string(i) + " (" + x.shader + ")"; }
+    }
+    if (pa.punkte.size() != pb.punkte.size() || pa.nebelPinsel != pb.nebelPinsel || pa.decken != pb.decken ||
+        (!pa.punkte.empty() && std::memcmp(pa.punkte.data(), pb.punkte.data(), pa.punkte.size() * sizeof(Vektor3f)) != 0)) {
+        return "Pruefpunkte";
+    }
+    return std::string();
+}
+
+// TEMPO3: nach einer Aenderung - bleibt die Liste des Nebels? Ja, wenn keines der geaenderten Primitive ein Nebelpinsel ist oder war und
+// keiner der geaenderten Pinsel einen Pruefpunkt enthielt oder (deckend) enthaelt. false: voll sammeln.
+bool nebelTeil(const std::vector<karte::EchtNebel>& nebel) {
+    NebelPlan& pl = g_nebelPlan;
+    Editor& e = ed();
+    if (!pl.gueltig || g_nebelTeilAus) { return false; }
+    pl.gueltig = false;   // erst am Ende wieder: ein Abbruch verlangt das volle Sammeln
+    const AenderungsLauf& lauf = aenderungsLauf();
+    std::vector<std::uint32_t> neu;
+    std::vector<std::uint64_t> neuStand;
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    for (const auto& ep : e.karte.entitaeten()) {
+        if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != lauf.entStandVon(ei, *ep)) { return false; }
+        ++ei;
+        for (const auto& prim : ep->kinder()) {
+            if (pi >= pl.primitive.size() || pl.primitive[pi] != prim.get()) { return false; }
+            const std::uint64_t s = lauf.standVon(pi, *prim);
+            if (s != pl.stand[pi]) {
+                neu.push_back(static_cast<std::uint32_t>(pi));
+                neuStand.push_back(s);
+            }
+            ++pi;
+        }
+    }
+    if (ei != pl.entitaeten.size() || pi != pl.primitive.size()) { return false; }
+    NebelFrager frag;
+    for (const std::uint32_t i : neu) {
+        if (pl.wichtig[i] != 0) { return false; }
+        if (pl.primitive[i]->art() != karte::Primitiv::Art::Pinsel) { continue; }   // echtNebelSammeln liest nur Pinsel
+        const auto& p = static_cast<const karte::Pinsel&>(*pl.primitive[i]);
+        ++e.tempo.nebelPinsel;
+        bool deckend = !p.flaechen().empty();
+        for (const auto& fl : p.flaechen()) {
+            const karte::EchtNebelShader s = frag(fl->shader());
+            if (s.nebel) { return false; }   // jetzt ein Nebelpinsel
+            if (!s.deckend) { deckend = false; }
+        }
+        if (deckend) {
+            for (const Vektor3f& q : pl.proben.punkte) {
+                if (karte::echtNebelInPinsel(p, q)) { return false; }
+            }
+        }
+    }
+    for (std::size_t k = 0; k < neu.size(); ++k) { pl.stand[neu[k]] = neuStand[k]; }
+    ++e.tempo.nebelTeilNeubauten;
+    // Probe (BHED_TEMPO_PROBE=1): voll sammeln und vergleichen
+    if (tempoProbeAn()) {
+        NebelFrager f2;
+        karte::EchtNebelProben pv;
+        const std::vector<karte::EchtNebel> voll = karte::echtNebelSammeln(e.karte, [&f2](const std::string& sh) { return f2(sh); }, &pv);
+        const std::string abw = nebelVergleich(nebel, pl.proben, voll, pv);
+        ++e.tempo.nebelProbeVergleiche;
+        if (!abw.empty()) { ++e.tempo.nebelProbeAbweichungen; }
+        diag::detail("TEMPO Probe Nebel: Vergleich " + std::to_string(e.tempo.nebelProbeVergleiche) + ", " + std::to_string(neu.size()) + " Primitive neu, " +
+                     std::to_string(nebel.size()) + " Nebel, " + (abw.empty() ? std::string("gleich") : "ABWEICHUNG (" + abw + ")") + " (bisher " +
+                     std::to_string(e.tempo.nebelProbeAbweichungen) + " Abweichungen)");
+        if (!abw.empty()) { return false; }   // dann voll
+    }
+    pl.gueltig = true;
+    return true;
+}
+
+}  // namespace
+
 // NEBEL613: die Nebel der Karte - fuer das Bild (nebelBildSetzen) und fuer die Geometrie der Kamera (nebelTeilerFuer), die vor
 // dem Bild gebaut wird
 const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
@@ -2836,6 +3045,7 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
     if (nebelNeuGeladen != ed().neuGeladen) {
         nebelNeuGeladen = ed().neuGeladen;
         w.geoStand = static_cast<std::size_t>(-1);
+        g_nebelPlan.gueltig = false;
     }
     const std::string globalAlt = w.nebel.empty() || !w.nebel.back().global ? std::string() : w.nebel.back().shader;
     const auto welt = ed().karte.welt();
@@ -2843,39 +3053,14 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
     if (globalNeu.empty() && welt) { globalNeu = welt->wert("fog"); }
     if (w.geoStand != geoStand || globalAlt != globalNeu) {
         w.geoStand = geoStand;
-        // ECHTZIEHEN: die Antworten je Shader merken (echtNebelSammeln fragt je Flaeche zweimal; die Antwort haengt nur am Namen)
-        std::unordered_map<std::string, karte::EchtNebelShader> merk;
         ed().tempo.nebelAbfragen = 0;   // TEMPO: Zaehler ohne Uhr
         ed().tempo.nebelNachgeschlagen = 0;
-        // TEMPO: die Flaechen eines Pinsels haben meist denselben Shader - die letzte Antwort vorweg (ohne Hash des Namens)
-        std::string letzter;
-        karte::EchtNebelShader letzteAntwort;
-        bool letzteDa = false;
-        w.nebel = karte::echtNebelSammeln(ed().karte, [&](const std::string& sh) {
-            ++ed().tempo.nebelAbfragen;
-            if (letzteDa && sh == letzter) { return letzteAntwort; }
-            ++ed().tempo.nebelNachgeschlagen;
-            const auto it = merk.find(sh);
-            if (it != merk.end()) {
-                letzter = sh;
-                letzteAntwort = it->second;
-                letzteDa = true;
-                return it->second;
-            }
-            const karte::ShaderSkript& s = skript(sh);
-            karte::EchtNebelShader r;
-            r.nebel = s.nebelParms;
-            r.farbe = Vektor3f(static_cast<float>(s.nebelFarbe[0]), static_cast<float>(s.nebelFarbe[1]), static_cast<float>(s.nebelFarbe[2]));
-            r.tiefe = static_cast<float>(s.nebelTiefe);
-            r.richtung = Vektor3f(static_cast<float>(s.nebelRichtung[0]), static_cast<float>(s.nebelRichtung[1]), static_cast<float>(s.nebelRichtung[2]));
-            r.nichtZeichnen = s.nichtZeichnen;
-            r.deckend = !s.durchscheinend && !s.himmel;
-            merk.emplace(sh, r);
-            letzter = sh;
-            letzteAntwort = r;
-            letzteDa = true;
-            return r;
-        });
+        // TEMPO3: bleibt der Nebel (nur andere Pinsel geaendert, die keinen Pruefpunkt beruehren), wird nicht neu gesammelt
+        if (globalAlt == globalNeu && nebelTeil(w.nebel)) { return w.nebel; }
+        ++ed().tempo.nebelTeilAbgelehnt;
+        NebelFrager frag;
+        w.nebel = karte::echtNebelSammeln(ed().karte, [&frag](const std::string& sh) { return frag(sh); }, &g_nebelPlan.proben);
+        nebelPlanAufzeichnen(g_nebelPlan, w.nebel);
         ed().echtLicht.nebel = w.nebel.size();
     }
     return w.nebel;
@@ -3352,6 +3537,69 @@ void echtLichtSchattenMitlaufen(bool an) { g_mitlaufen = an; }
 void echtLichtSchattenTeilAus(bool aus) {
     g_schattenTeilAus = aus;
     g_lichtTeilAus = aus;
+}
+void echtNebelTeilAus(bool aus) { g_nebelTeilAus = aus; }
+
+// TEMPO3: der gemeinsame Lauf ueber alle Flaechen
+std::uint64_t AenderungsLauf::standVon(std::size_t i, const karte::Primitiv& p) const {
+    if (i < primitive.size() && primitive[i] == &p) { return stand[i]; }
+    ed().tempo.standFlaechen += flaechenZahl(p);
+    return primitivAenderung(p);
+}
+std::uint64_t AenderungsLauf::entStandVon(std::size_t i, const karte::Entitaet& x) const {
+    if (i < entitaeten.size() && entitaeten[i] == &x) { return entStand[i]; }
+    return entitaetAenderung(x);
+}
+const AenderungsLauf& aenderungsLauf() {
+    static const AenderungsLauf leer;
+    if (g_laufAus) { return leer; }
+    Editor& e = ed();
+    LaufStand s;
+    s.gueltig = true;
+    s.aenderungen = karte::aenderungenGesamt();
+    s.zerstoert = karte::objekteZerstoert();
+    s.geo = geometrieStand();
+    s.karte = &e.karte;
+    if (s == g_laufStand) {
+        ++e.tempo.laufGenutzt;
+        // Probe (BHED_TEMPO_PROBE=1): der behaltene Lauf gegen einen neuen
+        if (tempoProbeAn()) {
+            AenderungsLauf f;
+            laufRechnen(f, false);
+            const bool gleich = f.entitaeten == g_lauf.entitaeten && f.entStand == g_lauf.entStand && f.primitive == g_lauf.primitive &&
+                                f.entNr == g_lauf.entNr && f.stand == g_lauf.stand && f.kamera == g_lauf.kamera;
+            ++e.tempo.laufProbeVergleiche;
+            if (!gleich) {
+                ++e.tempo.laufProbeAbweichungen;
+                g_lauf = std::move(f);
+            }
+            diag::detail("TEMPO Probe Lauf: Vergleich " + std::to_string(e.tempo.laufProbeVergleiche) + ", " + std::to_string(g_lauf.primitive.size()) +
+                         " Primitive, " + (gleich ? std::string("gleich") : std::string("ABWEICHUNG")) + " (bisher " +
+                         std::to_string(e.tempo.laufProbeAbweichungen) + " Abweichungen)");
+        }
+        return g_lauf;
+    }
+    laufRechnen(g_lauf, true);
+    ++e.tempo.laeufe;
+    g_laufStand = s;
+    return g_lauf;
+}
+std::uint64_t kameraStandAusLauf(const karte::Primitiv& p, const karte::Entitaet& ent, std::size_t& stelle, const AenderungsLauf*& lauf) {
+    if (lauf == nullptr) { lauf = &aenderungsLauf(); }
+    const AenderungsLauf& l = *lauf;
+    std::size_t i = stelle;
+    while (i < l.primitive.size() && l.primitive[i] != &p) { ++i; }
+    if (i < l.primitive.size() && l.entitaeten[l.entNr[i]] == &ent) {
+        stelle = i + 1;
+        return l.kamera[i];
+    }
+    stelle = l.primitive.size();   // nicht an seiner Stelle (oder ohne Lauf): von hier an selbst
+    ed().tempo.standFlaechen += flaechenZahl(p);
+    return karte::kameraPrimitivStand(p, ent);
+}
+void aenderungsLaufAus(bool aus) {
+    g_laufAus = aus;
+    g_laufStand = LaufStand();
 }
 bool echtLichtZiehenLaeuft() { return ed().karte.undo.befehlOffen() && !g_ziehenWieVorher; }
 std::size_t echtLichtProbeAbweichungen(std::size_t* proben) {

@@ -931,6 +931,15 @@ karte::KameraSzenenOptionen szenenOptionen(karte::KameraTeil teil, bool mitKante
     // einen eigenen Stapel (gefragt wird nur fuer Flaechen von Entities, die das Spiel zur Laufzeit zeichnet)
     o.weltEigen = [](const std::string& sh) { return shaderWeltEigen(sh); };
     if (nebel != nullptr) { o.nebelPinsel = [](const karte::Pinsel& p) { return nebelPinselIst(p); }; }   // TEMPO Teil 3
+    // TEMPO3: die Aenderungsstaende fuer den Plan aus dem gemeinsamen Lauf ueber alle Flaechen (in der Folge der Karte)
+    if (teil == karte::KameraTeil::Geometrie) {
+        struct Suche {
+            std::size_t stelle = 0;
+            const AenderungsLauf* lauf = nullptr;
+        };
+        auto suche = std::make_shared<Suche>();
+        o.primitivStand = [suche](const karte::Primitiv& p, const karte::Entitaet& ent) { return kameraStandAusLauf(p, ent, suche->stelle, suche->lauf); };
+    }
     return o;
 }
 
@@ -1073,6 +1082,7 @@ bool geoTeilErsetzen(karte::NebelTeiler* nebel, bool ohneBewegte) {
 
 void kameraSzeneSumme(bool an) { g_szeneSumme = an; }
 void kameraGeometrieTeilAus(bool aus) { g_teilAus = aus; }
+void echtGrasTeilAus(bool aus) { g_grasTeilAus = aus; }   // TEMPO3
 
 std::string kameraSzeneMass() {
     char z[400];

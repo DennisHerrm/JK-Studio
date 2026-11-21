@@ -1083,6 +1083,35 @@ struct Editor {
         std::size_t lichtProbeVergleiche = 0;
         std::size_t lichtProbeAbweichungen = 0;
         std::size_t lichtBildNachgeholt = 0;  // 3b-Fix: neu gesammelt, weil das Bild einer beim Sammeln fehlenden Lichtfarbe ankam
+        // TEMPO3: der gemeinsame Lauf ueber alle Flaechen (aenderungsLauf) - wie oft gerechnet, wie oft ein gerechneter genutzt, wie viele
+        // Flaechen fuer Aenderungsstaende gelesen (im Lauf und von jedem, der selbst rechnet; der Selbsttest setzt es je Aenderung auf 0);
+        // die Probe (BHED_TEMPO_PROBE=1: der behaltene Lauf gegen einen neuen)
+        std::size_t laeufe = 0;
+        std::size_t laufGenutzt = 0;
+        std::size_t standFlaechen = 0;
+        std::size_t laufProbeVergleiche = 0;
+        std::size_t laufProbeAbweichungen = 0;
+        // TEMPO3: die Halme (grasFlaechenSammeln) - Primitive gelesen (je Aenderung, der Selbsttest setzt es auf 0), Teil-Neubauten, abgelehnt,
+        // Netze der Halme neu gebaut (je Aenderung); die Probe (voll gesammelt und verglichen)
+        std::size_t grasPrimitive = 0;
+        std::size_t grasTeilNeubauten = 0;
+        std::size_t grasTeilAbgelehnt = 0;
+        std::size_t grasNetze = 0;
+        std::size_t grasProbeVergleiche = 0;
+        std::size_t grasProbeAbweichungen = 0;
+        // TEMPO3: der Nebel (nebelListe) - Teil-Neubauten (die Liste bleibt), abgelehnt (voll gesammelt), Pinsel gelesen (je Aenderung); Probe
+        std::size_t nebelTeilNeubauten = 0;
+        std::size_t nebelTeilAbgelehnt = 0;
+        std::size_t nebelPinsel = 0;
+        std::size_t nebelProbeVergleiche = 0;
+        std::size_t nebelProbeAbweichungen = 0;
+        // TEMPO3 Schritt 4: die Kanten der 2D-Ansichten (geoBauen) - Teil-Neubauten, ihre Primitive und die Primitive voller Neubauten
+        // (alle je Aenderung, der Selbsttest setzt sie auf 0)
+        std::size_t xyTeilNeubauten = 0;
+        std::size_t xyTeilPrimitive = 0;
+        std::size_t xyVollPrimitive = 0;
+        std::size_t xyProbeVergleiche = 0;
+        std::size_t xyProbeAbweichungen = 0;
     };
     TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
@@ -1701,6 +1730,10 @@ void schrittWieEingabe();
 void kameraSzeneSumme(bool an);
 // TEMPO Teil 3 (Selbsttest): die Kamera-Geometrie immer voll neu bauen (wie bis TEMPO Teil 3)
 void kameraGeometrieTeilAus(bool aus);
+// TEMPO3 (Selbsttest): die Flaechen der Halme nach jeder Aenderung voll sammeln (wie bis TEMPO3)
+void echtGrasTeilAus(bool aus);
+// TEMPO3 Schritt 4 (Selbsttest): die Kanten der 2D-Ansichten nach jeder Aenderung ganz neu (wie bis TEMPO3)
+void xyGeoTeilAus(bool aus);
 // DisableFreeMove (auch bei Fokusverlust)
 void freelookBeenden();
 // Fuer den Selbsttest: ein Bildpunkt der Kamera (Geraetepunkte im Fenster)

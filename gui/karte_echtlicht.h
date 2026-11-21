@@ -28,6 +28,8 @@ struct KlingenQuad;   // gpumap.h (TESTER1811: echtWetterTeilchen)
 namespace bhed::karte {
 class NebelTeiler;
 class Flaeche;
+class Entitaet;
+class Primitiv;
 }
 
 namespace bhed::gui::karteneditor {
@@ -45,6 +47,26 @@ namespace bhed::gui::karteneditor {
 void echtNebelKaesten(std::size_t geoStand, std::vector<BspGeometry::Nebel>& kaesten, std::vector<std::array<float, 2>>& farbeRG);
 // NEBEL613: eine Seite eines Nebelpinsels ohne sichtbaren Teil (q3map2 legt sie und ihre Rueckseite im Nebel nicht an)
 [[nodiscard]] bool nebelSeiteVerdeckt(const karte::Flaeche& fl);
+// TEMPO3 (21.11.): die Aenderungsstaende aller Entities und Primitive der Karte in ihrer Folge (entitaeten(), kinder()) - EIN Lauf ueber
+// alle Flaechen, solange sich nichts aendert (Zaehler aller Aenderungen, zerstoerte Objekte und Stand der Geometrie gleich). Kamera,
+// Halme, Nebel, Schattengeometrie und Lichter fragen hier, statt je fuer sich nach jeder Aenderung ueber alle Flaechen zu laufen.
+struct AenderungsLauf {
+    std::vector<const karte::Entitaet*> entitaeten;
+    std::vector<std::uint64_t> entStand;              // je Entity: ihr Aenderungsstand und ihre Klasse
+    std::vector<const karte::Primitiv*> primitive;    // alle Primitive in Folge
+    std::vector<std::uint32_t> entNr;                 // je Primitiv: die Nummer seiner Entity
+    std::vector<std::uint64_t> stand;                 // je Primitiv: Pinsel samt Flaechen, Patch
+    std::vector<std::uint64_t> kamera;                // je Primitiv: dazu die Klasse und die Filter der Flaechen (karte::kameraPrimitivStand)
+    // der Stand des Primitivs p an Stelle i der Folge bzw. der Entity x an Stelle i - steht dort ein anderes (oder ohne Lauf): selbst gerechnet
+    [[nodiscard]] std::uint64_t standVon(std::size_t i, const karte::Primitiv& p) const;
+    [[nodiscard]] std::uint64_t entStandVon(std::size_t i, const karte::Entitaet& x) const;
+};
+[[nodiscard]] const AenderungsLauf& aenderungsLauf();
+// TEMPO3: der Kamera-Stand eines Primitivs aus dem Lauf (KameraSzenenOptionen::primitivStand). stelle: wo die Suche in der Folge weitergeht,
+// lauf: beim ersten Aufruf geholt
+[[nodiscard]] std::uint64_t kameraStandAusLauf(const karte::Primitiv& p, const karte::Entitaet& ent, std::size_t& stelle, const AenderungsLauf*& lauf);
+// TEMPO3 (Selbsttest, BHED_TEMPO_VORHER): ohne gemeinsamen Lauf - jeder rechnet wieder selbst ueber alle Flaechen (wie bis TEMPO3)
+void aenderungsLaufAus(bool aus);
 // Vor beginnen() der Kamera: Lichter der Karte (bei Aenderung neu), Auswahl der
 // Lichter fuer dieses Bild, Schattenwuerfel (rc610 LICHT1: je Licht einer, behalten), lichtSetzen.
 // teile: die Dreiecke, die Schatten werfen (ohne Himmel und Durchsichtiges).
@@ -70,6 +92,9 @@ void echtLichtSchattenMitlaufen(bool an);
 // TEMPO2 Schritt 3b (Selbsttest): die Schattengeometrie und die Lichter aus der Geometrie nach einer Aenderung immer voll bauen (wie bis
 // Schritt 3b; Vorgabe: nur die geaenderten Pinsel und Patches, wo das Ergebnis dasselbe ist)
 void echtLichtSchattenTeilAus(bool aus);
+// TEMPO3 (Selbsttest): den Nebel der Karte nach jeder Aenderung voll sammeln (wie bis TEMPO3; Vorgabe: er bleibt, wenn nur Pinsel sich
+// aenderten, die weder Nebel sind noch einen Pruefpunkt einer Nebelseite beruehren)
+void echtNebelTeilAus(bool aus);
 // ECHTZIEHEN (Selbsttest, mit echtLichtSummen): Abweichungen der Gegenproben der schnelleren Wege (Raster der Leere, gemerkte
 // Antworten der Shader) seit dem Start; proben: wie viele verglichen wurden
 [[nodiscard]] std::size_t echtLichtProbeAbweichungen(std::size_t* proben);

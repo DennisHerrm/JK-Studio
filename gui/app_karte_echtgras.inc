@@ -82,6 +82,7 @@ struct EchtGras {
     std::size_t patchesImBild = 0;
     std::size_t bytes = 0;
     bool zeitAbhaengig = false;
+    std::size_t inhalt = 0;   // TEMPO3: neu, wenn sich die Liste der Flaechen aendert (statt jedes Stands der Geometrie: dann bleibt das Netz)
 };
 EchtGras g_gras;
 // TEMPO: grasStufen ohne Kleinschreiben und Suchen fuer Namen, die schon kamen - der genaue Name zeigt auf den Eintrag in
@@ -219,134 +220,142 @@ void grasKandidaten(EchtGrasFlaeche& f, std::size_t si, const EchtGrasStufe& st)
     }
 }
 
-// Die Flaechen mit Halmen aus der Karte (bei jedem neuen Stand der Geometrie; die Halme bleibender Flaechen bleiben)
-void grasFlaechenSammeln(std::size_t geoStand) {
+// TEMPO3 (21.11.): der Plan der Halme - je sichtbarer Entity ihr Aenderungsstand, je sichtbarem Primitiv sein Stand und sein Bereich in
+// g_gras.flaechen (die Flaechen eines Primitivs liegen am Stueck, dahinter die der misc_model). Nach einer Aenderung nur die geaenderten
+// Primitive neu (grasTeil): dieselben Entities (unveraendert) und Primitive in derselben Folge, sonst voll.
+struct GrasPlanEintrag {
+    const karte::Primitiv* primitiv = nullptr;
+    std::uint64_t stand = 0;
+    std::uint32_t von = 0;
+    std::uint32_t bis = 0;
+};
+struct GrasPlan {
+    bool gueltig = false;
+    std::uint64_t global = 0;
+    std::vector<std::pair<const karte::Entitaet*, std::uint64_t>> entitaeten;   // die sichtbaren, in Folge
+    std::vector<GrasPlanEintrag> eintraege;                                      // die sichtbaren Primitive der sichtbaren Entities
+    std::uint32_t modelle = 0;                                                   // ab hier die Flaechen der misc_model
+};
+GrasPlan g_grasPlan;
+bool g_grasTeilAus = false;   // Selbsttest (BHED_TEMPO_VORHER): immer voll sammeln wie bis TEMPO3
+
+// was ausser den Primitiven an den Flaechen haengt: Laden (Modelle der misc_model), Sicht und Filter, Shader neu geladen, die Karte
+std::uint64_t grasGlobal() {
+    const Editor& ed = e();
+    std::uint64_t h = 1469598103934665603ULL;
+    for (const std::uint64_t w : {static_cast<std::uint64_t>(ed.ladeZaehler), static_cast<std::uint64_t>(ed.sichtStand), static_cast<std::uint64_t>(ed.neuGeladen),
+                                  static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&ed.karte))}) {
+        h = (h ^ w) * 1099511628211ULL;
+    }
+    return h;
+}
+
+bool grasProbeAn() {   // BHED_TEMPO_PROBE=1 (Selbsttest): nach jedem Teil-Neubau voll sammeln und vergleichen
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_TEMPO_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+
+void grasAnfang(EchtGrasFlaeche& f, const std::string& shader) {
+    f.shader = shader;
+    f.eckLicht = spielDarstellung(shader).eckLicht;
+    for (int k = 0; k < 3; ++k) {
+        f.mn[k] = 1.0e30F;
+        f.mx[k] = -1.0e30F;
+    }
+    f.schluessel = grasHash(1469598103934665603ULL, shader.data(), shader.size());
+}
+
+// Die Flaechen mit Halmen eines Primitivs, ohne Halme (grasAufnehmen nimmt gebaute wieder)
+void grasPrimitivFlaechen(const karte::Primitiv& prim, std::vector<EchtGrasFlaeche>& aus) {
     Editor& ed = e();
-    if (g_gras.neuGeladen != ed.neuGeladen) {   // Flush & Reload Shaders: die Skripte neu
-        g_gras.neuGeladen = ed.neuGeladen;
-        g_gras.stufen.clear();
-        g_grasSchnell.leeren();
-        g_gras.flaechen.clear();
-        g_gras.stand = static_cast<std::size_t>(-1);
-    }
-    if (g_gras.stand == geoStand) { return; }
-    g_gras.stand = geoStand;
-    ed.tempo.grasNachgeschlagen = 0;
-    std::map<std::uint64_t, EchtGrasFlaeche> alt;
-    for (EchtGrasFlaeche& f : g_gras.flaechen) { alt.emplace(f.schluessel, std::move(f)); }
-    g_gras.flaechen.clear();
-    const auto aufnehmen = [&alt](EchtGrasFlaeche&& neu) {
-        const auto da = alt.find(neu.schluessel);
-        if (da != alt.end()) {
-            g_gras.flaechen.push_back(std::move(da->second));
-            alt.erase(da);
-            return;
-        }
-        const std::size_t n = grasStufen(neu.shader).size();
-        neu.kandidaten.resize(n);
-        neu.normalen.resize(n);
-        neu.kacheln.resize(n);
-        neu.gebaut.assign(n, 0);
-        ++e().echtLicht.grasNeu;
-        g_gras.flaechen.push_back(std::move(neu));
-    };
-    const auto anfang = [](EchtGrasFlaeche& f, const std::string& shader) {
-        f.shader = shader;
-        f.eckLicht = spielDarstellung(shader).eckLicht;
-        for (int k = 0; k < 3; ++k) {
-            f.mn[k] = 1.0e30F;
-            f.mx[k] = -1.0e30F;
-        }
-        f.schluessel = grasHash(1469598103934665603ULL, shader.data(), shader.size());
-    };
-    for (const auto& en : ed.karte.entitaeten()) {
-        if (!en->sichtbar()) { continue; }
-        for (const auto& prim : en->kinder()) {
-            if (!prim->sichtbar()) { continue; }
-            if (prim->art() == karte::Primitiv::Art::Pinsel) {
-                auto& pinsel = static_cast<karte::Pinsel&>(*prim);
-                pinsel.bRep(ed.karte.kontext);
-                for (const auto& fl : pinsel.flaechen()) {
-                    if (!fl || !fl->traegtBei() || grasStufen(fl->shader()).empty()) { continue; }
-                    const karte::Wicklung& w = fl->wicklung();
-                    if (w.numpoints < 3) { continue; }
-                    EchtGrasFlaeche f;
-                    anfang(f, fl->shader());
-                    std::vector<karte::Vektor3f> ecken;
-                    for (std::size_t i = 0; i < w.numpoints; ++i) {
-                        ecken.emplace_back(static_cast<float>(w[i].vertex[0]), static_cast<float>(w[i].vertex[1]), static_cast<float>(w[i].vertex[2]));
-                    }
-                    const karte::Vektor3d& nd = fl->ebene().normal();
-                    const float nz = static_cast<float>(nd[2]);
-                    // -meta: StripFaceSurface (sonst FanFaceSurface mit dem Mittelpunkt an Index w.size())
-                    bool mitte = false;
-                    const std::vector<int> idx = karte::echtFlaechenStreifen(ecken, &mitte);
-                    karte::Vektor3f m(0, 0, 0);
-                    for (const karte::Vektor3f& p : ecken) { m = m + p; }
-                    m = m * (1.0F / static_cast<float>(ecken.size()));
-                    for (const int i : idx) {
-                        const karte::Vektor3f& p = static_cast<std::size_t>(i) < ecken.size() ? ecken[static_cast<std::size_t>(i)] : m;
-                        gras::Ecke q;
-                        for (int k = 0; k < 3; ++k) { q.xyz[k] = p[static_cast<std::size_t>(k)]; }
-                        q.normalZ = nz;
-                        q.licht = 255.0F;
-                        f.dreiecke.push_back(q);
-                        kastenUm(f, q.xyz);
-                        f.schluessel = grasHash(f.schluessel, q.xyz, sizeof(q.xyz));
-                    }
-                    f.schluessel = grasHash(f.schluessel, &nz, sizeof(nz));
-                    aufnehmen(std::move(f));
-                }
-            } else if (prim->art() == karte::Primitiv::Art::Patch) {
-                const auto& patch = static_cast<const karte::Patch&>(*prim);
-                if (grasStufen(patch.shader()).empty()) { continue; }
-                const int b = static_cast<int>(patch.breite());
-                const int h = static_cast<int>(patch.hoehe());
-                std::vector<karte::EchtNetzPunkt> netz;
-                for (const karte::PatchPunkt& p : patch.punkte()) {
-                    karte::EchtNetzPunkt q;
-                    q.ort = p.vertex;
-                    netz.push_back(q);
-                }
-                float kurve = 0;
-                if (!karte::echtPatchSteuernetz(netz, b, h, kurve)) { continue; }   // ParsePatch verwirft ihn
-                EchtGrasFlaeche f;
-                anfang(f, patch.shader());
-                f.patch = true;
-                // ParseMesh (tr_bsp.cpp MD): die Kontrollpunkte mit den Normalen von q3map2, R_SubdividePatchToGrid; lodOrigin und
-                // lodRadius aus den Grenzen der Kontrollpunkte (q3map2 schreibt sie in lightmapVecs[0..1])
-                std::vector<gras::PatchPunkt> pp(netz.size());
-                float bmn[3] = {1.0e30F, 1.0e30F, 1.0e30F};
-                float bmx[3] = {-1.0e30F, -1.0e30F, -1.0e30F};
-                for (std::size_t i = 0; i < netz.size(); ++i) {
-                    for (int k = 0; k < 3; ++k) {
-                        pp[i].xyz[k] = netz[i].ort[static_cast<std::size_t>(k)];
-                        pp[i].normal[k] = netz[i].normale[static_cast<std::size_t>(k)];
-                        bmn[k] = std::min(bmn[k], pp[i].xyz[k]);
-                        bmx[k] = std::max(bmx[k], pp[i].xyz[k]);
-                    }
-                    for (std::uint8_t& c : pp[i].farbe) { c = 255; }
-                    f.schluessel = grasHash(f.schluessel, pp[i].xyz, sizeof(pp[i].xyz));
-                }
-                f.gitter = gras::unterteilePatch(b, h, pp.data());
-                if (f.gitter.breite < 2 || f.gitter.hoehe < 2) { continue; }
-                float r2 = 0.0F;
-                for (int k = 0; k < 3; ++k) {
-                    f.gitter.lodMitte[k] = (bmn[k] + bmx[k]) * 0.5F;
-                    r2 += (bmn[k] - f.gitter.lodMitte[k]) * (bmn[k] - f.gitter.lodMitte[k]);
-                    f.mn[k] = f.gitter.mins[k];
-                    f.mx[k] = f.gitter.maxs[k];
-                }
-                f.gitter.lodRadius = std::sqrt(r2);
-                aufnehmen(std::move(f));
+    if (prim.art() == karte::Primitiv::Art::Pinsel) {
+        const auto& pinsel = static_cast<const karte::Pinsel&>(prim);
+        pinsel.bRep(ed.karte.kontext);
+        for (const auto& fl : pinsel.flaechen()) {
+            if (!fl || !fl->traegtBei() || grasStufen(fl->shader()).empty()) { continue; }
+            const karte::Wicklung& w = fl->wicklung();
+            if (w.numpoints < 3) { continue; }
+            EchtGrasFlaeche f;
+            grasAnfang(f, fl->shader());
+            std::vector<karte::Vektor3f> ecken;
+            for (std::size_t i = 0; i < w.numpoints; ++i) {
+                ecken.emplace_back(static_cast<float>(w[i].vertex[0]), static_cast<float>(w[i].vertex[1]), static_cast<float>(w[i].vertex[2]));
             }
+            const karte::Vektor3d& nd = fl->ebene().normal();
+            const float nz = static_cast<float>(nd[2]);
+            // -meta: StripFaceSurface (sonst FanFaceSurface mit dem Mittelpunkt an Index w.size())
+            bool mitte = false;
+            const std::vector<int> idx = karte::echtFlaechenStreifen(ecken, &mitte);
+            karte::Vektor3f m(0, 0, 0);
+            for (const karte::Vektor3f& p : ecken) { m = m + p; }
+            m = m * (1.0F / static_cast<float>(ecken.size()));
+            for (const int i : idx) {
+                const karte::Vektor3f& p = static_cast<std::size_t>(i) < ecken.size() ? ecken[static_cast<std::size_t>(i)] : m;
+                gras::Ecke q;
+                for (int k = 0; k < 3; ++k) { q.xyz[k] = p[static_cast<std::size_t>(k)]; }
+                q.normalZ = nz;
+                q.licht = 255.0F;
+                f.dreiecke.push_back(q);
+                kastenUm(f, q.xyz);
+                f.schluessel = grasHash(f.schluessel, q.xyz, sizeof(q.xyz));
+            }
+            f.schluessel = grasHash(f.schluessel, &nz, sizeof(nz));
+            aus.push_back(std::move(f));
         }
+    } else if (prim.art() == karte::Primitiv::Art::Patch) {
+        const auto& patch = static_cast<const karte::Patch&>(prim);
+        if (grasStufen(patch.shader()).empty()) { return; }
+        const int b = static_cast<int>(patch.breite());
+        const int h = static_cast<int>(patch.hoehe());
+        std::vector<karte::EchtNetzPunkt> netz;
+        for (const karte::PatchPunkt& p : patch.punkte()) {
+            karte::EchtNetzPunkt q;
+            q.ort = p.vertex;
+            netz.push_back(q);
+        }
+        float kurve = 0;
+        if (!karte::echtPatchSteuernetz(netz, b, h, kurve)) { return; }   // ParsePatch verwirft ihn
+        EchtGrasFlaeche f;
+        grasAnfang(f, patch.shader());
+        f.patch = true;
+        // ParseMesh (tr_bsp.cpp MD): die Kontrollpunkte mit den Normalen von q3map2, R_SubdividePatchToGrid; lodOrigin und
+        // lodRadius aus den Grenzen der Kontrollpunkte (q3map2 schreibt sie in lightmapVecs[0..1])
+        std::vector<gras::PatchPunkt> pp(netz.size());
+        float bmn[3] = {1.0e30F, 1.0e30F, 1.0e30F};
+        float bmx[3] = {-1.0e30F, -1.0e30F, -1.0e30F};
+        for (std::size_t i = 0; i < netz.size(); ++i) {
+            for (int k = 0; k < 3; ++k) {
+                pp[i].xyz[k] = netz[i].ort[static_cast<std::size_t>(k)];
+                pp[i].normal[k] = netz[i].normale[static_cast<std::size_t>(k)];
+                bmn[k] = std::min(bmn[k], pp[i].xyz[k]);
+                bmx[k] = std::max(bmx[k], pp[i].xyz[k]);
+            }
+            for (std::uint8_t& c : pp[i].farbe) { c = 255; }
+            f.schluessel = grasHash(f.schluessel, pp[i].xyz, sizeof(pp[i].xyz));
+        }
+        f.gitter = gras::unterteilePatch(b, h, pp.data());
+        if (f.gitter.breite < 2 || f.gitter.hoehe < 2) { return; }
+        float r2 = 0.0F;
+        for (int k = 0; k < 3; ++k) {
+            f.gitter.lodMitte[k] = (bmn[k] + bmx[k]) * 0.5F;
+            r2 += (bmn[k] - f.gitter.lodMitte[k]) * (bmn[k] - f.gitter.lodMitte[k]);
+            f.mn[k] = f.gitter.mins[k];
+            f.mx[k] = f.gitter.maxs[k];
+        }
+        f.gitter.lodRadius = std::sqrt(r2);
+        aus.push_back(std::move(f));
     }
-    // misc_model: q3map2 backt ihre Dreiecke in die Welt (AddTriangleModels) - dort zeichnet das Spiel auch ihre Halme
-    karte::echtModellFlaechen(ed.karte, [&](const karte::EchtModellFlaeche& mf) {
+}
+
+// misc_model: q3map2 backt ihre Dreiecke in die Welt (AddTriangleModels) - dort zeichnet das Spiel auch ihre Halme
+void grasModellFlaechen(std::vector<EchtGrasFlaeche>& aus) {
+    karte::echtModellFlaechen(e().karte, [&](const karte::EchtModellFlaeche& mf) {
         if (mf.ort.size() < 3 || mf.normale.size() != mf.ort.size() || grasStufen(mf.shader).empty()) { return; }
         EchtGrasFlaeche f;
-        anfang(f, mf.shader);
+        grasAnfang(f, mf.shader);
         for (std::size_t i = 0; i < mf.ort.size(); ++i) {
             gras::Ecke q;
             for (int k = 0; k < 3; ++k) { q.xyz[k] = mf.ort[i][static_cast<std::size_t>(k)]; }
@@ -358,8 +367,215 @@ void grasFlaechenSammeln(std::size_t geoStand) {
             f.schluessel = grasHash(f.schluessel, &q.normalZ, sizeof(q.normalZ));
         }
         f.dreiecke.resize(f.dreiecke.size() - f.dreiecke.size() % 3U);
-        aufnehmen(std::move(f));
+        aus.push_back(std::move(f));
     });
+}
+
+// Alle Flaechen mit Halmen in der Folge der Karte (sichtbare Entities und Primitive, dann die misc_model); plan: dabei aufzeichnen
+void grasAlleFlaechen(std::vector<EchtGrasFlaeche>& aus, GrasPlan* plan, bool zaehlen) {
+    Editor& ed = e();
+    const AenderungsLauf* const lauf = plan != nullptr ? &aenderungsLauf() : nullptr;
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    for (const auto& en : ed.karte.entitaeten()) {
+        if (!en->sichtbar()) {
+            pi += en->kinder().size();
+            ++ei;
+            continue;
+        }
+        if (plan != nullptr) { plan->entitaeten.emplace_back(en.get(), lauf->entStandVon(ei, *en)); }
+        ++ei;
+        for (const auto& prim : en->kinder()) {
+            if (!prim->sichtbar()) {
+                ++pi;
+                continue;
+            }
+            GrasPlanEintrag pe;
+            pe.primitiv = prim.get();
+            pe.von = static_cast<std::uint32_t>(aus.size());
+            grasPrimitivFlaechen(*prim, aus);
+            pe.bis = static_cast<std::uint32_t>(aus.size());
+            if (plan != nullptr) {
+                pe.stand = lauf->standVon(pi, *prim);
+                plan->eintraege.push_back(pe);
+            }
+            if (zaehlen) { ++ed.tempo.grasPrimitive; }
+            ++pi;
+        }
+    }
+    if (plan != nullptr) { plan->modelle = static_cast<std::uint32_t>(aus.size()); }
+    grasModellFlaechen(aus);
+}
+
+// Eine gesammelte Flaeche in die Liste: bleibt eine mit demselben Schluessel (Shader und Ecken), mit ihren gebauten Halmen
+void grasAufnehmen(EchtGrasFlaeche&& neu, std::map<std::uint64_t, EchtGrasFlaeche>& alt, std::vector<EchtGrasFlaeche>& liste) {
+    const auto da = alt.find(neu.schluessel);
+    if (da != alt.end()) {
+        liste.push_back(std::move(da->second));
+        alt.erase(da);
+        return;
+    }
+    const std::size_t n = grasStufen(neu.shader).size();
+    neu.kandidaten.resize(n);
+    neu.normalen.resize(n);
+    neu.kacheln.resize(n);
+    neu.gebaut.assign(n, 0);
+    ++e().echtLicht.grasNeu;
+    liste.push_back(std::move(neu));
+}
+
+// Probe: zwei Listen gleich (was die Halme bestimmt: Schluessel, Shader, Mindestlicht, Art, Dreiecke bzw. Gitter, Kasten) und zwei Plaene
+std::string grasVergleich(const std::vector<EchtGrasFlaeche>& a, const GrasPlan& pa, const std::vector<EchtGrasFlaeche>& b, const GrasPlan& pb) {
+    if (a.size() != b.size()) { return "Zahl der Flaechen " + std::to_string(a.size()) + " statt " + std::to_string(b.size()); }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const EchtGrasFlaeche& x = a[i];
+        const EchtGrasFlaeche& y = b[i];
+        bool gleich = x.schluessel == y.schluessel && x.shader == y.shader && x.eckLicht == y.eckLicht && x.patch == y.patch &&
+                      std::memcmp(x.mn, y.mn, sizeof(x.mn)) == 0 && std::memcmp(x.mx, y.mx, sizeof(x.mx)) == 0;
+        if (gleich && !x.patch) {
+            gleich = x.dreiecke.size() == y.dreiecke.size() &&
+                     (x.dreiecke.empty() || std::memcmp(x.dreiecke.data(), y.dreiecke.data(), x.dreiecke.size() * sizeof(gras::Ecke)) == 0);
+        }
+        if (gleich && x.patch) {
+            const gras::PatchGitter& g = x.gitter;
+            const gras::PatchGitter& h = y.gitter;
+            gleich = g.breite == h.breite && g.hoehe == h.hoehe && g.punkte.size() == h.punkte.size() && g.fehlerBreite == h.fehlerBreite &&
+                     g.fehlerHoehe == h.fehlerHoehe && std::memcmp(g.lodMitte, h.lodMitte, sizeof(g.lodMitte)) == 0 && g.lodRadius == h.lodRadius &&
+                     std::memcmp(g.mins, h.mins, sizeof(g.mins)) == 0 && std::memcmp(g.maxs, h.maxs, sizeof(g.maxs)) == 0 &&
+                     (g.punkte.empty() || std::memcmp(g.punkte.data(), h.punkte.data(), g.punkte.size() * sizeof(gras::PatchPunkt)) == 0);
+        }
+        if (!gleich) { return "Flaeche " + std::to_string(i) + " (" + x.shader + ")"; }
+    }
+    if (pa.entitaeten != pb.entitaeten) { return "Plan: Entities"; }
+    if (pa.modelle != pb.modelle || pa.eintraege.size() != pb.eintraege.size()) { return "Plan: Zahl der Primitive oder Modelle"; }
+    for (std::size_t i = 0; i < pa.eintraege.size(); ++i) {
+        const GrasPlanEintrag& x = pa.eintraege[i];
+        const GrasPlanEintrag& y = pb.eintraege[i];
+        if (x.primitiv != y.primitiv || x.stand != y.stand || x.von != y.von || x.bis != y.bis) { return "Plan: Primitiv " + std::to_string(i); }
+    }
+    return std::string();
+}
+
+// TEMPO3: nur die geaenderten Primitive neu - false: voll sammeln
+bool grasTeil() {
+    GrasPlan& pl = g_grasPlan;
+    Editor& ed = e();
+    if (!pl.gueltig || g_grasTeilAus || pl.global != grasGlobal()) { return false; }
+    pl.gueltig = false;   // erst am Ende wieder: ein Abbruch verlangt das volle Sammeln
+    // 1. dieselben sichtbaren Entities (unveraendert) und Primitive in derselben Folge - welche sich geaendert haben
+    const AenderungsLauf& lauf = aenderungsLauf();
+    std::vector<std::uint32_t> neu;
+    std::vector<std::uint64_t> neuStand;
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    std::size_t se = 0;
+    std::size_t sp = 0;
+    for (const auto& en : ed.karte.entitaeten()) {
+        if (!en->sichtbar()) {
+            pi += en->kinder().size();
+            ++ei;
+            continue;
+        }
+        if (se >= pl.entitaeten.size() || pl.entitaeten[se].first != en.get() || pl.entitaeten[se].second != lauf.entStandVon(ei, *en)) { return false; }
+        ++se;
+        ++ei;
+        for (const auto& prim : en->kinder()) {
+            if (prim->sichtbar()) {
+                if (sp >= pl.eintraege.size() || pl.eintraege[sp].primitiv != prim.get()) { return false; }
+                const std::uint64_t s = lauf.standVon(pi, *prim);
+                if (s != pl.eintraege[sp].stand) {
+                    neu.push_back(static_cast<std::uint32_t>(sp));
+                    neuStand.push_back(s);
+                }
+                ++sp;
+            }
+            ++pi;
+        }
+    }
+    if (se != pl.entitaeten.size() || sp != pl.eintraege.size()) { return false; }
+    // 2. die geaenderten neu sammeln; hatte und hat keines Flaechen mit Halmen, bleibt die Liste (und das Netz der Halme)
+    std::vector<std::vector<EchtGrasFlaeche>> roh(neu.size());
+    bool anders = false;
+    for (std::size_t k = 0; k < neu.size(); ++k) {
+        const GrasPlanEintrag& pe = pl.eintraege[neu[k]];
+        grasPrimitivFlaechen(*pe.primitiv, roh[k]);
+        ++ed.tempo.grasPrimitive;
+        if (!roh[k].empty() || pe.bis != pe.von) { anders = true; }
+    }
+    if (anders) {
+        // die alten Flaechen der geaenderten (ihre gebauten Halme bleiben, wo Shader und Ecken gleich sind), dann die Liste neu in Folge
+        std::map<std::uint64_t, EchtGrasFlaeche> alt;
+        for (const std::uint32_t i : neu) {
+            for (std::uint32_t j = pl.eintraege[i].von; j < pl.eintraege[i].bis; ++j) { alt.emplace(g_gras.flaechen[j].schluessel, std::move(g_gras.flaechen[j])); }
+        }
+        std::vector<EchtGrasFlaeche> liste;
+        liste.reserve(g_gras.flaechen.size());
+        std::size_t k = 0;
+        for (std::size_t i = 0; i < pl.eintraege.size(); ++i) {
+            GrasPlanEintrag& pe = pl.eintraege[i];
+            const auto von = static_cast<std::uint32_t>(liste.size());
+            if (k < neu.size() && neu[k] == i) {
+                for (EchtGrasFlaeche& f : roh[k]) { grasAufnehmen(std::move(f), alt, liste); }
+                ++k;
+            } else {
+                for (std::uint32_t j = pe.von; j < pe.bis; ++j) { liste.push_back(std::move(g_gras.flaechen[j])); }
+            }
+            pe.von = von;
+            pe.bis = static_cast<std::uint32_t>(liste.size());
+        }
+        const std::uint32_t modelle = pl.modelle;
+        pl.modelle = static_cast<std::uint32_t>(liste.size());
+        for (std::size_t j = modelle; j < g_gras.flaechen.size(); ++j) { liste.push_back(std::move(g_gras.flaechen[j])); }
+        g_gras.flaechen = std::move(liste);
+        ++g_gras.inhalt;
+    }
+    for (std::size_t k = 0; k < neu.size(); ++k) { pl.eintraege[neu[k]].stand = neuStand[k]; }
+    ++ed.tempo.grasTeilNeubauten;
+    // Probe (BHED_TEMPO_PROBE=1): voll sammeln (ohne gebaute Halme) und vergleichen
+    if (grasProbeAn()) {
+        std::vector<EchtGrasFlaeche> voll;
+        GrasPlan pv;
+        grasAlleFlaechen(voll, &pv, false);
+        const std::string abw = grasVergleich(g_gras.flaechen, pl, voll, pv);
+        ++ed.tempo.grasProbeVergleiche;
+        if (!abw.empty()) { ++ed.tempo.grasProbeAbweichungen; }
+        diag::detail("TEMPO Probe Halme: Vergleich " + std::to_string(ed.tempo.grasProbeVergleiche) + ", " + std::to_string(neu.size()) + " Primitive neu, " +
+                     std::to_string(g_gras.flaechen.size()) + " Flaechen, " + (abw.empty() ? std::string("gleich") : "ABWEICHUNG (" + abw + ")") + " (bisher " +
+                     std::to_string(ed.tempo.grasProbeAbweichungen) + " Abweichungen)");
+        if (!abw.empty()) { return false; }   // dann voll
+    }
+    pl.gueltig = true;
+    return true;
+}
+
+// Die Flaechen mit Halmen aus der Karte (bei jedem neuen Stand der Geometrie; die Halme bleibender Flaechen bleiben). TEMPO3: nach einer
+// Aenderung nur die geaenderten Primitive (grasTeil), sonst alles
+void grasFlaechenSammeln(std::size_t geoStand) {
+    Editor& ed = e();
+    if (g_gras.neuGeladen != ed.neuGeladen) {   // Flush & Reload Shaders: die Skripte neu
+        g_gras.neuGeladen = ed.neuGeladen;
+        g_gras.stufen.clear();
+        g_grasSchnell.leeren();
+        g_gras.flaechen.clear();
+        g_gras.stand = static_cast<std::size_t>(-1);
+        g_grasPlan.gueltig = false;
+    }
+    if (g_gras.stand == geoStand) { return; }
+    g_gras.stand = geoStand;
+    ed.tempo.grasNachgeschlagen = 0;
+    if (grasTeil()) { return; }
+    ++ed.tempo.grasTeilAbgelehnt;
+    std::map<std::uint64_t, EchtGrasFlaeche> alt;
+    for (EchtGrasFlaeche& f : g_gras.flaechen) { alt.emplace(f.schluessel, std::move(f)); }
+    g_gras.flaechen.clear();
+    std::vector<EchtGrasFlaeche> roh;
+    GrasPlan& pl = g_grasPlan;
+    pl = GrasPlan();
+    grasAlleFlaechen(roh, &pl, true);
+    for (EchtGrasFlaeche& f : roh) { grasAufnehmen(std::move(f), alt, g_gras.flaechen); }
+    pl.global = grasGlobal();
+    pl.gueltig = true;
+    ++g_gras.inhalt;
 }
 
 }  // namespace
@@ -388,12 +604,13 @@ void echtGrasZeichnen(const karte::Kamera& k, const float* vp, int breite, int h
     const double zeitMs = spielbildZeit() * 1000.0;   // dieselbe Uhr wie das Spielbild (ssWind setzt auch ssWindIdle: die Halme schwingen)
     std::vector<float> lage(vp, vp + 16);
     for (const float x : {cam.pos[0], cam.pos[1], cam.pos[2], cam.angles[0], cam.angles[1], cam.angles[2], static_cast<float>(breite), static_cast<float>(hoehe),
-                          static_cast<float>(geoStand)}) {
+                          static_cast<float>(g_gras.inhalt)}) {
         lage.push_back(x);
     }
     if (g_gras.zeitAbhaengig) { lage.push_back(static_cast<float>(zeitMs)); }
     if (lage != g_gras.lage || !g_gras.puffer.gueltig()) {
         g_gras.lage = std::move(lage);
+        ++ed.tempo.grasNetze;   // TEMPO3
         // R_SurfaceSpriteFrameUpdate (:106) und RB_DrawSurfaceSprites (:1471): Auge und Achsen der Sicht, rangescalefactor 1
         // (die Kamera ist die erste Sicht), windstill (siehe oben)
         gras::Rahmen r;
