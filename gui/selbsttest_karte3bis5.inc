@@ -5820,7 +5820,20 @@ std::vector<Schritt> karteneditorFotoSchritte() {
         const std::string name = m.datei;
         const int b = m.b;
         const int h = m.h;
-        add(pruefe("Menue " + name + ": " + std::to_string(b) + " x " + std::to_string(h) + " wie NRC", [name, b, h] {
+        // PRUEF2111: die Unterkante der Menueleiste (ein Menue der Leiste geht darunter auf; -1: Untermenue)
+        const std::string kopf = m.weg.size() == 1 ? m.weg[0] : std::string();
+        const auto leisteUnten = [kopf] {
+            const Element* k = kopf.empty() ? nullptr : finde(kopf, "###main", 0, false);
+            return k != nullptr ? k->rect.Max.y : -1.0F;
+        };
+        // PRUEF2111: so hoch darf das Menue werden (app_karte_qtmenue.cpp arbeitsHoehe: Arbeitsflaeche unter der Leiste)
+        const auto verfuegbar = [leisteUnten] {
+            const ImGuiPlatformMonitor* mon = ImGui::GetViewportPlatformMonitor(ImGui::GetMainViewport());
+            if (mon == nullptr) { return 1e9F; }
+            const float rand = ImGui::GetStyle().DisplaySafeAreaPadding.y;
+            return mon->WorkPos.y + mon->WorkSize.y - rand - std::max(mon->WorkPos.y + rand, leisteUnten());
+        };
+        add(pruefe("Menue " + name + ": " + std::to_string(b) + " x " + std::to_string(h) + " wie NRC", [name, b, h, verfuegbar] {
             const ImRect r = obersterPopupRahmen();
             const float sk = ke::massstab();
             const int ub = static_cast<int>(std::lround(r.GetWidth() / sk));
@@ -5830,10 +5843,22 @@ std::vector<Schritt> karteneditorFotoSchritte() {
             // Endrunde 4: Ist der Bildschirm niedriger als das Menue (Build seit rc608 Teil 11 820 hoch, hier 1600 Punkte
             // bei Massstab 2), bricht QMenu in eine zweite Spalte um (updateActionRects, column_max_y = Bildschirmhoehe;
             // app_karte_qtmenue.cpp, reste2 Punkt 1). Dann: zwei Spalten der NRC-Breite, niedriger als das Foto.
+            // PRUEF2111: column_max_y ist jetzt die Arbeitsflaeche unter der Leiste (abzueglich der Raender des Menues, bis 8 Punkte)
+            const float platz = verfuegbar();
+            const float hoch = static_cast<float>(h) * sk;
+            if (std::abs(ub - 2 * b) <= 2 && uh < h) { return hoch > platz - 8.0F * sk; }
+            return hoch <= platz && uh == h && std::abs(ub - b) <= 1;
+        }));
+        // PRUEF2111 (Entscheidung main 21.11.): jedes Menue liegt ganz in der Arbeitsflaeche, ein Menue der Leiste darunter - bis 21.11.
+        // lag das View-Menue bei Massstab 2 auf einem 1600 Punkte hohen Schirm ueber der Menueleiste, unten fehlten Eintraege
+        add(pruefe("Menue " + name + ": ganz in der Arbeitsflaeche" + (kopf.empty() ? "" : ", unter der Menueleiste"), [name, leisteUnten] {
+            const ImRect r = obersterPopupRahmen();
             const ImGuiPlatformMonitor* mon = ImGui::GetViewportPlatformMonitor(ImGui::GetMainViewport());
-            const float spaltenMax = mon != nullptr ? mon->MainSize.y - ImGui::GetStyle().DisplaySafeAreaPadding.y * 2.0F : 1e9F;
-            if (static_cast<float>(h) * sk > spaltenMax) { return uh < h && std::abs(ub - 2 * b) <= 2; }
-            return uh == h && std::abs(ub - b) <= 1;
+            if (mon == nullptr || r.GetHeight() <= 0.0F) { return false; }
+            const float oben = std::max(mon->WorkPos.y, leisteUnten());
+            diag::detail("Knopftest: Menue " + name + " - y " + std::to_string(static_cast<int>(r.Min.y)) + ".." + std::to_string(static_cast<int>(r.Max.y)) +
+                         ", erlaubt " + std::to_string(static_cast<int>(oben)) + ".." + std::to_string(static_cast<int>(mon->WorkPos.y + mon->WorkSize.y)));
+            return r.Min.y >= oben - 0.5F && r.Max.y <= mon->WorkPos.y + mon->WorkSize.y + 0.5F;
         }));
     }
     add(menuesZu());

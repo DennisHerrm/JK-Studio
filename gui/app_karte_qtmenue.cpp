@@ -352,7 +352,19 @@ void escapeAmAnfang() {
     }
 }
 
-void menueBeginnen(ImGuiID key, bool abriss, const Masse& m) {
+// PRUEF2111 (Entscheidung main 21.11.): so hoch darf ein Menue werden, ohne aus der Arbeitsflaeche zu ragen. ImGui schiebt ein hoeheres
+// Popup in die Arbeitsflaeche (GetPopupAllowedExtentRect: Arbeitsflaeche des Bildschirms) - ein Menue der Leiste lag dann ueber der
+// Menueleiste, unten fehlten Eintraege (ke_grund 21.11.: View 1546 Punkte bei Massstab 2, Arbeitsflaeche 1480). oben: Unterkante der
+// Leiste fuer ein Menue der Leiste (es geht darunter auf), sonst < 0 (Untermenue, Popup, Abriss: irgendwo in der Arbeitsflaeche).
+float arbeitsHoehe(float oben) {
+    const ImGuiPlatformMonitor* b = ImGui::GetViewportPlatformMonitor(ImGui::GetWindowViewport());
+    if (b == nullptr) { return ImGui::GetPopupAllowedExtentRect(ImGui::GetCurrentWindow()).GetHeight(); }
+    const float rand = ImGui::GetStyle().DisplaySafeAreaPadding.y;
+    const float von = std::max(b->WorkPos.y + rand, oben);
+    return std::max(ImGui::GetFontSize() * 4.0F, b->WorkPos.y + b->WorkSize.y - rand - von);
+}
+
+void menueBeginnen(ImGuiID key, bool abriss, const Masse& m, float oben = -1.0F) {
     if (g_stapel.empty()) { escapeAmAnfang(); }
     Menue neu;
     neu.id = key;
@@ -360,14 +372,13 @@ void menueBeginnen(ImGuiID key, bool abriss, const Masse& m) {
     neu.nrc = nrcStil();
     // updateActionRects: base_y = tearoffHeight (Rand und Rahmen sind in Fusion 0); column_max_y die
     // ganze Hoehe des Bildschirms (Windows: UseFullScreenForPopupMenu - ein Menue liegt wie bei Qt auch
-    // ueber der Taskleiste; ImGui-Menues sind TopMost). Abweichung: abzueglich des Rands, den ImGui oben und
-    // unten um Popups laesst (DisplaySafeAreaPadding) - sonst schnitte er die letzte Zeile an.
+    // ueber der Taskleiste). PRUEF2111 (Abweichung, Entscheidung main 21.11.): ImGui laesst ein Popup nur in der Arbeitsflaeche zu
+    // (ohne Taskleiste) und schob ein hoeheres ueber die Menueleiste - column_max_y ist darum die Hoehe unter der Leiste bis zum Ende
+    // der Arbeitsflaeche (arbeitsHoehe), abzueglich der Raender des Fensters; reicht sie nicht, bricht das Menue wie QMenu in Spalten um.
     neu.basis = abriss ? m.abriss : 0.0F;
     neu.y = neu.basis;
     neu.unten = neu.basis;
-    const ImGuiPlatformMonitor* bildschirm = ImGui::GetViewportPlatformMonitor(ImGui::GetWindowViewport());
-    const float rand = ImGui::GetStyle().DisplaySafeAreaPadding.y * 2.0F;
-    neu.spaltenMax = bildschirm != nullptr ? bildschirm->MainSize.y - rand : ImGui::GetPopupAllowedExtentRect(ImGui::GetCurrentWindow()).GetHeight();
+    neu.spaltenMax = arbeitsHoehe(oben) - m.abstand;
     if (const auto it = g_groessen.find(key); it != g_groessen.end()) {
         neu.spaltenB = it->second.spalteB;
         neu.mehrspaltig = it->second.b > it->second.spalteB * 1.5F;
@@ -539,7 +550,7 @@ bool qtMenueAnfang(const char* id, bool aktiv, const char* nrc, bool abriss) {
         // Stil des Programms: ein ImGui-Menue wie in app.cpp drawMenu
         programmPolsterAn(m, abriss);
         if (leiste) { dock::eigenesFensterWennVerdeckt(); }
-        const bool offen = ui::menue(id, aktiv);   // KLEIN2: wie die Menues des Programms - bleibt im Fenster (ui_menue.h)
+        const bool offen = ui::menue(id, aktiv);   // KLEIN2: wie die Menues des Programms - bleibt im Fenster (ui_menue.h); PRUEF2111: Hoehe begrenzt
         ImGui::PopStyleVar();
         if (!leiste) {
             if (Menue* eltern = oben()) {
@@ -577,7 +588,9 @@ bool qtMenueAnfang(const char* id, bool aktiv, const char* nrc, bool abriss) {
     }
     if (leiste) { dock::eigenesFensterWennVerdeckt(); }
     // lint-menue: im Stil von NetRadiant wie Qt - ein QMenu darf bis zum Bildschirmrand (UseFullScreenForPopupMenu), nicht nur ins Fenster
+    ui::hoeheBegrenzen();   // PRUEF2111: Sicherung - die Spalten (menueBeginnen) passen schon in die Arbeitsflaeche
     const bool offen = ImGui::BeginMenuEx(id, nullptr, aktiv);   // lint-menue: NRC/Qt (siehe Zeile davor)
+    const float kopfUnten = leiste ? ImGui::GetItemRectMax().y : -1.0F;   // PRUEF2111: das Menue der Leiste geht darunter auf
     if (spaltig) {
         fenster->Pos.x = fensterX;
         fenster->Size.x = fensterB;
@@ -601,7 +614,7 @@ bool qtMenueAnfang(const char* id, bool aktiv, const char* nrc, bool abriss) {
             if (mn >= 0) { eltern->tasten.push_back({zeichenGross(text[static_cast<std::size_t>(mn)]), ImGui::GetItemID(), key, aktiv}); }
         }
     }
-    if (offen) { menueBeginnen(key, abriss, m); }
+    if (offen) { menueBeginnen(key, abriss, m, kopfUnten); }
     return offen;
 }
 
@@ -620,6 +633,7 @@ bool qtPopupAnfang(const char* id, bool abriss) {
     } else {
         programmPolsterAn(m, abriss);
     }
+    ui::hoeheBegrenzen();   // PRUEF2111
     const bool offen = ImGui::BeginPopup(id);
     ImGui::PopStyleVar();
     if (offen) { menueBeginnen(key, abriss, m); }
@@ -652,8 +666,10 @@ bool qtAbrissFensterAnfang(const char* titel, const char* kennung, bool* offen, 
     if (nrc) { ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, m.abstand * 0.5F}); }
     const std::string id = std::string(titel) + "###" + kennung;
     // Programmstil: die Groesse aus dem Inhalt (wie ein ImGui-Menue)
-    const bool sichtbar = ui::fensterBegin(id.c_str(), offen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
-                                                               ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
+    // PRUEF2111: hoechstens so hoch wie die Arbeitsflaeche, der Rest rollt (bis 21.11. ohne Rollen: was nicht passte, war unerreichbar,
+    // und fenster_dock verkleinerte das Fenster in jedem Bild, das danach wieder wuchs)
+    ui::hoeheBegrenzen();
+    const bool sichtbar = ui::fensterBegin(id.c_str(), offen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
                                                                (nrc ? ImGuiWindowFlags_None : ImGuiWindowFlags_AlwaysAutoResize));
     if (nrc) { ImGui::PopStyleVar(); }
     if (!sichtbar) {

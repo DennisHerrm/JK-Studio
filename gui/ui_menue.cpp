@@ -4,6 +4,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cstdio>
 
 namespace bhed::gui::ui {
@@ -87,6 +89,24 @@ ImGuiDir g_richtung = ImGuiDir_None;   // menueRichtung
 
 void menueRichtung(ImGuiDir richtung) { g_richtung = richtung; }
 
+// PRUEF2111 (Entscheidung main 21.11.): ein Menue oder Popup, das hoeher als die Arbeitsflaeche wuerde, wird darauf begrenzt und rollt.
+// ImGui laesst ein Popup nur in der Arbeitsflaeche zu (GetPopupAllowedExtentRect) und schob ein hoeheres nach oben - ueber die
+// Menueleiste, und unten fehlten Eintraege (ke_grund 21.11.: das View-Menue des Karten-Editors bei Massstab 2 auf einem 1600 Punkte hohen
+// Schirm). Ein Menue einer Leiste geht unter ihr auf; hat der Aufrufer schon Grenzen gesetzt, gelten seine.
+void hoeheBegrenzen() {
+    ImGuiContext& g = *GImGui;
+    const ImGuiWindow* w = g.CurrentWindow;
+    if (w == nullptr || w->SkipItems || (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0) { return; }
+    const ImGuiPlatformMonitor* b = ImGui::GetViewportPlatformMonitor(w->Viewport);
+    const ImRect r = b != nullptr ? ImRect(b->WorkPos.x, b->WorkPos.y, b->WorkPos.x + b->WorkSize.x, b->WorkPos.y + b->WorkSize.y) : w->Viewport->GetWorkRect();
+    const float rand = r.GetHeight() > g.Style.DisplaySafeAreaPadding.y * 2.0F ? g.Style.DisplaySafeAreaPadding.y : 0.0F;
+    float oben = r.Min.y + rand;
+    if (w->DC.LayoutType == ImGuiLayoutType_Horizontal) {
+        oben = std::max(oben, w->DC.MenuBarAppending ? w->MenuBarRect().Max.y : w->DC.CursorPos.y + g.FontSize + g.Style.FramePadding.y * 2.0F);
+    }
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0F, 0.0F), ImVec2(FLT_MAX, std::max(g.FontSize * 4.0F, r.Max.y - rand - oben)));
+}
+
 bool menue(const char* text, bool an) {
     // ImGui zeichnet das Menue dieser Tiefe immer in dasselbe Fenster ("<Titel>###Menu_<Tiefe>", BeginPopupMenuEx); die Lage eines
     // Menues rechnet ImGui immer selbst (SetNextWindowPos in BeginMenuEx ist nur der Bezugspunkt)
@@ -98,6 +118,7 @@ bool menue(const char* text, bool an) {
     // Gesetzt vor BeginMenu (gilt im selben Bild) und im offenen Menue (ein eben angelegtes Fenster gab es davor noch nicht).
     const ImGuiDir richtung = g_richtung != ImGuiDir_None ? g_richtung : ImGuiDir_Right;
     if (ImGuiWindow* w = ImGui::FindWindowByName(name)) { w->AutoPosLastDirection = richtung; }
+    hoeheBegrenzen();
     const bool offen = ImGui::BeginMenu(text, an);   // lint-menue: die eine Stelle fuer ImGui::BeginMenu
     if (offen) { GImGui->CurrentWindow->AutoPosLastDirection = richtung; }
     return ergebnis(offen);
@@ -105,6 +126,7 @@ bool menue(const char* text, bool an) {
 
 bool popup(const char* id, ImGuiWindowFlags flags) {
     if (ImGuiWindow* w = GImGui->CurrentWindow) { popupFenster(w->GetID(id)); }
+    hoeheBegrenzen();
     return ergebnis(ImGui::BeginPopup(id, flags));   // lint-menue: die eine Stelle fuer ImGui::BeginPopup
 }
 
@@ -114,11 +136,13 @@ bool popupKontext(const char* id, ImGuiPopupFlags flags) {
         const ImGuiID kennung = id != nullptr ? w->GetID(id) : g.LastItemData.ID;   // wie BeginPopupContextItem
         if (kennung != 0) { popupFenster(kennung); }
     }
+    hoeheBegrenzen();
     return ergebnis(ImGui::BeginPopupContextItem(id, flags));   // lint-menue: die eine Stelle fuer ImGui::BeginPopupContextItem
 }
 
 bool popupKontextFenster(const char* id, ImGuiPopupFlags flags) {
     if (ImGuiWindow* w = GImGui->CurrentWindow) { popupFenster(w->GetID(id != nullptr ? id : "window_context")); }   // wie BeginPopupContextWindow
+    hoeheBegrenzen();
     return ergebnis(ImGui::BeginPopupContextWindow(id, flags));   // lint-menue: die eine Stelle fuer ImGui::BeginPopupContextWindow
 }
 
