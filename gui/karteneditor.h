@@ -1838,6 +1838,7 @@ void modellBrowserZeichnen(int breite, int hoehe);
 void modellBrowserBaumBauen();      // ModelBrowser_constructTree
 void modellBrowserLagenNeu();       // CellSizeImport
 [[nodiscard]] std::string modellBrowserOrdner();
+bool modellBrowserOrdnerZeigen(const std::string& pfad);   // TEMPO5 (Selbsttest): einen Ordner laden wie ein Doppelklick
 [[nodiscard]] std::vector<std::string> modellBrowserDateien();
 [[nodiscard]] int modellBrowserAktuell();
 // Stufe 2, Punkt 10 (app_karte_ebenen.cpp): der Ebenen-Browser, Strg+Q, Umschalt+Q

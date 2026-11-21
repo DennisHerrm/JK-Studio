@@ -34,6 +34,7 @@
 
 #include "app_internal.h"
 #include "karte_gpu.h"
+#include "karte_tempo5.h"
 #include "textumbruch.h"
 
 #include "bhed/karte/bspoeffnen.h"
@@ -43,6 +44,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -80,6 +82,17 @@ struct Zustand {
     int aktuell = -1;                             // m_currentModelId
     int breite = 0;                               // m_width (Geraetepunkte)
     int hoehe = 0;
+    // TEMPO5: das Bild der Ansicht bleibt stehen, solange sich nichts aendert, was es zeigt (bildLage); die Dreiecke jedes Modells
+    // in der Lage seiner Zelle sind gerechnet, solange Ordner, Lagen und Modelle dieselben sind (netzLage)
+    std::vector<float> bildLage;
+    std::string bildOrdner;
+    struct Netz {
+        std::string shader;
+        std::vector<kartegpu::Punkt3> dreiecke;
+    };
+    std::vector<std::vector<Netz>> netze;   // je Modell je Flaeche (leerer Shader: nicht gezeichnet)
+    std::vector<float> netzLage;
+    std::string netzOrdner;
     // Maus (FreezePointer, trackingDelta)
     bool zug = false;
     int taste = -1;
@@ -279,7 +292,39 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
     mv[9] = 1;
     mv[10] = 0;
     const karte::Matrix4 mvp = karte::multipliziert(proj, mv);
-    if (kartegpu::verfuegbar() && kartegpu::beginnen(kGpuKennung, w, h, 8, hinten, true)) {
+    // TEMPO5: wie die 2D-Ansichten (ZeichenAnlass) nur neu zeichnen, wenn sich etwas geaendert hat, was das Bild zeigt - Groesse,
+    // Rollen, Hintergrund, Ordner, Lagen (das gedrehte Modell), geladene Bilder (kameraBildAnkuenfte: ein Shader zeichnet erst mit
+    // fertigem Bild), neu geladene Shader und Modelle (neuGeladen), Geraet und Bildeinstellungen. Bis TEMPO5 zeichnete die Ansicht jedes
+    // Bild alle Modelle des Ordners neu und rechnete dabei jede Ecke in ihre Zelle (BHED_TEMPO5_VORHER=m).
+    const bool vorher = tempo5::vorher('m');
+    const float spielNr = static_cast<float>(reinterpret_cast<std::uintptr_t>(ed.karteSpiel.get()) & 0xFFFFFFU);
+    std::vector<float> lage;
+    if (!vorher) {
+        lage = {static_cast<float>(w),
+                static_cast<float>(h),
+                static_cast<float>(s.ursprungZ),
+                bg[0],
+                bg[1],
+                bg[2],
+                static_cast<float>(s.ordnerDa ? 1 : 0),
+                static_cast<float>(s.dateien.size()),
+                static_cast<float>(ed.neuGeladen),
+                static_cast<float>(kameraBildAnkuenfte()),
+                static_cast<float>(kartegpu::geraetStand()),
+                static_cast<float>(ed.texQual.mipStufe),
+                ed.texQual.gamma,
+                static_cast<float>(ed.texQual.modus),
+                static_cast<float>(ed.texQual.anisotropie ? 1 : 0),
+                spielNr};
+        for (const karte::Matrix4& m : s.lagen) { lage.insert(lage.end(), &m[0], &m[0] + 16); }
+    }
+    const bool stehenLassen =
+        !vorher && kartegpu::verfuegbar() && s.bildOrdner == s.ordnerPfad && s.bildLage == lage && kartegpu::textur(kGpuKennung) != nullptr;
+    if (stehenLassen) {
+        ++tempo5::zahlen().modellGemerkt;
+        dl->AddImage(reinterpret_cast<ImTextureID>(kartegpu::textur(kGpuKennung)), a, c);
+    } else if (kartegpu::verfuegbar() && kartegpu::beginnen(kGpuKennung, w, h, 8, hinten, true)) {
+        ++tempo5::zahlen().modellBilder;
         if (s.ordnerDa) {
             const karte::ModellZellen zz = zellen();
             {   // brighter background squares
@@ -300,9 +345,57 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
                 zq.wegschneiden = false;
                 kartegpu::dreiecke(q, zq);
             }
+            // die Ecke eines Modells in seiner Zelle (localToParent), die Normale gedreht und normiert
+            const auto ecke = [&s](std::size_t i, const karte::ModellPunkt& p) {
+                const karte::Vektor3f o = karte::transformierterPunkt(s.lagen[i], p.ort);
+                karte::Vektor3f n = karte::transformierteRichtung(s.lagen[i], p.normale);
+                const float l = static_cast<float>(karte::laenge(n));
+                if (l > 0) { n = n * (1.0F / l); }
+                ++tempo5::zahlen().modellEcken;
+                return kartegpu::Punkt3{{o[0], o[1], o[2]}, {n[0], n[1], n[2]}, {p.st[0], p.st[1]}, 0xFFFFFFFFU};
+            };
+            // TEMPO5: die Dreiecke je Modell und Flaeche einmal in ihre Zelle - dieselben Rechnungen wie bisher je Bild
+            if (!vorher) {
+                std::vector<float> netzLage{static_cast<float>(ed.neuGeladen), static_cast<float>(s.dateien.size()), spielNr};
+                for (const karte::Matrix4& m : s.lagen) { netzLage.insert(netzLage.end(), &m[0], &m[0] + 16); }
+                if (netzLage != s.netzLage || s.netzOrdner != s.ordnerPfad) {
+                    s.netze.assign(s.dateien.size(), {});
+                    for (std::size_t i = 0; i < s.dateien.size(); ++i) {
+                        const karte::ModellAnsicht an = modellAnsicht(i);
+                        if (!an.modell || i >= s.lagen.size()) { continue; }
+                        for (std::size_t fi = 0; fi < an.modell->flaechen.size(); ++fi) {
+                            const karte::ModellFlaeche& f = an.modell->flaechen[fi];
+                            Zustand::Netz n;
+                            n.shader = fi < an.shader.size() ? an.shader[fi] : f.shader;
+                            if (!n.shader.empty()) {
+                                n.dreiecke.reserve(f.indizes.size());
+                                for (const std::uint32_t idx : f.indizes) { n.dreiecke.push_back(ecke(i, f.punkte[idx])); }
+                            }
+                            s.netze[i].push_back(std::move(n));
+                        }
+                    }
+                    s.netzLage = std::move(netzLage);
+                    s.netzOrdner = s.ordnerPfad;
+                }
+            }
             // die Modelle (ModelRenderer mit globalstate: Licht aus Blickrichtung)
             for (const bool durch : {false, true}) {
                 for (std::size_t i = 0; i < s.dateien.size(); ++i) {
+                    if (!vorher) {
+                        if (i >= s.netze.size()) { continue; }
+                        for (const Zustand::Netz& n : s.netze[i]) {
+                            if (n.shader.empty()) { continue; }
+                            kartegpu::Zustand3 zf;
+                            zf.matrix = &mvp[0];
+                            zf.vpn[0] = 0;
+                            zf.vpn[1] = 1;   // -m_view.getViewDir()
+                            zf.vpn[2] = 0;
+                            bool d = false;
+                            if (!shaderZustand(n.shader, zf, d) || d != durch) { continue; }
+                            kartegpu::dreiecke(n.dreiecke, zf);
+                        }
+                        continue;
+                    }
                     const karte::ModellAnsicht an = modellAnsicht(i);
                     if (!an.modell || i >= s.lagen.size()) { continue; }
                     for (std::size_t fi = 0; fi < an.modell->flaechen.size(); ++fi) {
@@ -317,14 +410,7 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
                         bool d = false;
                         if (!shaderZustand(sh, zf, d) || d != durch) { continue; }
                         std::vector<kartegpu::Punkt3> tri;
-                        for (const std::uint32_t idx : f.indizes) {
-                            const karte::ModellPunkt& p = f.punkte[idx];
-                            const karte::Vektor3f o = karte::transformierterPunkt(s.lagen[i], p.ort);
-                            karte::Vektor3f n = karte::transformierteRichtung(s.lagen[i], p.normale);
-                            const float l = static_cast<float>(karte::laenge(n));
-                            if (l > 0) { n = n * (1.0F / l); }
-                            tri.push_back(kartegpu::Punkt3{{o[0], o[1], o[2]}, {n[0], n[1], n[2]}, {p.st[0], p.st[1]}, 0xFFFFFFFFU});
-                        }
+                        for (const std::uint32_t idx : f.indizes) { tri.push_back(ecke(i, f.punkte[idx])); }
                         kartegpu::dreiecke(tri, zf);
                     }
                 }
@@ -332,8 +418,11 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
         }
         kartegpu::beenden();
         dl->AddImage(reinterpret_cast<ImTextureID>(kartegpu::textur(kGpuKennung)), a, c);
+        s.bildLage = std::move(lage);
+        s.bildOrdner = s.ordnerPfad;
     } else {
         dl->AddRectFilled(a, c, karte::farbeAus(bg[0], bg[1], bg[2]));
+        s.bildLage.clear();
     }
     // render model file names (glRasterPos + drawString, nur sichtbare)
     if (s.ordnerDa) {
@@ -468,6 +557,23 @@ void baumNeuOrdnerBehalten() {
 void modellBrowserLagenNeu() {   // CellSizeImport
     lagenSetzen();
     z().ursprungUngueltig = true;
+}
+
+// TEMPO5 (Selbsttest): einen Ordner wie ein Doppelklick im Baum laden (Pfad mit '/', z. B. "models/map_objects/imperial/")
+bool modellBrowserOrdnerZeigen(const std::string& pfad) {
+    Zustand& s = z();
+    if (s.baumAlt || s.baumSpiel != e().karteSpiel.get()) { modellBrowserBaumBauen(); }
+    const karte::ModellOrdner* o = &s.baum;
+    for (std::size_t a = 0; o != nullptr && a < pfad.size();) {
+        const std::size_t b = pfad.find('/', a);
+        const auto it = o->ordner.find(pfad.substr(a, b - a));
+        o = it == o->ordner.end() ? nullptr : &it->second;
+        a = b == std::string::npos ? pfad.size() : b + 1;
+    }
+    if (o == nullptr) { return false; }
+    s.zeile = pfad;
+    ordnerAktivieren(pfad, *o);
+    return true;
 }
 
 std::string modellBrowserOrdner() { return z().ordnerDa ? z().ordnerPfad : std::string(); }
