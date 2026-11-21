@@ -348,6 +348,10 @@ lauf("ke_echtziehen", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=echtziehen"
 # ECHTGLOW (20.11.): leuchtende Kristalle (misc_model, acht Shaderformen der Spieldaten) im Echtzeit-Licht gegen die gebaute Karte,
 # ohne und mit Nebel, unter OpenJK und Movie Duels (gui/selbsttest_echtglow.inc; Teile mit BHED_EG=kristalle,nebel,md,zeit)
 lauf("ke_echtglow", "karteneditor", 3600, ["BHED_KARTE_NUR=echtglow", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
+# EFXGRENZE: Effekte wie im Spiel in der Mission-Vorschau (gui/selbsttest_teil13c.inc efxVorrat: md_extra, md_am_sith, md_afif, md_ga mit
+# intro_jedi). Ein eigener Lauf, weil md_ga_jedi mit intro_jedi allein ~5,6 GB Arbeitssatz braucht (schon vor EFXGRENZE, Notizen) - in
+# teil13c laege er mit dessen Spielbildern ueber der Grenze von 8 GB.
+lauf("efxvorrat", "teil13c", 1200, ["BHED_TEIL13C_NUR=efxvorrat"], bereich="vorschau")
 # D3D12 Stufe 1-3: Wahl der Grafikschnittstelle, Rueckfall und Geraeteverlust (Modus grafik) - unter der Vorgabe, unter Direct3D 11
 # und mit jeder gespielten Fehlerstelle des Starts (Rueckfall auf Direct3D 11), dazu der abgestuerzte Start (Startmarke) und der
 # Neuaufbau ohne Direct3D-12-Geraet

@@ -336,8 +336,261 @@ inline std::vector<Schritt> efxBahn() {
     return s;
 }
 
+// EFXGRENZE Teil 2: Effekte wie im Spiel in der Mission-Vorschau (gui/app_effektvorrat.cpp: Vorrat MAX_EFFECTS 1200, ein fx_runner
+// nur im Schnappschuss, cullrange). Je Fall dasselbe Netz der Effekte mit dem Schalter an und aus (aus = wie bis rc613): Teilchen im
+// Netz (gezogen), Ecken, Pruefsumme, der Vorrat, wie viele Laeufer gerade spielen. Rot ist "aus" (das alte Verhalten), gruen "an".
+struct VorratZaehlung {
+    std::size_t gezogen = 0;
+    std::size_t ecken = 0;
+    std::uint64_t pruef = 0;
+    int aktiv = -1;
+    std::size_t geraeumt = 0;
+    std::size_t laeufer = 0;
+    std::size_t spielen = 0;
+};
+inline VorratZaehlung vorratZaehlen(double ms, bool an) {
+    VorratZaehlung z;
+    g_app->effekteWieImSpiel = an;
+    effektVorratVorschau(ms);
+    std::vector<EffectInstance> alle = g_app->effectRunners;
+    const std::vector<EffectInstance> schuesse = shotEffectsAt(ms);
+    alle.insert(alle.end(), schuesse.begin(), schuesse.end());
+    const std::vector<EffectInstance> schwert = saberEffekteBei(ms);
+    alle.insert(alle.end(), schwert.begin(), schwert.end());
+    effektVorratAnhaengen(alle);
+    const std::vector<EffectInstance> folgen = effectFollowUpsAt(alle, ms, &g_app->geo, [](const std::string& n) { return effectByName(n); });
+    alle.insert(alle.end(), folgen.begin(), folgen.end());
+    float rechts[3];
+    float hoch[3];
+    g_app->cam.right(rechts);
+    g_app->cam.up(hoch);
+    EffectCull auge;
+    for (int k = 0; k < 3; ++k) { auge.viewer[k] = g_app->cam.pos[k]; }
+    auge.haveViewer = true;
+    auge.sichtTabelle = false;
+    const BspMesh netz = buildEffectMesh(alle, ms, rechts, hoch, &g_app->effectShaders, &g_app->geo, &auge);
+    z.gezogen = letzteEffektNetzZahlen().gezogen;
+    z.ecken = netz.verts.size();
+    z.pruef = fxNetzPruefsumme(netz);
+    const EffektVorrat* v = effektVorratDerVorschau();
+    if (v != nullptr) {
+        z.aktiv = v->zahlen().aktiv;
+        z.geraeumt = v->zahlen().geraeumt;
+    }
+    for (const EffectInstance& i : g_app->effectRunners) {
+        if (i.effect == nullptr || !i.loops || i.intervalMs <= 1.0F || ms < i.startMs) { continue; }
+        ++z.laeufer;
+        const double began = i.startMs + std::floor((ms - i.startMs) / static_cast<double>(i.intervalMs)) * static_cast<double>(i.intervalMs);
+        if (v == nullptr || i.vorratQuelle < 0 || !v->durchgangGestrichen(i.vorratQuelle, began)) { ++z.spielen; }
+    }
+    return z;
+}
+inline std::string vorratText(const VorratZaehlung& z) {
+    char t[220];
+    std::snprintf(t, sizeof(t), "%zu Teilchen, %zu Ecken, Pruefsumme %016llx, Vorrat %d (%zu geraeumt), %zu von %zu Laeufern spielen", z.gezogen, z.ecken,
+                  static_cast<unsigned long long>(z.pruef), z.aktiv, z.geraeumt, z.spielen, z.laeufer);
+    return t;
+}
+// Karte in die Mission-Vorschau, optional ein Skript dazu (wie der Messteil efxbahn)
+inline void vorratKarte(std::vector<Schritt>& s, const std::string& karte, const std::string& skript) {
+    s.push_back(tu("EFXGRENZE: Karte " + karte, [karte] {
+        g_app->leftMode = 1;
+        g_app->throughCamera = false;
+        g_app->playing = false;
+        if (!loadMapFromArchive(karte)) { meldeFehler("EFXGRENZE: " + karte + " nicht geladen"); }
+    }));
+    s.push_back(warteBis("EFXGRENZE: Karte bereit " + karte, [] { return g_app->mapBereit; }, 900));
+    if (!skript.empty()) {
+        s.push_back(tu("EFXGRENZE: Skript " + skript, [skript] {
+            std::string data;
+            std::string gefunden;
+            for (const char* ext : {".txt", ".icarus", ".ibi", ".IBI"}) {
+                if (readFromArchives(skript + ext, data)) {
+                    gefunden = ext;
+                    break;
+                }
+            }
+            if (gefunden.empty()) {
+                meldeFehler("EFXGRENZE: " + skript + " nicht im Archiv");
+                return;
+            }
+            const std::size_t strich = skript.find_last_of('/');
+            openScriptFromMemory(data, (strich == std::string::npos ? skript : skript.substr(strich + 1)) + gefunden);
+            g_app->camTrackValid = false;
+            g_app->playing = false;
+            g_app->playMs = 0.0;
+        }));
+    }
+    const bool mitSkript = !skript.empty();
+    s.push_back(stufe9c::langeWarten("EFXGRENZE: Szene aufgebaut " + karte, [mitSkript] {
+        return g_app->mapBereit && !g_app->mapDirty && (!mitSkript || g_app->camTrackValid);
+    }, 20000));
+    s.push_back(pause(1.0));
+}
+
+inline std::vector<Schritt> efxVorrat() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    const bool vorher = g_app->effekteWieImSpiel;
+    auto an = std::make_shared<VorratZaehlung>();
+    auto aus = std::make_shared<VorratZaehlung>();
+    const auto paar = [an, aus](const std::string& was, double ms) {
+        *aus = vorratZaehlen(ms, false);
+        *an = vorratZaehlen(ms, true);
+        diag::detail("Knopftest: EFXGRENZE " + was + " aus: " + vorratText(*aus));
+        diag::detail("Knopftest: EFXGRENZE " + was + " an:  " + vorratText(*an));
+        float a[3];
+        char welche = '?';
+        effektVorratAuge(ms, a, &welche);
+        char t[160];
+        std::snprintf(t, sizeof(t), "Knopftest: EFXGRENZE %s Auge %c %.0f %.0f %.0f", was.c_str(), welche, a[0], a[1], a[2]);
+        diag::detail(t);
+    };
+    // 1. md_extra: 42 black_smoke2, vom Spielerstart alle im PVS - der Vorrat laeuft ueber (Messung: das Spiel will ~5080)
+    vorratKarte(s, "maps/md_extra.bsp", "");
+    add(tu("EFXGRENZE: md_extra zu 20 s, Schalter aus und an", [paar] { paar("md_extra 20 s", 20000.0); }));
+    add(pruefe("EFXGRENZE: md_extra - wie im Spiel hoechstens 1200 Primitive im Vorrat und im Bild (aus: alle, ueber 4000)", [an, aus] {
+        return an->aktiv >= 1100 && an->aktiv <= kEffektVorratSp && an->gezogen <= kEffektVorratSp + kEffektVorratSp / 20 && an->geraeumt > 0U &&
+               aus->gezogen > 4000U && aus->aktiv < 0;
+    }));
+    // 2. md_am_sith: vom Spielerstart sind ein Teil der Laeufer ausserhalb des PVS (Messung: 30 % der Ereignisse)
+    vorratKarte(s, "maps/md_am_sith.bsp", "");
+    add(tu("EFXGRENZE: md_am_sith zu 20 s, Schalter aus und an", [paar] { paar("md_am_sith 20 s", 20000.0); }));
+    add(pruefe("EFXGRENZE: md_am_sith - die Laeufer ausserhalb des PVS spielen nicht, ihre Teilchen fehlen (aus: alle spielen)", [an, aus] {
+        return an->laeufer > 0U && an->spielen < an->laeufer && aus->spielen == aus->laeufer && an->gezogen < aus->gezogen;
+    }));
+    // 3. md_afif/cutscene2_jedi: alle Laeufer im PVS der Kamera, nie ueber 1200, kein cullrange - nichts gestrichen, dasselbe Netz
+    vorratKarte(s, "maps/md_afif_jedi.bsp", "scripts/md_afif/cutscene2_jedi");
+    auto gleich = std::make_shared<int>(0);
+    add(tu("EFXGRENZE: md_afif cutscene2 zu 4, 8, 12 s, Schalter aus und an", [paar, an, aus, gleich] {
+        *gleich = 0;
+        for (const double ms : {4000.0, 8000.0, 12000.0}) {
+            paar("md_afif cutscene2 " + std::to_string(static_cast<int>(ms / 1000.0)) + " s", ms);
+            if (an->pruef == aus->pruef && an->ecken == aus->ecken && an->gezogen == aus->gezogen && an->geraeumt == 0U) { ++*gleich; }
+        }
+    }));
+    add(pruefe("EFXGRENZE: md_afif cutscene2 - wo nichts gestrichen wird, ist das Netz mit und ohne Schalter dasselbe (3 von 3)", [gleich] { return *gleich == 3; }));
+    // 4. md_ga/intro_jedi: das Gefecht am Ende (Messung: ab 49,5 s will das Spiel bis 4131)
+    vorratKarte(s, "maps/md_ga_jedi.bsp", "scripts/md_ga/intro_jedi");
+    auto erst = std::make_shared<VorratZaehlung>();
+    add(tu("EFXGRENZE: md_ga intro zu 52 s, Schalter aus und an", [paar, an, erst] {
+        paar("md_ga intro 52 s", 52000.0);
+        *erst = *an;
+    }));
+    add(pruefe("EFXGRENZE: md_ga intro im Gefecht - hoechstens 1200 im Vorrat, die Einschlaege werden geraeumt (aus: ein Vielfaches)", [an, aus] {
+        return an->aktiv <= kEffektVorratSp && an->gezogen <= kEffektVorratSp + kEffektVorratSp / 20 && an->geraeumt > 0U && aus->gezogen > 2U * an->gezogen;
+    }));
+    // Springen und Zurueckspulen: 52 s -> 20 s -> 52 s gibt dasselbe Netz; eine frische Buchhaltung (Schalter aus und an) ebenso
+    auto spring = std::make_shared<std::array<std::uint64_t, 2>>();
+    add(tu("EFXGRENZE: md_ga intro springen 52 -> 20 -> 52 s und frisch", [spring] {
+        (void)vorratZaehlen(20000.0, true);
+        (*spring)[0] = vorratZaehlen(52000.0, true).pruef;
+        g_app->effekteWieImSpiel = false;
+        effektVorratVorschau(52000.0);
+        (*spring)[1] = vorratZaehlen(52000.0, true).pruef;
+    }));
+    add(pruefe("EFXGRENZE: Springen und frisch rechnen ergeben dasselbe Netz", [spring, erst] { return (*spring)[0] == erst->pruef && (*spring)[1] == erst->pruef; }));
+    // Tempo (nur gemessen): die Buchhaltung je Bild beim Abspielen (16 ms je Bild) und ein Sprung ueber die ganze Szene
+    add(tu("EFXGRENZE: md_ga intro Tempo der Buchhaltung", [] {
+        g_app->effekteWieImSpiel = true;
+        effektVorratVorschau(0.0);
+        std::vector<double> mal;
+        for (double ms = 0.0; ms <= 54000.0; ms += 16.0) {
+            const auto t0 = std::chrono::steady_clock::now();
+            effektVorratVorschau(ms);
+            mal.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+        }
+        std::sort(mal.begin(), mal.end());
+        double summe = 0;
+        for (const double x : mal) { summe += x; }
+        const auto t1 = std::chrono::steady_clock::now();
+        effektVorratVorschau(1000.0);
+        const double zurueck = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+        const auto t2 = std::chrono::steady_clock::now();
+        effektVorratVorschau(54000.0);
+        const double vor = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t2).count();
+        char t[260];
+        std::snprintf(t, sizeof(t), "Knopftest: EFXGRENZE Tempo md_ga intro: je Bild (16 ms) Mittel %.1f us, Median %.1f us, p99 %.1f us; Sprung auf 1 s %.2f ms, "
+                      "zurueck auf 54 s %.2f ms",
+                      summe / static_cast<double>(mal.size()), mal[mal.size() / 2], mal[mal.size() * 99 / 100], zurueck, vor);
+        diag::detail(t);
+    }));
+    add(tu("EFXGRENZE: Schalter wie vorher", [vorher] {
+        g_app->effekteWieImSpiel = vorher;
+        g_app->mapDirty = true;
+    }));
+    return s;
+}
+
+// EFXGRENZE (nur auf Wunsch: BHED_TEIL13C_NUR=efxspeicher), Messteil: der Arbeitsspeicher nach jedem Laden der Karten des Blocks
+// efxVorrat, je mit 60 gezeichneten Bildern zur Zeit 20 s (bzw. 52 s in md_ga) - ob das Programm Speicher von Karte zu Karte haelt.
+inline void efxSpeicherZeile(const std::string& wann) {
+    const platform::ProzessStand p = platform::prozessStand();
+    char z[200];
+    std::snprintf(z, sizeof(z), "Knopftest: EFXGRENZE Speicher %s | Arbeitssatz %lld MB, privat %lld MB, Spitze %lld MB", wann.c_str(),
+                  static_cast<long long>(p.arbeitBytes / 1048576), static_cast<long long>(p.privatBytes / 1048576), static_cast<long long>(p.spitzeBytes / 1048576));
+    diag::detail(z);
+}
+inline std::vector<Schritt> efxSpeicher() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    add(tu("EFXGRENZE Speicher: Anfang", [] {
+        if (const char* v = std::getenv("BHED_EFX_SCHALTER"); v != nullptr && v[0] != '\0') { g_app->effekteWieImSpiel = v[0] == '1'; }
+        efxSpeicherZeile("am Anfang");
+    }));
+    const std::vector<std::array<std::string, 3>> faelle = {{"maps/md_extra.bsp", "", "20000"},
+                                                            {"maps/md_am_sith.bsp", "", "20000"},
+                                                            {"maps/md_afif_jedi.bsp", "scripts/md_afif/cutscene2_jedi", "8000"},
+                                                            {"maps/md_ga_jedi.bsp", "scripts/md_ga/intro_jedi", "52000"},
+                                                            {"maps/md_extra.bsp", "", "20000"}};
+    for (const auto& f : faelle) {
+        const std::string karte = f[0];
+        const std::string skript = f[1];
+        const double ms = std::atof(f[2].c_str());
+        add(tu("EFXGRENZE Speicher: Karte " + karte, [karte] {
+            g_app->leftMode = 1;
+            g_app->throughCamera = false;
+            g_app->playing = false;
+            if (!loadMapFromArchive(karte)) { meldeFehler("EFXGRENZE Speicher: " + karte + " nicht geladen"); }
+        }));
+        add(warteBis("EFXGRENZE Speicher: Karte bereit " + karte, [] { return g_app->mapBereit; }, 900));
+        if (!skript.empty()) {
+            add(tu("EFXGRENZE Speicher: Skript " + skript, [skript] {
+                std::string data;
+                std::string gefunden;
+                for (const char* ext : {".txt", ".icarus", ".ibi", ".IBI"}) {
+                    if (readFromArchives(skript + ext, data)) {
+                        gefunden = ext;
+                        break;
+                    }
+                }
+                if (gefunden.empty()) { return; }
+                const std::size_t strich = skript.find_last_of('/');
+                openScriptFromMemory(data, (strich == std::string::npos ? skript : skript.substr(strich + 1)) + gefunden);
+                g_app->camTrackValid = false;
+                g_app->playing = false;
+            }));
+        }
+        const bool mitSkript = !skript.empty();
+        add(stufe9c::langeWarten("EFXGRENZE Speicher: Szene " + karte, [mitSkript] {
+            return g_app->mapBereit && !g_app->mapDirty && (!mitSkript || g_app->camTrackValid);
+        }, 20000));
+        add({"EFXGRENZE Speicher: 60 Bilder " + karte, [ms](int b) {
+                 g_app->throughCamera = true;
+                 g_app->playMs = ms + 16.0 * b;
+                 g_app->mapDirty = true;
+                 return b >= 60;
+             }});
+        add(pause(0.5));
+        add(tu("EFXGRENZE Speicher: nach " + karte, [karte] { efxSpeicherZeile("nach " + karte); }));
+    }
+    return s;
+}
+
 inline std::vector<Schritt> schritte() {
     if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "fxvorschau") == 0) { return fxVorschau(); }
+    if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "efxspeicher") == 0) { return efxSpeicher(); }
+    if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "efxvorrat") == 0) { return efxVorrat(); }
     if (const char* nur = std::getenv("BHED_TEIL13C_NUR"); nur != nullptr && std::strcmp(nur, "efxbahn") == 0) { return efxBahn(); }
     std::vector<Schritt> s = stufe9c::einrichten();
     auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
@@ -428,9 +681,14 @@ inline std::vector<Schritt> schritte() {
     // Kamera dasselbe Netz; das Spielbild zeichnet es (Bild mit gegen ohne Effekte).
     auto vorschauEcken = std::make_shared<std::size_t>(0);
     for (Schritt& x : amSithSzene(vorschauEcken)) { s.push_back(std::move(x)); }
-    add(tu("Teil 13c: Zeit 10 s, ohne Effekte", [] {
+    // EFXGRENZE: hier wird der Weg des Netzes verglichen (die Vorschau rechnet ohne Buchhaltung des Vorrats) - der Schalter Effects as
+    // in game ist dafuer aus; was er im Spielbild aendert, prueft stufe9d (efxSpielbild)
+    auto wieImSpiel = std::make_shared<bool>(true);
+    add(tu("Teil 13c: Zeit 10 s, ohne Effekte", [wieImSpiel] {
         ke::spielbildZeitFest(10.0);
         g_app->showEffects = false;
+        *wieImSpiel = g_app->effekteWieImSpiel;
+        g_app->effekteWieImSpiel = false;
     }));
     add(pause(0.3));
     auto ohneFx = std::make_shared<stufe9c::Bild>();
@@ -448,6 +706,7 @@ inline std::vector<Schritt> schritte() {
                      " Ecken, Vorschau " + std::to_string(*vorschauEcken) + " Ecken, Bildpunkte anders " + std::to_string(anders));
         return st.effektEcken > 0 && static_cast<std::size_t>(st.effektEcken) == *vorschauEcken && anders > 0;
     }));
+    add(tu("Teil 13c: Effects as in game wie vorher", [wieImSpiel] { g_app->effekteWieImSpiel = *wieImSpiel; }));
 
     // 6. Himmelsportal, ein Blick, in dem das Portal etwas anderes zeigt als die Himmelsbox: duel_invisible_hand vom
     // Spielerstart der Duelle aus (Spiel SP/g13c/erg/spiel_ih_1.png, viewpos 8620 560 -6899, Blick 0): hinter den Scheiben

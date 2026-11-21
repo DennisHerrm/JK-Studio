@@ -140,6 +140,7 @@
 
 #include "bhed/untertitel.h"   // Zeitleiste 2: Untertitel im Vorschau-Bild
 #include "bhed/utf8pfad.h"
+#include "bhed/efxvorrat.h"   // EFXGRENZE: Pruefungen des Vorrats (selbsttest_teil13c.inc)
 
 namespace bhed::gui {
 

@@ -1257,6 +1257,181 @@ std::vector<Schritt> fxWenig() {
     return s;
 }
 
+// --- EFXGRENZE Teil 3: Effekte wie im Spiel im Spielbild der Karte (allein: BHED_STUFE9D_NUR=efxvorrat) ----------------------------
+// (Der Rauch steht mindestens 310 Einheiten vor der Wand: naeher ragen seine Vierecke - bis 90 gross, seitlich bis 60 getrieben - durch
+// die Wand in die andere Haelfte, und die zeigt das Spiel aus dem PVS der rechten Haelfte nicht.)
+// Eigene Karte: der Raum von Stufe 9d, durch eine Wand bei x = 0 in zwei geschlossene Haelften geteilt (q3map2 -vis -fast: keine sieht
+// die andere). Links 40 volumetric/black_smoke2 - mehr, als der Vorrat MAX_EFFECTS 1200 haelt -, rechts 6 volumetric/pressurized_steam
+// (ohne cullrange, zusammen unter 1200). Schnell-Backen und Spielbild, feste Zeit 20 s; je Kamera der Schalter Effects as in game an und
+// aus (aus = wie bis rc613). Links: der Vorrat haelt hoechstens 1200, die Laeufer rechts spielen nicht. Rechts: die Laeufer links sind
+// gestrichen, liegen aber hinter der Wand - das Bild ohne Mehrfachabtastung ist mit und ohne Schalter Byte fuer Byte dasselbe.
+std::string efxSpielbildExtra() {
+    std::string t = "{\n\"classname\" \"func_group\"\n" + quaderText(-8, -512, 0, 8, 512, 512) + "}\n";
+    t += "{\n\"classname\" \"light\"\n\"origin\" \"-256 0 400\"\n\"light\" \"600\"\n}\n";
+    t += "{\n\"classname\" \"light\"\n\"origin\" \"256 0 400\"\n\"light\" \"600\"\n}\n";
+    char z[200];
+    for (int i = 0; i < 5; ++i) {
+        for (int j = 0; j < 8; ++j) {
+            std::snprintf(z, sizeof(z), "{\n\"classname\" \"fx_runner\"\n\"origin\" \"%d %d 16\"\n\"fxFile\" \"volumetric/black_smoke2\"\n}\n", -470 + i * 40,
+                          -420 + j * 120);
+            t += z;
+        }
+    }
+    for (int j = 0; j < 6; ++j) {
+        std::snprintf(z, sizeof(z), "{\n\"classname\" \"fx_runner\"\n\"origin\" \"300 %d 16\"\n\"fxFile\" \"volumetric/pressurized_steam\"\n}\n", -250 + j * 100);
+        t += z;
+    }
+    return t;
+}
+
+std::string efxStandText(const ke::SpielbildStand& st) {
+    char t[200];
+    std::snprintf(t, sizeof(t), "Vorrat %d (%zu geraeumt), %zu Teilchen, %d Ecken, %d von %d Laeufern spielen", st.effektVorrat, st.effektGeraeumt,
+                  st.effektGezogen, st.effektEcken, st.effektSpielen, st.effektLaeufer);
+    return t;
+}
+
+std::vector<Schritt> efxSpielbild() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto da = std::make_shared<bool>(false);
+    auto vorher = std::make_shared<std::array<int, 2>>();
+    add(tu("EFXGRENZE Spielbild: black_smoke2 und pressurized_steam im Spiel?", [da, vorher] {
+        const auto& sp = ke::editor().spiel;
+        std::string t;
+        *da = sp && sp->fs.textLesen("effects/volumetric/black_smoke2.efx", t) && sp->fs.textLesen("effects/volumetric/pressurized_steam.efx", t);
+        if (!*da) { diag::detail("Knopftest: EFXGRENZE Spielbild - Effekte fehlen im Spiel, Teil uebersprungen"); }
+        (*vorher)[0] = g_app->effekteWieImSpiel ? 1 : 0;
+        (*vorher)[1] = g_app->settings.rExtMultisample;
+    }));
+    add(tu("EFXGRENZE Spielbild: zwei Raeume, links 40 Rauch, rechts 6 Dampf; Schnell-Backen und Spielbild", [da] {
+        if (!*da) { return; }
+        karteDialogeZu();
+        stufe3::q3map2Bereitstellen();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        raumSchreiben(false, false, efxSpielbildExtra());
+        (void)ke::karteOeffnen(raumKarte());
+        e.kameraE.modus = karte::KameraModus::Textur;
+        e.kamera.ursprung = karte::Vektor3f(-490, 0, 200);
+        e.kamera.winkel = karte::Vektor3f(-20.0F, 0.0F, 0.0F);
+        g_app->effekteWieImSpiel = true;
+        g_app->settings.rExtMultisample = 0;   // ohne Mehrfachabtastung (BILDSPEICHER): Bild fuer Bild vergleichbar
+        e.echtLicht.an = true;
+        e.echtLicht.effekte = true;
+        e.echtLicht.pauseSekunden = 0.2;
+        e.echtLicht.backen = true;
+        e.echtLicht.spielbild = true;
+    }));
+    add(stufe9c::langeWarten("EFXGRENZE Spielbild: Schnell-Backen fertig", [da] {
+        if (!*da) { return true; }
+        const ke::Editor& e = ke::editor();
+        if (e.echtLicht.bauStand == 5) {
+            meldeFehler("EFXGRENZE Spielbild: Schnell-Backen gescheitert");
+            return true;
+        }
+        return e.echtLicht.gebackenZeigen;
+    }, 400000));
+    add(stufe9c::langeWarten("EFXGRENZE Spielbild: Spielbild da", [da] { return !*da || ke::editor().echtLicht.spielbildGezeigt; }, 20000));
+    add(tu("EFXGRENZE Spielbild: feste Zeit 20 s", [] { ke::spielbildZeitFest(20.0); }));
+    add(pause(0.5));
+    auto an = std::make_shared<ke::SpielbildStand>();
+    auto aus = std::make_shared<ke::SpielbildStand>();
+    const auto messen = [&add, da](const std::string& was, std::shared_ptr<ke::SpielbildStand> ziel, bool schalter, std::shared_ptr<std::vector<unsigned char>> bild) {
+        add(tu("EFXGRENZE Spielbild: " + was + (schalter ? " an" : " aus"), [schalter] { g_app->effekteWieImSpiel = schalter; }));
+        add(pause(0.4));
+        add(tu("EFXGRENZE Spielbild: " + was + (schalter ? " an, Zahlen" : " aus, Zahlen"), [da, was, ziel, schalter, bild] {
+            if (!*da) { return; }
+            *ziel = ke::spielbildStand();
+            int w = 0;
+            int h = 0;
+            if (bild) { (void)ke::kameraBild(*bild, w, h); }
+            diag::detail("Knopftest: EFXGRENZE Spielbild " + was + (schalter ? " an:  " : " aus: ") + efxStandText(*ziel));
+        }));
+    };
+    messen("links (Rauch)", aus, false, nullptr);
+    messen("links (Rauch)", an, true, nullptr);
+    add(pruefe("EFXGRENZE Spielbild links - hoechstens 1200 im Vorrat und im Bild, die 6 Laeufer hinter der Wand spielen nicht (aus: alle, ueber 2000)",
+               [da, an, aus] {
+                   return !*da || (an->effektVorrat > 1000 && an->effektVorrat <= kEffektVorratSp && an->effektGezogen <= kEffektVorratSp + kEffektVorratSp / 20 &&
+                                   an->effektGeraeumt > 0U && an->effektSpielen == 40 && aus->effektVorrat < 0 && aus->effektGezogen > 2000U &&
+                                   aus->effektSpielen == 46);
+               }));
+    // rechts: die Kamera in die andere Haelfte; der Schalter aus und wieder an faengt die Buchhaltung mit diesem Auge neu an
+    add(tu("EFXGRENZE Spielbild: Kamera rechts vor den Dampf", [] {
+        ke::Editor& e = ke::editor();
+        e.kamera.ursprung = karte::Vektor3f(80, -400, 120);
+        e.kamera.winkel = karte::Vektor3f(-10.0F, 60.0F, 0.0F);
+    }));
+    auto bildAus = std::make_shared<std::vector<unsigned char>>();
+    auto bildAn = std::make_shared<std::vector<unsigned char>>();
+    auto an2 = std::make_shared<ke::SpielbildStand>();
+    auto aus2 = std::make_shared<ke::SpielbildStand>();
+    messen("rechts (Dampf)", aus2, false, bildAus);
+    messen("rechts (Dampf)", an2, true, bildAn);
+    add(pruefe("EFXGRENZE Spielbild rechts - die 40 Laeufer hinter der Wand sind gestrichen, das Bild (ohne Mehrfachabtastung) ist dasselbe",
+               [da, an2, aus2, bildAn, bildAus] {
+                   if (!*da) { return true; }
+                   const FxBildUnterschied u = fxBildUnterschied(*bildAn, *bildAus);
+                   diag::detail("Knopftest: EFXGRENZE Spielbild rechts - Bild an gegen aus: " + std::to_string(u.punkte) + " Bildpunkte verschieden (groesste " +
+                                std::to_string(u.groesste) + "), " + std::to_string(bildAn->size()) + " Bytes");
+                   return !bildAn->empty() && u.punkte == 0U && an2->effektSpielen == 6 && aus2->effektSpielen == 46 && an2->effektGeraeumt == 0U;
+               }));
+    // Teil 4: die Echtzeit-Ansicht (ohne .bsp, also ohne PVS) - der Hinweis oben rechts, das Bild bleibt, wie es ist
+    auto hinweisAn = std::make_shared<std::array<long long, 2>>();
+    auto hinweisAus = std::make_shared<std::array<long long, 2>>();
+    auto textAn = std::make_shared<std::string>();
+    auto textAus = std::make_shared<std::string>();
+    auto echtAn = std::make_shared<std::vector<unsigned char>>();
+    auto echtAus = std::make_shared<std::vector<unsigned char>>();
+    add(tu("EFXGRENZE Echtzeit: Spielbild aus, Kamera links, Effektuhr 20 s, ohne Mehrfachabtastung", [] {
+        ke::Editor& e = ke::editor();
+        e.echtLicht.spielbild = false;
+        e.kamera.ursprung = karte::Vektor3f(-490, 0, 200);
+        e.kamera.winkel = karte::Vektor3f(-20.0F, 0.0F, 0.0F);
+        e.kameraE.msaa = 1;
+        ke::echtEffekteZeitFest(20000.0);
+    }));
+    for (const bool schalter : {true, false}) {
+        auto zahl = schalter ? hinweisAn : hinweisAus;
+        auto text = schalter ? textAn : textAus;
+        auto bild = schalter ? echtAn : echtAus;
+        add(tu(std::string("EFXGRENZE Echtzeit: Schalter ") + (schalter ? "an" : "aus"), [schalter] { g_app->effekteWieImSpiel = schalter; }));
+        add(pause(0.6));
+        add(tu(std::string("EFXGRENZE Echtzeit: Hinweis ") + (schalter ? "an" : "aus"), [da, zahl, text, bild, schalter] {
+            if (!*da) { return; }
+            const ke::Editor& e = ke::editor();
+            (*zahl)[0] = e.echtLicht.effektVorratGewollt;
+            (*zahl)[1] = e.echtLicht.effektVorratAktiv;
+            *text = e.echtLicht.effektVorratHinweis;
+            int w = 0;
+            int h = 0;
+            (void)ke::kameraBild(*bild, w, h);
+            diag::detail(std::string("Knopftest: EFXGRENZE Echtzeit ") + (schalter ? "an" : "aus") + ": gewollt " + std::to_string((*zahl)[0]) +
+                         ", im Vorrat " + std::to_string((*zahl)[1]) + ", Hinweis \"" + *text + "\"");
+        }));
+    }
+    add(pruefe("EFXGRENZE Echtzeit-Ansicht - der Hinweis nennt mehr als 1200 gewollte Teilchen und den Rauch, das Bild ist mit und ohne Schalter dasselbe",
+               [da, hinweisAn, hinweisAus, textAn, textAus, echtAn, echtAus] {
+                   if (!*da) { return true; }
+                   const FxBildUnterschied u = fxBildUnterschied(*echtAn, *echtAus);
+                   diag::detail("Knopftest: EFXGRENZE Echtzeit - Bild an gegen aus: " + std::to_string(u.punkte) + " Bildpunkte verschieden");
+                   return (*hinweisAn)[0] > 2000 && (*hinweisAn)[1] > 1000 && (*hinweisAn)[1] <= kEffektVorratSp && textAn->find("black_smoke2") != std::string::npos &&
+                          (*hinweisAus)[0] < 0 && textAus->empty() && !echtAn->empty() && u.punkte == 0U;
+               }));
+    add(tu("EFXGRENZE Spielbild: aufraeumen", [vorher] {
+        ke::echtEffekteZeitFest(-1.0);
+        ke::editor().kameraE.msaa = 8;
+        ke::spielbildZeitFest(-1.0);
+        g_app->effekteWieImSpiel = (*vorher)[0] != 0;
+        g_app->settings.rExtMultisample = (*vorher)[1];
+        ke::Editor& e = ke::editor();
+        e.echtLicht.spielbild = false;
+        e.echtLicht.backen = false;
+    }));
+    return s;
+}
+
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s;
     // ECHTFX: allein der Teil fxrot (Rot/Gruen, Bildbeleg) bzw. die Messung fxwenig
@@ -1268,11 +1443,21 @@ std::vector<Schritt> schritte() {
         }));
         return s;
     }
+    // EFXGRENZE Teil 3: allein die Pruefung des Spielbilds
+    if (const char* nur = std::getenv("BHED_STUFE9D_NUR"); nur != nullptr && std::strcmp(nur, "efxvorrat") == 0) {
+        for (Schritt& x : mitEditorZeichner("EFXGRENZE", efxSpielbild())) { s.push_back(std::move(x)); }
+        s.push_back(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {
+            ke::editor().echtLicht.an = false;
+            ke::neueKarte();
+        }));
+        return s;
+    }
     for (Schritt& x : visHinweis()) { s.push_back(std::move(x)); }
     for (Schritt& x : mitEditorZeichner("Stufe 9d/2", modellSchatten())) { s.push_back(std::move(x)); }
     for (Schritt& x : nebel()) { s.push_back(std::move(x)); }
     for (Schritt& x : effekte()) { s.push_back(std::move(x)); }
     for (Schritt& x : mitEditorZeichner("ECHTFX", fxRot())) { s.push_back(std::move(x)); }
+    for (Schritt& x : mitEditorZeichner("EFXGRENZE", efxSpielbild())) { s.push_back(std::move(x)); }
     for (Schritt& x : portal()) { s.push_back(std::move(x)); }
     for (Schritt& x : bruecke()) { s.push_back(std::move(x)); }
     s.push_back(tu("Stufe 9d: Echtzeit-Licht aus, neue Karte", [] {

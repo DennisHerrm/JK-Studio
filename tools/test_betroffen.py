@@ -63,6 +63,7 @@ REGELN: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     ("handbuch/*", ("handbuch",)),
     ("gui/selbsttest.cpp", ALLES),
     ("gui/app_kartemission.cpp", ("karteneditor", "vorschau")), ("src/kartemission.cpp", ("karteneditor", "vorschau")),
+    ("gui/app_effektvorrat.cpp", ("vorschau", "karteneditor")),   # EFXGRENZE: Effekte wie im Spiel (Vorschau, Spielbild, Editor)
     ("gui/app_karte*", ("karteneditor",)), ("gui/karte*", ("karteneditor",)), ("gui/qttext_win32.cpp", ("karteneditor",)),
     ("gui/app_lumpedit.cpp", ("karteneditor",)), ("src/karte/*", ("karteneditor",)), ("include/bhed/karte/*", ("karteneditor",)),
     ("src/q3map2/*", ("karteneditor",)), ("third_party/q3map2/*", ("karteneditor",)),
