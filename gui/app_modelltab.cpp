@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iterator>
@@ -480,9 +481,51 @@ std::vector<modell::Befund> modellBefunde() {
     }
     // Ohne gefundene Bilder (Texturen aus) keine Aussage ueber fehlende.
     if (!g_app->showModelTextures || g_app->modelTextures.found == 0) { hatBild.clear(); }
+    // TEMPO Teil 4: je Bild des Programms rechneten die Rollouts die Pruefung zweimal (rolloutPruefen und modellPrPruefZeilen, ~0,25 ms je
+    // Aufruf mit clonetrooper_p2). Im selben Bild mit denselben Eingaben (derselbe Inhalt und Stand des Dokuments, Zielspiel, Abschnitte,
+    // Bilder der GLA, hatBild, gezeichnete Flaechen) dasselbe Ergebnis wie eben.
+    struct Merk {
+        int bild = -1;
+        const modell::Inhalt* inhalt = nullptr;
+        int ladeStand = -1;
+        int stand = -1;
+        int ziel = -1;
+        int glaBilder = -1;
+        std::vector<AnimEntry> anims;
+        std::vector<char> hatBild;
+        std::vector<char> gezeichnet;
+        std::vector<modell::Befund> befunde;
+    };
+    static Merk m;
+    const auto gleicheAnims = [](const std::vector<AnimEntry>& a, const std::vector<AnimEntry>& b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const AnimEntry& x, const AnimEntry& y) {
+                   return x.firstFrame == y.firstFrame && x.numFrames == y.numFrames && x.loopFrame == y.loopFrame && x.fps == y.fps && x.name == y.name;
+               });
+    };
+    static const bool vorher = [] {   // Selbsttest: BHED_TEMPO_VORHER=1 rechnet wie bis TEMPO jedes Mal (rot)
+        const char* v = std::getenv("BHED_TEMPO_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    const int bild = ImGui::GetFrameCount();
+    const int glaBilder = g_app->anim.bildZahl();
+    if (!vorher && m.bild == bild && m.inhalt == &in && m.ladeStand == t.dok.ladeStand() && m.stand == t.dok.stand() && m.ziel == t.zielspiel &&
+        m.glaBilder == glaBilder && m.hatBild == hatBild && m.gezeichnet == t.gezeichnet && gleicheAnims(m.anims, g_app->animList)) {
+        ++g_app->mtab.befundeGemerkt;
+        return m.befunde;
+    }
     // Eine Ghoul2-Instanz: die Figur samt Anbauten (ein CGhoul2Info_v).
-    return modell::pruefeModell(in, static_cast<modell::Zielspiel>(t.zielspiel), g_app->animList, g_app->anim.bildZahl(), 1, hatBild,
-                                t.gezeichnet);
+    m.befunde = modell::pruefeModell(in, static_cast<modell::Zielspiel>(t.zielspiel), g_app->animList, glaBilder, 1, hatBild, t.gezeichnet);
+    ++g_app->mtab.befundeGerechnet;
+    m.bild = bild;
+    m.inhalt = &in;
+    m.ladeStand = t.dok.ladeStand();
+    m.stand = t.dok.stand();
+    m.ziel = t.zielspiel;
+    m.glaBilder = glaBilder;
+    m.anims = g_app->animList;
+    m.hatBild = std::move(hatBild);
+    m.gezeichnet = t.gezeichnet;
+    return m.befunde;
 }
 
 // --- Bereiche: seit AP3 als Reihe in der Kopfzeile des Tabs (gui/app_modelltab_feld.cpp, drawModellBereiche) ---

@@ -54,6 +54,8 @@ Schritt m1Messblock(const std::string& figur, const std::string& name, std::func
         double cpuVorher = 0.0;
         int neuVorher = 0;
         int hochVorher = 0;
+        std::size_t befundeAnfang = 0;   // TEMPO Teil 4: Pruefungen (modellBefunde) im Messfenster
+        std::size_t gemerktAnfang = 0;
     };
     auto st = std::make_shared<Stand>();
     constexpr int kAnlauf = 12;
@@ -66,6 +68,9 @@ Schritt m1Messblock(const std::string& figur, const std::string& name, std::func
                 if (b == 0) {
                     lage();
                     g_m1Messen = true;
+                } else if (b == kAnlauf) {
+                    st->befundeAnfang = g_app->mtab.befundeGerechnet;
+                    st->gemerktAnfang = g_app->mtab.befundeGemerkt;
                 } else if (b > kAnlauf) {
                     st->cpu.push_back(std::chrono::duration<double, std::milli>(jetzt - g_m1BildAnfang).count());
                     st->abstand.push_back(std::chrono::duration<double, std::milli>(jetzt - st->vorher).count());
@@ -94,6 +99,9 @@ Schritt m1Messblock(const std::string& figur, const std::string& name, std::func
                               m1Mittel(st->abstand), m1Quantil(st->abstand, 0.99), st->neu, st->cpu.size(),
                               m1Mittel(st->modellCpu), m1Quantil(st->modellCpu, 0.99), m1Quantil(st->gpu, 0.5),
                               st->aufrufe, st->hochgeladen);
+                diag::detail(z);
+                std::snprintf(z, sizeof(z), "Modell1-Messung %s | %s: TEMPO Pruefungen des Modells %zu gerechnet, %zu gemerkt in %zu Bildern", figur.c_str(),
+                              name.c_str(), g_app->mtab.befundeGerechnet - st->befundeAnfang, g_app->mtab.befundeGemerkt - st->gemerktAnfang, st->cpu.size());
                 diag::detail(z);
                 return true;
             }};

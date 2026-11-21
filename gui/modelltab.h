@@ -479,6 +479,9 @@ struct ModellTab {
     GlmModel anzeige;
     std::vector<char> gezeichnet;  // je Flaeche (Ghoul2-Regeln)
     std::string anzeigeSchluessel; // wann neu bauen
+    // TEMPO Teil 4 (Selbsttest): modellBefunde - Pruefungen gerechnet und aus demselben Bild uebernommen
+    std::size_t befundeGerechnet = 0;
+    std::size_t befundeGemerkt = 0;
     std::vector<char> hautAus;     // letzte Haut (skinnedOff je Flaeche)
     int lodWahl = 0;               // 0 = automatisch wie im Spiel, sonst Stufe + 1
     int lodJetzt = 0;              // gezeichnete Stufe
