@@ -223,7 +223,19 @@ struct EchtNebelShader {
     bool nichtZeichnen = false;       // C_NODRAW (die sichtbare Seite ist keine nodraw-Seite)
     bool deckend = true;              // Pinsel mit dieser Seite fuellen Blaetter (sichtbar ist, was davor frei ist)
 };
-[[nodiscard]] std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader);
+// TEMPO3 (21.11.): was echtNebelSammeln fuer einen spaeteren Vergleich aufschreibt - die Punkte, an denen es prueft, ob eine Seite eines
+// Nebelpinsels sichtbar ist (je mit ihrem Nebelpinsel), und die deckenden Pinsel, die einen Punkt eines anderen Nebelpinsels enthalten.
+// Aendert sich ein Pinsel, der kein Nebelpinsel war und ist, und der keinen dieser Punkte enthielt und keinen enthaelt (oder nicht
+// deckt), bleibt das Ergebnis dasselbe.
+struct EchtNebelProben {
+    std::vector<Vektor3f> punkte;
+    std::vector<const Pinsel*> nebelPinsel;   // je Punkt
+    std::vector<const Pinsel*> decken;
+};
+[[nodiscard]] std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader,
+                                                      EchtNebelProben* proben = nullptr);
+// TEMPO3: liegt q in p - dieselbe Pruefung wie die der Sichtbarkeit in echtNebelSammeln (in allen Ebenen um mehr als 0,01)
+[[nodiscard]] bool echtNebelInPinsel(const Pinsel& p, const Vektor3f& q);
 // NEBEL613: RB_CalcFogTexCoords (tr_shade_calc.cpp:818, MD9 gleich) an einer Ecke: s = Abstand entlang der Blickrichtung mal
 // tcScale plus 1/512, t aus der Tiefe unter der Nebelflaeche (Auge draussen: an der Flaeche geschnitten, sonst 31/32).
 struct EchtNebelSt {

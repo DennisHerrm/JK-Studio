@@ -54,6 +54,9 @@ class Rueckgaengig;
 // zerstoert wurden. Mit jedem laeuft ein weak_ptr ab - die Auswahl erneuert ihren
 // Zwischenspeicher, wenn sich die Zahl geaendert hat (Auswahl::gewaehlt).
 [[nodiscard]] std::uint64_t objekteZerstoert();
+// TEMPO3 (21.11.): der Zaehler aller Aenderungsstaende (Rueckgaengigbar::aenderungsStand) - steht er still, hat sich seitdem kein Objekt
+// geaendert (Wer ueber alle Objekte gerechnet hat, darf das Ergebnis behalten.)
+[[nodiscard]] std::uint64_t aenderungenGesamt();
 
 class Rueckgaengigbar : public std::enable_shared_from_this<Rueckgaengigbar> {
 public:

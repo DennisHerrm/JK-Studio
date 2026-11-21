@@ -49,6 +49,8 @@ namespace {
 std::atomic<std::uint64_t> g_aenderung{0};   // TEMPO Teil 3: Aenderungsstaende (aenderungsStand)
 }  // namespace
 
+std::uint64_t aenderungenGesamt() { return g_aenderung.load(std::memory_order_relaxed); }
+
 void Rueckgaengigbar::sichern() {
     m_aenderung = g_aenderung.fetch_add(1, std::memory_order_relaxed) + 1;
     if (m_undo) { m_undo->sichernVon(this); }

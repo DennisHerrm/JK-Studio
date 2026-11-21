@@ -696,6 +696,11 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
         plan->beitraege.clear();
         plan->stapelIndex.clear();
     }
+    // TEMPO3: der Stand nur mit Plan (sonst lief jeder Bau ohne Plan einmal ueber alle Flaechen), aus dem gemeinsamen Lauf, wenn es ihn gibt
+    const auto planStand = [&](const Primitiv& p, const Entitaet& ent) -> std::uint64_t {
+        if (plan == nullptr) { return 0; }
+        return o.primitivStand ? o.primitivStand(p, ent) : primitivStand(p, ent);
+    };
     const auto planBeginn = [&](const void* ent, const void* prim, std::uint64_t stand, bool teilbar, bool nebelPinsel) {
         if (plan == nullptr) { return; }
         if (!plan->eintraege.empty()) { plan->eintraege.back().bis = static_cast<std::uint32_t>(plan->beitraege.size()); }
@@ -762,7 +767,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
             if (p->art() == Primitiv::Art::Pinsel) {
                 const auto& pinsel = static_cast<const Pinsel&>(*p);
                 pinsel.bRep(k);
-                planBeginn(ent.get(), p.get(), primitivStand(*p, *ent), true, o.nebelPinsel && o.nebelSeiteVerdeckt && o.nebelPinsel(pinsel));
+                planBeginn(ent.get(), p.get(), planStand(*p, *ent), true, o.nebelPinsel && o.nebelSeiteVerdeckt && o.nebelPinsel(pinsel));
                 const Kasten g = pinsel.grenzen(k);
                 if (rest) {
                     s.etagen.push_back({g, selbstGew});
@@ -820,7 +825,7 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
                 // q3map2); hier dann nur Umriss und Auswahl aus der Tessellierung des Editors
                 const std::size_t spielVorher = s.spielPatches.size();
                 const bool imNebel = geometrie && spielPatchesImNebel(patch, o, s.spielPatches);
-                planBeginn(ent.get(), p.get(), primitivStand(*p, *ent), !imNebel, false);   // TEMPO Teil 3
+                planBeginn(ent.get(), p.get(), planStand(*p, *ent), !imNebel, false);   // TEMPO Teil 3
                 std::vector<KameraPunkt> nurUmriss;
                 std::vector<KameraPunkt>& dreieckZiel = (stp != nullptr && !imNebel) ? stp->dreiecke : (imNebel ? nurUmriss : nurWahl);
                 const std::size_t vorher = dreieckZiel.size();
@@ -1172,6 +1177,8 @@ KameraSzene kameraSzeneBauen(const Karte& karte, const KameraSzenenOptionen& o) 
 }
 
 // --- TEMPO Teil 3: nur die geaenderten Primitive neu -------------------------------------------------------------------------
+std::uint64_t kameraPrimitivStand(const Primitiv& p, const Entitaet& ent) { return primitivStand(p, ent); }
+
 bool kameraSzeneTeil(const Karte& karte, const KameraSzenenOptionen& o, KameraPlan& plan, std::vector<KameraTeilErsatz>& ersatz, std::size_t& neu) {
     ersatz.clear();
     neu = 0;
@@ -1206,7 +1213,7 @@ bool kameraSzeneTeil(const Karte& karte, const KameraSzenenOptionen& o, KameraPl
             if (i >= plan.eintraege.size()) { return false; }
             KameraPlanEintrag& e = plan.eintraege[i++];
             if (e.primitiv != p.get() || e.entitaet != ent.get()) { return false; }
-            const std::uint64_t stand = primitivStand(*p, *ent);
+            const std::uint64_t stand = o.primitivStand ? o.primitivStand(*p, *ent) : primitivStand(*p, *ent);   // TEMPO3: aus dem Lauf
             if (stand == e.stand && !e.nebelPinsel) { continue; }
             if (!e.teilbar) { return false; }
             std::uint32_t b = e.von;

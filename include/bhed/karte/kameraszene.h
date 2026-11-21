@@ -51,6 +51,7 @@ class Flaeche;
 
 class Karte;
 class Entitaet;
+class Primitiv;
 
 // Ein Eckpunkt eines Dreiecks (Position, Normale, Texturkoordinate, Farbe).
 struct KameraPunkt {
@@ -189,6 +190,9 @@ struct KameraSzenenOptionen {
     KameraPlan* plan = nullptr;
     // TEMPO Teil 3: true fuer einen Nebelpinsel (mit nebelSeiteVerdeckt: seine Seiten haengen an anderen Pinseln)
     std::function<bool(const Pinsel&)> nebelPinsel;
+    // TEMPO3: nicht leer - liefert den Aenderungsstand eines Primitivs fuer den Plan (derselbe Wert wie kameraPrimitivStand, aus einem
+    // gemeinsamen Lauf ueber alle Flaechen, den auch die Schattengeometrie, die Lichter, die Halme und der Nebel nutzen)
+    std::function<std::uint64_t(const Primitiv&, const Entitaet&)> primitivStand;
 };
 
 struct KameraSzene {
@@ -216,6 +220,8 @@ struct KameraSzene {
 // TEMPO Teil 3: nur die seit dem Plan geaenderten Primitive neu rechnen (siehe KameraPlan) - true: `ersatz` traegt ihre neuen Ecken, alles
 // andere bleibt wie im letzten Neubau, der Plan hat die neuen Staende; `neu` zaehlt die neu gerechneten. false: ein voller Neubau ist noetig
 // (andere Primitive oder Folge, andere Zahlen, Patch im Nebel, Modell einer Entity geaendert) - der Plan gilt dann nicht mehr.
+// TEMPO3: der Aenderungsstand eines Primitivs fuer den Plan - Pinsel samt Flaechen und ihrem Filter, Patch; die Klasse der Entity
+[[nodiscard]] std::uint64_t kameraPrimitivStand(const Primitiv& p, const Entitaet& ent);
 [[nodiscard]] bool kameraSzeneTeil(const Karte& karte, const KameraSzenenOptionen& o, KameraPlan& plan, std::vector<KameraTeilErsatz>& ersatz,
                                    std::size_t& neu);
 

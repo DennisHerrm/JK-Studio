@@ -1051,8 +1051,17 @@ void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModel
 
 // --- Stufe 9d: Nebel ---------------------------------------------------------------------
 
-std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader) {
+bool echtNebelInPinsel(const Pinsel& p, const Vektor3f& q) {
+    for (const auto& fl : p.flaechen()) {
+        const Vektor3d& n = fl->ebene().normal();
+        if (n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - fl->ebene().dist() > -0.01) { return false; }
+    }
+    return true;
+}
+
+std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader, EchtNebelProben* probenAus) {
     std::vector<EchtNebel> aus;
+    if (probenAus != nullptr) { *probenAus = EchtNebelProben(); }
     if (!shader) { return aus; }
     // die Pinsel, die Blaetter fuellen (visibleHull: was davon im Freien liegt, ist sichtbar). TEMPO: erst beim ersten Nebelpinsel
     // gesammelt (dieselbe Liste - sie haengt nur an der Karte und den Shadern); eine Karte ohne Nebel fragt so je Flaeche einmal statt zweimal
@@ -1077,13 +1086,7 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             }
         }
     };
-    const auto inPinsel = [](const Pinsel& p, const Vektor3f& q) {
-        for (const auto& fl : p.flaechen()) {
-            const Vektor3d& n = fl->ebene().normal();
-            if (n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - fl->ebene().dist() > -0.01) { return false; }
-        }
-        return true;
-    };
+    const auto inPinsel = [](const Pinsel& p, const Vektor3f& q) { return echtNebelInPinsel(p, q); };
     for (const auto& ep : k.entitaeten()) {
         for (const auto& prim : ep->kinder()) {
             if (prim->art() != Primitiv::Art::Pinsel) { continue; }
@@ -1129,19 +1132,24 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             if (seiten.size() < 4) { continue; }
             // sichtbar (visibleHull nicht leer): ein Teil der Seite liegt nicht in einem deckenden Pinsel -
             // geprueft an der Mitte und den zur Mitte gerueckten Ecken, je 1 Einheit vor der Seite
-            const auto sichtbar = [&](const Flaeche& fl) {
+            // die Punkte, an denen geprueft wird (leer: die Seite ist nie sichtbar) - die Mitte und die zur Mitte gerueckten Ecken
+            const auto probenVon = [&](const Flaeche& fl, std::vector<Vektor3f>& proben) {
+                proben.clear();
                 const Wicklung& wk = fl.wicklung();
-                if (wk.numpoints < 3) { return false; }
-                if (shader(fl.shader()).nichtZeichnen) { return false; }
+                if (wk.numpoints < 3) { return; }
+                if (shader(fl.shader()).nichtZeichnen) { return; }
                 Vektor3f mitte(0, 0, 0);
                 for (std::size_t i = 0; i < wk.numpoints; ++i) { mitte = mitte + Vektor3f(wk[i].vertex); }
                 mitte = mitte / static_cast<float>(wk.numpoints);
                 const Vektor3d& nd = fl.ebene().normal();
                 const Vektor3f nf(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
-                std::vector<Vektor3f> proben = {mitte};
-                for (std::size_t i = 0; i < wk.numpoints; ++i) { proben.push_back(mitte + (Vektor3f(wk[i].vertex) - mitte) * 0.9F); }
-                for (const Vektor3f& q0 : proben) {
-                    const Vektor3f q = q0 + nf;
+                proben.push_back(mitte + nf);
+                for (std::size_t i = 0; i < wk.numpoints; ++i) { proben.push_back(mitte + (Vektor3f(wk[i].vertex) - mitte) * 0.9F + nf); }
+            };
+            std::vector<Vektor3f> proben;
+            const auto sichtbar = [&](const Flaeche& fl) {
+                probenVon(fl, proben);
+                for (const Vektor3f& q : proben) {
                     bool zu = false;
                     for (const Pinsel* d : deckende) {
                         if (d != &p && inPinsel(*d, q)) {
@@ -1189,6 +1197,13 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
             for (const Flaeche* fl : seiten) {
                 if (!sichtbar(*fl)) { n.verdeckt.push_back(fl); }
             }
+            if (probenAus != nullptr) {   // TEMPO3: alle Punkte aller Seiten (sichtbar prueft sie, bis einer frei ist)
+                for (const Flaeche* fl : seiten) {
+                    probenVon(*fl, proben);
+                    probenAus->punkte.insert(probenAus->punkte.end(), proben.begin(), proben.end());
+                    probenAus->nebelPinsel.insert(probenAus->nebelPinsel.end(), proben.size(), &p);
+                }
+            }
             if (sicht >= 0) {
                 const Vektor3d& nn = seiten[static_cast<std::size_t>(sicht)]->ebene().normal();
                 n.hatFlaeche = true;
@@ -1198,6 +1213,18 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
                 n.ebene[3] = static_cast<float>(seiten[static_cast<std::size_t>(sicht)]->ebene().dist());
             }
             aus.push_back(std::move(n));
+        }
+    }
+    // TEMPO3: die deckenden Pinsel, die einen Punkt eines anderen Nebelpinsels enthalten
+    if (probenAus != nullptr && !probenAus->punkte.empty()) {
+        deckendeSammeln();
+        for (const Pinsel* d : deckende) {
+            for (std::size_t i = 0; i < probenAus->punkte.size(); ++i) {
+                if (probenAus->nebelPinsel[i] != d && inPinsel(*d, probenAus->punkte[i])) {
+                    probenAus->decken.push_back(d);
+                    break;
+                }
+            }
         }
     }
     // ydnar: global fog (worldspawn "_fog" / "fog")
