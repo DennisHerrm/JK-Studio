@@ -8,9 +8,11 @@
 // Aufrufer) meint dieselbe Datei.
 
 #include "bhed/programmordner.h"
+#include "bhed/utf8pfad.h"
 
 #include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -89,8 +91,37 @@ void eigeneHerleitungen(const fs::path& wurzel) {
 
 }  // namespace
 
+// PRUEF2111: bhed::utf8Pfad (utf8pfad.h) nimmt jeden Text - kein gueltiges UTF-8 gilt Byte fuer Byte als Latin-1 (rc608 Teil 3b). Die
+// Pruefung liess Folgen durch, die nur wie UTF-8 aussehen: ein halbes Ersatzpaar (ED A0 80, so schreibt src/json.cpp "\ud800"),
+// ueberlange Formen (E0 80 AF, F0 80 80 AF), ueber U+10FFFF (F4 90 80 80). Daraus baute sie den Pfad als UTF-8, und std::filesystem
+// warf std::system_error - an 377 Stellen, auch mit Namen aus Archiven und Dateien.
+void utf8PfadFaelle() {
+    struct Fall {
+        const char* name;
+        std::string text;
+        std::wstring soll;
+    };
+    const Fall faelle[] = {
+        {"gueltig (ae, Euro, Emoji)", "\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80", L"\u00E4\u20AC\U0001F600"},
+        {"halbes Ersatzpaar ED A0 80", "a\xED\xA0\x80", L"a\u00ED\u00A0\u0080"},
+        {"ueberlang E0 80 AF", "\xE0\x80\xAF", L"\u00E0\u0080\u00AF"},
+        {"ueberlang F0 80 80 AF", "\xF0\x80\x80\xAF", L"\u00F0\u0080\u0080\u00AF"},
+        {"ueber U+10FFFF F4 90 80 80", "\xF4\x90\x80\x80", L"\u00F4\u0090\u0080\u0080"},
+        {"abgeschnitten E2 82", "\xE2\x82", L"\u00E2\u0082"},
+    };
+    for (const Fall& f : faelle) {
+        try {
+            const fs::path p = bhed::utf8Pfad(f.text);
+            pruefe(p.wstring() == f.soll, std::string("utf8Pfad ") + f.name + ": " + schmal(p.wstring()));
+        } catch (const std::exception& e) {
+            pruefe(false, std::string("utf8Pfad ") + f.name + " warf: " + e.what());
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) { eigeneHerleitungen(fs::path(argv[1])); }
+    utf8PfadFaelle();
     // Wurzel eines Laufwerks (der Fund aus REST613: Bildlauf von X:\jkstudio.exe, M5b "X:projekt_probe")
     fall("Wurzel", L"X:\\jkstudio.exe", L"X:\\");
     fall("Wurzel mit /", L"X:/jkstudio.exe", L"X:/");
