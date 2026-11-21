@@ -447,3 +447,138 @@ Der Hauptchat hat den Zuschnitt entschieden: 2.2 bis 2.4 gehen als Teil A; danac
 **Offen nach Teil A** (für den Nachfolger, Einzelheiten in `Y:/werkzeuge/kampf/UEBERGABE.md`): Treffer am Körper (2.6; in md_afif/cutscene2_sith sind beide Kämpfer während des Kampfs `SET_SOLID false` und `SET_INVINCIBLE true`, dort gibt es keine), Saber-Sperre unter OpenJK (2.5), das Schwert aus der Hand (WP_SaberLose), der neue Feind nach einer Parade (G_SetEnemy), das Wegschieben des Gegners („push enemies away“).
 
 **Stand der Abgabe:** umgesetzt auf karte1 = 45958daa9 (ohne Konflikte). Auf genau diesem Stand: Bau (jkstudio, kampf_probe) Rückgabe 0, Unit-Test `kampf` 63 OK / 0 FEHLER, Selbsttest `kampf` unter Direct3D 12 grün 17 OK / 0 FEHLER und rot mit `BHED_KAMPF_KONTAKT=0` 16 OK / 1 FEHLER (Punkt 10), Lints 0 von 33 rot. `missionsbau`, `spulen`, `zeitleiste1` und der Lauf unter Direct3D 11 liefen auf dem Stand zwei Umsetzungen davor (748e28386); den vollen ctest und `missionsbau` fährt der Hauptchat in der Abnahme.
+
+## 10. KAMPF a (21.11.2026): Machtkräfte in Zwischensequenzen - Teil a1+a2: der Blitz am Werfer und am Ziel
+
+Zweig `p_kampf_a` (von karte1 a31779d56), Auftrag `auftraege/auftrag_kampf_a.md`, Werkzeuge `Y:/werkzeuge/kampf` (Dateien `a_*`). Der Hauptchat wollte a1+a2 als eigenen Teil; Stoß (a3), Griff (a4) und der Rest (a5) folgen.
+
+### 10.1 Bestandsaufnahme
+
+Gezählt mit `a_macht.py` über die dekompilierten Skripte (`a_macht.tsv`: Regelwerk, Skript:Zeile, affect, Kamera, Befehl, Wert); nur `SET_FORCE_<Kraft>` ohne `_LEVEL`:
+
+| Befehl | Movie Duels (Zeilen / Skripte) | Jedi Academy |
+|---|---|---|
+| SET_FORCE_LIGHTNING | 35 an, 33 aus / 16 (md_fas 5, md_gd 2, md_ithote 2, md_po 2, md_tfu 2, md_afh 2, md_dd 1, md_wote 1) | 1 an, 2 aus / 2 (taspir2/darksidechosen, _skip) |
+| SET_FORCE_PUSH_FAKE | 14 / 7 (md_tfu 5, md_ga 2) - jede Zeile ein Stoß, auch "false" | 2 / 1 (taspir2/roshconfrontation) |
+| SET_FORCE_GRIP | 4 / 2 (md_roc/cin2_jedi, _sith) | 3 / 3 (kor1, keine Zwischensequenz) |
+| SET_FORCE_PUSH | 4 / 2 (md_gd/cin3_jedi, _sith) | 1 / 1 |
+| SET_FORCE_RAGE | 1 / 1 (md_wote/cin3) | - |
+| SET_FORCE_HEAL, _PULL | - | 4 / 2, 1 / 1 |
+| SET_FORCE_SABERTHROW "3" | 1 (md_jt2, wirkt wie "false") | - |
+
+Alle Stellen von Movie Duels stehen in Skripten mit Kamera. `SET_FORCE_LIGHTNING_LEVEL` setzen md_dd/end_sith (emperor2 3), md_tfu/end_* (pal3, sta4 3), md_wote/cin4 (lukepilot4 2).
+
+**Herkunft im Spiel:** `Q3_SetForcePower` (Q3_Interface.cpp:6654 MD, :5986 OJ) setzt bzw. löscht das Bit der Kraft in `ps.forcePowersForced`; `SET_FORCE_PUSH_FAKE` ruft den Stoß sofort (Q3_Interface.cpp:10210-10228 MD: im Kameramodus `ForceThrow_JKA(ent, qfalse, qtrue)`; :9502-9504 OJ: `ForceThrow(ent, qfalse, qtrue)`) - ohne den Wert zu lesen. `SET_FORCE_<Kraft>_LEVEL` geht über `Q3_SetForcePowerLevel` (Q3_Interface.cpp:3930 ff. OJ, Abstand in der Aufzählung ab SET_FORCE_HEAL_LEVEL, :9428-9445). Das Skript läuft am Ende von NPC_Think; im nächsten `ClientThink_real` ruft `WP_ForcePowersUpdate` (g_active.cpp:5238 OJ, vor dem Pmove) `WP_CheckForcedPowers`, das für den Blitz `BUTTON_FORCE_LIGHTNING` hält (wp_saber.cpp:14202 OJ, :48733 MD).
+
+**Was die Vorschau bis dahin tat:** `src/scene.cpp` kannte keinen dieser Befehle (nur `src/mpfelder.cpp` führt sie für den MP-Editor als "Unbekannt") - sie wurden übergangen. Sichtbar war nur, was das Skript selbst an Animationen setzt (meist `SET_ANIM_*_FORCED BOTH_FORCE_2HANDEDLIGHTNING_HOLD`): kein Blitz, kein Klang, keine Wirkung am Ziel.
+
+### 10.2 Ansatz: dieselbe Engine-Scheibe, um die Kräfte erweitert
+
+Wie Stufe 1 und 2 (8.1): nichts abgeschrieben, sondern aus der Quelle geschnitten (`tools/kampf_scheibe.py`, Listen `src/kampf/kampf_<md|oj>_liste.txt`, Abschnitt am Ende "KAMPF a"):
+
+| Stück | OpenJK | Movie Duels |
+|---|---|---|
+| WP_ForcePowersUpdate, WP_CheckForcedPowers | wp_saber.cpp:14246, :14160 | :48834, :48660 |
+| WP_ForcePowerStart / Stop / Usable / Available / Drain / Regenerate | :12660 / :12964 / :12818 / :12797 / :12637 / :12613 | :45796 / :46240 / :46057 / :46035 / :45709 / ... |
+| ForceLightning, ForceLightningAnim, ForceLightningCheck2Handed | :10910, :10874, :10860 | :38079, (static), :36468 |
+| ForceShootLightning, ForceLightningDamage | :11156, :10983 | (static), (static, 796 Zeilen) |
+| der Fall FP_LIGHTNING aus WP_ForcePowerRun (Abschnitt "blitzLauf") | :13848-13874 | wp_force_power_run :47679-47717 |
+| Q3_SetForcePower, Q3_SetForcePowerLevel | Q3_Interface.cpp:5986, :3930 | :6654, :4222 |
+| dazu | InFOV, PM_RollingAnim, WP_AbsorbConversion, PM_ForceUsingSaberAnim; Tabellen forcePowerNeeded, forceSpeedValue | dieselben und WP_LightningDrain, Manual_Hand_Block_Lightning(_NPC), WP_IsScriptInvisible, WP_RepulsePending, WP_ForceArcRelease/LetGo, char_is_force_user_attacker, jedi_win_po, DarkStasisLevel, Tabelle darkStasisTime |
+
+Je Denkbild (KampfFigur::takt): erst die Befehle des Skripts aus dem Denkbild davor (Q3_SetForcePower/-Level, geschnitten), dann wie ClientThink_real `WP_ForcePowersUpdate` vor dem Pmove, dann PM_DropTimers und - in der Machtphase - PM_TorsoAnimation (sie hält die Machtanimationen, bg_panimate.cpp:5639 und :5724 OJ). Eine Figur nur mit Kräften (kein SET_FIRE_WEAPON) rechnet sonst keinen Pmove; ihr Oberkörper gehört außerhalb der Machtphase der Vorschau (pmanim). Im Kameramodus ist in Movie Duels `g_SerenityJediEngineMode` 0 (G_SetSJEModeScope, g_active.cpp:12154, gilt auch für das Skript der Figur) - es laufen die klassischen Fassungen, nicht ForceLightningDamage_MD/_AMD.
+
+**Was die Umgebung beantwortet** (kampf_<r>.cpp, Abschnitt "KAMPF a"):
+
+| Frage | Antwort |
+|---|---|
+| G_SoundOnEnt, G_Sound, G_SoundIndex (s.loopSound) | gemeldet: Klang mit Figur und Kanal, Schleife als Name (eine Tafel der Namen wie CS_SOUNDS) |
+| G_PlayEffect (Movie Duels: saber/fizz, force/HBlockLightning an der Hand) | gemeldet: Effekt mit Ort/Richtung bzw. Figur und Bolzen |
+| G_Damage | gemeldet, nicht angewandt - Treffer am Körper sind Teil c (2.6) |
+| gi.EntitiesInBox, gi.inPVS, gi.trace (ForceShootLightning) | die anderen Figuren des Denkbilds (`KampfZiel`) mit Sicht und Spur, die die Vorschau beantwortet (kampfMachtZiele, nach der Schwerkraft): inPVS aus der Sichttabelle, die Spur von handLPoint zur Mitte gegen die Welt, die Linie (Stufe 1-2) gegen Welt und Kästen der Figuren |
+| renderInfo.handLPoint/handRPoint/eyePoint | die Bolzen `*l_hand`, `*r_hand` und das Auge des gezeichneten Skeletts im letzten Clientbild vor dem Serverbild (8-ms-Raster) |
+| Jedi_DodgeEvasion / jedi_dodge_evasion (nur die Linie, Ziel mit FP_LEVITATION) | OFFEN: gemeldet ("weicht nicht aus") |
+| G_AddVoiceEvent (Movie Duels: EV_ANGER am Ziel) | OFFEN: gemeldet, keine Stimme |
+| andere Kräfte (ForceThrow, ForceGrip, ForceHeal ...) | unerwartet - in diesem Teil reicht kampfszene.cpp nur FP_LIGHTNING durch (machtImTeil) |
+
+### 10.3 Szene und Vorschau
+
+- **Szene** (`src/scene.cpp`): `SET_FORCE_<Kraft>` wird zum Schritt `Macht` (Kraft als FP-Name, 1 bei "true" ohne Groß/klein), `SET_FORCE_<Kraft>_LEVEL` zu `MachtStufe` (atoi), `SET_NO_FORCE` zu `KeineMacht`; `SET_FORCE_PUSH_FAKE` heißt "PUSH_FAKE" (für a3 - jede Zeile ein Stoß). Am Zustand (Actor::at) ändern sie nichts.
+- **Plan** (`src/kampfszene.cpp`): eine Figur, der das Skript den Blitz setzt, bekommt eine KampfFigur mit `macht` (die Kräfte der .npc, die Waffe der Szene), auch ohne SET_FIRE_WEAPON. Die Befehle gelten im Denkbild nach dem Befehl. Die Eingaben gehen bis zum Ende der Szene (der Blitz hält über das Skript hinaus nach). Der Plan führt je Denkbild `blitz` (0 aus, 1 Linie, 2 Bogen, 3 Bogen mit beiden Händen - wie cgame entscheidet), die Klänge, s.loopSound, die Effekte des Servers und die Folgen an den Zielen; der Oberkörper gehört in der Machtphase dem Plan (Stücke "Macht", die Haltungsanimationen laufen im Kreis, loopFrames der animation.cfg).
+- **Ziele** (`kampfMachtZiele`, aus `gui/app_bewegung.cpp` nach der Schwerkraft): der Plan jeder Figur mit Blitz wird mit den Zielen jedes Denkbilds noch einmal gerechnet (er bleibt derselbe) - die anderen Figuren mit Ort, Kasten (halbBreite, hoeheOben bzw. hockHoehe, -24), Team (.npc und SET_PLAYER_TEAM), Waffe und Klinge, SCF_NO_FORCE (SET_NO_FORCE und die Vorgaben von NPC_SetMiscDefaultData: Yoda, in Movie Duels auch die Yoda-Fassungen, Snoke, Emperor_Palpatine und "forceUser" der .npc), NPCAI_BOSS_CHARACTER (Klassen DESANN, TAVION, LUKE, KYLE, tavion_scepter, alora_dual, Yoda; Movie Duels dazu CLASS_YODA), EF_NODRAW. Was am Ziel geschieht, steht danach als `Actor::machtFolge` (Animationen) und `machtSchock` (PW_SHOCKED) an ihm.
+- **Vorschau** (`gui/app_macht.cpp`): der Blitz als Effekt je Clientbild im 8-ms-Raster an den Bolzen `*l_hand` (und `*r_hand` bei beiden Händen), Richtung bzw. ganze Achse aus den Winkeln der Figur (AnglesToAxis; dafür kann `EffectInstance` jetzt die ganze Achse tragen, `achseGesetzt`); OpenJK in jedem Bild (cg_players.cpp:7826), Movie Duels höchstens alle 50 ms je Figur (CG_ContinuousFxReady, cg_lightningFxInterval "50"), beide mit force/lightning bzw. force/lightningwide (cg_SerenityJediEngineMode "0"). Die Klänge auf ihrem Kanal an der Figur, G_Sound als Ereignis am Ort, s.loopSound als Schleife, und am Ziel die Hülle (gfx/misc/electric bzw. fullbodyelectric2, RF_RGB_TINT, je Bild mit 60 %, in den letzten 500 ms die Helligkeit wörtlich nach cg_players.cpp:4764) samt Knistern (energy_crackle.wav, 10 %). Die Würfe von cgame (Q_flrand, rand) zieht die Vorschau aus Bild und Figur - nach einem Sprung zeigt dasselbe Bild dasselbe.
+
+### 10.4 Was die Quelle tut (im Unit-Test festgehalten, beide Regelwerke)
+
+- SET_FORCE_LIGHTNING "true": im nächsten Denkbild ForceLightning - ohne Waffe und mit Stufe 3 gleich die Haltung BOTH_FORCE_2HANDEDLIGHTNING_HOLD (ForceLightningAnim: die Anfangsanimation nur, wenn der Oberkörper schon in ihr ist), der Klang auf CHAN_BODY, s.loopSound, der Blitz mit beiden Händen.
+- Mit brennendem Schwert und Stufe 2: die Linie an der linken Hand (BOTH_FORCELIGHTNING_HOLD).
+- SET_FORCE_LIGHTNING_LEVEL vor dem Blitz gibt einer Figur ohne FP_LIGHTNING der .npc die Kraft (forcePowersKnown); ohne Stufe bleibt SET_FORCE_LIGHTNING wirkungslos (WP_ForcePowerUsable).
+- "false" in Denkbild 30: der Blitz läuft bis Denkbild 39 nach (forcePowerDuration = level.time + 500 beim letzten Halten) und endet mit BOTH_FORCE_2HANDEDLIGHTNING_RELEASE; danach keine Schleife.
+- Ohne "false": OpenJK hält ihn, solange das Skript ihn hält (NPCs zahlen keine Punkte). Movie Duels zieht 25 Punkte je Sekunde ab, mit beiden Händen 50 (WP_LightningDrain) - von 99 Punkten nach dem Start reicht es für 40 Denkbilder, dann WP_ForcePowerStop.
+- Eine Haltung, die kürzer ist als der Blitz, beginnt immer wieder neu: nach ihrem Timer setzt PM_TorsoAnimation den Oberkörper auf die Beine (bg_panimate.cpp:5724 OJ, WP_NONE), im nächsten Denkbild startet ForceLightningAnim sie wieder.
+- Ziele: vor dem Werfer (Kegel dot ≥ 0,5, 512 Einheiten) geschockt, dahinter nicht, mit SET_NO_FORCE nie; PW_SHOCKED 500 ms (OpenJK) bzw. 1500 ms (Movie Duels); lightninghit<1-3> am Ziel in etwa jedem dritten Denkbild (.wav OpenJK, .mp3 Movie Duels); ein Boss widersteht unter OpenJK mit BOTH_RESISTPUSH.
+- Rot (BHED_KAMPF_MACHT=0): 71 OK, 24 FEHLER. Grün: 95 OK, 0 FEHLER.
+
+### 10.5 Rot/Grün im Selbsttest `kampf` (Punkte 11 bis 16)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_MACHT=0` (die Kräfte aus dem Skript sind aus - der Stand vor KAMPF a). Für Rot/Grün und die Bildfolge reicht `BHED_KAMPF_NUR_MACHT=1` (nur diese Punkte).
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 11: emperor2 (md_dd/end_sith) führt den Blitz mit beiden Händen | FEHLER (kein Plan) | OK: 28500 bis 30450 ms, 40 Denkbilder (danach reichen die Punkte nicht mehr, WP_LightningDrain); die Haltung beginnt alle 650 ms neu |
+| KAMPF 12: der Blitz wird an den Händen gezeichnet, nur solange er läuft | FEHLER | OK: bei 29472 ms 21 Effekte an den Händen, 1 s davor und 1,5 s danach keiner |
+| KAMPF 13: Klang auf CHAN_BODY und Schleife | FEHLER | OK: lightning3.mp3 bei 28500 ms, Schleife lightningloop.mp3 |
+| KAMPF 14a: vader5 steht 154 Einheiten vor ihm, im selben Team (TEAM_ENEMY) - wie im Spiel nicht getroffen | FEHLER (nicht als Ziel gefragt) | OK: in 80 Denkbildern als Ziel gefragt, Sicht ja, Spur frei, kein Schock |
+| KAMPF 14b: md_tfu/end_jedi - getroffen, wer vor einem Werfer steht und zu einem anderen Team gehört | FEHLER (kein Blitz) | OK: pal3 Blitz 41200-64000 ms, sta4 42250-56800 ms; kot2 (SET_PLAYER_TEAM TEAM_PLAYER) geschockt 41200-44650 ms |
+| KAMPF 14c: die Hülle des Schocks wird gezeichnet | FEHLER (0) | OK: in 16 Bildern 8 mal (cgame zeigt sie in 60 % der Bilder) |
+| KAMPF 15: nichts Unerreichbares | OK | OK |
+| KAMPF 16: unter OpenJK | FEHLER | OK: 28500 bis 32100 ms (73 Denkbilder: bis 500 ms nach dem "false" um 31600), lightning.wav, Schleife lightning2.wav |
+| Summe (nur die Punkte der Kräfte) | 3 OK, 7 FEHLER | 10 OK, 0 FEHLER |
+
+Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a/` (siehe 10.7).
+
+### 10.6 Offen nach a1+a2
+
+- Schaden, Schmerz und Tod am Ziel (G_Damage ist gemeldet, nicht angewandt): Teil c (2.6).
+- Die Linien von CG_ForceElectrocution am geschockten Ziel (je Bild ein Bolzen, 40-80 Einheiten Spur, Blitz nur bei Treffer oder 6 %) - die Hülle ist da, die Linien nicht.
+- Die Brandspuren des Blitzes in Movie Duels (CG_LightningScorch, cg_lightningMarks "1").
+- Ein Ziel, das ausweicht (Jedi_DodgeEvasion / jedi_dodge_evasion; nur die Linie der Stufen 1-2 gegen ein Ziel mit FP_LEVITATION): gemeldet, nicht geschnitten.
+- Die Parade eines Ziels mit Schwert unter OpenJK (saberBlocked = BLOCKED_UPPER_LEFT, wp_saber.cpp:11071) spielt erst sein nächster Pmove - für ein Ziel ohne eigene KampfFigur steht sie nur in KampfZielFolge::geblockt.
+- Stimmen (G_AddVoiceEvent: EV_DEFLECT, EV_ANGER) sind gemeldet, nicht gespielt.
+- Figuren zwischen Werfer und Ziel halten den Blitz nicht auf (die Spur läuft nur gegen die Welt; wer im Spiel SET_SOLID true ist, kennt die Szene nicht).
+- self->enemy / traceEnt->enemy (der Blitz trifft auch einen Feind im eigenen Team): in BS_CINEMATIC führt die Vorschau keinen Feind (Stufe 4).
+- Stoß (SET_FORCE_PUSH_FAKE, SET_FORCE_PUSH), Griff, Rage und die übrigen Kräfte: Teile a3 bis a5.
+
+### 10.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** neue Notiz „Machtkräfte in Zwischensequenzen“ nach „Kämpfe in Zwischensequenzen“ (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`). Keine neuen Knöpfe, keine neuen Texte im Programm (`gen_i18n.py`, `gen_hilfe_orte.py` ohne Unterschied). Handbuchbilder ändern sich nicht (keines zeigt eine Szene mit Machtblitz).
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_a/`, Fenster 2560 mit Oberfläche 1,0, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_MACHT=0`, jeweils `_vorher.gif`, `_nachher.gif`, `_vorher_nachher.gif`, Einzelbilder in `einzel/`):
+  - `macht_*` - md_dd/end_sith durch die Kamera der Szene, ab 300 ms vor dem Blitz alle 100 ms (24 Bilder): emperor2 mit dem Blitz aus beiden Händen.
+  - `machtziel_*` - md_tfu/end_jedi durch die Kamera der Szene (16 Bilder): pal3 und sta4 mit dem Blitz.
+  - `machtschock_*` - dieselbe Stelle mit der freien Kamera vor kot2 (12 Bilder): die flackernde Hülle des Schocks (gfx/misc/electric bzw. fullbodyelectric2, in etwa jedem zweiten Bild).
+- **Gemeinsame Dateien:** `include/bhed/scene.h` (Schrittarten Macht, MachtStufe, KeineMacht; Actor::machtQuelle, machtFolge, machtSchock; NpcDef::kraftNutzer; SzenenHilfe::haende; kampfMachtAn, kampfMachtZiele), `src/scene.cpp` (Lesen der Befehle, machtKraftName, "forceUser"), `include/bhed/efxdraw.h` und `src/efxdraw.cpp` (EffectInstance::achseGesetzt/achse1/achse2 - ohne sie bitgleich), `gui/app_internal.h`, `gui/app_view3d.cpp` (figurHaende, hilfe.haende), `gui/app_view3d_bedienung.inc` (Effekte, Klänge, Hülle), `gui/app_bewegung.cpp` (kampfMachtZiele nach der Schwerkraft), `gui/app_ton.cpp` (Schleife), `gui/app_effektvorrat.cpp` (die Blitze im Vorrat), `gui/selbsttest.cpp` (eine Deklaration), `CMakeLists.txt` (gui/app_macht.cpp), `tools/handbuch/inhalt_szene.py`, `inhalt_es.py`, `inhalt_cs.py`. Eigene: `include/bhed/kampf.h`, `src/kampf/*`, `src/kampfszene.cpp`, `gui/app_macht.cpp`, `gui/selbsttest_kampf.inc`, `tests/kampf.cpp`.
+- **Ohne Kräfte im Skript** läuft kein neuer Code im Ablauf: kampfPlaeneRechnen sieht keinen Schritt Macht, kampfMachtZiele findet keinen Plan mit Blitz, machtEffekteBei/machtKlaengeStarten/machtSchockHuelle kehren ohne Plan bzw. Schock sofort zurück; die Kämpfer von Stufe 1 und 2 rechnen wie bisher (WP_ForcePowersUpdate läuft nur für Figuren mit Kräften, loopFrames nur für sie und ihre Ziele).
+
+### 10.8 Changelog (Teil a1+a2)
+
+- en: Mission preview: Force lightning in cutscenes now plays as in the game. When the script sets SET_FORCE_LIGHTNING on a figure (Movie Duels, for example the Emperor in md_dd/end_sith), it casts the lightning with the engine's animation, sound and loop, and the bolts come from its hands for as long as the game keeps them up. Figures in front of it are struck: they flicker with electricity, a boss resists, a figure with a lightsaber may block. Works under Movie Duels and OpenJK.
+- de: Mission-Vorschau: Der Machtblitz in Zwischensequenzen läuft jetzt wie im Spiel. Setzt das Skript SET_FORCE_LIGHTNING für eine Figur (Movie Duels, zum Beispiel der Imperator in md_dd/end_sith), wirkt sie den Blitz mit Animation, Klang und Schleife der Engine, und die Blitze kommen aus ihren Händen, so lange, wie das Spiel sie hält. Figuren vor ihr werden getroffen: Sie flackern vor Elektrizität, ein Boss widersteht, eine Figur mit Lichtschwert kann abwehren. Unter Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的原力闪电现在与游戏中一样。脚本对角色设置 SET_FORCE_LIGHTNING 时(Movie Duels,例如 md_dd/end_sith 中的皇帝),它会以引擎的动画、声音和循环施放闪电,电弧从双手发出,持续时间与游戏相同。站在它前方的角色会被击中:身上闪烁电光,首领会抵抗,持光剑的角色可能挡住。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンのフォース・ライトニングがゲームと同じように再生されるようになりました。スクリプトがキャラクターに SET_FORCE_LIGHTNING を設定すると(Movie Duels、たとえば md_dd/end_sith の皇帝)、エンジンのアニメーション、音、ループで電撃を放ち、ゲームが保つ間だけ手から電撃が出ます。前に立つキャラクターは打たれ、電気で明滅し、ボスは抵抗し、ライトセーバーを持つキャラクターは防ぐことがあります。Movie Duels と OpenJK の両方で動作します。
+- es: Vista previa de misión: el rayo de la Fuerza en las escenas se reproduce ahora como en el juego. Cuando el script pone SET_FORCE_LIGHTNING a una figura (Movie Duels, por ejemplo el Emperador en md_dd/end_sith), esta lanza el rayo con la animación, el sonido y el bucle del motor, y los rayos salen de sus manos mientras el juego los mantiene. Las figuras que tiene delante reciben el golpe: parpadean con electricidad, un jefe resiste y una figura con sable de luz puede bloquear. Funciona con Movie Duels y OpenJK.
+- cs: Náhled mise: silový blesk ve filmových scénách teď probíhá jako ve hře. Když skript nastaví postavě SET_FORCE_LIGHTNING (Movie Duels, například Imperátor v md_dd/end_sith), sešle blesk s animací, zvukem a smyčkou enginu a blesky vycházejí z jejích rukou tak dlouho, jak je hra drží. Postavy před ní jsou zasaženy: jiskří elektřinou, boss odolá, postava se světelným mečem může blesk odrazit. Funguje pod Movie Duels i OpenJK.
+
+### 10.9 Gegenproben, Lints, ctest (Stand karte1 = a31779d56)
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 95 OK, 0 FEHLER; rot (`BHED_KAMPF_MACHT=0`) 71 OK, 24 FEHLER |
+| Selbsttest `kampf` nur die Kräfte (`BHED_KAMPF_NUR_MACHT=1`) | grün 10 OK, 0 FEHLER; rot 3 OK, 7 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 25 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 24 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung „academy1_intro - Filmdurchgang“ (21,05 / 8,76 ms je Bild, unter Last der anderen Agenten; dasselbe Verhältnis wie in 8.7b und 9.5 mit der Basis) |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD auf eefe522b6) | 295 von 295 (338 s) |
