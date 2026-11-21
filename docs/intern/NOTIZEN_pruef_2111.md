@@ -207,6 +207,44 @@ dem Bildschirm" - Log: "Build-Menue wie NRC: 91 Eintraege, 4 Spalten, 4 ausserha
 - Handbuchbilder: keine neuen; die Fotos der Menues im Stil von NRC sehen aus wie vor M2 (bei Bildschirmen, auf denen ein Menue unter der
   Leiste nur bis in die Taskleiste passt, liegt es jetzt dort statt ueber der Leiste).
 
+## PRUEF4 Teil 2 (21.11. abends): die uebrigen Schreibstellen aus PRUEF3 (ki, brushexport, B1, ROFF, Geometrie-Import)
+
+Dasselbe Muster wie B12-B15 (siehe PRUEF3): `ofstream` mit trunc, der Zustand des Stroms VOR dem Schliessen bzw. gar nicht geprueft.
+Behebung je Stelle `bhed::sicherSchreiben`; scheitert ein Schritt, bleibt die alte Datei. Rot/Gruen mit `sicherSchreibenFehlerEinbauen`.
+
+- **Testhaken:** `sicherSchreibenFehlerEinbauen(stufe, endung)` trifft nur den naechsten Aufruf, dessen Pfad so endet (mehrere Eintraege,
+  0 loescht alle, unter einer Sperre). Im laufenden Selbsttest schreibt das Programm nebenher andere Dateien (Einstellungen) - der alte
+  Haken (naechster Aufruf, egal welche Datei) konnte die falsche treffen. ctest sicherschreiben: neuer Fall.
+- **ki:** `schreibeGeheim` (`gui/ki.cpp:183-192`, karte1 7f233427b) ist jetzt `bhed::ki::geheimSchreiben` in `src/ki_win32.cpp` (DPAPI,
+  dann sicherSchreiben), damit ctest ki es ohne Oberflaeche pruefen kann. Rot-Stand: die Funktion dort mit dem ALTEN Code.
+
+| Stelle (karte1 7f233427b) | Probe | Rot (ohne Behebung) | Gruen |
+|---|---|---|---|
+| `gui/ki.cpp:183-192` (API-Schluessel, MCP-Token, Verlauf) | ctest ki (Fehler 1 Schreiben, 2 Schliessen, 3 Ersetzen) | 3 FEHL: Rueckgabe true, Inhalt der neue Schluessel | bestanden: false, der alte Schluessel bleibt |
+| `gui/app_karte_brushexport.cpp:56-61` (.obj/.mtl) | ke_karte stufe4, `BHED_STUFE4_NUR=brushexport`, Fehler beim Schliessen von export.obj | FEHLER: keine Meldung, export.obj neu | OK: "Unable to open file", export.obj die alte, keine .tmp |
+| `gui/app_karte_bau.cpp:1564, 1638` (B1: .bhed, karte_bauzeiten.json) | ke_karte stufe8, `BHED_STUFE8_NUR=editordaten`, Bau mit Fehler beim Schliessen beider Dateien | FEHLER: .bhed geschrieben, Bauzeiten 3392 -> 3384 Byte (still neu) | OK: keine .bhed und keine .tmp, Bauzeiten unveraendert, Konsole "writing ... failure" / "Could not write" |
+| `gui/app_animation.cpp:557` (ROFF) | Lauf roff, Fehler beim Schliessen der .rof | 25 OK / 1 FEHLER: .rof da, "ROFF saved" | 26 OK / 0: keine .rof, "ROFF could not be written" |
+| `gui/app_karte_geoimport.cpp:270, 309` (Einfuegen: Modell-.obj, Bilder) | ke_karte stufe9, Fehler beim Schliessen von geo_test.obj | FEHLER: 3 Teile eingefuegt (ohne Modell), Dialog zu, keine Meldung | OK: nichts eingefuegt, Dialog offen, "Could not write" |
+| `gui/app_karte_geoimport.cpp:510` (Modell ablegen, MD3-Paket) | ke_karte stufe9, geo_wuerfel.md3 | FEHLER: true, misc_model angelegt | OK: false, kein misc_model, "Could not write" statt "Cannot read" |
+| `gui/app_karte_geoimport.cpp:438-447` (Export for Blender, .glb/.obj/.mtl) | ke_karte stufe9, blender_test.glb | FEHLER: true | OK: false, "Could not write", keine .tmp |
+| `gui/app_karte_geoimport.cpp:592` (Modell umwandeln) | dieselbe Hilfsfunktion `importSchreiben` wie oben (kein eigener Schritt) | - | - |
+
+Laeufe (D3D12, exe 220a943e3 rot / 8dbda9c8b gruen, Laufordner `Y:\werkzeuge\pruef2111\laeufe`, Praefixe p4rot*, p4gruen*):
+ke_karte (stufe4, stufe8, stufe8c, stufe8g, stufe9) rot 102 OK / 5 FEHLER, gruen 107 OK / 0 (1 uebersprungen: Handbuch-Daten fehlen, wie
+vorher); roff rot 25/1, gruen 26/0; ctest ki rot 3 FEHL, gruen ki und sicherschreiben 2/2. D3D11 (`--var BHED_D3D12=0`): ke_karte 106 OK / 0 (1 uebersprungen; wie bisher ein Punkt weniger als unter D3D12).
+Vollbau ohne Warnung (/W4 /WX), ctest -j8 295/295, Lints 0/33. Keine Handbuchbilder betroffen (sichtbar nur die Meldung beim Fehler).
+
+Befunde ohne Behebung (N):
+- `gui/ki.cpp:873`: scheitert "Save" des Schluessels, setzt das Panel `schluesselDa = false` ("kein Schluessel"), obwohl der alte Schluessel
+  jetzt auf der Platte bleibt und benutzt wird (bis zum Neustart; der Knopf Delete fehlt so lange). Vorschlag: `schreibeGeheim(...) ||
+  s.schluesselDa`; rot/gruen braeuchte einen Selbsttest im KI-Fenster.
+- Weitere Stellen desselben Musters (git grep, nicht rot gezeigt): `gui/app_karte_zusammen.cpp:61` (Arbeitskopien fuer q3map2),
+  `gui/app_karte_rueck.cpp:283` (Modellindex-Zwischenspeicher), `gui/app_karte_bau.cpp:3398` (autocaulk-.map),
+  `gui/app_karte_dialoge.cpp:2115` (commandlist.txt wie NRC), `src/karte/wiederherstellen.cpp:46` (Sitzungsmarke),
+  `src/update_einspielen.cpp:225` (neu_angelegt.txt).
+- S4 gelesen ohne Fehler (knochen, stapel, lod, gewichte, modelltabs, ent3a, Diff A von anim und rig); N: gewichte `modellUebernehmen`
+  legt bei n == 0 einen leeren Rueckgaengig-Schritt an (verwirft das Wiederholen).
+
 ## Changelog
 
 #### English
@@ -214,33 +252,39 @@ dem Bildschirm" - Log: "Build-Menue wie NRC: 91 Eintraege, 4 Spalten, 4 ausserha
 - Map editor: Show motion, Show weather, Glow and Effects as in game are now in the submenu View > Real-time view, Target game, Theme, Language, Interface Scale and Toolbar Button Size in View > Program settings, and the test figure in View > Map tools (JK Studio) - the View menu fits on a 1920 x 1080 screen again. Menus and popups taller than the screen stay on it and scroll instead of covering the menu bar; in the NetRadiant style menus break into columns over the whole screen as in NetRadiant.
 - A paused build or a file name that is not valid UTF-8 no longer crashes the program.
 - Model tab (Save scene), map editor (shader editor, shader text window, painted texture blending, optimizer reports), texture tags and own menu templates: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still counted as saved and left half a file behind; the shader text window could even lose the changes when closing.
+- AI connection (API key, MCP token, chat history), map editor (brush export to .obj, editor data and build times after a build, geometry import, dropping a model, Export for Blender) and animation (ROFF files): when writing fails (for example on a full drive), the file on disk stays as it was, and the map editor and the animation say so. Before, a failure while closing the file still counted as written and left half a file behind - the stored API key could be lost; the geometry import reported a write error as "Cannot read".
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
 - Karten-Editor: „Bewegung zeigen“, „Wetter zeigen“, „Glow“ und „Effekte wie im Spiel“ stehen jetzt im Untermenü View > Echtzeit-Ansicht, Zielspiel, Farbgebung, Sprache, Bedienoberfläche skalieren und Knopfgröße der Werkzeugleisten in View > Programm-Einstellungen und die Testfigur in View > Karten-Werkzeuge (JK Studio) - das View-Menü passt wieder auf einen Bildschirm mit 1920 x 1080. Menüs und Popups, die höher als der Bildschirm sind, bleiben darauf und rollen, statt die Menüleiste zu verdecken; im Stil von NetRadiant brechen Menüs wie dort über den ganzen Bildschirm in Spalten um.
 - Ein angehaltener Bau oder ein Dateiname, der kein gültiges UTF-8 ist, bringt das Programm nicht mehr zum Absturz.
 - Model-Tab (Szene speichern), Karten-Editor (Shader-Editor, Fenster Shader-Text, gemalte Texturüberblendung, Berichte des Optimierers), Textur-Tags und eigene Menü-Vorlagen: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher galt ein Fehler beim Schliessen der Datei trotzdem als gespeichert, und eine halbe Datei blieb zurueck; das Fenster Shader-Text konnte beim Schliessen sogar die Änderungen verlieren.
+- KI-Verbindung (API-Schlüssel, MCP-Token, Chatverlauf), Karten-Editor (Brush-Export als .obj, Editordaten und Bauzeiten nach einem Bau, Geometrie-Import, Modell ablegen, Export for Blender) und Animation (ROFF-Dateien): Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und Karten-Editor und Animation sagen es. Bisher galt ein Fehler beim Schließen der Datei trotzdem als geschrieben, und eine halbe Datei blieb zurück - der gespeicherte API-Schlüssel konnte verloren gehen; der Geometrie-Import meldete einen Schreibfehler als „Cannot read“.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
 - 地图编辑器:“显示运动”“显示天气”“Glow”和“效果如游戏中”现在位于子菜单“视图 > 实时视图”中;目标游戏、主题、语言、界面缩放和工具栏按钮大小位于“视图 > 程序设置”,测试人物位于“视图 > 地图工具(JK Studio)”——视图菜单又能完整显示在 1920 x 1080 的屏幕上。比屏幕更高的菜单和弹出窗口会留在屏幕内并可滚动,不再遮住菜单栏;在 NetRadiant 风格下,菜单与 NetRadiant 一样在整个屏幕上分栏显示。
 - 已暂停的编译或不是有效 UTF-8 的文件名不再导致程序崩溃。
 - 模型标签页(保存场景)、地图编辑器(着色器编辑器、着色器文本窗口、绘制的纹理混合、优化器报告)、纹理标签和自定义菜单模板:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍被视为已保存,并留下半个文件;着色器文本窗口在关闭时甚至可能丢失更改。
+- AI 连接(API 密钥、MCP 令牌、聊天记录)、地图编辑器(将笔刷导出为 .obj、编译后的编辑器数据和编译时间、几何导入、放置模型、Export for Blender)和动画(ROFF 文件):写入失败时(例如磁盘已满),磁盘上的文件保持原样,地图编辑器和动画会给出提示。此前关闭文件时出错仍被视为已写入,并留下半个文件——已保存的 API 密钥可能丢失;几何导入会把写入错误报告为“Cannot read”。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
 - マップエディター: 「動きを表示」「天候を表示」「Glow」「ゲームと同じエフェクト」はサブメニュー「表示 > リアルタイムビュー」に、対象ゲーム・テーマ・言語・UI の拡大率・ツールバーのボタンサイズは「表示 > プログラム設定」に、テストフィギュアは「表示 > マップツール(JK Studio)」に移りました。表示メニューは 1920 x 1080 の画面に再び収まります。画面より高いメニューやポップアップは画面内に収まってスクロールし、メニューバーを覆いません。NetRadiant スタイルでは、メニューは NetRadiant と同じく画面全体を使って列に分かれます。
 - 一時停止したビルドや、有効な UTF-8 でないファイル名でプログラムがクラッシュすることはなくなりました。
 - モデルタブ(シーンの保存)、マップエディター(シェーダーエディター、シェーダーテキストウィンドウ、ペイントしたテクスチャブレンド、オプティマイザーのレポート)、テクスチャタグ、独自のメニューテンプレート: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも保存済みとみなされ、半分のファイルが残りました。シェーダーテキストウィンドウでは閉じるときに変更が失われることもありました。
+- AI 接続(API キー、MCP トークン、チャット履歴)、マップエディター(ブラシの .obj エクスポート、ビルド後のエディターデータとビルド時間、ジオメトリのインポート、モデルの配置、Export for Blender)とアニメーション(ROFF ファイル): 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、マップエディターとアニメーションがそれを知らせます。これまではファイルを閉じる際のエラーでも書き込み済みとみなされ、半分のファイルが残りました。保存した API キーが失われることもありました。ジオメトリのインポートは書き込みエラーを「Cannot read」と報告していました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
 - Editor de mapas: «Mostrar movimiento», «Mostrar el tiempo», «Glow» y «Efectos como en el juego» están ahora en el submenú Vista > Vista en tiempo real; Juego de destino, Tema, Idioma, Escala de la interfaz y Tamaño de los botones de las barras en Vista > Ajustes del programa, y la figura de prueba en Vista > Herramientas de mapa (JK Studio): el menú Vista vuelve a caber en una pantalla de 1920 x 1080. Los menús y ventanas emergentes más altos que la pantalla se quedan en ella y se desplazan en lugar de tapar la barra de menús; en el estilo NetRadiant los menús se dividen en columnas en toda la pantalla, como en NetRadiant.
 - Una compilación en pausa o un nombre de archivo que no es UTF-8 válido ya no bloquean el programa.
 - Pestaña Modelo (Guardar escena), editor de mapas (editor de shaders, ventana de texto del shader, mezcla de texturas pintada, informes del optimizador), etiquetas de texturas y plantillas de menú propias: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía contando como guardado y dejaba medio archivo; la ventana de texto del shader incluso podía perder los cambios al cerrarse.
+- Conexión de IA (clave de API, token MCP, historial del chat), editor de mapas (exportación de brushes a .obj, datos del editor y tiempos de compilación tras compilar, importación de geometría, soltar un modelo, Export for Blender) y animación (archivos ROFF): si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el editor de mapas y la animación lo indican. Antes, un error al cerrar el archivo seguía contando como escrito y dejaba medio archivo; la clave de API guardada podía perderse, y la importación de geometría informaba de un error de escritura como «Cannot read».
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
 - Editor map: „Zobrazit pohyb“, „Zobrazit počasí“, „Glow“ a „Efekty jako ve hře“ jsou nyní v podnabídce Zobrazení > Pohled v reálném čase, cílová hra, motiv, jazyk, měřítko rozhraní a velikost tlačítek panelů nástrojů v Zobrazení > Nastavení programu a testovací postava v Zobrazení > Nástroje map (JK Studio) - nabídka Zobrazení se opět vejde na obrazovku 1920 x 1080. Nabídky a vyskakovací okna vyšší než obrazovka na ní zůstanou a posouvají se, místo aby zakryla řádek nabídek; ve stylu NetRadiant se nabídky jako v NetRadiantu dělí do sloupců přes celou obrazovku.
 - Pozastavené sestavení nebo název souboru, který není platné UTF-8, už program neshodí.
 - Karta Model (Uložit scénu), editor map (editor shaderů, okno textu shaderu, malované prolínání textur, zprávy optimalizátoru), štítky textur a vlastní šablony menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve se chyba při zavírání souboru přesto počítala jako uloženo a zůstala polovina souboru; okno textu shaderu mohlo při zavření dokonce ztratit změny.
+- Připojení AI (klíč API, token MCP, historie chatu), editor map (export brushů do .obj, data editoru a časy sestavení po sestavení, import geometrie, vložení modelu přetažením, Export for Blender) a animace (soubory ROFF): když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a editor map i animace to oznámí. Dříve se chyba při zavírání souboru přesto počítala jako zapsáno a zůstala polovina souboru – uložený klíč API se mohl ztratit; import geometrie hlásil chybu zápisu jako „Cannot read“.
