@@ -161,31 +161,37 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Map editor: edits on large maps are much faster - on duel_mos_espa a click (move, texture) settles in about two thirds of the time with real-time light and in about half without; after each edit the real-time light now stays on instead of showing one frame of editor shading. The picture is the same.
 - Mission preview: scenes with many figures need far less memory (md_ga_jedi with intro_jedi: about 3.4 GB instead of 6.8 GB) - figures no longer keep their own copy of every image. The picture is the same.
 - Model tab: a little less work per frame (the model checks run once per frame instead of twice).
+- Map editor with real-time light: after an edit only the shadow geometry and the lights of the changed brushes and patches are rebuilt instead of those of the whole map - on duel_mos_espa the light part of a click drops from about 60-90 ms to under 10 ms. The picture is the same.
 
 ### Deutsch
 - Karten-Editor: Aenderungen auf grossen Karten gehen viel schneller - auf duel_mos_espa ist ein Klick (Verschieben, Textur) mit Echtzeit-Licht in etwa zwei Dritteln der Zeit fertig, ohne in etwa der Haelfte; nach jeder Aenderung bleibt das Echtzeit-Licht jetzt an, statt ein Bild lang die Editor-Schattierung zu zeigen. Das Bild bleibt dasselbe.
 - Mission-Vorschau: Szenen mit vielen Figuren brauchen weit weniger Speicher (md_ga_jedi mit intro_jedi: rund 3,4 GB statt 6,8 GB) - Figuren halten keine eigene Kopie jedes Bilds mehr. Das Bild bleibt dasselbe.
 - Model-Tab: etwas weniger Arbeit je Bild (die Pruefung des Modells laeuft einmal statt zweimal je Bild).
+- Karten-Editor mit Echtzeit-Licht: nach einer Aenderung werden nur noch Schattengeometrie und Lichter der geaenderten Pinsel und Patches neu gebaut statt die der ganzen Karte - auf duel_mos_espa sinkt der Licht-Anteil eines Klicks von etwa 60-90 ms auf unter 10 ms. Das Bild bleibt dasselbe.
 
 ### 中文
 - 地图编辑器：大地图上的编辑快了很多——在 duel_mos_espa 上，一次点击（移动、纹理）开启实时光照时约用原来三分之二的时间完成，不开启时约一半；每次编辑后实时光照现在保持开启，不再闪现一帧编辑器着色。画面不变。
 - 任务预览：人物众多的场景所需内存大大减少（md_ga_jedi 配合 intro_jedi：约 3.4 GB 而不是 6.8 GB）——人物不再为每张图像保留自己的副本。画面不变。
 - 模型选项卡：每帧工作量略少（模型检查每帧只运行一次而不是两次）。
+- 地图编辑器（实时光照）：编辑后只重建已更改的笔刷和面片的阴影几何与光源，而不是整张地图的——在 duel_mos_espa 上，一次点击中光照部分从约 60-90 毫秒降到 10 毫秒以下。画面不变。
 
 ### 日本語
 - マップエディター：大きなマップでの編集が大幅に速くなりました。duel_mos_espa では 1 回のクリック（移動、テクスチャ）がリアルタイムライトありで約 3 分の 2、なしで約半分の時間で落ち着きます。編集のたびにリアルタイムライトは有効のままとなり、エディターのシェーディングが 1 フレーム表示されることはなくなりました。画像は同じです。
 - ミッションプレビュー：人物の多いシーンで必要なメモリが大幅に減りました（md_ga_jedi と intro_jedi：6.8 GB ではなく約 3.4 GB）。人物がすべての画像の自分用コピーを持たなくなりました。画像は同じです。
 - Model タブ：フレームごとの処理が少し減りました（モデルのチェックが 1 フレームに 2 回ではなく 1 回）。
+- マップエディター（リアルタイムライト）：編集後は、マップ全体ではなく変更されたブラシとパッチの影ジオメトリとライトだけを再構築します。duel_mos_espa では 1 回のクリックのライト部分が約 60-90 ms から 10 ms 未満になりました。画像は同じです。
 
 ### Español
 - Editor de mapas: las ediciones en mapas grandes son mucho más rápidas; en duel_mos_espa un clic (mover, textura) termina en unos dos tercios del tiempo con luz en tiempo real y en aproximadamente la mitad sin ella; tras cada edición la luz en tiempo real sigue activa en lugar de mostrar un fotograma con el sombreado del editor. La imagen es la misma.
 - Vista previa de misión: las escenas con muchos personajes necesitan mucha menos memoria (md_ga_jedi con intro_jedi: unos 3,4 GB en lugar de 6,8 GB); los personajes ya no guardan su propia copia de cada imagen. La imagen es la misma.
 - Pestaña Model: algo menos de trabajo por fotograma (la comprobación del modelo se ejecuta una vez por fotograma en lugar de dos).
+- Editor de mapas con luz en tiempo real: tras una edición solo se reconstruyen la geometría de sombras y las luces de los pinceles y parches modificados, no las de todo el mapa; en duel_mos_espa la parte de luz de un clic baja de unos 60-90 ms a menos de 10 ms. La imagen es la misma.
 
 ### Čeština
 - Editor map: úpravy na velkých mapách jsou mnohem rychlejší – na duel_mos_espa se kliknutí (posun, textura) se světlem v reálném čase dokončí zhruba za dvě třetiny času a bez něj zhruba za polovinu; po každé úpravě teď světlo v reálném čase zůstává zapnuté, místo aby na jeden snímek ukázalo stínování editoru. Obraz zůstává stejný.
 - Náhled mise: scény s mnoha postavami potřebují mnohem méně paměti (md_ga_jedi s intro_jedi: asi 3,4 GB místo 6,8 GB) – postavy už nedrží vlastní kopii každého obrázku. Obraz zůstává stejný.
 - Karta Model: o něco méně práce za snímek (kontrola modelu běží jednou za snímek místo dvakrát).
+- Editor map se světlem v reálném čase: po úpravě se znovu sestavuje jen stínová geometrie a světla změněných štětců a patchů místo celé mapy – na duel_mos_espa klesne světelná část kliknutí zhruba z 60–90 ms pod 10 ms. Obraz zůstává stejný.
 
 ## 5. Am Rand (gefunden, nicht gebaut)
 - ke_grund: am 21.11. auf jedem Stand rot (auch exe_rot1 = Basis + Zaehler), vermutlich gesperrte Sitzung/Bildschirm aus. Danach stuerzt der
@@ -244,3 +250,92 @@ Ab Basis (exe_rot1) zusammen: mit Echtzeit-Licht ~310-350 -> ~145-175 ms, ohne ~
 - Schritt 3b: die Schattengeometrie (schattenGeoBauen ~30-40 ms je Klick: Kaesten 7, Flaechen 31, Eimer 15) und die Lichter der Karte
   (~11-18 ms) je Pinsel - Eimer nach Zelle und Shader, Wuerfel nur, wo die Geometrie sich aenderte; geplant wie Schritt 2 mit Probe.
 - Schritt 4: die 2D-Ansichten (geoBauen/pinselKanten ~7 ms je Klick).
+
+## 7. TEMPO2 Schritt 3b: Schattengeometrie und Lichter des Echtzeit-Lichts nur fuer Geaendertes (21.11. nachmittags, Nachfolger TEMPO2)
+
+Basis 7f233427b (= karte1 seit 21.11. ~15:30). Plan aus Abschnitt 6 ("Offen"), freigegeben von main.
+
+### Messung vorher (exe_t3d bzw. exe_t2a mit BHED_TEMPO_VORHER=3b, ke_tempo, duel_mos_espa, erstes Bild nach einem Klick)
+- Licht 64-91 ms: Schattengeometrie (schattenGeoBauen, `gui/app_karte_echtlicht.cpp`) 52-73 ms - Kaesten aller Pinsel 7, Flaechen 20-31, Eimer 15,
+  Hochladen 2-8; je Klick 258 612 Dreiecke in Eimer gelegt. Lichter der Karte (weltAktualisieren) 12-31 ms - Flaechen 10-25 (echtLichterSammeln mit
+  den Shadern ueber alle 166 635 Flaechen und die misc_model), Entities 4-10 (echtLichterSammeln ohne Rueckrufe: lief ebenso ueber alle Flaechen,
+  ohne etwas zu ergeben).
+
+### Schattengeometrie (`gui/app_karte_echtlicht.cpp`: SchattenPlan, schattenGeoBauen mit teilErlaubt/probe, schattenVergleich)
+- Der volle Bau der ganzen Karte zeichnet einen Plan auf: je Entity ihr Aenderungsstand (entitaetAenderung: Schluessel und Klasse), je Primitiv sein
+  Stand (primitivAenderung: Pinsel samt Flaechen, Patch) und seine Beitraege je Eimer (erste Ecke, Zahl, Pruefsumme, Grenzen). Die Dreiecke eines
+  Primitivs liegen in einem Eimer am Stueck, dahinter die der misc_model. Dazu die Kaesten aller Pinsel und das Raster der Leere.
+- Teil-Neubau (nur wenn sich hoechstens die Geometrie aenderte, keine Schattenstrahlen): dieselben Entities (unveraendert) und Primitive in derselben
+  Folge, dieselben Bilder der alphashadow-Eimer (kameraTexturBild); die geaenderten Primitive neu (dieselbe Funktion primitivDreiecke wie der volle
+  Bau) - und hat sich ein Pinselkasten geaendert, alle Pinsel mit Himmelsseiten (ihre Pruefung zur Leere haengt an allen Kaesten; das Raster nimmt
+  den alten Kasten heraus und legt den neuen hinein). Jedes muss dieselben Eimer mit denselben Zahlen fuellen, sonst voll. Die neuen Ecken gehen in
+  ihren Bereich des Puffers (Puffer3::teilSetzen); Grenzen und Pruefsumme der geaenderten Eimer aus denen ihrer Beitraege, sg.geaendert wie beim
+  vollen Bau (dieselben Wuerfel werden ungueltig - wuerfelPruefen tat schon "nur ueber geaenderten Eimern").
+- Die Pruefsumme eines Eimers ist jetzt die Folge der Pruefsummen seiner Beitraege (mit ihrer Zahl) statt der Ecken am Stueck. Sie ist nur intern
+  (Vergleich zweier Baue: Wuerfel ungueltig, ECHTZIEHEN-Vergleich mit der Karte ohne das Gezogene, DXR-Strukturen behalten) und aendert sich wie
+  vorher, wenn sich eine Ecke aendert. Die Grenzen aus den Beitraegen sind Bit fuer Bit die ueber die Ecken (std::min/max ab 1e30 in derselben Folge).
+- Voll bleiben: Entity geaendert (Wurf _castShadows, misc_model, Klasse), Primitive dazu/weg/umgeordnet, andere Eimer oder Zahlen (ein Dreieck wechselt
+  die 512er-Zelle oder die Art), Himmelsseite dazu/weg, Patch-Schatten umgeschaltet, Shader neu geladen, neues Geraet, Schattenstrahlen (DXR), ein
+  Bild eines alphashadow-Shaders kam an, BHED_TEMPO_VORHER=3b (Selbsttest).
+
+### Lichter der Karte (`src/karte/echtlicht.cpp`, `include/bhed/karte/echtlicht.h`, `gui/app_karte_echtlicht.cpp`: LichtPlan, lichterVoll, lichterTeil)
+- Kern: die Rechnung je Primitiv als primitivLichter (echtLichterSammeln und das neue echtPrimitivLichter rechnen dort, also gleich); Haken
+  nachPrimitiv; ohne beide Rueckrufe (die Lichter der Entities) keine Schleife ueber die Flaechen mehr - sie ergab nichts (die Pruefung des Himmels
+  kehrt ohne `sonne` sofort zurueck); der Zaehler der Sonnengruppen (bisher static in sonnenLichter) mit echtSonnenGruppen/-Setzen.
+  `include/bhed/karte/pinsel.h`: Pinsel::bRepVeraltet().
+- Teil-Neubau der Lichter aus der Geometrie: dieselben Entities und Primitive; die Antworten aller Shader mit Flaechenlicht und die Farben der
+  Himmelslichter wie beim letzten Sammeln (sie haengen am Laden der Bilder: kameraLichtFarbe gibt Weiss, solange das Bild fehlt - so holt ein volles
+  Sammeln die richtige Farbe nach, sobald das Bild da ist); in keinem geaenderten Primitiv trat ein Shader mit Sonne oder Himmelslicht zum ersten Mal
+  auf oder tritt jetzt zum ersten Mal auf (dort entstehen die Sonnen, mit dem Zufall von q3map2 in ihrer Folge); kein geaenderter Pinsel mit altem
+  B-Rep (das volle Sammeln liest die Wicklungen ohne Neubau - ein Pinsel, der beim Sammeln noch alt war, rechnet beim naechsten Mal neu). Dann nur
+  die Lichter der geaenderten Primitive neu an ihre Stelle, die Grenzen der Welt aus den gemerkten Kaesten, und die Sonnengruppen so umnummeriert,
+  wie ein volles Sammeln sie vergaebe (es finge beim jetzigen Zaehler an und legte ebenso viele an) - EchtLicht::sonnenGruppe und die
+  Pruefsumme der Lichter (lichterSumme) sind dieselben wie bisher.
+
+### Rot/Gruen (Zaehler ohne Uhr, ke_tempo, exe_t2b; rot = BHED_TEMPO_VORHER=3b im selben Programm)
+| je Klick mit Echtzeit-Licht | rot | gruen |
+|---|---|---|
+| Schattengeometrie: Dreiecke in Eimer gelegt (verschieben) | 258 612 | 1 474 (129 Primitive: der Pinsel und 128 mit Himmelsseiten) |
+| Schattengeometrie: Dreiecke in Eimer gelegt (Textur drehen) | 258 612 | 16 (1 Primitiv) |
+| Lichter aus der Geometrie: Teil-Neubauten (6 Klicks) | 0 (alle voll) | 5 (der erste voll: Bilder kamen seit dem Laden an, Farben anders) |
+| Lichter der Entities: Schleife ueber alle Flaechen | je Neusammeln | keine (Entities 4-10 -> 0,1-0,3 ms) |
+
+### Gleiches Bild
+- ke_tempo mit BHED_TEMPO_SUMME=1, BHED_TEMPO_MSAA1=1: rot und gruen (D3D12) und gruen unter D3D11 (BHED_D3D12=0) - die 7 Fotos (kante_start
+  ba144f90112b343e, kante_echt_1-3 e129ddc8c3811832, kante_ohne_1-3 d3bab1daf69c4042) und die 12 Szene-Summen gleich exe_t3d (D3D11, d11t3d_)
+  und gleich der Erwartung aus exe_rot1. Damit ist auch die offene D3D11-Identitaet von Teil 3 (exe_t3d) belegt.
+
+### Probe (BHED_TEMPO_PROBE=1: nach jedem Teil-Neubau ein voller Bau im selben Programm, Vergleich von Ecken, Eimern, Inhalt, geaenderten Eimern,
+### Plan und Raster bzw. Lichtern, Grenzen und Plan)
+- exe_t2a (nur Schattengeometrie), 17 Gruppen (ke_echtziehen, ke_befehle, ke_bau, ke_karte, ke_licht, ke_tempo, ke_stufe8, kartemission,
+  ke_tester1811, ke_echtglow, ke_fix612, bspmerge, editorportal, objbrush, lumpedit, patchlicht, texturliste), alle gruen: Schatten 220 Vergleiche
+  (ke_echtziehen 210, ke_tempo 6, ke_karte 4), 0 Abweichungen; Kamera 860/0.
+- exe_t2b (Schattengeometrie und Lichter), dieselben 17 Gruppen, alle gruen (0 FEHLER): Schatten 220/0, Lichter 218/0 (ke_echtziehen 209,
+  ke_tempo 5, ke_karte 4), Kamera 860/0. Die uebrigen Gruppen bauen ohne Echtzeit-Licht oder aendern Entities (dann voll).
+- ctest 295/295 (-j8, eigener Bauordner); Lints 33/0.
+
+### Messung (je Klick bis ruhig, ms, ke_tempo; vorher exe_t3d = Teil 3, nachher exe_t2b; unter der Messsperre im Wechsel zz1/zz2, D3D12 ohne
+### Debugschicht; neben den Laeufen der anderen Agenten - die absoluten Zahlen streuen, der Abstand nicht)
+| Klick | vorher zz1 | nachher zz1 | vorher zz2 | nachher zz2 |
+|---|---|---|---|---|
+| mit Echtzeit-Licht 1-6 | 282,6 270,5 271,1 255,6 342,0 278,1 | 225,7 176,2 141,6 166,5 126,2 144,3 | 301,3 307,6 298,1 322,5 320,0 330,2 | 190,2 168,2 131,2 151,8 95,7 87,0 |
+| Licht im ersten Bild 1-6 | 139,0 132,2 127,5 102,4 168,6 127,9 | 65,3 15,5 6,6 10,3 7,5 11,7 | 148,5 147,9 142,9 155,2 153,0 164,2 | 42,8 9,4 5,0 7,5 8,8 6,8 |
+| ohne Echtzeit-Licht 1-6 | 84,4 76,3 79,2 80,6 73,5 63,7 | 66,1 52,4 72,6 76,1 76,6 65,2 | 101,5 96,5 89,3 88,1 103,0 104,9 | 45,6 39,0 79,0 64,3 87,0 119,4 |
+- Klick 1 sammelt die Lichter noch voll: seit dem Laden kamen Bilder an, die Farben einiger Flaechenlichter sind andere (so verlangt es das Spiel -
+  bis TEMPO2 holte jede Aenderung das nach). Ab Klick 2: Licht im ersten Bild ~5-15 ms statt ~100-165 ms (auf dem ruhigeren Rechner vorher 64-91);
+  davon Schattengeometrie 2-9 ms (Pruefung von Entities, Primitiven und alphashadow-Bildern 3-5, die Himmelspinsel 1-2), Lichter 2-5 ms.
+- Ohne Echtzeit-Licht unveraendert (nur Streuung).
+- Groesste Teile eines Klicks danach (erstes Bild, q4_): Halme 17-20 ms, Nebel teilen 15 ms, Kamera-Rest; ausserhalb der Kamera ~70 ms (2D-Ansichten
+  u. a.).
+
+### Am Rand (gefunden, nicht gebaut)
+- Flaechenlicht mit autosprite (CreateSurfaceLights: "autosprite shaders become point lights", echtlicht.cpp autospriteLicht) erreicht das
+  Echtzeit-Licht nicht: weltAktualisieren nimmt aus der Geometrie nur Flaechenlichter und Sonnen ohne Quelle (lichtAusGeometrie), das Punktlicht
+  hat Art Punkt und eine Quelle; die Lichter der Entities sammeln keine Flaechen. Wie im Spiel waere es dabei - Bildaenderung, deshalb nur Fund.
+- Je Klick laufen Kamera, Schattengeometrie und Lichter je einmal ueber alle Primitive und Flaechen (Aenderungsstand, je ~2-4 ms): zaehlte eine
+  Aenderung einer Flaeche den Aenderungsstand ihres Pinsels mit, reichten die Pinsel (Kern, beruehrt das Undo) - nicht gebaut.
+
+### Offen (nicht gebaut)
+- Schritt 4 (2D-Ansichten, geoBauen/pinselKanten ~7 ms je Klick und Ansicht): gleiches Muster wie die Kamera (Plan je Primitiv, Bereich im
+  Linienpuffer, Teil-Hochladen) - nicht mehr in diesem Auftrag.
+- Halme (echtGrasZeichnen/grasFlaechenSammeln) und Nebel teilen (nebelTeilerFuer) je Pinsel - die naechsten grossen Teile.
