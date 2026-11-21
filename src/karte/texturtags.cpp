@@ -12,6 +12,7 @@
 //   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
 //   Public License for more details (LICENSE).
 #include "bhed/karte/texturtags.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -481,10 +482,9 @@ bool TexturTags::speichern() const { return speichern(m_speicherDatei); }
 
 bool TexturTags::speichern(const std::string& datei) const {
     if (!m_wurzel || datei.empty()) { return false; }
-    std::ofstream f(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(datei.data()), datei.size())), std::ios::binary);
-    if (!f) { return false; }
-    f << text();
-    return static_cast<bool>(f);
+    // PRUEF3 (B12): bis 21.11. abgeschnitten und der Zustand des Stroms VOR dem Schliessen - ein Fehler beim Leeren (volles Laufwerk)
+    // hiess "gespeichert", die Tags waren halb. Jetzt bhed::sicherSchreiben: scheitert ein Schritt, bleibt die alte Datei.
+    return bhed::sicherSchreiben(datei, text());
 }
 
 bool TexturTags::shaderDazu(const std::string& shader, TagTexturArt art, TagKnotenArt knoten) {

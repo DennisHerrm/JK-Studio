@@ -15,7 +15,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+
+#include "bhed/sicherschreiben.h"
 
 using namespace bhed::menue;
 
@@ -119,6 +123,19 @@ int main() {
     // rc608 Teil 3a: umbenennen, loeschen
     pruefe(vorlageGibtEs(ordner, "Mein Knopf!"), "Vorlage gibt es");
     pruefe(speichereVorlage(ordner, "Zweite", "itemDef { name y rect 0 0 10 10 }\n"), "zweite Vorlage");
+    // PRUEF3 (B12): eine Vorlage ersetzt sicher. Bis 21.11. schnitt speichereVorlage die Datei ab und gab den Zustand des Stroms VOR dem
+    // Schliessen zurueck: ein Fehler beim Leeren (volles Laufwerk) hiess "gespeichert", die Vorlage war halb. Erwartet: scheitert
+    // Schreiben, Schliessen oder Ersetzen, ist das Ergebnis false und die Vorlage die alte.
+    for (int stufe = 1; stufe <= 3; ++stufe) {
+        bhed::sicherSchreibenFehlerEinbauen(stufe);
+        const bool ok = speichereVorlage(ordner, "Zweite", "itemDef { name z rect 0 0 20 20 }\n");
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        std::ifstream f(std::filesystem::path(ordner) / "Zweite.vorlage", std::ios::binary);
+        const std::string jetzt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        pruefe(!ok && jetzt == "itemDef { name y rect 0 0 10 10 }\n",
+               "PRUEF3: Vorlage mit Fehler beim " + std::string(stufe == 1 ? "Schreiben" : stufe == 2 ? "Schliessen" : "Ersetzen") +
+                   " - false, die Vorlage bleibt die alte (Ergebnis " + (ok ? "true" : "false") + ")");
+    }
     pruefe(!benenneVorlageUm(ordner, "Mein Knopf!", "Zweite"), "umbenennen auf einen vergebenen Namen geht nicht");
     pruefe(benenneVorlageUm(ordner, "Mein Knopf!", "Neu") && vorlageGibtEs(ordner, "Neu") && !vorlageGibtEs(ordner, "Mein Knopf!"), "umbenennen");
     pruefe(loescheVorlage(ordner, "Neu") && !vorlageGibtEs(ordner, "Neu") && ladeEigeneVorlagen(ordner).size() == 1, "loeschen");

@@ -7,8 +7,12 @@
 // setzen den neuen Knoten mit xmlAddNextSibling an den Anfang;
 // xmlSaveNoEmptyTags = 1.
 #include "bhed/karte/texturtags.h"
+#include "bhed/sicherschreiben.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace bhed::karte;
@@ -77,10 +81,45 @@ void dokument() {
     pruefe(n.lesen(m.text()) && n.hatTag("textures/a&b", "<x>"), "Entitaeten beim Lesen aufgeloest");
 }
 
+// PRUEF3 (B12): speichern ersetzt shadertags.xml sicher. Bis 21.11. schnitt es die Datei ab und gab den Zustand des Stroms VOR dem
+// Schliessen zurueck: ein Fehler beim Leeren (volles Laufwerk) blieb "gespeichert", die Tags auf der Platte waren halb. Erwartet:
+// scheitert Schreiben, Schliessen oder Ersetzen, ist das Ergebnis false und die Datei die alte.
+std::string lies(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+void speichern() {
+    namespace fs = std::filesystem;
+    const fs::path ordner = fs::temp_directory_path() / "bhed_kartetexturtags_sicher";
+    std::error_code ec;
+    fs::remove_all(ordner, ec);
+    fs::create_directories(ordner, ec);
+    const fs::path datei = ordner / "shadertags.xml";
+    const std::u8string u = datei.u8string();
+    const std::string pfad(u.begin(), u.end());
+    TexturTags t;
+    t.neu();
+    pruefe(t.speichern(pfad) && lies(datei) == kLeer, "PRUEF3: Tags gespeichert");
+    t.shaderDazu("textures/a/b", TagTexturArt::Stock, TagKnotenArt::Textur);
+    t.tagDazu("textures/a/b", "Holz");
+    for (int stufe = 1; stufe <= 3; ++stufe) {
+        bhed::sicherSchreibenFehlerEinbauen(stufe);
+        const bool ok = t.speichern(pfad);
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        pruefe(!ok && lies(datei) == kLeer, "PRUEF3: Fehler beim " + std::string(stufe == 1 ? "Schreiben" : stufe == 2 ? "Schliessen" : "Ersetzen") +
+                                                 " - false, die Datei bleibt die alte (Ergebnis " + (ok ? "true" : "false") + ")");
+        pruefe(!fs::exists(ordner / "shadertags.xml.tmp"), "PRUEF3: keine Temp-Datei nach dem Fehler");
+    }
+    pruefe(t.speichern(pfad) && lies(datei) == t.text(), "PRUEF3: danach ohne Fehler die neuen Tags");
+    fs::remove_all(ordner, ec);
+}
+
 }  // namespace
 
 int main() {
     dokument();
+    speichern();
     std::printf("kartetexturtags: %d Fehlschlaege\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

@@ -3,6 +3,7 @@
 //
 // Eigener Code.
 #include "bhed/menue/bauteile.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <cctype>
@@ -247,11 +248,10 @@ bool benenneVorlageUm(const std::string& ordner, const std::string& alt, const s
 
 bool speichereVorlage(const std::string& ordner, const std::string& name, const std::string& text) {
     if (ordner.empty() || text.find("itemDef") == std::string::npos) { return false; }
-    std::error_code ec;
-    std::filesystem::create_directories(ordner, ec);
-    std::ofstream f(std::filesystem::path(ordner) / (vorlagenDateiname(name) + ".vorlage"), std::ios::binary);
-    f << text;
-    return static_cast<bool>(f);
+    // PRUEF3 (B12): bis 21.11. abgeschnitten und der Zustand des Stroms VOR dem Schliessen - ein Fehler beim Leeren (volles Laufwerk)
+    // hiess "gespeichert", die Vorlage war halb. Jetzt bhed::sicherSchreiben (legt den Ordner an; scheitert ein Schritt, bleibt die alte).
+    const std::u8string u = (std::filesystem::path(ordner) / (vorlagenDateiname(name) + ".vorlage")).u8string();
+    return bhed::sicherSchreiben(std::string(u.begin(), u.end()), text);
 }
 
 }  // namespace bhed::menue
