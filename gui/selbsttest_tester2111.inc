@@ -13,7 +13,9 @@
 // Teil "schalter" (Nachtrag): die Schalter, die NRC dauerhaft speichert (Texture Lock, Texture Vertex Lock, View > Show ...), ueber einen
 // Neustart - Lauf 1 stellt sie um, Lauf 2 (BHED_T2111_NEUSTART=1, ke_tester2111neu) prueft sie.
 //
-// Gruppe ke_tester2111 (BHED_KARTE_NUR=tester2111, tools/testrunde.py); Teile ueber BHED_T2111=sonnen,gruppe,schalter (ohne: alle).
+// Teil "liste" (Befund TEMPO5): die offene Entity List baut ihre Zeilen im Stillstand nicht neu, nur bei Aenderung.
+//
+// Gruppe ke_tester2111 (BHED_KARTE_NUR=tester2111, tools/testrunde.py); Teile ueber BHED_T2111=sonnen,gruppe,liste,schalter (ohne: alle).
 
 namespace tester2111 {
 
@@ -435,6 +437,113 @@ std::vector<Schritt> gruppe() {
     return s;
 }
 
+// --- Teil "liste" (Befund TEMPO5 ueber main, 21.11.): die offene Entity List baute in jedem Bild alle Zeilen neu (auf der Karte des
+// Testers mit 8900 Pinseln je Bild sortiert und vermessen). Jetzt nur bei Aenderung der Karte, der aufgeklappten Knoten, des
+// Namensschluessels oder des Filters (tempo.entListeNeubauten, tempo.entListeZeilen); die Auswahl baut nichts neu. Die gemerkten Zeilen
+// gleichen nach jedem Schritt frisch gebauten (ke::entitaetenListeProbe: Namen, Instanzen, Tiefe, Kinder, Filter).
+std::string listenKarte() { return karteTestPfad("t2111_liste.map"); }
+
+struct ListenStand {
+    std::shared_ptr<karte::Entitaet> ent;   // der func_breakable
+    std::size_t neubauten = 0;
+    std::size_t zeilen = 0;
+};
+
+std::vector<Schritt> liste() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto st = std::make_shared<ListenStand>();
+    add(tu("T2111 Liste: Karte mit 400 Punkt-Entities und einem func_breakable, Entity List offen", [st] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.echtLicht.an = false;
+        e.karte.undo.alsGespeichertMarkieren();
+        {
+            karte::Karte k;
+            k.klassen = &e.spiel->klassen;
+            auto welt = k.weltHolenOderAnlegen();
+            karte::TexturProjektion proj;
+            karte::texdefStandard(karte::TexdefArt::Quake, proj);
+            auto boden = std::make_shared<karte::Pinsel>();
+            boden->quaderBauen(karte::Kasten(karte::Vektor3f(0, 0, -8), karte::Vektor3f(1024, 1024, 8)), kStein, proj, k.kontext);
+            welt->kindEinfuegen(boden);
+            auto fb = k.neueEntitaet("func_breakable", false);
+            for (const float x : {-200.0F, 0.0F, 200.0F}) {
+                auto p = std::make_shared<karte::Pinsel>();
+                p->quaderBauen(karte::Kasten(karte::Vektor3f(x, 0, 64), karte::Vektor3f(48, 48, 64)), kStein, proj, k.kontext);
+                fb->kindEinfuegen(p);
+            }
+            k.entitaetEinfuegen(fb);
+            for (int i = 0; i < 400; ++i) {
+                auto n = k.neueEntitaet("info_notnull", false);
+                char z[64];
+                std::snprintf(z, sizeof(z), "%d %d 32", (i % 20) * 96 - 960, (i / 20) * 96 - 960);
+                n->setzen("origin", z);
+                k.entitaetEinfuegen(n);
+            }
+            (void)karte::karteSpeichern(listenKarte(), k, false);
+        }
+        (void)ke::karteOeffnen(listenKarte());
+        st->ent = nullptr;
+        for (const auto& ent : e.karte.entitaeten()) {
+            if (ent->klassenname() == "func_breakable") { st->ent = ent; }
+        }
+        if (!st->ent) { meldeFehler("T2111 Liste: kein func_breakable in der Karte"); }
+        e.karte.auswahl.leeren();
+        e.ent.zielnamen = false;
+        e.ent.listeFilter.clear();
+        e.ent.listeOffeneKnoten.insert("karte");
+        e.ent.listeOffen = true;
+        ke::neuZeichnen();
+    }));
+    add(tester1811::bilder("T2111 Liste offen", 10));
+    add(tu("T2111 Liste: Zaehler merken", [st] {
+        st->neubauten = ke::editor().tempo.entListeNeubauten;
+        st->zeilen = ke::editor().tempo.entListeZeilen;
+    }));
+    add(tester1811::bilder("T2111 Liste im Stillstand", 30));
+    add(pruefe("T2111 Liste: im Stillstand (30 Bilder) keine Zeile neu gebaut", [st] {
+        const auto& t = ke::editor().tempo;
+        diag::detail("Knopftest: T2111 Liste - Stillstand 30 Bilder: " + std::to_string(t.entListeNeubauten - st->neubauten) + " Neubauten, " +
+                     std::to_string(t.entListeZeilen - st->zeilen) + " Zeilen gebaut (" + std::to_string((t.entListeZeilen - st->zeilen) / 30) + " je Bild)");
+        return t.entListeNeubauten == st->neubauten;
+    }));
+    add(pruefe("T2111 Liste: die gemerkten Zeilen gleichen frisch gebauten", [] { return ke::entitaetenListeProbe(); }));
+    // je Aenderung genau ein Neubau, danach gleichen die Zeilen wieder frisch gebauten; die Auswahl baut nichts neu
+    const auto schritt = [&](const std::string& was, std::size_t soll, std::function<void(ListenStand&)> tun) {
+        add(tu("T2111 Liste: " + was, [st, tun] {
+            st->neubauten = ke::editor().tempo.entListeNeubauten;
+            if (st->ent) { tun(*st); }
+            ke::neuZeichnen();
+        }));
+        add(tester1811::bilder("T2111 Liste: " + was, 12));
+        add(pruefe("T2111 Liste: " + was + " - " + std::to_string(soll) + " Neubau, die Zeilen gleichen frisch gebauten", [st, was, soll] {
+            const std::size_t n = ke::editor().tempo.entListeNeubauten - st->neubauten;
+            diag::detail("Knopftest: T2111 Liste - " + was + ": " + std::to_string(n) + " Neubauten (soll " + std::to_string(soll) + ")");
+            return n == soll && ke::entitaetenListeProbe();
+        }));
+    };
+    schritt("func_breakable aufgeklappt", 1, [](ListenStand& x) { ke::editor().ent.listeOffeneKnoten.insert(zeigerText(x.ent.get())); });
+    schritt("func_breakable gewaehlt (nur die Auswahl)", 0, [](ListenStand& x) { ke::editor().karte.auswahl.waehlen(x.ent); });
+    schritt("targetname gesetzt, Entity Names = Targetnames", 1, [](ListenStand& x) {
+        x.ent->setzen("targetname", "kiste_t2111");
+        ke::editor().ent.zielnamen = true;
+    });
+    schritt("Filter \"kiste\"", 1, [](ListenStand&) { ke::editor().ent.listeFilter = "kiste"; });
+    add(pruefe("T2111 Liste: mit dem Filter steht die Zeile kiste_t2111 im Bild", [st] {
+        return st->ent && finde("##el" + zeigerText(st->ent.get()), "", 0, true) != nullptr;
+    }));
+    add(tu("T2111 Liste: aufraeumen", [] {
+        ke::Editor& e = ke::editor();
+        e.ent.listeFilter.clear();
+        e.ent.zielnamen = false;
+        e.ent.listeOffen = false;
+        e.karte.auswahl.leeren();
+        e.karte.undo.alsGespeichertMarkieren();
+    }));
+    return s;
+}
+
 // --- Teil "schalter" (Nachtrag main 21.11.): "when i click on something like texture lock and vertex lock when i quit and come back it
 // should be the same" - die Schalter, die NRC dauerhaft speichert (GlobalPreferenceSystem().registerPreference: brushmodule.cpp:179-180,
 // xywindow.cpp, entity-Plugin), ueber einen Neustart. Lauf 1 (ke_tester2111): jeden Schalter umstellen; sofort danach steht er in
@@ -557,6 +666,7 @@ std::vector<Schritt> schritte() {
     }, 2000));
     if (teilGewaehlt("sonnen")) { dazu(sonnen()); }
     if (teilGewaehlt("gruppe")) { dazu(gruppe()); }
+    if (teilGewaehlt("liste")) { dazu(liste()); }   // Befund TEMPO5: Zeilen der Entity List im Stillstand
     dazu(tester1811::aufraeumen(regelVorher));
     if (teilGewaehlt("schalter")) { dazu(schalterUmstellen()); }   // zuletzt: Lauf 2 (ke_tester2111neu) findet sie so vor
     return s;
