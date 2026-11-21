@@ -195,3 +195,52 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
   ~0,2 ms) - nicht gebaut (unter 1 ms je Bild, der Nutzer merkt es nicht).
 - Mission-Vorschau im Gefecht (md_ga 49 s): das Effektnetz mit Flugbahnen und Spuren (buildEffectMesh, efx::sim::flugbahnWeiter,
   kollisionsSpur) ist ein Viertel des Hauptfadens (~1,3 ms je Bild) - nicht gebaut (Bildzeit 5,7 ms, unkritisch).
+
+## 6. Teil 3: nur Geaendertes neu (Schritt 1+2 und 3a; Plan an main 21.11. mittags, freigegeben in Schritten mit Probe)
+
+### Schritt 1: Aenderungsstand je Objekt
+- `include/bhed/karte/rueckgaengig.h` / `src/karte/rueckgaengig.cpp`: Rueckgaengigbar::aenderungsStand() - ein Wert aus einem Zaehler fuer alle
+  Objekte (std::atomic, nie zweimal derselbe), neu bei jedem sichern() (vor jeder Aenderung, auch ohne Undo) und bei aenderungZaehlen().
+- `include/bhed/karte/pinsel.h` Pinsel::geaendert() (jede Aenderung einer Flaeche ueber ebeneGeaendert, revertTransform) und
+  `src/karte/patch.cpp` Patch::punkteGeaendert() (neue Tessellierung, auch nach punkteRoh) zaehlen ihn.
+
+### Schritt 2: Kamera-Geometrie
+- `src/karte/kameraszene.cpp`: kameraSzeneBauen zeichnet in KameraTeil::Geometrie (ohne Kanten) einen Plan auf (KameraPlan: je Pinsel/Patch und
+  je Entity der Aenderungsstand - Pinsel samt Flaechen und ihrem Filter, Klasse der Entity - und je Flaeche bzw. Modellflaeche Stapel, erste
+  Ecke, Zahl). `kameraSzeneTeil` rechnet nur die Geaenderten neu: dieselben Primitive in derselben Folge, jedes Geaenderte fuellt dieselben
+  Stapel mit denselben Zahlen - sonst voller Neubau (Patch im Nebel, Modell einer Entity geaendert, andere Zahlen, Primitive dazu/weg).
+  Nebelpinsel (ihre verdeckten Seiten haengen an anderen Pinseln) werden immer neu gerechnet (`EchtNebel::pinsel`, `nebelPinselIst`).
+- `gui/app_karte_cam.cpp` geoTeilErsetzen: die neuen Ecken nur in ihren Bereich des Puffers (Puffer3::teilSetzen, UpdateSubresource mit
+  Box); alles Globale (Laden, Sicht/Filter, Farbe, Nebel, Bewegtes, Kanten, Shader neu) baut weiter voll neu (geoGlobal).
+- Probe `BHED_TEMPO_PROBE=1`: nach JEDEM Teil-Neubau ein voller Neubau im selben Programm und die Pruefsumme der ganzen Geometrie (Ecken,
+  Stapel, Bereiche) verglichen; die Ecken bleiben dafuer im Speicher.
+
+### Schritt 3a (gleiches Ergebnis, weniger Fragen je Flaeche)
+- `gui/app_karte_spielbild.cpp` echtPortalSicht: spielDarstellung je genauem Shadernamen einmal (vorher je Flaeche eine Suche in einer
+  std::map): 247 Fragen je Neubau statt eine je Flaeche (~166 000; geschlossen aus dem Code, nicht gezaehlt).
+- `gui/app_karte_echtlicht.cpp` schattenGeoBauen: skript() je Flaeche einmal (166 635 Fragen je Neubau; vorher zweimal je Flaeche - geschlossen).
+- `src/karte/echtlicht.cpp` echtLichterSammeln: himmelPruefen mit dem zuletzt geprueften Namen vorweg; weltAktualisieren: die letzte
+  Antwort des Flaechen-Shaders vorweg (die Gegenprobe g_summen fragt weiter jedes Mal).
+
+### Rot/Gruen und Probe
+- ke_tempo, Zaehler ohne Uhr: je Klick 1 Primitiv mit 48 Ecken neu gerechnet (vorher die ganze Geometrie, 577 670 Dreiecke); rot mit
+  BHED_TEMPO_VORHER=1 (kameraGeometrieTeilAus: voll wie bis Teil 3).
+- Probe (exe_t3c, D3D12, BHED_TEMPO_PROBE=1), Vergleiche je Gruppe, jeweils 0 Abweichungen und 0 FEHLER: ke_echtziehen 428, ke_befehle 314,
+  ke_bau 74, ke_karte 20, ke_tempo 12, ke_licht 9, ke_stufe8 2, kartemission 1; ohne Teil-Neubau (0 Vergleiche, gruen): ke_tester1811 71 OK,
+  ke_echtglow 36, ke_fix612 7, bspmerge 27, editorportal 21, objbrush 34, lumpedit 20, patchlicht 13, texturliste 10. Zusammen 860 Vergleiche.
+- Gleiches Bild: ke_tempo mit Summen, msaa1 und Probe (exe_t3b = Schritt 1+2) - alle 12 Szene-Pruefsummen und die 7 Fotos gleich exe_rot1 (D3D12).
+- ctest 295/295 mit den Zielen dieses Stands.
+
+### Messung (je Klick bis ruhig, ms; vorher = exe_gruen4 (Teile 1, 2, 4), nachher = exe_t3d; unter der Messsperre, im Wechsel; neben den
+### Laeufen der anderen Agenten - die absoluten Zahlen streuen, der Abstand nicht)
+| Klick | vorher zt1 | nachher zt1 | vorher zt2 | nachher zt2 |
+|---|---|---|---|---|
+| mit Echtzeit-Licht 1-6 | 316,9 306,0 323,6 382,3 350,5 407,2 | 185,1 152,2 162,0 154,6 154,5 175,2 | 253,8 277,5 330,9 292,7 263,1 254,7 | 167,2 144,5 143,9 195,4 137,1 149,1 |
+| ohne Echtzeit-Licht 1-6 | 140,3 151,7 141,7 182,1 172,8 180,8 | 57,9 76,6 74,8 72,0 72,3 72,7 | 112,7 108,5 100,1 95,2 99,8 97,1 | 55,0 41,8 51,7 43,1 39,0 42,0 |
+Teile des ersten Bilds (exe_t3b, ruhiger Rechner): Geometrie der Szene 57-61 -> 2,0-2,9 ms; ohne Echtzeit-Licht ~37 ms je Klick.
+Ab Basis (exe_rot1) zusammen: mit Echtzeit-Licht ~310-350 -> ~145-175 ms, ohne ~180-200 -> ~40-75 ms.
+
+### Offen (nicht gebaut)
+- Schritt 3b: die Schattengeometrie (schattenGeoBauen ~30-40 ms je Klick: Kaesten 7, Flaechen 31, Eimer 15) und die Lichter der Karte
+  (~11-18 ms) je Pinsel - Eimer nach Zelle und Shader, Wuerfel nur, wo die Geometrie sich aenderte; geplant wie Schritt 2 mit Probe.
+- Schritt 4: die 2D-Ansichten (geoBauen/pinselKanten ~7 ms je Klick).
