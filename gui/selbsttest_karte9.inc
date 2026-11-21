@@ -900,6 +900,59 @@ std::vector<Schritt> schritte() {
         return im.index[64 * 128 + 64] == 1 && im.index[0] == 0 && n1 > 100 && gelesen && z.index == im.index &&
                konsoleMit(Str::KeUbGespeichert);
     }));
+    // PRUEF3 (B12): scheitert beim Loslassen das Schliessen der Index-Karte (volles Laufwerk), steht "Could not write" in der Konsole
+    // und die Datei bleibt die alte. Bis 21.11. schrieb tgaSchreiben direkt in die Datei und fragte den Strom VOR dem Schliessen - ein
+    // Fehler dort blieb still (keine Meldung), die Datei halb und das Gemalte beim naechsten Aufnehmen weg.
+    {
+        auto alt = std::make_shared<std::string>();
+        auto n1 = std::make_shared<long long>(0);
+        const auto schicht1 = [] {
+            const karte::IndexKarte& im = ke::ueberblendenKarte();
+            return static_cast<long long>(std::count(im.index.begin(), im.index.end(), static_cast<unsigned char>(1)));
+        };
+        add(Schritt{"PRUEF3 B12: Ueberblenden - Schicht 1 links oben malen, beim Loslassen scheitert das Schliessen", [alt, n1, schicht1](int b) {
+                        ImGuiIO& io = ImGui::GetIO();
+                        ImVec2 mi, ma;
+                        if (!ke::ueberblendenLeinwand(mi, ma)) {
+                            meldeFehler("PRUEF3 B12 Ueberblenden: keine Draufsicht");
+                            return true;
+                        }
+                        const ImVec2 m(mi.x + (ma.x - mi.x) * 0.1F, mi.y + (ma.y - mi.y) * 0.1F);
+                        if (b == 0) {
+                            *alt = dateiInhalt(ke::ueberblendenDatei());
+                            *n1 = schicht1();
+                            ke::konsoleLeeren();
+                            ke::ueberblendenPinsel(1, 64.0F);
+                            setzeMaus(m);
+                            return false;
+                        }
+                        if (b == 1) {
+                            io.AddMouseButtonEvent(0, true);
+                            return false;
+                        }
+                        if (b >= 2 && b <= 6) {
+                            setzeMaus(ImVec2(m.x + static_cast<float>(b - 2), m.y));
+                            return false;
+                        }
+                        if (b == 7) {
+                            bhed::sicherSchreibenFehlerEinbauen(2);   // das naechste sicherSchreiben: das Loslassen im naechsten Bild
+                            io.AddMouseButtonEvent(0, false);
+                            return false;
+                        }
+                        if (b == 10) { bhed::sicherSchreibenFehlerEinbauen(0); }
+                        return b >= 10;
+                    }});
+        add(pause(0.3));
+        add(pruefe("PRUEF3 B12 Ueberblenden mit Fehler beim Schliessen: \"Could not write\" in der Konsole, kein \"gespeichert\", die Datei bleibt die alte",
+                   [alt, n1, schicht1] {
+                       const long long jetzt = schicht1();
+                       const bool gleich = !alt->empty() && dateiInhalt(ke::ueberblendenDatei()) == *alt;
+                       diag::detail("Knopftest: PRUEF3 B12 Ueberblenden mit Fehler - Schicht 1 " + std::to_string(*n1) + " -> " + std::to_string(jetzt) +
+                                    ", Datei " + (gleich ? "die alte" : "veraendert") + ", Konsole " +
+                                    (konsoleMit(Str::KePkFehler) ? "Could not write" : "-") + (konsoleMit(Str::KeUbGespeichert) ? ", gespeichert" : ""));
+                       return jetzt > *n1 && gleich && konsoleMit(Str::KePkFehler) && !konsoleMit(Str::KeUbGespeichert);
+                   }));
+    }
     add(tu("Ueberblenden: Undo bis zum Anfang, Fenster zu, Shader-Datei weg", [ub] {
         ke::Editor& ed = ke::editor();
         for (int i = 0; i < 4 && ed.karte.entitaeten().size() != ub->ents; ++i) { (void)ke::ausfuehren("Undo"); }

@@ -19,6 +19,7 @@
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/rueckgaengig.h"
 #include "bhed/karte/ueberblenden.h"
+#include "bhed/sicherschreiben.h"
 
 #include <imgui_internal.h>
 
@@ -74,14 +75,17 @@ std::string kartenStamm() {
     return n;
 }
 
+// PRUEF3 (B12): bis 21.11. direkt in die Datei und der Zustand des Stroms VOR dem Schliessen - ein Fehler beim Leeren (volles
+// Laufwerk) blieb still, die Index-Karte halb. Jetzt bhed::sicherSchreiben (die alte bleibt) und eine Zeile in der Konsole.
 bool tgaSchreiben() {
     if (g_b.tgaPfad.empty()) { return false; }
-    std::error_code ec;
-    std::filesystem::create_directories(pfadVon(g_b.tgaPfad).parent_path(), ec);
     const std::vector<unsigned char> d = karte::blendTga(g_b.im);
-    std::ofstream f(pfadVon(g_b.tgaPfad), std::ios::binary);
-    f.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
-    return static_cast<bool>(f);
+    std::string grund;
+    if (bhed::sicherSchreiben(g_b.tgaPfad, std::string(d.begin(), d.end()), &grund)) { return true; }
+    char t[1400];
+    std::snprintf(t, sizeof(t), trK(Str::KePkFehler), g_b.tgaPfad.c_str(), grund.c_str());
+    fehler(t);
+    return false;
 }
 
 // Die eingerichtete Gruppe wieder aufnehmen (Schluessel vorhanden): Grenzen und Index-Karte lesen
