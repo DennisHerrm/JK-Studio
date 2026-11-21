@@ -80,6 +80,67 @@ dazu zwei Fenster, die jedes Bild alles neu rechnen, solange sie offen sind (Mod
   unter D3D11 ein anderes als unter D3D12 (4f316dc2a957c802), vor und nach 145 stillen Bildern gleich.
 - Lints 0 von 33 rot.
 
+## 3. Teil 2: der Rest der 2D-Ansichten bei Auswahl und Aenderung
+
+### Ursache (Datei:Zeile im Stand 8e9fe802b)
+- `gui/app_karte_xy.cpp:377-512` szeneBauen: der Rest jeder 2D-Ansicht (Kartenmodelle als Drahtgitter, Punktentitaeten, Gruppenpfeile,
+  Verbindungen, Namen) wurde bei JEDER Aenderung von szeneStand neu gebaut - jede Auswahl, jeder Befehl. Dabei jede Ecke jedes Kartenmodells
+  neu in die Welt gerechnet (:425-440, drei Linien je Dreieck) und die ganze Liste neu hochgeladen (:850). Ersatzkarte: 882 509 Linien je
+  Ansicht und Klick, das Bild des Klicks ~55-70 ms (Profil: szeneBauen + Puffer::setzen), bei vier Ansichten dreimal.
+
+### Behebung (`gui/app_karte_xy.cpp`, `gui/karte_gpu.h`, `gui/karte_gpu_win32.cpp`)
+- Der Rest in zwei Teilen: der Grund (alle sichtbaren Entities, als waere nichts ausgewaehlt) mit dem Bereich jeder Entity - neu nur, wenn
+  sich ausser der Auswahl etwas aendert (xyGrundStand = szeneStand ohne die Auswahl); je Auswahl nur die betroffenen Entities (selbst oder
+  ein Kind ausgewaehlt): ihre Linien der Breite 1 ersetzen beim Zeichnen ihren Bereich im Grund (kartegpu::zeichnenBereich, mehrere
+  Bereiche nacheinander = dieselben Linien in derselben Folge wie ein Aufruf). Ab 65 Betroffenen wird s.welt wie bisher am Stueck gebaut.
+- Die Ecken der Kartenmodelle je Entity gemerkt, solange Modell, sichtbare Flaechen und Matrix dieselben sind (auch fuer den Grund nach
+  einer Aenderung).
+- Die Linien einer Entity entstehen in einer Funktion (entitaetRest, der Schleifenkoerper von bisher) - fuer Grund, Betroffene und den
+  Weg wie bisher (BHED_TEMPO5_VORHER=z). Probe (BHED_TEMPO5_PROBE=1): nach jedem Bau der volle Rest wie bisher und Linie fuer Linie,
+  Auswahl und Namen verglichen.
+
+### Rot/Gruen (Zaehler ohne Uhr, ke_tempo5 Ersatzkarte, exe_t2a; rot = BHED_TEMPO5_VORHER=z im selben Programm)
+| Zaehler (zwei Klicks, Kamera und 2D, je Druck zwei Auswahlaenderungen) | rot | gruen |
+|---|---|---|
+| Grund neu gebaut / nur die Auswahl | - (5 volle Neubauten) | 0 / 5 |
+| Dreiecke der Kartenmodelle in die Welt gerechnet | 1 464 065 | 0 |
+| Probe: Vergleiche mit dem vollen Neubau / Abweichungen | - | 8 / 0 (Linien, Auswahl, Namen) |
+
+### Gleiches Bild
+Fotos (msaa1) nach beiden Klicks rot = gruen = exe_t1a (Teil 1): 2D 89ccc133b72d6318 / 391afd6fd7503109, Kamera 841d57dcb8eb4043 /
+6681c9572d0fac97, Auswahl 2ad9dffc1ff2ca71 / aa19e000d944d682 - unter D3D12 und D3D11.
+
+### Messung (allein unter der Messsperre, im Wechsel n r n r, Ersatzkarte, Prozessor der Bilder des Klicks / Wanduhr bis ruhig)
+| | gruen z1 | rot z1 | gruen z2 | rot z2 |
+|---|---|---|---|---|
+| Shift+M1 Kamera | 13,6 / 39 ms | 30,6 / 66 ms | 12,0 / 38 ms | 46,3 / 79 ms |
+| Shift+M1 2D | 20,8 / 31 ms | 44,4 / 73 ms | 18,0 / 28 ms | 121,7 / 154 ms |
+| Stillstand (p50 je Bild) | 1,35 ms | 1,94 ms | 1,53 ms | 1,34 ms |
+(rot hier mit Teil 1; eine Ansicht 2D - bei vier Ansichten dreimal so viel Rest.)
+
+### Gegenprobe Teil 2 + 3a (exe_t2a, alle Laeufe mit BHED_TEMPO5_PROBE=1)
+- D3D12: ke_stufe8 46, ke_befehle 1667, ke_licht 160, ke_bau 622, ke_grund 761, ke_karte 393 (1 uebersprungen), ke_echtziehen 21, ke_tempo5 4 -
+  je 0 FEHLER; ke_tempo (SUMME, MSAA1) 7 Fotos und 12 Szene-Summen = Erwartung, ebenso unter D3D11; D3D11 ke_tempo5 3 OK / 0 FEHLER.
+- Das Foto des Modell-Browsers unter D3D11 (Mehrfachabtastung 8) war in zwei Laeufen verschieden (4f316dc2a957c802, 2f54db788e02cf39), je
+  Lauf vor und nach 145 Bildern gleich; unter D3D12 immer 8436df538de9a703.
+
+## 4. Teil 3a: spielPruefen nicht mehr jedes Bild am Dateisystem
+
+- `gui/app_karte.cpp:466-487` spielPruefen lief jedes Bild ganz: Import-Ordner (is_directory), Suchpfade und Shaderquellen (fs::status) -
+  ~0,4 ms je Bild (Profil kamera_dreht: spielPruefen 3,3 %). Jetzt im Bild hoechstens alle 250 ms (spielPruefenJeBild), solange ein Spiel
+  laedt oder keins da ist jedes Bild; wer Einstellungen aendert, ruft spielPruefen selbst. NRC fragt nur bei einer Aenderung der
+  Einstellungen. Ein neuer Import-Ordner wird damit hoechstens 250 ms spaeter bemerkt; das Bild bleibt dasselbe (BHED_TEMPO5_VORHER=s).
+- Rot/Gruen (Zaehler, 145 stille Bilder): rot (VORHER=s) 145 Pruefungen, gruen 2 (143 ausgelassen); Bilder und Gruppen siehe Teil 2.
+
+## 5. Offen / am Rand (nicht gebaut)
+- Bildlager: die Stufen (mipsWieSpiel, TextureSet::Tex::buildMips) und das Anlegen der Texturen laufen im Hauptfaden (Bildlager::abholen,
+  gui/app_karte_cam.cpp; Profil texsuche: 10 % des Hauptfadens beim Laden vieler Vorschaubilder) - die Stufen koennten im Arbeitsfaden
+  entstehen (Gamma vorher, gleiche Funktion); Teil 3b, nicht begonnen.
+- Entity-Liste: baut je Bild alle Zeilen neu (sortiert) - an TESTER2111 gegeben.
+- Asset-Browser: filtert je Bild alle 27 267 Eintraege (klein() je Eintrag) und liest die Vorschau-MD3 im Hauptfaden.
+- Kamera: shaderFinden (Vergleich ohne Gross/Klein in der std::map) je Stapel und Durchgang je Bild (~0,5 ms).
+- Modell-Browser: das Oeffnen eines Ordners laedt alle Modelle nacheinander im Hauptfaden (imperial, 47 Modelle: 0,6-2 s) - wie NRC.
+
 ## 9. Changelog (nur, was Nutzer merken)
 
 ### English
@@ -108,3 +169,16 @@ dazu zwei Fenster, die jedes Bild alles neu rechnen, solange sie offen sind (Mod
 ### Čeština
 - Editor map, velké mapy: prohlížeč modelů už v každém snímku znovu nekreslí všechny modely, prohlížeč textur už v každém snímku znovu
   nerovná všechny načtené textury a kliknutí pro výběr přeskočí vše mimo kliknutí - editor zůstává plynulý, obraz i výběr zůstávají stejné.
+
+### Teil 2 (alle Sprachen)
+- EN: Map editor, large maps: selecting something no longer rebuilds and uploads the wireframes of all map models in the 2D views - a
+  click reacts faster, the 2D views look the same.
+- DE: Karteneditor, grosse Karten: eine Auswahl baut die Drahtgitter aller Kartenmodelle in den 2D-Ansichten nicht mehr neu und laedt sie
+  nicht mehr hoch - ein Klick reagiert schneller, die 2D-Ansichten sehen gleich aus.
+- 中文：地图编辑器，大地图：选择物体时不再重建并上传 2D 视图中所有地图模型的线框——点击响应更快，2D 视图外观不变。
+- 日本語：マップエディター（大きなマップ）：選択のたびに 2D ビューの全マップモデルのワイヤーフレームを作り直して転送しなくなりました。クリックの反応が
+  速くなり、2D ビューの見た目は同じです。
+- ES: Editor de mapas, mapas grandes: seleccionar algo ya no reconstruye ni vuelve a subir las mallas de alambre de todos los modelos del
+  mapa en las vistas 2D: el clic responde más rápido y las vistas 2D se ven igual.
+- CS: Editor map, velké mapy: výběr už znovu nestaví a nenahrává drátové modely všech modelů mapy ve 2D pohledech - kliknutí reaguje
+  rychleji, 2D pohledy vypadají stejně.
