@@ -3,6 +3,7 @@
 #include <atomic>
 #include "bhed/messpunkt.h"
 #include "bhed/efxdraw.h"
+#include "bhed/efxvorrat.h"
 #include "bhed/saberspuren.h"
 #include "bhed/arbeiter.h"
 
@@ -714,6 +715,16 @@ std::vector<double> durchgaenge(const EffectInstance& inst, double nowMs,
         starts.push_back(inst.startMs);
     }
     return starts;
+}
+
+// EFXGRENZE: streicht die Buchhaltung des Vorrats (EffectInstance::vorrat, bhed/efxvorrat.h) diesen Durchgang (nicht gespielt:
+// ausserhalb des Schnappschusses) bzw. dieses Teilchen (nicht gespielt, von cullrange weggelassen, vorzeitig geraeumt)? Ohne
+// Buchhaltung nie - dann bleibt alles wie bisher.
+bool durchgangWeg(const EffectInstance& inst, double began) {
+    return inst.vorrat != nullptr && inst.vorratQuelle >= 0 && inst.vorrat->durchgangGestrichen(inst.vorratQuelle, began);
+}
+bool teilchenWeg(const EffectInstance& inst, double began, std::size_t nummer) {
+    return inst.vorrat != nullptr && inst.vorratQuelle >= 0 && inst.vorrat->teilchenGestrichen(inst.vorratQuelle, began, nummer);
 }
 
 // Derselbe Ausgangswert ergibt dasselbe Bild.
@@ -1430,11 +1441,12 @@ void sammleBahnen(const std::vector<EffectInstance>& live, double nowMs,
             continue;
         }
         for (const double began : durchgaenge(inst, nowMs, laengsteMs(*inst.effect))) {
+            if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE
             const Plan plan = geplant(*inst.effect, planSamen(inst, began));
             const std::vector<efx::sim::Spawn>& spawns = *plan;
             for (std::size_t si = 0; si < spawns.size(); ++si) {
                 const auto at = static_cast<std::size_t>(spawns[si].primitiveIndex);
-                if (at >= inst.effect->primitives.size()) {
+                if (at >= inst.effect->primitives.size() || teilchenWeg(inst, began, si)) {
                     continue;
                 }
                 const efx::Primitive& pr = inst.effect->primitives[at];
@@ -2146,6 +2158,7 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
             durchgaenge(inst, nowMs, laengsteMs(*inst.effect));
         zahlen.durchgaenge += starts.size();
         for (const double began : starts) {
+        if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE: im Spiel nicht gespielt
         const Plan plan = geplant(*inst.effect, planSamen(inst, began));
         const std::vector<efx::sim::Spawn>& spawns = *plan;
 
@@ -2172,6 +2185,9 @@ BspMesh baueEffekte(const std::vector<EffectInstance>& live, double nowMs, const
                 if (geboren <= fenster->vonMs || geboren > fenster->bisMs) {
                     continue;
                 }
+            }
+            if (teilchenWeg(inst, began, si)) {
+                continue;   // EFXGRENZE: im Spiel nicht angelegt oder vorzeitig geraeumt
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
             if (fenster == nullptr && !lebtVorab(pr, rnd, began, sp.timeMs, nowMs)) {
@@ -2748,6 +2764,7 @@ std::vector<EmitterModelDraw> emitterModelsAt(
         }
         for (const double began : durchgaenge(inst, nowMs,
                                               laengsteMs(*inst.effect))) {
+            if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE
             const Plan plan = geplant(*inst.effect, planSamen(inst, began));
             const std::vector<efx::sim::Spawn>& spawns = *plan;
             for (std::size_t si = 0; si < spawns.size(); ++si) {
@@ -2760,7 +2777,7 @@ std::vector<EmitterModelDraw> emitterModelsAt(
                 // an attached model" (CEmitter::Draw, FxPrimitives.cpp:1384)
                 if (pr.type != efx::PrimitiveType::Emitter ||
                     (pr.flags & efx::kFlagAttachedModel) == 0U ||
-                    pr.models.empty()) {
+                    pr.models.empty() || teilchenWeg(inst, began, si)) {
                     continue;
                 }
                 efx::sim::Random rnd(teilchenSamen(inst, began, si));
@@ -2837,6 +2854,7 @@ void folgeEffekte(const EffectInstance& inst, double nowMs,
                   std::vector<EffectImpact>& aus) {
     const efx::Effect& ef = *inst.effect;
     for (const double began : durchgaenge(inst, nowMs, rueckblickMs)) {
+        if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE: nicht gespielt, also auch keine Folgen
         const Plan plan = geplant(ef, planSamen(inst, began));
         const std::vector<efx::sim::Spawn>& spawns = *plan;
         for (std::size_t si = 0; si < spawns.size(); ++si) {
@@ -2900,9 +2918,9 @@ void folgeEffekte(const EffectInstance& inst, double nowMs,
                 (pr.spawnFlags & efx::kSpawnOrg2FromTrace) != 0U &&
                 (pr.spawnFlags & efx::kSpawnTraceImpactFx) != 0U &&
                 !pr.impactFx.empty();
-            if (!willRunner && !willImpact && !willTod && !willEmit &&
-                !willSpur) {
-                continue;
+            if ((!willRunner && !willImpact && !willTod && !willEmit &&
+                 !willSpur) || teilchenWeg(inst, began, si)) {
+                continue;   // EFXGRENZE: ein gestrichenes Teilchen loest nichts aus (Luecke: deathFx beim Raeumen)
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
             {   // ECHTFX: dieselben Bedingungen wie nach ziehe, ohne ziehe (lebensdauerVorab)
@@ -3111,6 +3129,7 @@ void sammleFolgeBahnen(const EffectInstance& inst, double nowMs,
                        std::vector<Vorrechnung>& aus) {
     const efx::Effect& ef = *inst.effect;
     for (const double began : durchgaenge(inst, nowMs, rueckblickMs)) {
+        if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE: nicht gespielt, also auch keine Folgen
         const Plan plan = geplant(ef, planSamen(inst, began));
         const std::vector<efx::sim::Spawn>& spawns = *plan;
         for (std::size_t si = 0; si < spawns.size(); ++si) {
@@ -3128,7 +3147,7 @@ void sammleFolgeBahnen(const EffectInstance& inst, double nowMs,
             const bool willTod = !pr.deathFx.empty() && (flags & efx::kFlagDeathRunsFx) != 0U;
             const bool willEmit = pr.type == efx::PrimitiveType::Emitter &&
                                   !pr.emitFx.empty() && (flags & efx::kFlagEmitFx) != 0U;
-            if (!willImpact && !willTod && !willEmit) {
+            if ((!willImpact && !willTod && !willEmit) || teilchenWeg(inst, began, si)) {
                 continue;
             }
             efx::sim::Random rnd(teilchenSamen(inst, began, si));
@@ -3326,13 +3345,15 @@ std::vector<ScreenFlash> effectScreenFlashesAt(
         }
         for (const double began :
              durchgaenge(inst, nowMs, laengsteMs(*inst.effect))) {
+            if (durchgangWeg(inst, began)) { continue; }   // EFXGRENZE
             const Plan plan = geplant(*inst.effect, planSamen(inst, began));
             const std::vector<efx::sim::Spawn>& spawns = *plan;
             for (std::size_t si = 0; si < spawns.size(); ++si) {
                 const auto at = static_cast<std::size_t>(spawns[si].primitiveIndex);
                 if (at >= inst.effect->primitives.size() ||
                     inst.effect->primitives[at].type !=
-                        efx::PrimitiveType::ScreenFlash) {
+                        efx::PrimitiveType::ScreenFlash ||
+                    teilchenWeg(inst, began, si)) {
                     continue;
                 }
                 const efx::Primitive& pr = inst.effect->primitives[at];
@@ -3501,6 +3522,7 @@ std::vector<EffectLight> effectLightsAt(const std::vector<EffectInstance>& live,
                               (pr.spawnFlags & efx::kSpawnCheapOrgCalc) != 0U);
             }
             for (const double s : seiten) {
+                if (durchgangWeg(inst, nowMs - s)) { continue; }   // EFXGRENZE: der Durchgang spielt im Spiel nicht
                 const double alter = s - static_cast<double>(verz);
                 if (alter < 0.0 || alter > static_cast<double>(leben)) {
                     continue;
@@ -3618,6 +3640,7 @@ float effectShakeAt(const std::vector<EffectInstance>& live, double nowMs,
             if (inst.loops && inst.intervalMs > 1.0F) {
                 seit = std::fmod(seit, static_cast<double>(inst.intervalMs));
             }
+            if (durchgangWeg(inst, nowMs - seit)) { continue; }   // EFXGRENZE
             if (seit > static_cast<double>(leben)) {
                 continue;
             }
@@ -3666,7 +3689,7 @@ std::vector<double> klangStarts(const EffectInstance& inst, double vonMs, double
     }
     const auto gilt = [&](double b) { return inst.endMs < 0.0 || b < inst.endMs; };
     if (!(inst.loops && inst.intervalMs > 1.0F)) {
-        if (inst.startMs > vonMs && gilt(inst.startMs)) {
+        if (inst.startMs > vonMs && gilt(inst.startMs) && !durchgangWeg(inst, inst.startMs)) {
             starts.push_back(inst.startMs);
         }
         return starts;
@@ -3680,6 +3703,7 @@ std::vector<double> klangStarts(const EffectInstance& inst, double vonMs, double
         if (b > bisMs || !gilt(b)) {
             break;
         }
+        if (durchgangWeg(inst, b)) { continue; }   // EFXGRENZE: kein Ereignis, kein Klang
         starts.push_back(b);
     }
     return starts;

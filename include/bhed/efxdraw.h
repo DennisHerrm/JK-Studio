@@ -87,6 +87,8 @@
 
 namespace bhed {
 
+class EffektVorrat;   // bhed/efxvorrat.h
+
 // Ein laufender Effekt in der Welt.
 struct EffectInstance {
     const efx::Effect* effect = nullptr;
@@ -137,6 +139,11 @@ struct EffectInstance {
     bool relativ = false;
     // Rc608: aus der Geschuetz-Simulation - jeder neue Lauf ersetzt ihre Instanzen.
     bool ausGeschuetz = false;
+    // EFXGRENZE: die Buchhaltung des Vorrats (bhed/efxvorrat.h), in der dieser Effekt steht, und seine Nummer dort. Gesetzt, laesst
+    // jede Aufzaehlung (Netz, Bahnen, Emitter, Folgeeffekte, Blitze, Lichter, Wackeln, Klang) weg, was das Spiel nicht anlegt oder
+    // vorzeitig raeumt; ohne (nullptr, die Vorgabe) bleibt alles wie bisher. Folgeeffekte erben es nicht.
+    const EffektVorrat* vorrat = nullptr;
+    int vorratQuelle = -1;
 };
 
 // --- Ein dynamisches Licht aus einem Effekt ------------------------------

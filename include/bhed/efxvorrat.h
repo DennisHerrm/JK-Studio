@@ -83,6 +83,9 @@ struct VorratEinstellung {
     bool pvs = true;
     bool cullrange = true;
     double nachlaufMs = 0.0;                       // Gestrichenes so lange nach seinem Ende merken (Folgeeffekte fragen spaeter)
+    // Erst ab hier nachspielen (leerer Vorrat): fuer Ansichten mit Wanduhr (Spielbild, Karten-Editor), deren Zeit schon weit ist.
+    // Durchgaenge davor kennt die Buchhaltung nicht - ihre Teilchen sind nicht gestrichen.
+    double anfangMs = 0.0;
     std::size_t zwischenHoechstBytes = 64U << 20U;   // darueber werden die Zwischenstaende ausgeduennt
 };
 
@@ -97,6 +100,8 @@ struct VorratZahlen {
     std::size_t bilder = 0;
     std::size_t bilderVoll = 0;        // Bilder, in denen geraeumt wurde
     bool vollImLetztenBild = false;
+    // Primitive, die das Spiel jetzt ohne Vorrat haette: angelegt (auch die spaeter geraeumten), bis zu ihrem Ende in der Vorschau
+    std::size_t gewollt = 0;
 };
 
 class EffektVorrat {
@@ -123,6 +128,7 @@ public:
     [[nodiscard]] std::size_t quellen() const;
     [[nodiscard]] const VorratQuelle& quelleBei(int quelle) const;
     [[nodiscard]] int lebendVon(int quelle) const;   // Primitive dieser Quelle jetzt im Vorrat
+    [[nodiscard]] int gewolltVon(int quelle) const;  // ... und ohne Vorrat (VorratZahlen::gewollt je Quelle)
     // Fuer Pruefungen: der Platz eines Teilchens im Vorrat (-1: nicht drin), Zahl der Zwischenstaende, nachgerechnete Bilder seit
     // dem Einrichten.
     [[nodiscard]] int platzVon(int quelle, double durchgangMs, std::size_t nummer) const;

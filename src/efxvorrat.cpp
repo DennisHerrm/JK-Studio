@@ -82,6 +82,7 @@ struct QuelleStand {
     std::unordered_map<long long, double> wegDurchgang;    // Durchgang -> Ende (Ausduennen)
     std::unordered_map<std::uint64_t, double> wegTeilchen;  // teilchenSchluessel -> Ende
     int lebend = 0;
+    int gewollt = 0;
 };
 
 struct Stand {
@@ -93,13 +94,15 @@ struct Stand {
     std::vector<QuelleStand> qs;
     std::size_t quellenZahl = 0;
     double neueBis = 0.0;              // bis hierhin wurde nach neuen Quellen gefragt
+    std::vector<std::pair<double, std::int32_t>> gewolltHaufen;   // (Ende, Quelle) aller angelegten, kleinstes Ende vorn
     VorratZahlen zahlen;
 };
 
 constexpr double kNeueSchrittMs = 50.0;   // so weit im Voraus nach neuen Quellen fragen (ein Serverbild)
 
 std::size_t standBytes(const Stand& s) {
-    std::size_t b = sizeof(Stand) + s.plaetze.size() * sizeof(Platz) + s.frei.size() * 8U + s.plan.size() * (sizeof(Geplant) + 16U);
+    std::size_t b = sizeof(Stand) + s.plaetze.size() * sizeof(Platz) + s.frei.size() * 8U + s.plan.size() * (sizeof(Geplant) + 16U) +
+                    s.gewolltHaufen.size() * 16U;
     for (const QuelleStand& q : s.qs) { b += sizeof(QuelleStand) + (q.wegDurchgang.size() + q.wegTeilchen.size()) * 32U; }
     return b;
 }
@@ -124,6 +127,7 @@ struct EffektVorrat::Innen {
         laengste.push_back(effektLaengsteMs(*q.inst.effect));
         quellen.push_back(std::move(q));
         s.qs.emplace_back();
+        s.qs.back().naechster = ersterDurchgang(quellen.back().inst);
         s.quellenZahl = quellen.size();
     }
     void quellenAbschneiden(std::size_t n) {
@@ -133,10 +137,19 @@ struct EffektVorrat::Innen {
             laengste.pop_back();
         }
     }
+    // Der erste Durchgang einer Quelle ab anfangMs (davor kennt die Buchhaltung nichts)
+    long long ersterDurchgang(const EffectInstance& inst) const {
+        if (e.anfangMs <= 0.0 || inst.startMs >= e.anfangMs) { return 0; }
+        if (!(inst.loops && inst.intervalMs > 1.0F)) { return 1; }
+        return static_cast<long long>(std::ceil((e.anfangMs - inst.startMs) / static_cast<double>(inst.intervalMs)));
+    }
     void anfang() {
         s = Stand{};
         quellenAbschneiden(laeuferZahl);
         s.qs.assign(quellen.size(), QuelleStand{});
+        for (std::size_t q = 0; q < quellen.size(); ++q) { s.qs[q].naechster = ersterDurchgang(quellen[q].inst); }
+        s.bild = static_cast<long long>(std::ceil(e.anfangMs / static_cast<double>(e.bildMs))) - 1;
+        s.neueBis = e.anfangMs;
         s.quellenZahl = quellen.size();
         s.plaetze.assign(static_cast<std::size_t>(e.plaetze), Platz{});
         s.frei.assign((static_cast<std::size_t>(e.plaetze) + 63U) / 64U, 0U);
@@ -194,6 +207,10 @@ struct EffektVorrat::Innen {
         ++s.qs[static_cast<std::size_t>(quelle)].lebend;
         ++s.zahlen.aktiv;
         ++s.zahlen.angelegt;
+        ++s.qs[static_cast<std::size_t>(quelle)].gewollt;
+        ++s.zahlen.gewollt;
+        s.gewolltHaufen.emplace_back(ende, quelle);
+        std::push_heap(s.gewolltHaufen.begin(), s.gewolltHaufen.end(), std::greater<>());
     }
     // PlayEffect eines Durchgangs
     void ereignis(std::int64_t jetzt, int q, long long durchgang, double began, const float auge[3]) {
@@ -312,6 +329,13 @@ struct EffektVorrat::Innen {
                 --s.zahlen.aktiv;
             }
         }
+        // was auch ohne Vorrat jetzt tot waere (die Vorschau: Alter > life)
+        while (!s.gewolltHaufen.empty() && s.gewolltHaufen.front().first < jetztMs) {
+            --s.qs[static_cast<std::size_t>(s.gewolltHaufen.front().second)].gewollt;
+            --s.zahlen.gewollt;
+            std::pop_heap(s.gewolltHaufen.begin(), s.gewolltHaufen.end(), std::greater<>());
+            s.gewolltHaufen.pop_back();
+        }
         s.bild = bild;
         s.zahlen.ms = jetztMs;
         ++s.zahlen.bilder;
@@ -415,6 +439,9 @@ std::size_t EffektVorrat::quellen() const { return d_->quellen.size(); }
 const VorratQuelle& EffektVorrat::quelleBei(int quelle) const { return d_->quellen[static_cast<std::size_t>(quelle)]; }
 int EffektVorrat::lebendVon(int quelle) const {
     return quelle < 0 || static_cast<std::size_t>(quelle) >= d_->s.qs.size() ? 0 : d_->s.qs[static_cast<std::size_t>(quelle)].lebend;
+}
+int EffektVorrat::gewolltVon(int quelle) const {
+    return quelle < 0 || static_cast<std::size_t>(quelle) >= d_->s.qs.size() ? 0 : d_->s.qs[static_cast<std::size_t>(quelle)].gewollt;
 }
 int EffektVorrat::platzVon(int quelle, double durchgangMs, std::size_t nummer) const {
     const Innen& d = *d_;

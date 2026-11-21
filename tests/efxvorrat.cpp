@@ -301,6 +301,22 @@ int main() {
         expect("vor den Anfang: leer", v.zahlen().aktiv == 0 && v.zahlen().angelegt == 0);
     }
 
+    // --- anfangMs: Ansichten mit Wanduhr spielen erst ab einer spaeten Zeit nach ------------------------------------------------
+    {
+        const auto e = effekt("Particle\n{\n  count 6\n  life 100\n}\n");
+        VorratEinstellung spaet = plaetze(4);
+        spaet.anfangMs = 5000.0;
+        EffektVorrat v;
+        v.einrichten({wiederholt(e.get(), 200.0F, 1)}, welt(), spaet);
+        v.bis(5000.0);
+        const int q = v.quelle(1);
+        expect("anfangMs 5000: ein Bild gerechnet, die Durchgaenge davor unbekannt (nicht gestrichen), der bei 5000 ms wie im Spiel",
+               v.nachgerechnet() == 1U && !v.teilchenGestrichen(q, 4800.0, 0) && v.teilchenGestrichen(q, 5000.0, 0) &&
+                   v.teilchenGestrichen(q, 5000.0, 4) && !v.teilchenGestrichen(q, 5000.0, 5) && v.zahlen().aktiv == 4);
+        v.bis(100.0);
+        expect("vor anfangMs: leer", v.zahlen().aktiv == 0 && v.zahlen().angelegt == 0);
+    }
+
     // --- Quellen, die unterwegs entstehen (Schuesse) ---------------------------------------------------------------------------
     {
         const auto e = effekt("Particle\n{\n  count 4\n  life 300\n}\n");
@@ -346,6 +362,12 @@ int main() {
         eng.einrichten(ls, welt(), plaetze(50));
         eng.bis(10000.0);
         expect("dieselben mit 50 Plaetzen: der Vorrat ist voll, es wird geraeumt", eng.zahlen().aktiv == 50 && eng.zahlen().geraeumt > 0U);
+        const auto nah = [](std::size_t a, std::size_t b) { return (a > b ? a - b : b - a) * 20U <= b; };
+        int jeQuelle = 0;
+        for (int i = 0; i < 20; ++i) { jeQuelle += eng.gewolltVon(eng.quelle(1U + static_cast<std::uint64_t>(i))); }
+        expect("gewollt: ohne Vorrat wie mit grossem (bis 5 %), mit 50 Plaetzen ebenso viele gewollt, die Summe je Quelle stimmt",
+               nah(v.zahlen().gewollt, static_cast<std::size_t>(v.zahlen().aktiv)) && nah(eng.zahlen().gewollt, v.zahlen().gewollt) &&
+                   static_cast<std::size_t>(jeQuelle) == eng.zahlen().gewollt && eng.zahlen().gewollt > 50U);
         // dieselbe Lebensdauer wie die Vorschau: ein Teilchen, das die Buchhaltung angelegt hat, lebt bis Geburt + (int)life
         const VorratQuelle& q0 = v.quelleBei(v.quelle(1));
         const float life0 = effektLebensdauer(e->primitives[0], effektTeilchenSamen(q0.inst, 0.0, 0));
