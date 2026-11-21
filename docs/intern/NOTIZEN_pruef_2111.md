@@ -130,34 +130,85 @@ Nach dem Umsetzen auf karte1 7f233427b (TEMPO; keine gemeinsame Datei): Vollbau 
 ohne Unterschied. Menuefotos gegen den Rot-Lauf: im Rechteck jedes Menues bitgleich (Edit, Modify geprueft), nur View und seine
 Untermenues sitzen tiefer (unter der Leiste statt darueber).
 
+## PRUEF3 (21.11. abends): weitere unsichere Schreibstellen (B12, B14, B15) und Lesen S3-Rest, S4, S6, S7, C (TEMPO)
+
+Muster wie F3-F5: eine Datei mit `ofstream` (trunc) direkt geschrieben und der Zustand des Stroms VOR dem Schliessen zurueckgegeben bzw.
+gar nicht geprueft. Ein Fehler beim Leeren des Puffers (volles Laufwerk, Netzlaufwerk weg) hiess "gespeichert", die Datei war halb, und
+bei einem Fehler mitten im Schreiben war die alte Datei schon abgeschnitten. Behebung je Stelle: `bhed::sicherSchreiben` (Temp-Datei,
+Schreiben und Schliessen geprueft, atomar ersetzt; scheitert ein Schritt, bleibt die alte Datei). Rot/Gruen je Stelle mit
+`sicherSchreibenFehlerEinbauen` (1 Schreiben, 2 Schliessen, 3 Ersetzen) - rot, weil die alte Stelle den Fehler nicht bemerkt.
+
+| Nr. | Stelle (karte1 7f233427b) | Was der Nutzer sah | Probe |
+|---|---|---|---|
+| B14 | `gui/app_modelltab_pruefen.cpp:345-351` (`modellSzeneSpeichern`, .mvs) | "Szene gespeichert", die Szene halb | Selbsttest mb_ap5 (P7) |
+| B12a | `gui/app_karte_ueberblenden.cpp:77-85` (`tgaSchreiben`, gemalte Index-Karte) | nichts (keine Meldung), die Index-Karte halb, das Gemalte beim naechsten Aufnehmen weg; jetzt "Could not write" | Selbsttest ke_karte (stufe9) |
+| B12b | `gui/app_karte_shadereditor.cpp:271-281` (`shaderEditorSpeichern`) | "gespeichert", die .shader-Datei halb | Selbsttest ke_karte (stufe9d) |
+| B15 | `gui/app_karte_texturen.cpp:1207-1214, 1271-1273` (Fenster Shader-Text: Save, "Yes" beim Schliessen) | Save: ohne Pruefung nach dem Schreiben, Aenderungsmarke weg; "Yes" schloss auch, wenn die Datei nicht aufging (Aenderungen weg) | Selbsttest ke_karte (stufe9d), Klick auf Save |
+| B12c | `gui/app_karte_optimierer.cpp:860-866, 1009-1015` (Text- und JSON-Bericht) | "Exported", der Bericht halb; Text ohne Meldung beim Fehler | Selbsttest ke_karte (cwpruef) |
+| B12d | `src/karte/texturtags.cpp:482-488` (shadertags.xml) | gespeichert, die Tags halb | ctest karte_texturtags |
+| B12e | `src/menue/bauteile.cpp:247-255` (eigene Menue-Vorlagen) | gespeichert, die Vorlage halb | ctest menue_bauteile |
+
+Nicht behoben (Befund, nicht rot gezeigt): `gui/ki.cpp:183-192` (schreibeGeheim: Schluessel, Verlauf - ohne Selbsttest),
+`gui/app_karte_brushexport.cpp:56-61` (OBJ-Export, wiederholbar), `gui/app_karte_bau.cpp:1564, 1638` (B1), `gui/app_animation.cpp:557`
+(ROFF-Export), `gui/app_karte_geoimport.cpp:270, 309, 438-447, 510, 592` (erzeugte Dateien des Imports; dort meldet KeGiFehler einen
+Schreibfehler als "Cannot read %s: write").
+
+Rot/Gruen (PRUEF3, D3D12 wenn nicht anders genannt; Laufordner `Y:\werkzeuge\pruef2111\laeufe`, Praefixe p3rot_*, p3gruen_*):
+
+| Probe | Rot (ohne Behebung) | Gruen |
+|---|---|---|
+| ctest menue_bauteile / karte_texturtags | je 3 FEHL (Schreiben, Schliessen, Ersetzen: Ergebnis true, Datei neu) | 2/2 bestanden |
+| mb_ap5 (B14) | 120 OK / 2 FEHLER (B14 und die Folgezeile "Szene lesen stellt alles wieder her": die halbe/neue Szene) | 122 OK / 0; unter D3D11 121 OK / 0 |
+| ke_karte stufe9 (Blend-TGA) | FEHLER: Datei veraendert, Konsole "gespeichert" | OK: Datei die alte, "Could not write" |
+| ke_karte stufe9d (Shader-Editor) | FEHLER: Ergebnis true, Datei veraendert | OK: false, Datei die alte, "Error saving file" |
+| ke_karte stufe9d (B15 Shader-Text, Klick auf Save) | FEHLER: Datei veraendert, Text nicht mehr geaendert, keine Meldung (eigener Bau ohne die Behebung in `app_karte_texturen.cpp`, Gruppe stufe9d; der erste Rot-Bau hatte den Schritt noch vor "Shader-Editor zu": Klick kam nicht an) | OK: Datei die alte, Text geaendert, "Error saving file" |
+| ke_karte stufe9,stufe9d gesamt | - | 113 OK / 0 |
+| ke_karte cwpruef allein (Berichte) | 26 OK / 1 FEHLER (Text true und neu) | 27 OK / 0 |
+| menueeditor BHED_MENUE_NUR=leiste (Vorlage speichern im Programm) | - | 106 OK / 0 |
+
+Beobachtungen: ke_karte mit `BHED_KARTE_GRUPPEN=stufe9,stufe9d,cwpruef` (Rot-Lauf) - cwpruef direkt nach stufe9d findet das Build-Menue
+nicht ("Klick Build kam nicht an", 13 Folgefehler); allein ist cwpruef gruen. Ein Lauf, der mit stufe9d endet, findet beim Beenden
+"Discard" in der Speichernfrage des Karten-Editors nicht (200 Versuche, dann die Notbremse von Teil 0b: "beende ohne Speichern"); der
+Lauf zaehlt gruen; ebenso im Rot-Lauf ohne die Behebung (p3rot3). Beides haengt an der Reihenfolge der Gruppen, nicht an PRUEF3 (im vollen ke_karte folgen andere Gruppen).
+
+Nach den Behebungen: Vollbau ohne Warnung, ctest -j8 295/295 bestanden, Lints 0/33. Betroffen laut test_betroffen: karteneditor,
+menue, modell (gelaufen: die Laeufe oben; die volle Runde faehrt main). Keine Handbuchbilder betroffen (keine sichtbare Aenderung
+ausser der neuen Konsolenzeile beim Fehler).
+
 ## Changelog
 
 #### English
 - Map editor and menu editor: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still said "saved" and left half a map or menu behind.
 - Map editor: Show motion, Show weather, Glow and Effects as in game are now in the submenu View > Real-time view, Target game, Theme, Language, Interface Scale and Toolbar Button Size in View > Program settings, and the test figure in View > Map tools (JK Studio) - the View menu fits on a 1920 x 1080 screen again. Menus and popups taller than the screen stay on it and scroll instead of covering the menu bar.
 - A paused build or a file name that is not valid UTF-8 no longer crashes the program.
+- Model tab (Save scene), map editor (shader editor, shader text window, painted texture blending, optimizer reports), texture tags and own menu templates: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still counted as saved and left half a file behind; the shader text window could even lose the changes when closing.
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
 - Karten-Editor: „Bewegung zeigen“, „Wetter zeigen“, „Glow“ und „Effekte wie im Spiel“ stehen jetzt im Untermenü View > Echtzeit-Ansicht, Zielspiel, Farbgebung, Sprache, Bedienoberfläche skalieren und Knopfgröße der Werkzeugleisten in View > Programm-Einstellungen und die Testfigur in View > Karten-Werkzeuge (JK Studio) - das View-Menü passt wieder auf einen Bildschirm mit 1920 x 1080. Menüs und Popups, die höher als der Bildschirm sind, bleiben darauf und rollen, statt die Menüleiste zu verdecken.
 - Ein angehaltener Bau oder ein Dateiname, der kein gültiges UTF-8 ist, bringt das Programm nicht mehr zum Absturz.
+- Model-Tab (Szene speichern), Karten-Editor (Shader-Editor, Fenster Shader-Text, gemalte Texturüberblendung, Berichte des Optimierers), Textur-Tags und eigene Menü-Vorlagen: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher galt ein Fehler beim Schliessen der Datei trotzdem als gespeichert, und eine halbe Datei blieb zurueck; das Fenster Shader-Text konnte beim Schliessen sogar die Änderungen verlieren.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
 - 地图编辑器:“显示运动”“显示天气”“Glow”和“效果如游戏中”现在位于子菜单“视图 > 实时视图”中;目标游戏、主题、语言、界面缩放和工具栏按钮大小位于“视图 > 程序设置”,测试人物位于“视图 > 地图工具(JK Studio)”——视图菜单又能完整显示在 1920 x 1080 的屏幕上。比屏幕更高的菜单和弹出窗口会留在屏幕内并可滚动,不再遮住菜单栏。
 - 已暂停的编译或不是有效 UTF-8 的文件名不再导致程序崩溃。
+- 模型标签页(保存场景)、地图编辑器(着色器编辑器、着色器文本窗口、绘制的纹理混合、优化器报告)、纹理标签和自定义菜单模板:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍被视为已保存,并留下半个文件;着色器文本窗口在关闭时甚至可能丢失更改。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
 - マップエディター: 「動きを表示」「天候を表示」「Glow」「ゲームと同じエフェクト」はサブメニュー「表示 > リアルタイムビュー」に、対象ゲーム・テーマ・言語・UI の拡大率・ツールバーのボタンサイズは「表示 > プログラム設定」に、テストフィギュアは「表示 > マップツール(JK Studio)」に移りました。表示メニューは 1920 x 1080 の画面に再び収まります。画面より高いメニューやポップアップは画面内に収まってスクロールし、メニューバーを覆いません。
 - 一時停止したビルドや、有効な UTF-8 でないファイル名でプログラムがクラッシュすることはなくなりました。
+- モデルタブ(シーンの保存)、マップエディター(シェーダーエディター、シェーダーテキストウィンドウ、ペイントしたテクスチャブレンド、オプティマイザーのレポート)、テクスチャタグ、独自のメニューテンプレート: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも保存済みとみなされ、半分のファイルが残りました。シェーダーテキストウィンドウでは閉じるときに変更が失われることもありました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
 - Editor de mapas: «Mostrar movimiento», «Mostrar el tiempo», «Glow» y «Efectos como en el juego» están ahora en el submenú Vista > Vista en tiempo real; Juego de destino, Tema, Idioma, Escala de la interfaz y Tamaño de los botones de las barras en Vista > Ajustes del programa, y la figura de prueba en Vista > Herramientas de mapa (JK Studio): el menú Vista vuelve a caber en una pantalla de 1920 x 1080. Los menús y ventanas emergentes más altos que la pantalla se quedan en ella y se desplazan en lugar de tapar la barra de menús.
 - Una compilación en pausa o un nombre de archivo que no es UTF-8 válido ya no bloquean el programa.
+- Pestaña Modelo (Guardar escena), editor de mapas (editor de shaders, ventana de texto del shader, mezcla de texturas pintada, informes del optimizador), etiquetas de texturas y plantillas de menú propias: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía contando como guardado y dejaba medio archivo; la ventana de texto del shader incluso podía perder los cambios al cerrarse.
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
 - Editor map: „Zobrazit pohyb“, „Zobrazit počasí“, „Glow“ a „Efekty jako ve hře“ jsou nyní v podnabídce Zobrazení > Pohled v reálném čase, cílová hra, motiv, jazyk, měřítko rozhraní a velikost tlačítek panelů nástrojů v Zobrazení > Nastavení programu a testovací postava v Zobrazení > Nástroje map (JK Studio) - nabídka Zobrazení se opět vejde na obrazovku 1920 x 1080. Nabídky a vyskakovací okna vyšší než obrazovka na ní zůstanou a posouvají se, místo aby zakryla řádek nabídek.
 - Pozastavené sestavení nebo název souboru, který není platné UTF-8, už program neshodí.
+- Karta Model (Uložit scénu), editor map (editor shaderů, okno textu shaderu, malované prolínání textur, zprávy optimalizátoru), štítky textur a vlastní šablony menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve se chyba při zavírání souboru přesto počítala jako uloženo a zůstala polovina souboru; okno textu shaderu mohlo při zavření dokonce ztratit změny.
