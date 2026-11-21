@@ -9,7 +9,9 @@
 // schreibt je Bild auf, was das Bearbeiten kostete: Bildabstand (Wanduhr), Kamera (Prozessor), Neubau der Kamera-Szene, die Teile
 // des Echtzeit-Lichts, Effekte; dazu, was nicht von der Last abhaengt: Budget der Schattenwuerfel, gerechnete Wuerfel, Neubauten der
 // Schattengeometrie und ihre Dreiecke. Nach dem Loslassen wartet er, bis alle Schattenwuerfel fertig sind, und vergleicht das Bild der
-// Kamera Byte fuer Byte mit dem vor dem Ziehen (der Griff endet am Anfang: dieselbe Karte, dasselbe Bild).
+// Kamera Byte fuer Byte mit dem vor dem Ziehen (der Griff endet am Anfang: dieselbe Karte, dasselbe Bild). ECHTRENNEN: entschieden wird
+// mit je einem Bild mit 1 Probe; die Bilder mit den Proben des Ziehens (8) misst er nur - NVIDIA rundet mit Mehrfachabtastung an Kanten
+// je nach Befehlsfolge und Zeit anders (docs/intern/NOTIZEN_echtrennen_2111.md).
 namespace echtziehen {
 
 namespace ke = karteneditor;
@@ -24,6 +26,29 @@ bool vorher() {
 // BHED_EZ_PROBE=1: Pruefsummen und Gegenproben der schnelleren Wege (echtLichtSummen) - kostet Zeit, die Zeiten gelten dann nicht
 bool probe() {
     const char* v = std::getenv("BHED_EZ_PROBE");
+    return v != nullptr && v[0] == '1';
+}
+
+// ECHTRENNEN: BHED_EZ_MSAA=<n> - die Kamera der Teile klein und gross mit n Proben (Vorgabe: KameraEinstellungen::msaa)
+int msaaTest() {
+    const char* v = std::getenv("BHED_EZ_MSAA");
+    return v != nullptr ? std::atoi(v) : 0;
+}
+
+// ECHTRENNEN: "nach dem Loslassen dasselbe Bild wie vor dem Ziehen" entscheidet ohne Mehrfachabtastung (je ein Bild der Kamera mit
+// 1 Probe vor und nach dem Ziehen); die Bilder mit den Proben des Ziehens (Vorgabe 8) misst er nur. NVIDIA rundet mit
+// Mehrfachabtastung an Kanten je nach Befehlsfolge und Zeit um 1-2 Stufen anders (BILDSPEICHER; docs/intern/NOTIZEN_echtrennen_2111.md).
+// BHED_EZ_BILD8=1: entscheidet wie bis ECHTRENNEN mit den Bildern des Ziehens (rot unter Last bzw. mit BHED_EZ_MUSTER=1).
+bool bild8() {
+    const char* v = std::getenv("BHED_EZ_BILD8");
+    return v != nullptr && v[0] == '1';
+}
+
+// ECHTRENNEN: BHED_EZ_MUSTER=1 - vom Bild vorher bis nach den Bildern nachher die Konstanten der Kamera bei jedem Zeichenaufruf neu
+// hochladen (kartegpu::konstantenImmerHochladen, wie bis BILDSPEICHER): dieselbe Szene, dieselben Werte, nur eine andere Befehlsfolge -
+// stellt das Rennen der Last ohne Zufall nach
+bool muster() {
+    const char* v = std::getenv("BHED_EZ_MUSTER");
     return v != nullptr && v[0] == '1';
 }
 
@@ -53,6 +78,16 @@ KameraBild kameraBildLesen() {
     b.da = ke::kameraBild(b.rgba, b.breite, b.hoehe) && !b.rgba.empty();
     if (b.da) { b.summe = bildSumme(b.rgba); }
     return b;
+}
+
+// ECHTRENNEN: was die Kamera ausser Karte und Echtzeit-Licht im letzten Bild zeichnete - die Pruefsummen der Netze der Effekte (feste
+// Effektuhr) und der Halme; gleich vor und nach dem Ziehen, wenn sie dasselbe zeichnen
+std::string netzText() {
+    const ke::Editor& e = ke::editor();
+    char t[120];
+    std::snprintf(t, sizeof(t), "Effekte %016llx (%zu Ecken), Halme %016llx", static_cast<unsigned long long>(e.echtLicht.effektPruefsumme), e.echtLicht.effektEcken,
+                  static_cast<unsigned long long>(e.echtLicht.grasPruefsumme));
+    return t;
 }
 
 // Wie viele Bildpunkte zweier Bilder verschieden sind, und um wie viel hoechstens (Stufen je Farbe)
@@ -153,6 +188,9 @@ struct Ziehen {
     int bilderBisRuhig = 0;
     double msBisRuhig = 0;
     KameraBild nachher;
+    KameraBild nachher1;   // ECHTRENNEN: dasselbe mit 1 Probe (entscheidet)
+    std::string zustand;   // ECHTRENNEN: echtLichtZustandText beim Bild nachher
+    std::string netze1;    // ECHTRENNEN: netzText beim Bild nachher mit 1 Probe
     bool fertig = false;
     std::chrono::steady_clock::time_point uhr;
     std::chrono::steady_clock::time_point losUhr;
@@ -290,6 +328,7 @@ Schritt ziehen(const std::string& text, std::function<karte::Vektor3f()> von, in
                 z->bilderBisRuhig = i - bilderGesamt - 1;
                 z->msBisRuhig = std::chrono::duration<double, std::milli>(jetztUhr - z->losUhr).count();
                 z->nachher = kameraBildLesen();
+                z->zustand = ke::echtLichtAktiv() ? ke::echtLichtZustandText() + "; " + netzText() : std::string();
                 if (!z->foto.empty()) { kameraFoto(z->nachher, z->foto + "_nachher"); }
                 z->fertig = true;
                 return true;
@@ -549,7 +588,17 @@ struct Folge {
     std::string name;
     Ziehen z;
     KameraBild vorher;
+    KameraBild vorher1;          // ECHTRENNEN: dasselbe mit 1 Probe (entscheidet)
+    std::string zustandVorher;   // ECHTRENNEN: echtLichtZustandText beim Bild vorher
+    std::string netzeVorher1;    // ECHTRENNEN: netzText beim Bild vorher mit 1 Probe
 };
+
+// ECHTRENNEN: die Kamera mit n Proben (n <= 0: wie der Teil sie eingestellt hat) - sie zeichnet neu (neues Ziel)
+int g_folgeMsaa = 8;   // die Proben des Teils (beim Waehlen gemerkt)
+void kameraProben(int n) {
+    ke::editor().kameraE.msaa = n > 0 ? n : g_folgeMsaa;
+    ke::neuZeichnen();
+}
 
 // Wie gezogen wird: die Regel des grossen Budgets (echtLichtBudgetRegel: 0 jetzt, 1 Uhr wie rc613, 2 wie ECHTRUCKLER), veraltete
 // Schattenwuerfel zeigen (echtLichtVeraltetZeigen), Fotos (Name, leer: keine)
@@ -617,15 +666,36 @@ std::vector<Schritt> ziehenFolge(const std::string& name, std::function<void()> 
         f->z.foto = art.foto;
         artSetzen(art);
         waehlen();
+        g_folgeMsaa = ke::editor().kameraE.msaa;
     }));
     s.push_back(ruhigWarten("ECHTZIEHEN " + name + ": ruhig vor dem Ziehen"));
+    // ECHTRENNEN: das entscheidende Bild mit 1 Probe, dann zurueck zu den Proben des Teils
+    s.push_back(tu("ECHTZIEHEN " + name + ": Kamera mit 1 Probe", [] { kameraProben(1); }));
+    s.push_back(ruhigWarten("ECHTZIEHEN " + name + ": ruhig mit 1 Probe"));
+    s.push_back(tu("ECHTZIEHEN " + name + ": Bild der Kamera vorher mit 1 Probe", [f] {
+        f->vorher1 = kameraBildLesen();
+        f->netzeVorher1 = netzText();
+        kameraProben(0);
+    }));
+    s.push_back(ruhigWarten("ECHTZIEHEN " + name + ": ruhig mit den Proben des Teils"));
     s.push_back(tu("ECHTZIEHEN " + name + ": Bild der Kamera vorher", [f] {
         f->vorher = kameraBildLesen();
+        f->zustandVorher = ke::echtLichtAktiv() ? ke::echtLichtZustandText() + "; " + netzText() : std::string();
         if (!f->z.foto.empty()) { kameraFoto(f->vorher, f->z.foto + "_vorher"); }
+        if (muster()) { kartegpu::konstantenImmerHochladen(true); }
     }));
     s.push_back(ziehen("ECHTZIEHEN " + name + ": in XY ziehen (" + std::to_string(bilder) + " Stellen hin und zurueck, je " + std::to_string(jeBilder) +
                            " Bilder)",
                        griff, bilder, jeBilder, schritt, z));
+    s.push_back(tu("ECHTZIEHEN " + name + ": Kamera mit 1 Probe nach dem Ziehen", [] { kameraProben(1); }));
+    s.push_back(ruhigWarten("ECHTZIEHEN " + name + ": ruhig mit 1 Probe nach dem Ziehen"));
+    s.push_back(tu("ECHTZIEHEN " + name + ": Bild der Kamera nachher mit 1 Probe", [f] {
+        f->z.nachher1 = kameraBildLesen();
+        f->z.netze1 = netzText();
+        kartegpu::konstantenImmerHochladen(false);
+        kameraProben(0);
+    }));
+    s.push_back(ruhigWarten("ECHTZIEHEN " + name + ": ruhig mit den Proben des Teils nach dem Ziehen"));
     s.push_back(tu("ECHTZIEHEN " + name + ": melden", [f] {
         ziehenMelden(f->z);
         artSetzen(artJetzt());
@@ -654,12 +724,59 @@ Schritt variante2Pruefen(const std::string& text, std::shared_ptr<Folge> f) {
     });
 }
 
+// ECHTRENNEN: die verschiedenen Bildpunkte (Kasten, die ersten 16 mit Farben vorher -> nachher) und beide Bilder in den Fotoordner
+void bildUnterschiedMelden(const std::string& name, const KameraBild& a, const KameraBild& b) {
+    if (!a.da || !b.da || a.breite != b.breite || a.hoehe != b.hoehe) { return; }
+    int x0 = a.breite;
+    int y0 = a.hoehe;
+    int x1 = -1;
+    int y1 = -1;
+    std::string punkte;
+    int gezeigt = 0;
+    for (int y = 0; y < a.hoehe; ++y) {
+        for (int x = 0; x < a.breite; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(a.breite) + static_cast<std::size_t>(x)) * 4U;
+            if (a.rgba[i] == b.rgba[i] && a.rgba[i + 1] == b.rgba[i + 1] && a.rgba[i + 2] == b.rgba[i + 2]) { continue; }
+            x0 = std::min(x0, x);
+            y0 = std::min(y0, y);
+            x1 = std::max(x1, x);
+            y1 = std::max(y1, y);
+            if (gezeigt++ < 16) {
+                char t[96];
+                std::snprintf(t, sizeof(t), " (%d %d: %d %d %d -> %d %d %d)", x, y, a.rgba[i], a.rgba[i + 1], a.rgba[i + 2], b.rgba[i], b.rgba[i + 1], b.rgba[i + 2]);
+                punkte += t;
+            }
+        }
+    }
+    char k[160];
+    std::snprintf(k, sizeof(k), "ECHTRENNEN %s: Bild %d x %d, anders im Kasten %d..%d x %d..%d:", name.c_str(), a.breite, a.hoehe, x0, x1, y0, y1);
+    diag::detail(k + punkte);
+    std::string datei = "ez_anders_" + name;
+    for (char& c : datei) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { c = '_'; }
+    }
+    kameraFoto(a, datei + "_vorher");
+    kameraFoto(b, datei + "_nachher");
+}
+
+// ECHTRENNEN: entschieden wird mit den Bildern mit 1 Probe (mit BHED_EZ_BILD8=1 wie bisher mit denen des Ziehens); beide werden gemeldet
 Schritt bildGleichPruefen(const std::string& text, std::shared_ptr<Folge> f) {
     return pruefe(text, [f] {
+        std::size_t anders1 = 0;
+        const std::string v1 = bildVergleich(f->vorher1, f->z.nachher1, anders1);
         std::size_t anders = 0;
         const std::string v = bildVergleich(f->vorher, f->z.nachher, anders);
-        diag::detail("ZIEHEN " + f->name + " Bild nach dem Loslassen gegen vorher: " + v);
-        return f->z.fertig && anders == 0;
+        diag::detail("ZIEHEN " + f->name + " Bild nach dem Loslassen gegen vorher" + (bild8() ? "" : " (1 Probe, entscheidet)") + ": " + (bild8() ? v : v1));
+        diag::detail("ZIEHEN " + f->name + " Bild mit " + std::to_string(g_folgeMsaa) + " Proben nach dem Loslassen gegen vorher" + (bild8() ? " (entscheidet)" : " (misst nur)") +
+                     ": " + (bild8() ? v1 + " mit 1 Probe; " + v : v));
+        if (!f->zustandVorher.empty() || !f->z.zustand.empty()) {
+            diag::detail("ECHTRENNEN " + f->name + " Echtzeit-Licht vorher: " + f->zustandVorher);
+            diag::detail("ECHTRENNEN " + f->name + " Echtzeit-Licht nachher: " + f->z.zustand);
+            diag::detail("ECHTRENNEN " + f->name + " mit 1 Probe vorher: " + f->netzeVorher1 + "; nachher: " + f->z.netze1);
+        }
+        if (anders1 != 0 && anders1 != static_cast<std::size_t>(-1)) { bildUnterschiedMelden(f->name + " 1 Probe", f->vorher1, f->z.nachher1); }
+        if (anders != 0 && anders != static_cast<std::size_t>(-1)) { bildUnterschiedMelden(f->name, f->vorher, f->z.nachher); }
+        return f->z.fertig && (bild8() ? anders : anders1) == 0;
     });
 }
 
@@ -674,6 +791,7 @@ std::vector<Schritt> klein() {
         kleineKarteSchreiben();
         (void)ke::karteOeffnen(kleineKarte());
         e.kameraE.modus = karte::KameraModus::Textur;
+        if (msaaTest() > 0) { e.kameraE.msaa = msaaTest(); }
         (void)ke::ausfuehren("MouseDrag");
         ansichtSetzen(karte::Vektor3f(-440, -440, 300), karte::Vektor3f(-25, 45, 0), karte::Vektor3f(0, 0, 0), 0.5F);
         e.echtLicht.an = true;
@@ -752,6 +870,7 @@ std::vector<Schritt> klein() {
     dazu(ziehenFolge("klein Saeule ohne Echtzeit-Licht", pinsel, pinselGriff, 40, 4.0F, jetzt, a->ohne));
     add(tu("ECHTZIEHEN klein: Ende", [] {
         ke::Editor& e = ke::editor();
+        e.kameraE.msaa = karte::KameraEinstellungen().msaa;
         e.echtLicht.an = false;
         e.karte.undo.alsGespeichertMarkieren();
     }));
@@ -792,6 +911,7 @@ std::vector<Schritt> gross() {
             e.karte.entitaetEinfuegen(m);
         }
         e.kameraE.modus = karte::KameraModus::Textur;
+        if (msaaTest() > 0) { e.kameraE.msaa = msaaTest(); }
         (void)ke::ausfuehren("MouseDrag");
         ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F);
         // die Zeit der Shader, der Effekte und der Bewegung fest: das Bild nach dem Ziehen ist mit dem davor vergleichbar
@@ -875,6 +995,7 @@ std::vector<Schritt> gross() {
         ke::bewegungZeitFest(-1.0);
         e.kamFenster.messBreite = 0;
         e.kamFenster.messHoehe = 0;
+        e.kameraE.msaa = karte::KameraEinstellungen().msaa;
         e.echtLicht.an = false;
         e.karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
