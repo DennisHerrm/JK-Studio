@@ -110,6 +110,7 @@
 
 namespace bhed::gpu {
 struct KlingenQuad;
+struct BrechungsKugel;
 }  // namespace bhed::gpu
 namespace bhed::karte {
 struct BspLumps;
@@ -4314,6 +4315,23 @@ bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& s
 // Das Modell ganz mit dem Shader der Huelle (texturenMitShader, FigurFarbe::Entity), je Netz und Shader einmal gebaut;
 // nullptr: der Shader ist nicht zeichenbar.
 const ModelTextures* machtHuellenTexturen(const GlmModel& model, const std::string& shader);
+// KAMPF a3b: das Bild des Stosses. OpenJK zeichnet die Brechung (CG_ForcePushRefraction -> gpu::zeichneBrechung), Movie Duels mit
+// seiner Vorgabe cg_outcastpusheffect "1" die Schlieren am Werfer (CG_ForcePushBlur); beide die Schlieren am gestossenen oder
+// widerstehenden Ziel (forcePushTime, CG_ForcePushBodyBlur). Rot: BHED_KAMPF_STOSSBILD=0; g_kampfStossBildAus schaltet es fuer den
+// Selbsttest ab (Bildvergleich im selben Lauf).
+extern bool g_kampfStossBildAus;
+[[nodiscard]] bool kampfStossBildAn();
+// Die Kugeln der Brechung zur Zeit nowMs fuer ein Bild breite x hoehe mit der Kamera cam (viewProj: der Sichtkegel fuer
+// R_CullModel, nullptr ohne).
+void machtBrechungenBei(double nowMs, const Camera& cam, int breite, int hoehe, const float* viewProj, std::vector<gpu::BrechungsKugel>& aus);
+// Selbsttest: je Kugel des letzten Aufrufs mit viewProj ihr Rechteck im Bild (x0, y0, x1, y1).
+const std::vector<int>& machtBrechungRechtecke();
+// Die Schlieren zur Zeit nowMs als additive Vierecke (gfx/effects/forcePush); nurFigur >= 0: nur die dieser Figur.
+void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::KlingenQuad>& aus, int nurFigur = -1);
+// Die Orte von CG_ForcePushBodyBlur: Auge, lower_lumbar, Haende, Knie, Ellbogen - so viele, wie das Modell hat (hoechstens 8).
+int figurSchlierenPunkte(const Actor& a, const App::ActorAssets& assets, double ms, float punkte[8][3]);
+// Das Bild der ersten Stufe eines Effektshaders (in texCache gemerkt), nullptr ohne Shader.
+const TextureSet::Tex* effektShaderBild(const std::string& shader);
 // Pruefung 4a: renderInfo.eyePoint aus dem headBolt (kopfBolzen) zur Zeit ms;
 // false: kein headBolt (dann gilt der Ursprung der Figur).
 bool figurAugenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float auge[3]);

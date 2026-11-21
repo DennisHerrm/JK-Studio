@@ -13,10 +13,14 @@
 #include "app_internal.h"
 
 #include "bhed/kampf.h"
+#include "bhed/md3.h"
+#include "bhed/wave.h"
+#include "gpumap.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -323,6 +327,432 @@ bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& s
     hell = static_cast<float>(static_cast<unsigned char>(helligkeit)) / 255.0F;
     shader = ((z >> 3) & 1U) != 0U ? "gfx/misc/electric" : "gfx/misc/fullbodyelectric2";
     return true;
+}
+
+// --- KAMPF a3b: das Bild des Stosses ---------------------------------------------------------------------------------------------
+//
+// OpenJK (cg_renderToTextureFX "1", cg_main.cpp:358): CG_ForcePushRefraction (cg_players.cpp:4040-4157), solange
+// ps.powerups[PW_FORCE_PUSH] > cg.time (Aufruf :7899) - die Halbkugel testboom.md3 mit einem Ausschnitt des Bildes
+// (gpu::zeichneBrechung). Movie Duels ruft sie mit seiner Vorgabe cg_outcastpusheffect "1" (cg_jkoeffects = JKO, cg_main.cpp:806)
+// nicht: dort CG_ForcePushBlur an der linken Hand, ohne Waffe bzw. mit ausgeschaltetem Schwert auch an der rechten
+// (cg_players.cpp:18478-18560). Bei beiden die Schlieren am gestossenen oder widerstehenden Ziel: forcePushTime > cg.time ->
+// CG_ForcePushBodyBlur (cg_players.cpp:7796 und :4215-4290 OJ, :18258 MD). Alles ohne Gedaechtnis aus dem Plan, die Clientbilder
+// im Raster von com_maxfps 125 wie der Blitz.
+
+namespace {
+
+constexpr int kRefractDauer = 500;   // REFRACT_EFFECT_DURATION (cg_players.cpp OJ)
+std::vector<int> g_brechRechtecke;   // je Kugel des letzten Bildes x0, y0, x1, y1 (Selbsttest: Bildvergleich)
+
+// Die Halbkugel models/weaphits/testboom.md3 (cgs.media.halfShieldModel, cg_main.cpp:1356 OJ): Bild 0, Dreiecke.
+struct Halbkugel {
+    bool geladen = false;
+    bool ok = false;
+    std::vector<Md3Vertex> ecken;   // je Dreieck drei, schon nach den Indizes ausgerollt
+    float grenzen[2][3]{};          // md3Frame_t bounds von Bild 0 (R_CullModel)
+};
+const Halbkugel& halbkugel() {
+    static Halbkugel h;
+    if (h.geladen) { return h; }
+    h.geladen = true;
+    std::string daten;
+    Md3Model m;
+    if (!readFromArchives("models/weaphits/testboom.md3", daten) || !readMd3(daten, m) || m.surfaces.empty()) {
+        diag::detail("Machtstoss: models/weaphits/testboom.md3 nicht gefunden");
+        return h;
+    }
+    for (const Md3Surface& s : m.surfaces) {
+        const Md3Vertex* bild = s.frame(0);
+        if (bild == nullptr) { continue; }
+        for (const std::uint32_t i : s.indexes) {
+            if (i < static_cast<std::uint32_t>(s.numVerts)) { h.ecken.push_back(bild[i]); }
+        }
+    }
+    if (m.kopfGrenzen) {
+        for (int k = 0; k < 3; ++k) {
+            h.grenzen[0][k] = m.grenzen[0][k];
+            h.grenzen[1][k] = m.grenzen[1][k];
+        }
+    } else {
+        for (int k = 0; k < 3; ++k) {
+            h.grenzen[0][k] = 1.0e9F;
+            h.grenzen[1][k] = -1.0e9F;
+        }
+        for (const Md3Vertex& e : h.ecken) {
+            for (int k = 0; k < 3; ++k) {
+                h.grenzen[0][k] = std::min(h.grenzen[0][k], e.xyz[k]);
+                h.grenzen[1][k] = std::max(h.grenzen[1][k], e.xyz[k]);
+            }
+        }
+    }
+    h.ok = !h.ecken.empty();
+    return h;
+}
+
+// vectoangles (q_math.c)
+void vektorWinkel(const float v[3], float w[3]) {
+    float gier = 0.0F;
+    float nick = 0.0F;
+    if (v[1] == 0.0F && v[0] == 0.0F) {
+        gier = 0.0F;
+        nick = v[2] > 0.0F ? 90.0F : 270.0F;
+    } else {
+        if (v[0] != 0.0F) {
+            gier = static_cast<float>(std::atan2(v[1], v[0]) * 180.0 / 3.14159265358979323846);
+        } else if (v[1] > 0.0F) {
+            gier = 90.0F;
+        } else {
+            gier = 270.0F;
+        }
+        if (gier < 0.0F) { gier += 360.0F; }
+        const float vorwaerts = std::sqrt(v[0] * v[0] + v[1] * v[1]);
+        nick = static_cast<float>(std::atan2(v[2], vorwaerts) * 180.0 / 3.14159265358979323846);
+        if (nick < 0.0F) { nick += 360.0F; }
+    }
+    w[0] = -nick;
+    w[1] = gier;
+    w[2] = 0.0F;
+}
+
+// Das Clientbild, in dem cgame den Stoss zuerst sieht: das erste im Raster ab dem Denkbild, das ps.powerups setzte.
+double ersterClient(double ab) { return std::ceil(ab / kClientMs - 1.0e-9) * kClientMs; }
+
+}  // namespace
+
+void machtBrechungenBei(double nowMs, const Camera& cam, int breite, int hoehe, const float* viewProj, std::vector<gpu::BrechungsKugel>& aus) {
+    aus.clear();
+    if (viewProj != nullptr) { g_brechRechtecke.clear(); }
+    // Movie Duels: cg_outcastpusheffect "1" - die Schlieren statt der Brechung (machtSchlierenBei)
+    if (!kampfStossBildAn() || regelwerkMovieDuels() || breite <= 0 || hoehe <= 0 || g_app->scene.actors.empty()) { return; }
+    if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
+        haendeSpeicher().clear();
+        g_haendeStand = stand;
+    }
+    const int cgZeit = static_cast<int>(std::floor(nowMs));   // cg.time (ganze ms)
+    float vorn[3];
+    float rechts[3];
+    float oben[3];
+    Camera c = cam;
+    c.forward(vorn);
+    c.right(rechts);
+    c.up(oben);
+    const float links[3] = {-rechts[0], -rechts[1], -rechts[2]};   // viewaxis[1]
+    const float aspekt = static_cast<float>(breite) / static_cast<float>(hoehe);
+    const float fovY = cam.fovY;
+    const float fovX = static_cast<float>(2.0 * std::atan(std::tan(static_cast<double>(fovY) * 3.14159265358979323846 / 360.0) * aspekt) *
+                                          180.0 / 3.14159265358979323846);
+    // Reihenfolge wie die Entity-Nummern (der Spieler zuerst): RF_ALPHA_FADE sortiert alle zuletzt, untereinander nach der Nummer
+    std::vector<std::size_t> folge;
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        if (g_app->scene.actors[ai].echterSpieler) { folge.insert(folge.begin(), ai); } else { folge.push_back(ai); }
+    }
+    for (const std::size_t ai : folge) {
+        const Actor& a = g_app->scene.actors[ai];
+        if (!a.kampf || a.kampf->stossBild.empty()) { continue; }
+        // ForceThrow setzt pushEffectFadeTime auf 0 (wp_saber.cpp:9073 OJ) - es gilt der letzte Stoss bis jetzt
+        const std::pair<double, double>* stoss = nullptr;
+        for (const auto& sb : a.kampf->stossBild) {
+            if (sb.first <= nowMs) { stoss = &sb; }
+        }
+        if (stoss == nullptr || !(stoss->second > static_cast<double>(cgZeit))) { continue; }
+        const double t0 = ersterClient(stoss->first);
+        if (nowMs < t0) { continue; }
+        const Halbkugel& hk = halbkugel();
+        if (!hk.ok) { break; }
+        const int fade = static_cast<int>(t0) + kRefractDauer;   // pushEffectFadeTime
+        const int tDif = fade - cgZeit;
+        // die ersten 200 ms folgt der Ort der linken Hand (renderInfo.handLPoint), danach steht er
+        double ortBild = std::floor(nowMs / kClientMs) * kClientMs;
+        while (ortBild > t0 && static_cast<double>(kRefractDauer) - (static_cast<double>(fade) - ortBild) >= 200.0) { ortBild -= kClientMs; }
+        const Haende hand = haendeBei(ai, ortBild);
+        float skala = static_cast<float>(tDif) * 0.003F;   // FP_PULL laeuft beim Stoss nicht
+        skala = std::clamp(skala, 0.2F, 1.0F);
+        float alpha = static_cast<float>(tDif) * 0.488F;
+        alpha = std::clamp(alpha, 10.0F, 244.0F);
+        const auto alphaByte = static_cast<unsigned char>(alpha);   // shaderRGBA[3] = alpha
+        float achse[3][3];
+        for (int k = 0; k < 3; ++k) { achse[0][k] = hand.l[k] - cam.pos[k]; }
+        const float vLen = std::sqrt(achse[0][0] * achse[0][0] + achse[0][1] * achse[0][1] + achse[0][2] * achse[0][2]);
+        if (vLen <= 0.1F) { continue; }
+        float w[3];
+        vektorWinkel(achse[0], w);
+        w[2] += 180.0F;
+        winkelAchsen(w, achse[0], achse[1], achse[2]);
+        gpu::BrechungsKugel kugel;
+        kugel.rad = vLen < 128.0F ? 256 : vLen < 256.0F ? 128 : vLen < 512.0F ? 64 : 32;
+        for (auto& ax : achse) {
+            for (float& v : ax) { v *= skala; }
+        }
+        // R_CullModel mit nonNormalizedAxes: nur der Kasten (R_CullLocalBox gegen die vier Seiten des Sichtkegels); ohne viewProj
+        // (Selbsttest) nicht
+        if (viewProj != nullptr) {
+            int aussen[4] = {0, 0, 0, 0};
+            for (int e = 0; e < 8; ++e) {
+                const float lok[3] = {hk.grenzen[e & 1][0], hk.grenzen[(e >> 1) & 1][1], hk.grenzen[(e >> 2) & 1][2]};
+                float p[3];
+                for (int k = 0; k < 3; ++k) { p[k] = hand.l[k] + achse[0][k] * lok[0] + achse[1][k] * lok[1] + achse[2][k] * lok[2]; }
+                float cl[4];
+                for (int r = 0; r < 4; ++r) {
+                    cl[r] = viewProj[r * 4 + 0] * p[0] + viewProj[r * 4 + 1] * p[1] + viewProj[r * 4 + 2] * p[2] + viewProj[r * 4 + 3];
+                }
+                aussen[0] += cl[0] < -cl[3] ? 1 : 0;
+                aussen[1] += cl[0] > cl[3] ? 1 : 0;
+                aussen[2] += cl[1] < -cl[3] ? 1 : 0;
+                aussen[3] += cl[1] > cl[3] ? 1 : 0;
+            }
+            if (aussen[0] == 8 || aussen[1] == 8 || aussen[2] == 8 || aussen[3] == 8) { continue; }
+        }
+        // R_WorldCoordToScreenCoordFloat (tr_backend.cpp:572-608 OJ) mit der Naeherung xcenter / z * (90 / fov_x), dann der Ausschnitt
+        // (:891-925): cX = vidWidth - x - rad / 2, cY = vidHeight - y - rad / 2 im Bildpuffer (von unten), an den Raendern begrenzt
+        {
+            const float lok[3] = {hand.l[0] - cam.pos[0], hand.l[1] - cam.pos[1], hand.l[2] - cam.pos[2]};
+            const float tx = lok[0] * links[0] + lok[1] * links[1] + lok[2] * links[2];
+            const float ty = lok[0] * oben[0] + lok[1] * oben[1] + lok[2] * oben[2];
+            const float tz = lok[0] * vorn[0] + lok[1] * vorn[1] + lok[2] * vorn[2];
+            if (!(tz < 0.01F)) {
+                const int xMitte = breite / 2;
+                const int yMitte = hoehe / 2;
+                const float xzi = static_cast<float>(static_cast<double>(xMitte) / tz * (90.0 / static_cast<double>(fovX)));
+                const float yzi = static_cast<float>(static_cast<double>(yMitte) / tz * (90.0 / static_cast<double>(fovY)));
+                const int x = static_cast<int>(static_cast<float>(xMitte) + xzi * tx);
+                const int y = static_cast<int>(static_cast<float>(yMitte) - yzi * ty);
+                int cX = breite - x - (kugel.rad / 2);
+                int cY = hoehe - y - (kugel.rad / 2);
+                if (cX + kugel.rad > breite) {
+                    cX = breite - kugel.rad;
+                } else if (cX < 0) {
+                    cX = 0;
+                }
+                if (cY + kugel.rad > hoehe) {
+                    cY = hoehe - kugel.rad;
+                } else if (cY < 0) {
+                    cY = 0;
+                }
+                kugel.kopieren = true;
+                kugel.x = cX;
+                kugel.y = hoehe - kugel.rad - cY;   // von oben (Direct3D)
+            }
+        }
+        // die Stufe von effects/refraction: tcMod rotate 15, tcMod turb 0 0.03 0 2 mit backEnd.refdef.floatTime
+        // (RB_CalcRotateTexCoords, RB_CalcTurbulentTexCoords, tr_shade_calc.cpp:936-1035 OJ); rgbGen/alphaGen entity
+        const float zeit = static_cast<float>(cgZeit) * 0.001F;   // refdef.floatTime = time * 0.001f
+        const float grad = -15.0F * zeit;
+        const int index = static_cast<int>(grad * (1024.0F / 360.0F));
+        const float sinW = funcTafel(WaveFunc::Sin, index & 1023);
+        const float cosW = funcTafel(WaveFunc::Sin, (index + 256) & 1023);
+        const float tr0 = 0.5F - 0.5F * cosW + 0.5F * sinW;
+        const float tr1 = 0.5F - 0.5F * sinW - 0.5F * cosW;
+        const float jetzt = 0.0F + zeit * 2.0F;
+        kugel.farbe[0] = 1.0F;
+        kugel.farbe[1] = 1.0F;
+        kugel.farbe[2] = 1.0F;
+        kugel.farbe[3] = static_cast<float>(alphaByte) / 255.0F;
+        kugel.ecken.reserve(hk.ecken.size() * 5U);
+        for (const Md3Vertex& e : hk.ecken) {
+            for (int k = 0; k < 3; ++k) {
+                kugel.ecken.push_back(hand.l[k] + achse[0][k] * e.xyz[0] + achse[1][k] * e.xyz[1] + achse[2][k] * e.xyz[2]);
+            }
+            float s = e.st[0];
+            float t = e.st[1];
+            const float s1 = s * cosW + t * -sinW + tr0;
+            const float t1 = s * sinW + t * cosW + tr1;
+            s = s1 + funcTafel(WaveFunc::Sin, static_cast<int>((static_cast<double>(e.xyz[0] + e.xyz[2]) * 1.0 / 128 * 0.125 + jetzt) * 1024) & 1023) * 0.03F;
+            t = t1 + funcTafel(WaveFunc::Sin, static_cast<int>((static_cast<double>(e.xyz[1]) * 1.0 / 128 * 0.125 + jetzt) * 1024) & 1023) * 0.03F;
+            kugel.ecken.push_back(s);
+            // Zeile 0 der Kopie ist im Spiel die UNTERE Zeile des Ausschnitts (glCopyTexImage2D), in Direct3D die obere
+            kugel.ecken.push_back(1.0F - t);
+        }
+        if (viewProj != nullptr) {   // das Rechteck der Kugel im Bild (Selbsttest)
+            float x0 = 1.0e9F;
+            float y0 = 1.0e9F;
+            float x1 = -1.0e9F;
+            float y1 = -1.0e9F;
+            for (std::size_t i = 0; i + 4 < kugel.ecken.size(); i += 5) {
+                const float* p = &kugel.ecken[i];
+                float cl[4];
+                for (int r = 0; r < 4; ++r) {
+                    cl[r] = viewProj[r * 4 + 0] * p[0] + viewProj[r * 4 + 1] * p[1] + viewProj[r * 4 + 2] * p[2] + viewProj[r * 4 + 3];
+                }
+                if (cl[3] <= 0.0001F) {
+                    x0 = 0.0F;
+                    y0 = 0.0F;
+                    x1 = static_cast<float>(breite);
+                    y1 = static_cast<float>(hoehe);
+                    break;
+                }
+                const float px = (cl[0] / cl[3] * 0.5F + 0.5F) * static_cast<float>(breite);
+                const float py = (0.5F - cl[1] / cl[3] * 0.5F) * static_cast<float>(hoehe);
+                x0 = std::min(x0, px);
+                y0 = std::min(y0, py);
+                x1 = std::max(x1, px);
+                y1 = std::max(y1, py);
+            }
+            g_brechRechtecke.push_back(std::clamp(static_cast<int>(x0), 0, breite));
+            g_brechRechtecke.push_back(std::clamp(static_cast<int>(y0), 0, hoehe));
+            g_brechRechtecke.push_back(std::clamp(static_cast<int>(x1) + 1, 0, breite));
+            g_brechRechtecke.push_back(std::clamp(static_cast<int>(y1) + 1, 0, hoehe));
+        }
+        aus.push_back(std::move(kugel));
+    }
+}
+
+const std::vector<int>& machtBrechungRechtecke() { return g_brechRechtecke; }
+
+namespace {
+
+// CG_ForcePushBlur (cg_players.cpp:4159-4213 OJ, :4984-5048 MD): zwei LE_PUFF-Sprites, 120 ms, quer zur Blickrichtung +-55 u/s,
+// das zweite um 180 Grad gedreht; CG_AddPuff (cg_localents.cpp:331 OJ, :347 MD) blendet die Farbe aus und waechst von 8 auf 10.
+void schliereDazu(const float ort[3], double spawn, double nowMs, const Camera& cam, const float vorn[3], const float links[3],
+                  const float oben[3], const TextureSet::Tex* bild, bool dunkel, std::vector<gpu::KlingenQuad>& aus) {
+    const double ende = spawn + 120.0;
+    if (!(nowMs < ende)) { return; }   // CG_AddLocalEntities gibt sie mit cg.time >= endTime frei
+    (void)vorn;
+    const float c = static_cast<float>((ende - nowMs) / 120.0);
+    const float farbe[3] = {dunkel ? 60.0F : 24.0F, dunkel ? 8.0F : 32.0F, dunkel ? 8.0F : 40.0F};
+    const float radius = 2.0F * (1.0F - c) + 8.0F;
+    const float dt = static_cast<float>((nowMs - spawn) * 0.001);
+    for (int zwei = 0; zwei < 2; ++zwei) {
+        const float quer = zwei == 0 ? 55.0F : -55.0F;
+        float o[3];
+        for (int k = 0; k < 3; ++k) { o[k] = ort[k] + links[k] * quer * dt; }
+        const float d[3] = {o[0] - cam.pos[0], o[1] - cam.pos[1], o[2] - cam.pos[2]};
+        if (std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) < 2.0F) { continue; }   // le->radius
+        float l[3];
+        float u[3];
+        if (zwei == 0) {
+            for (int k = 0; k < 3; ++k) {
+                l[k] = links[k] * radius;
+                u[k] = oben[k] * radius;
+            }
+        } else {
+            // RB_SurfaceSprite mit rotation 180 (tr_surface.cpp:161-185)
+            const float ang = static_cast<float>(3.14159265358979323846) * 180.0F / 180.0F;
+            const float s = std::sin(ang);
+            const float co = std::cos(ang);
+            for (int k = 0; k < 3; ++k) {
+                l[k] = links[k] * (co * radius) + oben[k] * (-s * radius);
+                u[k] = oben[k] * (co * radius) + links[k] * (s * radius);
+            }
+        }
+        gpu::KlingenQuad q;
+        for (int k = 0; k < 3; ++k) {
+            // RB_AddQuadStamp: links oben, rechts oben, rechts unten, links unten
+            q.ecke[0][k] = o[k] + l[k] + u[k];
+            q.ecke[1][k] = o[k] - l[k] + u[k];
+            q.ecke[2][k] = o[k] - l[k] - u[k];
+            q.ecke[3][k] = o[k] + l[k] - u[k];
+            q.farbe[k] = static_cast<float>(static_cast<unsigned char>(farbe[k] * c));   // shaderRGBA = color * c
+        }
+        q.tex = bild;
+        q.spur = true;   // gfx/effects/forcePush: blendFunc GL_ONE GL_ONE, rgbGen vertex - Bild mal Farbe, additiv
+        q.staerke = 1.0F;
+        aus.push_back(q);
+    }
+}
+
+// Die Orte von CG_ForcePushBodyBlur je Figur und Clientbild (das Skelett ist teuer; ein Bild fragt 15 Clientbilder)
+struct SchlierenOrte {
+    int n = 0;
+    float p[8][3]{};
+};
+std::uint64_t g_schlierenStand = 0;
+std::map<std::size_t, std::map<long long, SchlierenOrte>>& schlierenSpeicher() {
+    static auto* m = new std::map<std::size_t, std::map<long long, SchlierenOrte>>;
+    return *m;
+}
+const SchlierenOrte& schlierenOrteBei(std::size_t ai, double ms) {
+    auto& je = schlierenSpeicher()[ai];
+    const auto k = static_cast<long long>(std::llround(ms / kClientMs));
+    if (const auto it = je.find(k); it != je.end()) { return it->second; }
+    SchlierenOrte o;
+    o.n = figurSchlierenPunkte(g_app->scene.actors[ai], *g_app->actorAssets[ai], ms, o.p);
+    if (je.size() > 4096) { je.erase(je.begin(), std::next(je.begin(), 2048)); }
+    return je.emplace(k, o).first->second;
+}
+
+const TextureSet::Tex* schlierenBild() {
+    // gfx/effects/forcePush (shaders/effects.shader): map gfx/effects/force_push (Movie Duels: MD_Assets.pk3 hat ein eigenes)
+    return effektShaderBild("gfx/effects/forcePush");
+}
+
+}  // namespace
+
+bool g_kampfStossBildAus = false;
+// Rot fuer a3b: BHED_KAMPF_STOSSBILD=0 - das Bild des Stosses fehlt (der Stand von a3)
+bool kampfStossBildAn() {
+    static const bool aus = [] {
+        const char* v = std::getenv("BHED_KAMPF_STOSSBILD");
+        return v != nullptr && v[0] == '0';
+    }();
+    return !aus && !g_kampfStossBildAus;
+}
+
+namespace {
+
+}  // namespace
+
+void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::KlingenQuad>& aus, int nurFigur) {
+    if (!kampfStossBildAn() || g_app->scene.actors.empty()) { return; }
+    if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
+        haendeSpeicher().clear();
+        g_haendeStand = stand;
+    }
+    if (const std::uint64_t stand = szenenStand(); stand != g_schlierenStand) {
+        schlierenSpeicher().clear();
+        g_schlierenStand = stand;
+    }
+    const bool md = regelwerkMovieDuels();
+    float vorn[3];
+    float rechts[3];
+    float oben[3];
+    Camera c = cam;
+    c.forward(vorn);
+    c.right(rechts);
+    c.up(oben);
+    const float links[3] = {-rechts[0], -rechts[1], -rechts[2]};
+    const TextureSet::Tex* bild = nullptr;
+    bool bildGeholt = false;
+    const double erstes = std::floor((nowMs - 120.0) / kClientMs + 1.0) * kClientMs;   // aelteste noch lebende Schliere
+    const double letztes = std::floor(nowMs / kClientMs) * kClientMs;
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        if (nurFigur >= 0 && static_cast<std::size_t>(nurFigur) != ai) { continue; }
+        const Actor& a = g_app->scene.actors[ai];
+        // der Werfer (nur Movie Duels, cg_outcastpusheffect "1"): solange ps.powerups[PW_FORCE_PUSH] > cg.time
+        if (md && a.kampf && !a.kampf->stossBild.empty()) {
+            for (double tc = erstes; tc <= letztes; tc += kClientMs) {
+                bool an = false;
+                for (const auto& sb : a.kampf->stossBild) { an = an || (sb.first <= tc && sb.second > tc); }
+                if (!an) { continue; }
+                if (!bildGeholt) {
+                    bild = schlierenBild();
+                    bildGeholt = true;
+                }
+                const Haende h = haendeBei(ai, tc);
+                schliereDazu(h.l, tc, nowMs, cam, vorn, links, oben, bild, false, aus);
+                const ActorState st = a.at(tc);
+                // ps.weapon == WP_NONE || WP_MELEE || (WP_SABER && !ps.SaberActive())
+                // (leer: ohne .npc - die Vorschau fuehrt die Figur dann wie mit einem Schwert, scene.h ActorState::waffe)
+                const std::string waffe = st.waffe.empty() ? std::string("WP_SABER") : st.waffe;
+                if (waffe == "WP_NONE" || waffe == "WP_MELEE" || (waffe == "WP_SABER" && !st.saberActive)) {
+                    schliereDazu(h.r, tc, nowMs, cam, vorn, links, oben, bild, false, aus);
+                }
+            }
+        }
+        // das Ziel: forcePushTime > cg.time -> CG_ForcePushBodyBlur (Auge, lower_lumbar, Haende, Knie, Ellbogen)
+        if (!a.machtSchliere.empty() && ai < g_app->actorAssets.size() && g_app->actorAssets[ai]) {
+            for (double tc = erstes; tc <= letztes; tc += kClientMs) {
+                bool an = false;
+                for (const auto& sb : a.machtSchliere) { an = an || (sb.first <= tc && sb.second > tc); }
+                if (!an) { continue; }
+                if (!bildGeholt) {
+                    bild = schlierenBild();
+                    bildGeholt = true;
+                }
+                const SchlierenOrte& o = schlierenOrteBei(ai, tc);
+                for (int i = 0; i < o.n; ++i) { schliereDazu(o.p[i], tc, nowMs, cam, vorn, links, oben, bild, false, aus); }
+            }
+        }
+    }
 }
 
 }  // namespace bhed::gui

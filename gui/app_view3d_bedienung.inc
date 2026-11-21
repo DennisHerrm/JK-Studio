@@ -4482,12 +4482,26 @@ void drawMapView() {
                 // Das Wetter im selben Durchgang: additiv, tiefengetestet.
                 if (!g_app->imPortalDurchgang && !g_app->imSpiegelDurchgang) { wetterTeilchen(klingen, bildCam); }
                 if (!g_app->imSpiegelDurchgang) flareSchilde(klingen, bildCam, static_cast<float>(bildW) / static_cast<float>(std::max(bildH, 1)));
+                // KAMPF a3b: die Schlieren des Machtstosses (CG_ForcePushBlur: LE_PUFF-Sprites, additiv) - nicht im Spiegel/Portal
+                if (!g_app->imPortalDurchgang && !g_app->imSpiegelDurchgang) { machtSchlierenBei(g_app->playMs, bildCam, klingen); }
                 if (!klingen.empty()) {
                     std::string fk;
                     const int nk2 = gpu::zeichneKlingen(klingen, vp, &fk);
                     g_app->gpuAufrufe += nk2;
                     g_app->gpuFiguren2 += nk2;
                     if (nk2 == 0 && f.empty()) { f = fk; }
+                }
+                // KAMPF a3b: die Brechung des Machtstosses (CG_ForcePushRefraction, RF_DISTORTION) - wie am Ende von
+                // RB_RenderDrawSurfList nach allem anderen und vor dem Gluehen; nicht im Spiegel/Portal
+                if (!g_app->imPortalDurchgang && !g_app->imSpiegelDurchgang) {
+                    std::vector<gpu::BrechungsKugel> brechung;
+                    machtBrechungenBei(g_app->playMs, bildCam, bildW, bildH, vp, brechung);
+                    if (!brechung.empty()) {
+                        std::string fb;
+                        const int nb = gpu::zeichneBrechung(brechung, vp, &fb);
+                        g_app->gpuAufrufe += nb;
+                        if (nb == 0 && f.empty()) { f = fb; }
+                    }
                 }
                 // --- Das Gluehen, ganz zuletzt -------------------------
                 // p_render: auch in der Spiegel-/Portalsicht und der Szene des Himmelsportals - RB_DrawSurfs (tr_backend.cpp:

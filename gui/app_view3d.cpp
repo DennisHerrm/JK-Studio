@@ -5207,6 +5207,62 @@ bool figurHaende(const Actor& a, const App::ActorAssets& assets, double ms, floa
     return true;
 }
 
+// KAMPF a3b: die Orte von CG_ForcePushBodyBlur (cg_players.cpp:4215-4290 OJ, :5185-5258 MD) - renderInfo.eyePoint, dann die Bolzen
+// torsoBolt "lower_lumbar" (ein Knochen), handRBolt, handLBolt, kneeLBolt, kneeRBolt, elbowLBolt, elbowRBolt (G_SetG2PlayerModel,
+// g_client.cpp:1183-1190 OJ), je G2API_GetBoltMatrix mit dem gezeichneten Skelett. Fehlt ein Bolzen (-1), faellt sein Ort weg.
+int figurSchlierenPunkte(const Actor& a, const App::ActorAssets& assets, double ms, float punkte[8][3]) {
+    int n = 0;
+    if (figurAugenPunkt(a, assets, ms, punkte[0])) { n = 1; }
+    const ActorState st = a.at(ms);
+    ActorDraw d;
+    std::vector<BoneMatrix> welt;
+    float fw[16];
+    if (!figurPose(a, assets, st, ms, d, welt, fw)) { return n; }
+    const auto weltOrt = [&fw](const float m[3][4], float aus[3]) {
+        for (int r = 0; r < 3; ++r) {
+            aus[r] = fw[r * 4 + 0] * m[0][3] + fw[r * 4 + 1] * m[1][3] + fw[r * 4 + 2] * m[2][3] + fw[r * 4 + 3];
+        }
+    };
+    // torsoBolt: der Knochen lower_lumbar (G2API_AddBolt mit einem Knochennamen)
+    const int b = boneIndex(*d.anim, "lower_lumbar");
+    if (b >= 0 && static_cast<std::size_t>(b) < welt.size()) {
+        const BoneMatrix& k = welt[static_cast<std::size_t>(b)];
+        weltOrt(k.m, punkte[n]);
+        ++n;
+    }
+    const char* const namen[6] = {"*r_hand", "*l_hand", "*hips_l_knee", "*hips_r_knee", "*l_arm_elbow", "*r_arm_elbow"};
+    for (const char* name : namen) {
+        BoneMatrix hm{};
+        if (!boltMatrix(*d.model, surfaceIndex(*d.model, name), welt, *d.anim, hm)) { continue; }
+        weltOrt(hm.m, punkte[n]);
+        ++n;
+    }
+    return n;
+}
+
+// KAMPF a3b: das Bild der ersten Stufe eines Effektshaders (gfx/effects/forcePush: map gfx/effects/force_push) wie die Stufen der
+// Figuren es laden (figurStufenListe) - gemerkt in texCache, nullptr ohne Shader.
+const TextureSet::Tex* effektShaderBild(const std::string& shader) {
+    std::string key = shader;
+    for (char& c : key) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    const std::string merk = "?effektshader:" + key;
+    if (const auto have = g_app->texCache.find(merk); have != g_app->texCache.end()) {
+        return have->second.empty() ? nullptr : &have->second;
+    }
+    TextureSet::Tex t;
+    const auto it = g_app->shaderMap.find(key);
+    std::vector<ModelTextures::FigurStufe> liste;
+    if (it != g_app->shaderMap.end() && figurStufenListe(it->second, it->second.stages.size(), liste) && !liste.empty() &&
+        !liste.front().bilder.empty() && !liste.front().pixel.empty() && liste.front().pixel.front()) {
+        t = liste.front().bilder.front();
+        t.rgba = liste.front().pixel.front()->rgba;
+    } else {
+        diag::detail("Effektshader " + shader + " ohne Bild");
+    }
+    const auto put = g_app->texCache.emplace(merk, std::move(t));
+    return put.first->second.empty() ? nullptr : &put.first->second;
+}
+
 bool figurMuendung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3]) {
     const ActorState st = a.at(ms);
     ActorDraw d;

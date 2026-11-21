@@ -541,6 +541,14 @@ struct StossStand {
     int stoesse = 0;
     int regelVorher = 0;
     std::string geworfen;     // md_gd: wer geworfen wurde
+    // KAMPF a3b: der Bildvergleich mit und ohne Brechung im selben Lauf
+    int msaaVorher = 0;
+    int brechKopien = 0;
+    int brechAufrufe = 0;
+    std::vector<std::uint8_t> bildMit;
+    int bildW = 0;
+    int bildH = 0;
+    std::vector<int> rechteck;
 };
 // Das Denkbild des ersten Stossbefehls der Figur `name` (SET_FORCE_PUSH_FAKE: dasselbe, SET_FORCE_PUSH: das naechste).
 double ersterStossBefehl(const std::string& name) {
@@ -686,6 +694,31 @@ void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
         return a.kampf && a.kampf->unerwartet.empty();
     }));
     stossFotos(s, z, "vad4", "stoss", 300.0, 50.0, 16);
+    // --- KAMPF a3b: das Bild des Stosses unter Movie Duels - die Schlieren (cg_outcastpusheffect "1"), keine Brechung ---
+    add(pruefeMitDaten("KAMPF 23: Movie Duels zeichnet am Werfer die Schlieren (CG_ForcePushBlur, cg_outcastpusheffect 1), keine Brechung",
+                       fehlt, [m] {
+        stossLesen(*m, "vad4");
+        if (m->werfer < 0 || m->stossAb < 0.0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        const double bis = a.kampf->stossBild.front().second;
+        std::vector<gpu::KlingenQuad> vor;
+        std::vector<gpu::KlingenQuad> mitte;
+        std::vector<gpu::KlingenQuad> nach;
+        machtSchlierenBei(m->stossAb - 100.0, g_app->cam, vor, m->werfer);
+        machtSchlierenBei(m->stossAb + 200.0, g_app->cam, mitte, m->werfer);
+        machtSchlierenBei(bis + 200.0, g_app->cam, nach, m->werfer);
+        std::vector<gpu::BrechungsKugel> brechung;
+        machtBrechungenBei(m->stossAb + 200.0, g_app->cam, 1920, 1080, nullptr, brechung);
+        bool bild = false;
+        for (const gpu::KlingenQuad& q : mitte) { bild = bild || q.tex != nullptr; }
+        diag::detail("Knopftest: KAMPF 23 vad4: Schlieren 100 ms vor dem Stoss " + std::to_string(vor.size()) + ", 200 ms danach " +
+                     std::to_string(mitte.size()) + (bild ? " (mit Bild)" : " (ohne Bild)") + ", 200 ms nach dem Ende " +
+                     std::to_string(nach.size()) + ", Brechungen " + std::to_string(brechung.size()) + " | Bild des Stosses " +
+                     std::to_string(static_cast<int>(m->stossAb)) + "-" + std::to_string(static_cast<int>(bis)));
+        // 15 Clientbilder in 120 ms, je zwei Sprites an der linken Hand (die rechte nur ohne brennendes Schwert)
+        return vor.empty() && nach.empty() && mitte.size() >= 30U && mitte.size() % 30U == 0U && bild && brechung.empty();
+    }));
+    stossFotos(s, z, "vad4", "stossschliere", 100.0, 40.0, 16);
     // --- unter OpenJK ebenso ---
     add(tu("KAMPF a3: Regelwerk OpenJK", [z, m] {
         if (!z->daten) { return; }
@@ -710,6 +743,98 @@ void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
                      (a.kampf && !a.kampf->unerwartet.empty() ? " | unerwartet " + a.kampf->unerwartet.front() : std::string()));
         return m->stoesse >= 1 && std::fabs(m->stossAb - m->befehl) < 1.0 && klang && a.kampf->unerwartet.empty() && !regelwerkMovieDuels();
     }));
+    add(pruefeMitDaten("KAMPF 24: unter OpenJK die Brechung (CG_ForcePushRefraction, cg_renderToTextureFX 1) - testboom.md3, 500 ms",
+                       fehlt, [m] {
+        stossLesen(*m, "vad4");
+        if (m->werfer < 0 || m->stossAb < 0.0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        const double bis = a.kampf->stossBild.front().second;
+        const double t0 = std::ceil(m->stossAb / 8.0) * 8.0;   // das erste Clientbild mit dem Stoss
+        std::vector<gpu::BrechungsKugel> vor;
+        machtBrechungenBei(m->stossAb - 50.0, g_app->cam, 1920, 1080, nullptr, vor);
+        std::vector<gpu::BrechungsKugel> mitte;
+        machtBrechungenBei(t0 + 100.0, g_app->cam, 1920, 1080, nullptr, mitte);
+        std::vector<gpu::BrechungsKugel> spaet;
+        machtBrechungenBei(t0 + 700.0, g_app->cam, 1920, 1080, nullptr, spaet);
+        std::vector<gpu::BrechungsKugel> nach;
+        machtBrechungenBei(bis + 10.0, g_app->cam, 1920, 1080, nullptr, nach);
+        std::vector<gpu::KlingenQuad> schlieren;
+        machtSchlierenBei(t0 + 100.0, g_app->cam, schlieren, m->werfer);
+        const auto text = [](const std::vector<gpu::BrechungsKugel>& k) {
+            if (k.empty()) { return std::string("keine"); }
+            return "rad " + std::to_string(k.front().rad) + ", Alpha " + std::to_string(static_cast<int>(std::lround(k.front().farbe[3] * 255.0F))) +
+                   ", Ecken " + std::to_string(k.front().ecken.size() / 5U) + (k.front().kopieren ? ", Ausschnitt " + std::to_string(k.front().x) + "," +
+                   std::to_string(k.front().y) : std::string(", ohne Ausschnitt"));
+        };
+        diag::detail("Knopftest: KAMPF 24 vad4 unter OpenJK: vorher " + text(vor) + " | nach 100 ms " + text(mitte) + " | nach 700 ms " +
+                     text(spaet) + " | nach dem Ende " + text(nach) + " | Schlieren am Werfer " + std::to_string(schlieren.size()));
+        // tDif 400: Alpha 400 * 0,488 = 195 (Byte), Skala 1,0 bis 300 ms; nach 700 ms tDif -200: Alpha 10, Skala 0,2
+        const bool alpha = !mitte.empty() && std::lround(mitte.front().farbe[3] * 255.0F) == 195 && !spaet.empty() &&
+                           std::lround(spaet.front().farbe[3] * 255.0F) == 10;
+        return vor.empty() && nach.empty() && mitte.size() == 1U && mitte.front().ecken.size() == 64U * 3U * 5U && alpha &&
+               (bis <= t0 + 700.0 || spaet.size() == 1U) && schlieren.empty() && !regelwerkMovieDuels();
+    }));
+    add(tu("KAMPF a3b: Bild mit Brechung (ohne Mehrfachabtastung)", [z, m] {
+        if (!z->daten || m->stossAb < 0.0) { return; }
+        m->msaaVorher = g_app->settings.rExtMultisample;
+        g_app->settings.rExtMultisample = 0;
+        g_app->throughCamera = true;
+        g_app->playing = false;
+        g_app->playMs = std::ceil(m->stossAb / 8.0) * 8.0 + 60.0;
+        g_kampfStossBildAus = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a3b: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    add(pause(0.3));
+    add(tu("KAMPF a3b: noch ein Bild (das erste ohne Mehrfachabtastung legt die Ziele neu an)", [z] {
+        if (z->daten) { g_app->mapDirty = true; }
+    }));
+    add(warteBis("KAMPF a3b: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    add(pause(0.3));
+    add(tu("KAMPF a3b: Bild lesen, dann ohne Brechung", [z, m] {
+        if (!z->daten) { return; }
+        gpu::brechungZahlen(m->brechKopien, m->brechAufrufe);
+        m->rechteck = machtBrechungRechtecke();
+        m->bildMit.clear();
+        (void)gpu::leseFarbe(m->bildMit, m->bildW, m->bildH);
+        g_kampfStossBildAus = true;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a3b: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    add(pause(0.3));
+    add(pruefeMitDaten("KAMPF 24b: die Brechung kopiert einen Ausschnitt und aendert das Bild an der Hand (Direct3D, msaa 1)", fehlt, [m] {
+        std::vector<std::uint8_t> ohne;
+        int w = 0;
+        int h = 0;
+        (void)gpu::leseFarbe(ohne, w, h);
+        g_kampfStossBildAus = false;
+        g_app->settings.rExtMultisample = m->msaaVorher;
+        g_app->mapDirty = true;
+        // im Rechteck der Kugel (machtBrechungRechtecke) und ausserhalb
+        std::size_t innen = 0;
+        std::size_t aussen = 0;
+        std::size_t flaeche = 0;
+        const bool rechteck = m->rechteck.size() >= 4;
+        const int x0 = rechteck ? m->rechteck[0] - 2 : 0;
+        const int y0 = rechteck ? m->rechteck[1] - 2 : 0;
+        const int x1 = rechteck ? m->rechteck[2] + 2 : 0;
+        const int y1 = rechteck ? m->rechteck[3] + 2 : 0;
+        if (w == m->bildW && h == m->bildH && ohne.size() == m->bildMit.size() && w > 0) {
+            for (std::size_t i = 0; i + 3 < ohne.size(); i += 4) {
+                const int x = static_cast<int>((i / 4U) % static_cast<std::size_t>(w));
+                const int y = static_cast<int>((i / 4U) / static_cast<std::size_t>(w));
+                const bool drin = x >= x0 && x < x1 && y >= y0 && y < y1;
+                flaeche += drin ? 1U : 0U;
+                if (ohne[i] != m->bildMit[i] || ohne[i + 1] != m->bildMit[i + 1] || ohne[i + 2] != m->bildMit[i + 2]) { ++(drin ? innen : aussen); }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 24b: Kopien " + std::to_string(m->brechKopien) + ", Aufrufe " + std::to_string(m->brechAufrufe) +
+                     ", Bild " + std::to_string(w) + "x" + std::to_string(h) + ", Rechteck der Kugel " + std::to_string(x0) + "," +
+                     std::to_string(y0) + "-" + std::to_string(x1) + "," + std::to_string(y1) + ": Bildpunkte anders als ohne Brechung " +
+                     std::to_string(innen) + " von " + std::to_string(flaeche) + " darin, " + std::to_string(aussen) + " ausserhalb");
+        return m->brechKopien >= 1 && m->brechAufrufe >= 1 && rechteck && innen * 10U >= flaeche && aussen == 0U;
+    }));
+    stossFotos(s, z, "vad4", "stossbild", 100.0, 40.0, 16);
     add(tu("KAMPF a3: zurueck zum Regelwerk davor", [z, m] {
         if (!z->daten) { return; }
         g_app->settings.regelwerk = m->regelVorher;
@@ -783,6 +908,26 @@ void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
         const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
         if (a.kampf && !a.kampf->unerwartet.empty()) { diag::detail("Knopftest: KAMPF 21b dooku4: unerwartet " + a.kampf->unerwartet.front()); }
         return a.kampf && a.kampf->unerwartet.empty();
+    }));
+    add(pruefeMitDaten("KAMPF 25: wen der Stoss trifft, der zeigt 600 ms die Schlieren am Koerper (forcePushTime, CG_ForcePushBodyBlur)",
+                       fehlt, [m] {
+        if (m->geworfen.empty()) { return false; }
+        const int i = figur(m->geworfen.c_str());
+        if (i < 0) { return false; }
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(i)];
+        std::string zeiten;
+        for (const auto& [ab, bis] : b.machtSchliere) { zeiten += std::to_string(static_cast<int>(ab)) + "-" + std::to_string(static_cast<int>(bis)) + " "; }
+        std::vector<gpu::KlingenQuad> mitte;
+        std::vector<gpu::KlingenQuad> nach;
+        const double ab = b.machtSchliere.empty() ? 0.0 : b.machtSchliere.front().first;
+        const double bis = b.machtSchliere.empty() ? 0.0 : b.machtSchliere.front().second;
+        if (!b.machtSchliere.empty()) {
+            machtSchlierenBei(ab + 200.0, g_app->cam, mitte, i);
+            machtSchlierenBei(bis + 200.0, g_app->cam, nach, i);
+        }
+        diag::detail("Knopftest: KAMPF 25: " + m->geworfen + " forcePushTime " + (zeiten.empty() ? std::string("keine") : zeiten) +
+                     "| Schlieren 200 ms danach " + std::to_string(mitte.size()) + ", nach dem Ende " + std::to_string(nach.size()));
+        return !b.machtSchliere.empty() && std::fabs((bis - ab) - 600.0) < 1.0 && mitte.size() >= 30U && nach.empty();
     }));
     stossFotos(s, z, "dooku4", "stosswurf", 200.0, 100.0, 16);
 }
