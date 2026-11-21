@@ -26,6 +26,7 @@
 //   Public License for more details (LICENSE).
 #include "bhed/karte/kartenformat.h"
 #include "bhed/karte/cwwerkzeuge.h"
+#include "bhed/sicherschreiben.h"
 #include "tokenizer.h"
 
 #include <algorithm>
@@ -988,27 +989,38 @@ bool karteLaden(const std::string& pfad, Karte& karte, LeseErgebnis& ergebnis) {
 }
 
 // MapResource_save (referencecache.cpp:122-140) und MapResource_saveFile
+// PRUEF2111 (Abweichung von NRC, keinen NRC-Fehler uebernehmen): NRC benennt die Karte in .bak um und schreibt die neue direkt; bis
+// 21.11. hier ebenso, mit dem Zustand des Stroms VOR dem Schliessen als Ergebnis. Ein Fehler beim Leeren des Puffers (volles Laufwerk,
+// Netzlaufwerk weg) blieb "success" und die Karte halb, ein Fehler mitten im Schreiben liess eine halbe Karte zurueck. Jetzt: .bak als
+// Kopie der bisherigen Karte (dasselbe Ergebnis wie das Umbenennen), dann bhed::sicherSchreiben (Temp-Datei, Schreiben UND Schliessen
+// geprueft, atomar ersetzt) - scheitert ein Schritt, bleibt die Karte die alte. Eine Verknuepfung bekommt wie bisher keine .bak und
+// wird nicht ersetzt, sondern ihr Ziel.
 bool karteSpeichern(const std::string& pfad, const Karte& karte, bool sicherung, std::string* fehler) {
     const std::filesystem::path p = pfadAus(pfad);
     std::error_code ec;
-    if (sicherung && std::filesystem::exists(p, ec) && !std::filesystem::is_symlink(p, ec)) {
+    std::string ziel = pfad;
+    if (std::filesystem::is_symlink(p, ec)) {
+        const std::filesystem::path echt = std::filesystem::canonical(p, ec);
+        if (!ec) {
+            const std::u8string u = echt.u8string();
+            ziel.assign(u.begin(), u.end());
+        }
+    } else if (sicherung && std::filesystem::exists(p, ec)) {
         // file_saveBackup: PathExtensionless( path ) + ".bak"
         std::filesystem::path bak = p;
         bak.replace_extension(".bak");
-        std::filesystem::rename(p, bak, ec);
-        if (ec && std::filesystem::exists(p)) {
+        std::filesystem::copy_file(p, bak, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
             if (fehler) { *fehler = "map path (or backup path) is not writable: \"" + pfad + "\""; }
             return false;
         }
     }
-    const std::string text = textmodusSchreiben(karteSchreiben(karte));
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        if (fehler) { *fehler = "Open file " + pfad + " for write...failure"; }
+    std::string grund;
+    if (!sicherSchreiben(ziel, textmodusSchreiben(karteSchreiben(karte)), &grund)) {
+        if (fehler) { *fehler = "Open file " + pfad + " for write...failure (" + grund + ")"; }
         return false;
     }
-    f.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return static_cast<bool>(f);
+    return true;
 }
 
 // PatchDoom3TokenImporter (patch.h:1134-1149): ab "{" nach "patchDef2/3"

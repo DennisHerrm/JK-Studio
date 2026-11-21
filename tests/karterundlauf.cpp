@@ -18,6 +18,7 @@
 //
 // Aufruf: karterundlauf <tests/karte> [<NRC-Karten-Ordner>] [<fremde Karten>]
 #include "bhed/karte/kartenformat.h"
+#include "bhed/sicherschreiben.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -306,6 +307,42 @@ int main(int argc, char** argv) {
         const LeseErgebnis e = karteLesen(text, k);
         pruefe(e.vollstaendig && k.schichten.size() == 1 && k.schichten[0].name == "0" && k.entitaeten().size() == 1,
                "Tokenizer: //@$ ist Kommentar, /* */ Blockkommentar");
+    }
+
+    // --- PRUEF2111: Speichern ersetzt die Karte sicher -----------------------
+    // Bis 21.11. schnitt karteSpeichern die Karte ab, schrieb sie und gab den Zustand des Stroms VOR dem Schliessen zurueck: ein
+    // Fehler beim Leeren des Puffers (volles Laufwerk, Netzlaufwerk weg) blieb "success", die Karte auf der Platte war halb; ein
+    // Fehler mitten im Schreiben liess sie halb zurueck (die vorige nur noch als .bak). Erwartet: scheitert Schreiben, Schliessen oder
+    // Ersetzen, ist das Ergebnis false und die Datei die alte; sonst die neue, und .bak ist wie bisher die vorige.
+    {
+        namespace fs = std::filesystem;
+        const fs::path ordner = fs::temp_directory_path() / "bhed_karterundlauf_sicher";
+        std::error_code ec;
+        fs::remove_all(ordner, ec);
+        fs::create_directories(ordner, ec);
+        const std::string pfad = (ordner / "k.map").string();
+        Karte alt;
+        Karte neu;
+        (void)karteLesen(std::string("{\n\"classname\" \"worldspawn\"\n\"message\" \"alt\"\n}\n"), alt);
+        (void)karteLesen(std::string("{\n\"classname\" \"worldspawn\"\n\"message\" \"neu\"\n}\n"), neu);
+        const std::string altText = textmodusSchreiben(karteSchreiben(alt));
+        const std::string neuText = textmodusSchreiben(karteSchreiben(neu));
+        const bool erst = karteSpeichern(pfad, alt, true) && lies(pfad) == altText;
+        pruefe(erst, "PRUEF2111: Karte gespeichert");
+        for (int stufe = 1; stufe <= 3; ++stufe) {
+            bhed::sicherSchreibenFehlerEinbauen(stufe);
+            std::string fehler;
+            const bool ok = karteSpeichern(pfad, neu, true, &fehler);
+            bhed::sicherSchreibenFehlerEinbauen(0);
+            const std::string jetzt = lies(pfad);
+            pruefe(!ok && jetzt == altText,
+                   std::string("PRUEF2111: Speichern mit Fehler ") + (stufe == 1 ? "beim Schreiben" : stufe == 2 ? "beim Schliessen" : "beim Ersetzen") +
+                       ": meldet " + (ok ? "Erfolg" : "Fehler") + ", die Karte ist " + (jetzt == altText ? "die alte" : jetzt.empty() ? "leer" : "veraendert"));
+        }
+        const bool dann = karteSpeichern(pfad, neu, true) && lies(pfad) == neuText && lies(ordner / "k.bak") == altText &&
+                          !fs::exists(ordner / "k.map.tmp");
+        pruefe(dann, "PRUEF2111: danach gespeichert - die neue Karte, .bak die vorige, keine .tmp");
+        fs::remove_all(ordner, ec);
     }
 
     // --- 4. fremde Karten: lesen, im NRC-Format schreiben, stabil ---------
