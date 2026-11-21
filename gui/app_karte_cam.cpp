@@ -58,7 +58,9 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <future>
 #include <map>
@@ -66,6 +68,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <unordered_map>
 
 namespace bhed::gui::karteneditor {
 
@@ -646,6 +649,18 @@ struct Szene3 {
 // Aenderung der Karte neu) und der Rest (Punktentitaeten, Namen, Auswahl).
 Szene3 g_geo;
 Szene3 g_szene;
+// TEMPO: der Stand des Ladens (Editor::ladeZaehler), mit dem die Geometrie zuletzt auf die Grafikkarte ging
+std::size_t g_geoLadung = static_cast<std::size_t>(-1);
+
+// Darf das Echtzeit-Licht in diesem Bild laufen? Mit der Geometrie auf der Grafikkarte immer; im Bild mit neuer Geometrie (sie geht
+// weiter unten in diesem Bild hoch) waehrend eines Ziehens (ECHTZIEHEN) und - TEMPO - nach einer Aenderung derselben geladenen Karte,
+// wenn alle angeforderten Bilder fertig sind. Nicht im ersten Bild einer neu geladenen Karte und nicht, solange Bilder laden: die Farbe
+// der Flaechenlichter kommt aus dem geladenen Bild (kameraLichtFarbe) und gilt bis zur naechsten Aenderung - dort bleibt es beim Bild
+// danach wie bisher.
+bool echtMitNeuerGeometrie() {
+    if (!g_geo.dreiecke.gueltig()) { return false; }
+    return g_geo.gpuAktuell || echtLichtZiehenLaeuft() || (g_geoLadung == e().ladeZaehler && lager().fertig());
+}
 // NEBEL2 Punkt E: Patches, die einen Nebel beruehren - wie im Spiel das Gitter aus R_SubdividePatchToGrid (bhed::spielPatchGitter, derselbe
 // Kern wie die Vorschau) und je Bild die Spalten und Zeilen von RB_SurfaceGrid (patchLodWahl/patchLodTabellen, r_lodCurveError 250).
 // Die Stuecke kommen aus kameraSzeneBauen (geteilt wie q3map2 ChopPatchSurfaceByBrush); ihre Dreiecke stehen in g_spielPatch, neu,
@@ -807,6 +822,32 @@ void kanteDazu(const karte::KameraKante& k, bool weiss, std::vector<kartegpu::Li
 
 bool bewegtIst(const karte::Entitaet& en);   // app_karte_bewegt.inc
 
+// TEMPO: Pruefsumme der Geometrie einer Szene (Ecken, Linien und Stapel) - nur fuer den Selbsttest (kameraSzeneSumme)
+bool g_szeneSumme = false;
+std::uint64_t szenePruefsumme(const Szene3& s) {
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto dazu = [&h](const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        std::size_t i = 0;
+        for (; i + 8 <= n; i += 8) {
+            std::uint64_t w = 0;
+            std::memcpy(&w, b + i, 8);
+            h = (h ^ w) * 1099511628211ULL;
+        }
+        for (; i < n; ++i) { h = (h ^ b[i]) * 1099511628211ULL; }
+    };
+    dazu(s.dreieckDaten.data(), s.dreieckDaten.size() * sizeof(kartegpu::Punkt3));
+    dazu(s.linienDaten.data(), s.linienDaten.size() * sizeof(kartegpu::LinienPunkt));
+    for (const Stapel3& st : s.stapel) {
+        const std::uint64_t w[12] = {static_cast<std::uint64_t>(st.art), st.farbe, st.dreiecke.erstes, st.dreiecke.anzahl, st.kanten.erstes, st.kanten.anzahl,
+                                     st.kantenGewaehlt.erstes, st.kantenGewaehlt.anzahl, st.linien.erstes, st.linien.anzahl,
+                                     static_cast<std::uint64_t>(st.nebelZwang + 1), (st.welt ? 1U : 0U) | (st.objekte << 1U) | (st.transforms << 33U)};
+        dazu(w, sizeof(w));
+        dazu(st.shader.data(), st.shader.size());
+    }
+    return h;
+}
+
 void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelTeiler* nebel = nullptr, bool ohneBewegte = false) {
     Editor& ed = e();
     karte::KameraSzenenOptionen o;
@@ -835,6 +876,24 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
     s.dreieckDaten.clear();
     s.linienDaten.clear();
     s.mitKanten = mitKanten;
+    // TEMPO: wie oft die Ecken der Geometrie beim Umkopieren umzogen (Zaehler ohne Uhr)
+    const bool zaehlen = teil == karte::KameraTeil::Geometrie;
+    if (zaehlen) {
+        ed.tempo.szeneUmzuege = 0;
+        ed.tempo.szeneUmzugBytes = 0;
+    }
+    // TEMPO: die Ziele vorab in voller Groesse - ohne zogen die Ecken beim Wachsen rund 30-mal um (duel_mos_espa: 1,7 Mio. Ecken,
+    // ~120 MB kopiert je Neubau); dieselben Ecken in derselben Folge
+    {
+        std::size_t ecken = 0;
+        std::size_t linien = 0;
+        for (const karte::KameraStapel& st : roh.stapel) {
+            ecken += st.dreiecke.size();
+            linien += 2 * (st.kanten.size() + st.kantenGewaehlt.size() + st.linien.size());
+        }
+        s.dreieckDaten.reserve(ecken);
+        s.linienDaten.reserve(linien);
+    }
     for (karte::KameraStapel& st : roh.stapel) {
         Stapel3 z;
         z.art = st.art;
@@ -845,7 +904,14 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
         z.nebelZwang = st.nebelZwang;   // NEBEL2 Punkt E
         z.welt = !st.laufzeit;          // ECHTGLOW
         z.dreiecke.erstes = s.dreieckDaten.size();
-        for (const karte::KameraPunkt& p : st.dreiecke) { s.dreieckDaten.push_back(punkt3(p, false)); }
+        for (const karte::KameraPunkt& p : st.dreiecke) {
+            const kartegpu::Punkt3* vorher = s.dreieckDaten.data();
+            s.dreieckDaten.push_back(punkt3(p, false));
+            if (zaehlen && s.dreieckDaten.data() != vorher && vorher != nullptr) {
+                ++ed.tempo.szeneUmzuege;
+                ed.tempo.szeneUmzugBytes += (s.dreieckDaten.size() - 1) * sizeof(kartegpu::Punkt3);
+            }
+        }
         z.dreiecke.anzahl = s.dreieckDaten.size() - z.dreiecke.erstes;
         const auto bereich = [&](const std::vector<karte::KameraKante>& v, Bereich& b) {
             b.erstes = s.linienDaten.size();
@@ -879,12 +945,15 @@ void szeneBauen(Szene3& s, karte::KameraTeil teil, bool mitKanten, karte::NebelT
     s.overlayTransforms = roh.overlayTransforms;
     s.wahlPrimitive = roh.wahlPrimitive;
     s.gpuAktuell = false;
+    if (zaehlen && g_szeneSumme) { ed.tempo.szeneSumme = szenePruefsumme(s); }
 }
 
 }  // namespace
 
 #include "app_karte_bewegt.inc"   // TESTER1811: bewegte Entities in der Echtzeit-Ansicht
 #include "app_karte_echtwetter.inc"   // TESTER1811: das Wetter der Karte in der Echtzeit-Ansicht
+
+void kameraSzeneSumme(bool an) { g_szeneSumme = an; }
 
 std::string kameraSzeneMass() {
     char z[400];
@@ -1595,7 +1664,7 @@ void kameraZeichnen() {
     if (zeichnen && kartegpu::verfuegbar() && texturModus) {
         // NEBEL3 Punkt 1: folgt in diesem Bild das Echtzeit-Licht (dieselbe Bedingung wie echtJetzt unten, ohne das Schnell-Backen),
         // kommt die Tabelle von r_gammaShaders einmal am Ende ueber alles - das Spielbild darunter laesst seine dann aus
-        const bool echtFolgt = echtLichtAktiv() && (g_geo.gpuAktuell || echtLichtZiehenLaeuft()) && g_geo.dreiecke.gueltig();
+        const bool echtFolgt = echtLichtAktiv() && echtMitNeuerGeometrie();
         spielbildSrv = spielbildFuerKamera(k, f.breite, f.hoehe, echtFolgt);
     }
     // rc609 J: die bearbeitete fertige Karte im Spielbild ersetzt die Pinsel wie das Schnell-Backen
@@ -1614,9 +1683,10 @@ void kameraZeichnen() {
     }
     bool echtJetzt = !zeichnen && f.echtGezeigt;
     // ECHTZIEHEN (Variante 2): waehrend eines Ziehens auch im Bild mit neuer Geometrie - die Schattengeometrie hat seit Stufe 9c ihren
-    // eigenen Puffer (die Bedingung stammt aus Stufe 7, als die Wuerfel aus g_geo gezeichnet wurden); g_geo geht weiter unten in
-    // diesem Bild auf die Grafikkarte
-    if (zeichnen && !spielGebacken && echtLichtAktiv() && (g_geo.gpuAktuell || echtLichtZiehenLaeuft()) && g_geo.dreiecke.gueltig()) {
+    // eigenen Puffer (die Bedingung g_geo.gpuAktuell stammt aus Stufe 7, als die Wuerfel aus g_geo gezeichnet wurden); g_geo geht weiter
+    // unten in diesem Bild auf die Grafikkarte. TEMPO: ebenso ausserhalb eines Ziehens - nach jedem Klick setzte das Echtzeit-Licht ein
+    // Bild aus (Editor-Schattierung) und baute Lichter und Schatten erst im Bild danach; jetzt im selben Bild, dasselbe Bild danach.
+    if (zeichnen && !spielGebacken && echtLichtAktiv() && echtMitNeuerGeometrie()) {
         if (f.neuAnfang) {
             echtLichtNeuAnfang();
             f.neuAnfang = false;
@@ -1640,6 +1710,7 @@ void kameraZeichnen() {
                 q->dreiecke.setzen(q->dreieckDaten.data(), q->dreieckDaten.size() * sizeof(kartegpu::Punkt3));
                 q->linien.setzen(q->linienDaten.data(), q->linienDaten.size() * sizeof(kartegpu::LinienPunkt));
                 q->gpuAktuell = true;
+                if (q == &g_geo) { g_geoLadung = ed.ladeZaehler; }   // TEMPO (echtMitNeuerGeometrie)
                 // Punkt 12: die Daten liegen jetzt auf der Grafikkarte - die Kopien
                 // im Speicher freigeben (duel_mos_espa: rund 190 MB).
                 std::vector<kartegpu::Punkt3>().swap(q->dreieckDaten);

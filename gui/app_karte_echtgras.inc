@@ -84,6 +84,19 @@ struct EchtGras {
     bool zeitAbhaengig = false;
 };
 EchtGras g_gras;
+// TEMPO: grasStufen ohne Kleinschreiben und Suchen fuer Namen, die schon kamen - der genaue Name zeigt auf den Eintrag in
+// g_gras.stufen (die Knoten der std::map bleiben, bis sie geleert wird; dann auch diese Tabelle), dazu der zuletzt gefragte vorweg
+struct GrasSchnell {
+    std::unordered_map<std::string, const std::vector<EchtGrasStufe>*> genau;
+    std::string letzter;
+    const std::vector<EchtGrasStufe>* letztesErgebnis = nullptr;
+    void leeren() {
+        genau.clear();
+        letzter.clear();
+        letztesErgebnis = nullptr;
+    }
+};
+GrasSchnell g_grasSchnell;
 
 std::string grasKlein(std::string s) {
     for (char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
@@ -92,9 +105,22 @@ std::string grasKlein(std::string s) {
 
 // Die Halm-Stufen eines Shaders (Stufe 1 .. n mit surfaceSprites, tr_shade.cpp:2149 MD), einmal je Shader
 const std::vector<EchtGrasStufe>& grasStufen(const std::string& shader) {
+    GrasSchnell& gs = g_grasSchnell;
+    if (gs.letztesErgebnis != nullptr && shader == gs.letzter) { return *gs.letztesErgebnis; }
+    if (const auto g = gs.genau.find(shader); g != gs.genau.end()) {
+        gs.letzter = shader;
+        gs.letztesErgebnis = g->second;
+        return *g->second;
+    }
+    ++e().tempo.grasNachgeschlagen;   // TEMPO: Zaehler ohne Uhr (je Sammeln zurueckgesetzt)
     const std::string k = grasKlein(shader);
     const auto it = g_gras.stufen.find(k);
-    if (it != g_gras.stufen.end()) { return it->second; }
+    if (it != g_gras.stufen.end()) {
+        gs.genau.emplace(shader, &it->second);
+        gs.letzter = shader;
+        gs.letztesErgebnis = &it->second;
+        return it->second;
+    }
     std::vector<EchtGrasStufe> v;
     if (const ShaderInfo* si = echtShaderInfo(shader)) {
         for (std::size_t i = 1; i < si->stages.size(); ++i) {
@@ -108,7 +134,11 @@ const std::vector<EchtGrasStufe>& grasStufen(const std::string& shader) {
             v.push_back(std::move(g));
         }
     }
-    return g_gras.stufen.emplace(k, std::move(v)).first->second;
+    const std::vector<EchtGrasStufe>& neu = g_gras.stufen.emplace(k, std::move(v)).first->second;
+    gs.genau.emplace(shader, &neu);
+    gs.letzter = shader;
+    gs.letztesErgebnis = &neu;
+    return neu;
 }
 
 std::uint64_t grasHash(std::uint64_t h, const void* p, std::size_t n) {
@@ -195,11 +225,13 @@ void grasFlaechenSammeln(std::size_t geoStand) {
     if (g_gras.neuGeladen != ed.neuGeladen) {   // Flush & Reload Shaders: die Skripte neu
         g_gras.neuGeladen = ed.neuGeladen;
         g_gras.stufen.clear();
+        g_grasSchnell.leeren();
         g_gras.flaechen.clear();
         g_gras.stand = static_cast<std::size_t>(-1);
     }
     if (g_gras.stand == geoStand) { return; }
     g_gras.stand = geoStand;
+    ed.tempo.grasNachgeschlagen = 0;
     std::map<std::uint64_t, EchtGrasFlaeche> alt;
     for (EchtGrasFlaeche& f : g_gras.flaechen) { alt.emplace(f.schluessel, std::move(f)); }
     g_gras.flaechen.clear();

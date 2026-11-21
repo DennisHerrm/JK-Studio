@@ -1049,6 +1049,18 @@ struct Editor {
     double kameraNeubauMs = 0.0;   // letzter Neubau der Kamera-Szene
     std::array<double, 4> kameraNeubauTeile{};   // ECHTZIEHEN: davon Nebel teilen, Bewegtes, Geometrie, Rest (ms)
     double xyNeubauMs = 0.0;       // letzter Neubau einer 2D-Szene
+    // TEMPO (21.11.): Zaehler ohne Uhr fuer den Selbsttest - was eine Aenderung der Karte an Arbeit macht, unabhaengig von der Last
+    struct TempoZahlen {
+        std::size_t texturEinfuegen = 0;      // texturenAktualisieren: Einfuegungen in die Menge der Shader (Vergleich ohne Gross/Klein)
+        std::uint64_t texturSumme = 0;        // ... Pruefsumme der Menge (Namen in ihrer Reihenfolge)
+        std::size_t szeneUmzuege = 0;         // szeneBauen: Umzuege der Ecken (Geometrie) beim Umkopieren in Punkt3
+        std::uint64_t szeneUmzugBytes = 0;    // ... dabei kopierte Bytes
+        std::uint64_t szeneSumme = 0;         // ... Pruefsumme der Geometrie (Ecken und Stapel), nur mit kameraSzeneSumme(true)
+        std::size_t nebelAbfragen = 0;        // nebelListe: Fragen nach einem Shader (echtNebelSammeln)
+        std::size_t nebelNachgeschlagen = 0;  // ... davon in der Tabelle nachgeschlagen
+        std::size_t grasNachgeschlagen = 0;   // grasFlaechenSammeln: Shader klein geschrieben und in der Tabelle der Stufen gesucht
+    };
+    TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
     std::size_t restNeubauten = 0; // Neubauten des Rests (Auswahl, Punktentitaeten, Namen)
 
@@ -1661,6 +1673,8 @@ void schrittWieEingabe();
 // Fuer den Selbsttest (Punkt 12): Groesse der Kamera- und der 2D-Szenen als Text.
 [[nodiscard]] std::string kameraSzeneMass();
 [[nodiscard]] std::string xySzeneMass();
+// TEMPO: die Pruefsumme der Kamera-Geometrie bei jedem Neubau rechnen (Editor::TempoZahlen::szeneSumme) - nur Selbsttest
+void kameraSzeneSumme(bool an);
 // DisableFreeMove (auch bei Fokusverlust)
 void freelookBeenden();
 // Fuer den Selbsttest: ein Bildpunkt der Kamera (Geraetepunkte im Fenster)

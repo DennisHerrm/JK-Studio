@@ -52,6 +52,8 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace bhed::gui::karteneditor {
@@ -840,15 +842,37 @@ void texturenAktualisieren() {
     s.gebrauchLaden = ed.ladeZaehler;
     std::set<std::string, karte::ShaderKleiner> namen;
     bool pinsel = false;
+    std::size_t einfuegen = 0;   // TEMPO: Zaehler ohne Uhr
+    // TEMPO: jeden Namen nur einmal einfuegen. Ein Name, der schon drin ist, aendert die Menge nicht (std::set behaelt den ersten
+    // eines Vergleichs ohne Gross/Klein) - der Vergleich ohne Gross/Klein kostete auf duel_mos_espa (220 000 Flaechen) je Aenderung
+    // ~50 ms. Erst der Name davor (meist derselbe), dann die genauen Namen, die schon kamen; dieselbe Menge in derselben Folge.
+    std::unordered_set<std::string_view> gesehen;
+    const std::string* letzter = nullptr;
+    const auto dazu = [&](const std::string& n) {
+        if (letzter != nullptr && *letzter == n) { return; }
+        letzter = &n;
+        if (!gesehen.insert(std::string_view(n)).second) { return; }
+        namen.insert(n);
+        ++einfuegen;
+    };
     for (const auto& ent : ed.karte.entitaeten()) {
         for (const auto& p : ent->kinder()) {
             if (p->art() == karte::Primitiv::Art::Pinsel) {
                 pinsel = true;
-                for (const auto& fl : static_cast<const karte::Pinsel&>(*p).flaechen()) { namen.insert(fl->shader()); }
+                for (const auto& fl : static_cast<const karte::Pinsel&>(*p).flaechen()) { dazu(fl->shader()); }
             } else {
-                namen.insert(static_cast<const karte::Patch&>(*p).shader());
+                dazu(static_cast<const karte::Patch&>(*p).shader());
             }
         }
+    }
+    ed.tempo.texturEinfuegen = einfuegen;
+    {
+        std::uint64_t h = 1469598103934665603ULL;
+        for (const std::string& n : namen) {
+            for (const char c : n) { h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL; }
+            h = (h ^ 0x0AU) * 1099511628211ULL;
+        }
+        ed.tempo.texturSumme = h;
     }
     const karte::Texturinventar* inv = inventar();
     // rc608 Teil 12: die Bildgroessen neuer Shader vorab nebenlaeufig. bildMass entziffert dafuer das ganze Editorbild

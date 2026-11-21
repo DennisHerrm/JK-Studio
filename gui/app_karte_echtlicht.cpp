@@ -1933,9 +1933,23 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
         w.geoStand = geoStand;
         // ECHTZIEHEN: die Antworten je Shader merken (echtNebelSammeln fragt je Flaeche zweimal; die Antwort haengt nur am Namen)
         std::unordered_map<std::string, karte::EchtNebelShader> merk;
-        w.nebel = karte::echtNebelSammeln(ed().karte, [&merk](const std::string& sh) {
+        ed().tempo.nebelAbfragen = 0;   // TEMPO: Zaehler ohne Uhr
+        ed().tempo.nebelNachgeschlagen = 0;
+        // TEMPO: die Flaechen eines Pinsels haben meist denselben Shader - die letzte Antwort vorweg (ohne Hash des Namens)
+        std::string letzter;
+        karte::EchtNebelShader letzteAntwort;
+        bool letzteDa = false;
+        w.nebel = karte::echtNebelSammeln(ed().karte, [&](const std::string& sh) {
+            ++ed().tempo.nebelAbfragen;
+            if (letzteDa && sh == letzter) { return letzteAntwort; }
+            ++ed().tempo.nebelNachgeschlagen;
             const auto it = merk.find(sh);
-            if (it != merk.end()) { return it->second; }
+            if (it != merk.end()) {
+                letzter = sh;
+                letzteAntwort = it->second;
+                letzteDa = true;
+                return it->second;
+            }
             const karte::ShaderSkript& s = skript(sh);
             karte::EchtNebelShader r;
             r.nebel = s.nebelParms;
@@ -1945,6 +1959,9 @@ const std::vector<karte::EchtNebel>& nebelListe(std::size_t geoStand) {
             r.nichtZeichnen = s.nichtZeichnen;
             r.deckend = !s.durchscheinend && !s.himmel;
             merk.emplace(sh, r);
+            letzter = sh;
+            letzteAntwort = r;
+            letzteDa = true;
             return r;
         });
         ed().echtLicht.nebel = w.nebel.size();

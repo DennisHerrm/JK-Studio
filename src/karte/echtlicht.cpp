@@ -1052,23 +1052,29 @@ void echtModellFlaechen(const Karte& k, const std::function<void(const EchtModel
 std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<EchtNebelShader(const std::string&)>& shader) {
     std::vector<EchtNebel> aus;
     if (!shader) { return aus; }
-    // die Pinsel, die Blaetter fuellen (visibleHull: was davon im Freien liegt, ist sichtbar)
+    // die Pinsel, die Blaetter fuellen (visibleHull: was davon im Freien liegt, ist sichtbar). TEMPO: erst beim ersten Nebelpinsel
+    // gesammelt (dieselbe Liste - sie haengt nur an der Karte und den Shadern); eine Karte ohne Nebel fragt so je Flaeche einmal statt zweimal
     std::vector<const Pinsel*> deckende;
-    for (const auto& ep : k.entitaeten()) {
-        for (const auto& prim : ep->kinder()) {
-            if (prim->art() != Primitiv::Art::Pinsel) { continue; }
-            const auto& p = static_cast<const Pinsel&>(*prim);
-            bool deckend = !p.flaechen().empty();
-            for (const auto& fl : p.flaechen()) {
-                const EchtNebelShader s = shader(fl->shader());
-                if (s.nebel || !s.deckend) {
-                    deckend = false;
-                    break;
+    bool deckendeDa = false;
+    const auto deckendeSammeln = [&] {
+        if (deckendeDa) { return; }
+        deckendeDa = true;
+        for (const auto& ep : k.entitaeten()) {
+            for (const auto& prim : ep->kinder()) {
+                if (prim->art() != Primitiv::Art::Pinsel) { continue; }
+                const auto& p = static_cast<const Pinsel&>(*prim);
+                bool deckend = !p.flaechen().empty();
+                for (const auto& fl : p.flaechen()) {
+                    const EchtNebelShader s = shader(fl->shader());
+                    if (s.nebel || !s.deckend) {
+                        deckend = false;
+                        break;
+                    }
                 }
+                if (deckend) { deckende.push_back(&p); }
             }
-            if (deckend) { deckende.push_back(&p); }
         }
-    }
+    };
     const auto inPinsel = [](const Pinsel& p, const Vektor3f& q) {
         for (const auto& fl : p.flaechen()) {
             const Vektor3d& n = fl->ebene().normal();
@@ -1091,6 +1097,7 @@ std::vector<EchtNebel> echtNebelSammeln(const Karte& k, const std::function<Echt
                 }
             }
             if (nebelShader.empty()) { continue; }
+            deckendeSammeln();
             EchtNebel n;
             n.shader = nebelShader;
             n.quelle = ep.get();
