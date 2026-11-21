@@ -162,6 +162,18 @@ struct GewaehltMenge {
 bool sichtbar(const Entitaet& e) { return e.sichtbar(); }   // Node::visible
 bool sichtbar(const Primitiv& p) { return p.sichtbar(); }
 
+// TESTER2111: fuer die Textur-Befehle die sichtbaren Primitive jeder als Ganzes gewaehlten Entitaet dazu (die Ansichten zeigen sie
+// gewaehlt: Instance::parentSelected) - siehe gewaehltePrimitiveMitGanzen (bhed/karte/komponenten.h)
+void ganzeDazu(const Karte& k, GewaehltMenge& g) {
+    if (g.ganz.empty()) { return; }
+    for (const auto& ent : k.entitaeten()) {
+        if (g.ganz.count(ent.get()) == 0 || !sichtbar(*ent)) { continue; }
+        for (const auto& p : ent->kinder()) {
+            if (sichtbar(*p)) { g.prim.insert(p.get()); }
+        }
+    }
+}
+
 bool shaderGleich(const std::string& a, const std::string& b) {   // shader_equal: ohne Gross/klein
     if (a.size() != b.size()) { return false; }
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -684,7 +696,8 @@ bool shaderNamenGleich(const std::string& a, const std::string& b) { return shad
 bool shaderSetzen(Karte& k, const AuswahlEinstellung& e, const std::string& shader) {
     if (k.auswahl.flaechen().empty() && k.auswahl.anzahl() == 0) { return false; }
     k.undo.start();
-    const GewaehltMenge g(k);
+    GewaehltMenge g(k);
+    ganzeDazu(k, g);   // TESTER2111: eine ganze Brush-Entity (Entity List) bekommt die Textur auf alle ihre Pinsel
     if (e.modus != AuswahlModus::Komponente) {
         // Scene_BrushSetShader_Selected: FaceSetShader an jeder Flaeche
         jederPinsel(k, &g, [&](const std::shared_ptr<Pinsel>& p) {
@@ -744,7 +757,8 @@ bool texturenErsetzen(Karte& k, const AuswahlEinstellung& e, const std::string& 
     }
     k.undo.start();
     const bool nurSuchen = shaderGleich(ersetzen, kTexturPraefix);   // pReplace = 0: do search
-    const GewaehltMenge g(k);
+    GewaehltMenge g(k);
+    ganzeDazu(k, g);   // TESTER2111: "nur in der Auswahl" schliesst die Pinsel einer ganzen Entitaet ein
     // FaceSelectByShader / FaceFindReplaceShader (Face_FindReplaceShader)
     const auto flaeche = [&](const std::shared_ptr<Pinsel>& p, const std::shared_ptr<Flaeche>& f) {
         if (!shaderGleich(f->shader(), suchen)) { return; }

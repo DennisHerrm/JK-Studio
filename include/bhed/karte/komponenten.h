@@ -52,6 +52,12 @@ struct GewaehltesPrimitiv {
 // Scene_forEachSelectedBrush / -Patch: die gewaehlten Primitive in
 // Auswahlreihenfolge (RadiantSelectionSystem::m_selection), nur sichtbare.
 [[nodiscard]] std::vector<GewaehltesPrimitiv> gewaehltePrimitiveListe(const Karte& k);
+// TESTER2111: dazu die sichtbaren Primitive jeder als Ganzes gewaehlten Entitaet - die Ansichten zeigen sie gewaehlt
+// (Instance::parentSelected, scenelib.h:730-735; brush.h:3605), z. B. nach einem Klick auf die Zeile einer Brush-Entity in der
+// Entity List (entitylist.cpp:253-263 waehlt die Entitaet). Fuer die Textur-Befehle: NRC laesst diese Pinsel dort aus
+// (BrushSelectedVisitor brush.h:4073-4085 besucht nur gewaehlte Pinsel) - eine Textur auf den Titel func_breakable tat nichts.
+// Die einzeln gewaehlten vorn in ihrer Folge, jedes Primitiv hoechstens einmal.
+[[nodiscard]] std::vector<GewaehltesPrimitiv> gewaehltePrimitiveMitGanzen(const Karte& k);
 
 // BrushInstance::isSelectedComponents (brush.h:3666-3668)
 [[nodiscard]] bool pinselKomponentenGewaehlt(const Karte& k, const Pinsel& p);

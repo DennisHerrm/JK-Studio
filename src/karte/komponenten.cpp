@@ -18,6 +18,7 @@
 #include "bhed/karte/patch.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace bhed::karte {
 
@@ -33,6 +34,27 @@ std::vector<GewaehltesPrimitiv> gewaehltePrimitiveListe(const Karte& k) {
         auto ent = el.entitaet.lock();
         auto p = el.primitiv.lock();
         if (ent && p) { r.push_back(GewaehltesPrimitiv{ent, p}); }
+    }
+    return r;
+}
+
+std::vector<GewaehltesPrimitiv> gewaehltePrimitiveMitGanzen(const Karte& k) {
+    std::vector<GewaehltesPrimitiv> r = gewaehltePrimitiveListe(k);
+    std::vector<std::shared_ptr<Entitaet>> ganze;
+    for (const auto& el : k.auswahl.elemente()) {
+        // ein Element ohne Primitiv ist die ganze Entitaet - ein geloeschtes Primitiv nicht (wie GewaehltMenge)
+        const bool mitPrimitiv = el.primitiv.owner_before(std::weak_ptr<Primitiv>{}) || std::weak_ptr<Primitiv>{}.owner_before(el.primitiv);
+        if (mitPrimitiv) { continue; }
+        if (auto ent = el.entitaet.lock()) { ganze.push_back(std::move(ent)); }
+    }
+    if (ganze.empty()) { return r; }
+    std::unordered_set<const Primitiv*> schon;
+    for (const GewaehltesPrimitiv& g : r) { schon.insert(g.primitiv.get()); }
+    for (const auto& ent : ganze) {
+        if (!ent->sichtbar()) { continue; }
+        for (const auto& p : ent->kinder()) {
+            if (p->sichtbar() && schon.insert(p.get()).second) { r.push_back(GewaehltesPrimitiv{ent, p}); }
+        }
     }
     return r;
 }

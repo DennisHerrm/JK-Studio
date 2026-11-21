@@ -26,19 +26,20 @@ namespace bhed::karte {
 
 namespace {
 
-// Scene_forEachSelectedBrush (foreachSelected): die gewaehlten Pinsel
+// Scene_forEachSelectedBrush (foreachSelected): die gewaehlten Pinsel - TESTER2111: mit den Pinseln einer als Ganzes gewaehlten
+// Entitaet (gewaehltePrimitiveMitGanzen)
 std::vector<std::shared_ptr<Pinsel>> gewaehltePinsel(const Karte& k) {
     std::vector<std::shared_ptr<Pinsel>> r;
-    for (const GewaehltesPrimitiv& g : gewaehltePrimitiveListe(k)) {
+    for (const GewaehltesPrimitiv& g : gewaehltePrimitiveMitGanzen(k)) {
         if (g.primitiv->art() == Primitiv::Art::Pinsel) { r.push_back(std::static_pointer_cast<Pinsel>(g.primitiv)); }
     }
     return r;
 }
 
-// Scene_forEachVisibleSelectedPatch
+// Scene_forEachVisibleSelectedPatch - TESTER2111: mit den Patches einer als Ganzes gewaehlten Entitaet
 std::vector<std::shared_ptr<Patch>> gewaehltePatches(const Karte& k) {
     std::vector<std::shared_ptr<Patch>> r;
-    for (const GewaehltesPrimitiv& g : gewaehltePrimitiveListe(k)) {
+    for (const GewaehltesPrimitiv& g : gewaehltePrimitiveMitGanzen(k)) {
         if (g.primitiv->art() == Primitiv::Art::Patch && g.primitiv->sichtbar() && g.entitaet->sichtbar()) {
             r.push_back(std::static_pointer_cast<Patch>(g.primitiv));
         }
@@ -327,7 +328,7 @@ SiAnzeige siAusAuswahl(const Karte& k) {
         if (patch && !patch->sichtbar()) { patch = nullptr; }
     }
     if (!patch) {
-        for (const GewaehltesPrimitiv& g : gewaehltePrimitiveListe(k)) {
+        for (const GewaehltesPrimitiv& g : gewaehltePrimitiveMitGanzen(k)) {   // TESTER2111: auch die einer ganzen Entitaet
             if (g.primitiv->art() == Primitiv::Art::Patch) {
                 patch = std::static_pointer_cast<Patch>(g.primitiv);
                 break;
