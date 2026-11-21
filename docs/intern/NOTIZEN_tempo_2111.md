@@ -162,36 +162,42 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Mission preview: scenes with many figures need far less memory (md_ga_jedi with intro_jedi: about 3.4 GB instead of 6.8 GB) - figures no longer keep their own copy of every image. The picture is the same.
 - Model tab: a little less work per frame (the model checks run once per frame instead of twice).
 - Map editor with real-time light: after an edit only the shadow geometry and the lights of the changed brushes and patches are rebuilt instead of those of the whole map - on duel_mos_espa the light part of a click drops from about 60-90 ms to under 10 ms. The picture is the same.
+- Map editor with real-time light: a surface light whose image was still loading when the lights were gathered no longer stays white until the next edit - the lights are gathered again as soon as the image arrives.
 
 ### Deutsch
 - Karten-Editor: Aenderungen auf grossen Karten gehen viel schneller - auf duel_mos_espa ist ein Klick (Verschieben, Textur) mit Echtzeit-Licht in etwa zwei Dritteln der Zeit fertig, ohne in etwa der Haelfte; nach jeder Aenderung bleibt das Echtzeit-Licht jetzt an, statt ein Bild lang die Editor-Schattierung zu zeigen. Das Bild bleibt dasselbe.
 - Mission-Vorschau: Szenen mit vielen Figuren brauchen weit weniger Speicher (md_ga_jedi mit intro_jedi: rund 3,4 GB statt 6,8 GB) - Figuren halten keine eigene Kopie jedes Bilds mehr. Das Bild bleibt dasselbe.
 - Model-Tab: etwas weniger Arbeit je Bild (die Pruefung des Modells laeuft einmal statt zweimal je Bild).
 - Karten-Editor mit Echtzeit-Licht: nach einer Aenderung werden nur noch Schattengeometrie und Lichter der geaenderten Pinsel und Patches neu gebaut statt die der ganzen Karte - auf duel_mos_espa sinkt der Licht-Anteil eines Klicks von etwa 60-90 ms auf unter 10 ms. Das Bild bleibt dasselbe.
+- Karten-Editor mit Echtzeit-Licht: ein Flaechenlicht, dessen Bild beim Sammeln der Lichter noch lud, bleibt nicht mehr bis zur naechsten Aenderung weiss - die Lichter werden neu gesammelt, sobald das Bild da ist.
 
 ### 中文
 - 地图编辑器：大地图上的编辑快了很多——在 duel_mos_espa 上，一次点击（移动、纹理）开启实时光照时约用原来三分之二的时间完成，不开启时约一半；每次编辑后实时光照现在保持开启，不再闪现一帧编辑器着色。画面不变。
 - 任务预览：人物众多的场景所需内存大大减少（md_ga_jedi 配合 intro_jedi：约 3.4 GB 而不是 6.8 GB）——人物不再为每张图像保留自己的副本。画面不变。
 - 模型选项卡：每帧工作量略少（模型检查每帧只运行一次而不是两次）。
 - 地图编辑器（实时光照）：编辑后只重建已更改的笔刷和面片的阴影几何与光源，而不是整张地图的——在 duel_mos_espa 上，一次点击中光照部分从约 60-90 毫秒降到 10 毫秒以下。画面不变。
+- 地图编辑器（实时光照）：收集光源时图像仍在加载的面光源不再在下次编辑前一直显示为白色——图像一到就重新收集光源。
 
 ### 日本語
 - マップエディター：大きなマップでの編集が大幅に速くなりました。duel_mos_espa では 1 回のクリック（移動、テクスチャ）がリアルタイムライトありで約 3 分の 2、なしで約半分の時間で落ち着きます。編集のたびにリアルタイムライトは有効のままとなり、エディターのシェーディングが 1 フレーム表示されることはなくなりました。画像は同じです。
 - ミッションプレビュー：人物の多いシーンで必要なメモリが大幅に減りました（md_ga_jedi と intro_jedi：6.8 GB ではなく約 3.4 GB）。人物がすべての画像の自分用コピーを持たなくなりました。画像は同じです。
 - Model タブ：フレームごとの処理が少し減りました（モデルのチェックが 1 フレームに 2 回ではなく 1 回）。
 - マップエディター（リアルタイムライト）：編集後は、マップ全体ではなく変更されたブラシとパッチの影ジオメトリとライトだけを再構築します。duel_mos_espa では 1 回のクリックのライト部分が約 60-90 ms から 10 ms 未満になりました。画像は同じです。
+- マップエディター（リアルタイムライト）：ライトの収集時に画像がまだ読み込み中だった面光源が、次の編集まで白いままになることはなくなりました。画像が届くとすぐにライトを収集し直します。
 
 ### Español
 - Editor de mapas: las ediciones en mapas grandes son mucho más rápidas; en duel_mos_espa un clic (mover, textura) termina en unos dos tercios del tiempo con luz en tiempo real y en aproximadamente la mitad sin ella; tras cada edición la luz en tiempo real sigue activa en lugar de mostrar un fotograma con el sombreado del editor. La imagen es la misma.
 - Vista previa de misión: las escenas con muchos personajes necesitan mucha menos memoria (md_ga_jedi con intro_jedi: unos 3,4 GB en lugar de 6,8 GB); los personajes ya no guardan su propia copia de cada imagen. La imagen es la misma.
 - Pestaña Model: algo menos de trabajo por fotograma (la comprobación del modelo se ejecuta una vez por fotograma en lugar de dos).
 - Editor de mapas con luz en tiempo real: tras una edición solo se reconstruyen la geometría de sombras y las luces de los pinceles y parches modificados, no las de todo el mapa; en duel_mos_espa la parte de luz de un clic baja de unos 60-90 ms a menos de 10 ms. La imagen es la misma.
+- Editor de mapas con luz en tiempo real: una luz de superficie cuya imagen aún se estaba cargando al reunir las luces ya no queda blanca hasta la siguiente edición; las luces se vuelven a reunir en cuanto llega la imagen.
 
 ### Čeština
 - Editor map: úpravy na velkých mapách jsou mnohem rychlejší – na duel_mos_espa se kliknutí (posun, textura) se světlem v reálném čase dokončí zhruba za dvě třetiny času a bez něj zhruba za polovinu; po každé úpravě teď světlo v reálném čase zůstává zapnuté, místo aby na jeden snímek ukázalo stínování editoru. Obraz zůstává stejný.
 - Náhled mise: scény s mnoha postavami potřebují mnohem méně paměti (md_ga_jedi s intro_jedi: asi 3,4 GB místo 6,8 GB) – postavy už nedrží vlastní kopii každého obrázku. Obraz zůstává stejný.
 - Karta Model: o něco méně práce za snímek (kontrola modelu běží jednou za snímek místo dvakrát).
 - Editor map se světlem v reálném čase: po úpravě se znovu sestavuje jen stínová geometrie a světla změněných štětců a patchů místo celé mapy – na duel_mos_espa klesne světelná část kliknutí zhruba z 60–90 ms pod 10 ms. Obraz zůstává stejný.
+- Editor map se světlem v reálném čase: plošné světlo, jehož obrázek se při sběru světel ještě načítal, už nezůstává bílé až do další úpravy – světla se sesbírají znovu, jakmile obrázek dorazí.
 
 ## 5. Am Rand (gefunden, nicht gebaut)
 - ke_grund: am 21.11. auf jedem Stand rot (auch exe_rot1 = Basis + Zaehler), vermutlich gesperrte Sitzung/Bildschirm aus. Danach stuerzt der
@@ -339,3 +345,32 @@ Basis 7f233427b (= karte1 seit 21.11. ~15:30). Plan aus Abschnitt 6 ("Offen"), f
 - Schritt 4 (2D-Ansichten, geoBauen/pinselKanten ~7 ms je Klick und Ansicht): gleiches Muster wie die Kamera (Plan je Primitiv, Bereich im
   Linienpuffer, Teil-Hochladen) - nicht mehr in diesem Auftrag.
 - Halme (echtGrasZeichnen/grasFlaechenSammeln) und Nebel teilen (nebelTeilerFuer) je Pinsel - die naechsten grossen Teile.
+
+## 7b. 3b-Fix: Flaechenlicht weiss, wenn sein Bild nach dem Sammeln der Lichter ankommt (21.11. abends, TEMPO3)
+
+Befund des Hauptchats (Abnahme von 3b unter Last): ke_tester1811 4 FEHLER "q3map_surfacelight 400 - turm_sonne_oben/boden_sonne/
+turm_schatten_oben/boden_seite im Echtzeit-Licht wie in der gebauten Karte" - das Echtzeit-Licht fast weiss (32,4 30,1 27,1 statt 32,4 18,3 10,4),
+auf 3b und exe_t3d bei Wiederholung gruen.
+
+### Rot ohne Zufall
+- Neuer Testschalter `BHED_TEMPO_BILDVERZUG=<ms>` (`gui/app_karte_cam.cpp` Bildlager::abholen): fertige Bilder der Kamera erst so viel spaeter
+  abholen. Dazu `BHED_TEMPO_LICHTLOG=1` (jedes Sammeln der Lichter aus der Geometrie ins Protokoll) und `BHED_TEMPO_LICHTVOLL=1` (immer voll
+  sammeln wie bis TEMPO2, in jedem Selbsttest).
+- ke_tester1811 mit `BHED_T1811=licht BHED_TEMPO_BILDVERZUG=1500`: 4 FEHLER (dieselben vier), **auch mit BHED_TEMPO_LICHTVOLL=1** - also kein Fehler
+  des Teil-Neubaus. Das Protokoll zeigt den Ablauf: nach dem Laden werden die Lichter einmal gesammelt (voll), danach nie wieder (keine Aenderung
+  der Karte). Die Farbe des Flaechenlichts des Himmelsshaders kommt aus seinem Bild (`kameraLichtFarbe`, q3map2 si.color); fehlt es beim Sammeln
+  noch, gilt Weiss - bis zur naechsten Aenderung der Karte. Das ist das alte Rennen "Licht vor den Bildern" (TEMPO Teil 1); 3b macht das Sammeln
+  schneller und das Fenster damit nur wahrscheinlicher.
+
+### Ursache und Behebung (`gui/app_karte_echtlicht.cpp`, `gui/app_karte_cam.cpp`, `gui/karteneditor.h`)
+- `shaderFarbe` merkt sich jeden Shader, dessen Farbe beim Fragen noch aus keinem fertigen Bild kam (`g_farbeWartet`).
+- Das Bildlager zaehlt die fertig gewordenen Bilder (`kameraBildAnkuenfte`). Hat sich die Zahl geaendert und ist das Bild eines gemerkten Shaders
+  jetzt da, sammelt `weltAktualisieren` die Lichter voll neu (der LichtPlan gilt nicht mehr) - nicht waehrend eines Ziehens, danach. Zaehler
+  `Editor::TempoZahlen::lichtBildNachgeholt`.
+- Ohne fehlendes Bild aendert sich nichts (keine gemerkten Shader, kein Neusammeln) - die Bilder von ke_tempo bleiben Byte fuer Byte gleich.
+
+### Gruen
+- ke_tester1811 mit `BHED_T1811=licht BHED_TEMPO_BILDVERZUG=1500`: 27 OK, 0 FEHLER (flaeche turm_sonne_oben Echtzeit 41,2 23,4 13,5 gegen gebaut
+  41,9 23,8 13,6).
+- ke_echtziehen "gross Licht: nach dem Loslassen dasselbe Bild wie vor dem Ziehen" (1 FEHLER beim Hauptchat, auch einmal auf exe_t3d): mit
+  `BHED_TEMPO_BILDVERZUG=1500` auf dem Stand ohne Fix nicht nachgestellt (21 OK, 0 FEHLER) - ein anderes, aelteres Rennen; offen.
