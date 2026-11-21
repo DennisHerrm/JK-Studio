@@ -101,6 +101,10 @@ void echtNebelTeilAus(bool aus);
 // ECHTZIEHEN: ein Licht, dessen Schattenwuerfel nach einer Aenderung der Karte noch aussteht, aber schon einmal gerechnet war,
 // mit dem veralteten Wuerfel zeigen statt es wegzulassen (bis der neue fertig ist; danach dasselbe Bild). Vorgabe aus (wie rc613).
 void echtLichtVeraltetZeigen(bool an);
+// ECHTRENNEN (Selbsttest): der Stand des Echtzeit-Lichts als Text, zum Vergleich vor und nach einem Ziehen - die Wuerfel frisch gezaehlt
+// (mit Platz, fertig, mit Inhalt, aus einem Ziehen, ausstehend) und eine Summe ueber Ort, Weite, Platz und Stand je Wuerfel, eine Summe
+// ueber die Eimer der Schattengeometrie, die Sonnenkarten (gueltig, fuer den Stand der Schattengeometrie, Richtung)
+[[nodiscard]] std::string echtLichtZustandText();
 // TEMPO (12.11.2026): echtLichtBildVorbereiten merkt je Blick die Auswahl der Lichter (Kamera und Lichterliste gleich) und
 // die Lichtliste fuer die Grafikkarte (dazu der Stand der Schattenwuerfel und Sonnenkarten gleich). Die Zaehler: wie oft
 // neu gerechnet, wie oft gemerkt genommen. Gegenprobe echtLichtMerkProbe(true) oder BHED_ECHTLICHT_MERKPROBE=1: bei jedem

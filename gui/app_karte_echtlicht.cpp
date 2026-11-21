@@ -3752,6 +3752,51 @@ std::size_t echtLichtProbeAbweichungen(std::size_t* proben) {
 }
 void echtLichtVeraltetZeigen(bool an) { g_veraltetZeigen = an; }
 
+std::string echtLichtZustandText() {
+    std::size_t mitPlatz = 0;
+    std::size_t fertig = 0;
+    std::size_t inhalt = 0;
+    std::size_t imZiehen = 0;
+    std::size_t aussteh = 0;
+    std::uint64_t wuerfelSumme = 0;   // ohne Reihenfolge (unordered_map): Summe der Pruefsummen je Wuerfel
+    for (const auto& [k, x] : g_wuerfel) {
+        mitPlatz += x.platz.gueltig() ? 1U : 0U;
+        fertig += x.fertig ? 1U : 0U;
+        inhalt += x.inhalt ? 1U : 0U;
+        imZiehen += x.imZiehen ? 1U : 0U;
+        aussteh += x.platz.gueltig() && !x.fertig ? 1U : 0U;
+        const float f[4] = {x.pos[0], x.pos[1], x.pos[2], x.weite};
+        const std::int64_t p[6] = {static_cast<std::int64_t>(k), x.platz.groesse, x.platz.seite, x.platz.wuerfel, x.fertig ? 1 : 0, x.inhalt ? 1 : 0};
+        wuerfelSumme += pruefsumme(p, sizeof(p), pruefsumme(f, sizeof(f), 1469598103934665603ULL));
+    }
+    std::uint64_t eimer = 1469598103934665603ULL;
+    for (const auto& [k, x] : g_schatten.inhalt) {
+        const std::int64_t s[5] = {std::get<0>(k), std::get<1>(k), std::get<2>(k), std::get<3>(k), static_cast<std::int64_t>(x.summe)};
+        eimer = pruefsumme(s, sizeof(s), eimer);
+        eimer = pruefsumme(std::get<4>(k).data(), std::get<4>(k).size(), eimer);
+    }
+    std::string sonnen;
+    const auto karteText = [&sonnen](const SonnenKarte& k) {
+        char t[120];
+        std::snprintf(t, sizeof(t), " %s%s(%.3f %.3f %.3f)", k.gueltig ? "g" : "-", k.geoStand == g_schatten.geoStand ? "" : "alt", static_cast<double>(k.richtung[0]),
+                      static_cast<double>(k.richtung[1]), static_cast<double>(k.richtung[2]));
+        sonnen += t;
+    };
+    for (const SonnenKarte& k : g_kaskade) { karteText(k); }
+    sonnen += " |";
+    for (const SonnenKarte& k : g_himmelKarten) {
+        if (k.gueltig || k.geoStand != 0) { karteText(k); }
+    }
+    char z[600];
+    std::snprintf(z, sizeof(z),
+                  "Wuerfel %zu (Platz %zu, fertig %zu, Inhalt %zu, im Ziehen %zu, ausstehend %zu, gemeldet %zu), Summe %016llx; Eimer %zu Summe %016llx, Teile %zu, "
+                  "Dreiecke %zu, Ziehen %s; Sonnenkarten%s",
+                  g_wuerfel.size(), mitPlatz, fertig, inhalt, imZiehen, aussteh, ed().echtLicht.wuerfelAusstehend, static_cast<unsigned long long>(wuerfelSumme),
+                  g_schatten.inhalt.size(), static_cast<unsigned long long>(eimer), g_schatten.teile.size(), g_schatten.dreiecke, g_zieh.aktiv ? "aktiv" : "aus",
+                  sonnen.c_str());
+    return z;
+}
+
 EchtLichtMerkStand echtLichtMerkStand() { return g_merkStand; }
 void echtLichtMerkProbe(bool an) {
     g_merkProbe = an;
