@@ -6108,6 +6108,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_nebel2.inc"   // NEBEL2: Nebel in den spielnahen Ansichten wie im Spiel
 #include "selbsttest_nebel3.inc"   // NEBEL3: Nebel-Reste und Licht unter Movie Duels (laeuft in BHED_KARTE_NUR=nebel2, BHED_NEBEL_NUR=1 ...)
 #include "selbsttest_tester1811.inc"   // TESTER1811: Himmel, Wetter und bewegte Entities in der Echtzeit-Ansicht (karteneditor, BHED_KARTE_NUR=tester1811)
+#include "selbsttest_tester2111.inc"   // TESTER2111: zwei Himmel mit Sonne, Textur auf eine ganze Brush-Entity (karteneditor, BHED_KARTE_NUR=tester2111)
 #include "selbsttest_echtziehen.inc"   // ECHTZIEHEN: Ziehen im Echtzeit-Licht, Pfeile des Verschiebe-Griffs (karteneditor, BHED_KARTE_NUR=echtziehen)
 #include "selbsttest_echtglow.inc"     // ECHTGLOW: Modell-Shader (leuchtende Kristalle) im Echtzeit-Licht wie im Spiel (karteneditor, BHED_KARTE_NUR=echtglow)
 #include "selbsttest_tempo.inc"       // TEMPO: Messteile und Pruefungen fuer Tempo bei gleichem Bild (karteneditor, BHED_KARTE_NUR=tempo; teil13c, BHED_TEIL13C_NUR=tempospeicher)
@@ -7200,6 +7201,8 @@ void selbsttest() {
                 const char* const karteNur = std::getenv("BHED_KARTE_NUR");
                 if (karteNur != nullptr && std::strcmp(karteNur, "tester1811") == 0) {
                     a.schritte = tester1811::schritte();
+                } else if (karteNur != nullptr && std::strcmp(karteNur, "tester2111") == 0) {   // TESTER2111
+                    a.schritte = tester2111::schritte();
                 } else if (karteNur != nullptr && std::strcmp(karteNur, "echtziehen") == 0) {   // ECHTZIEHEN
                     a.schritte = echtziehen::schritte();
                 } else if (karteNur != nullptr && std::strcmp(karteNur, "echtglow") == 0) {   // ECHTGLOW

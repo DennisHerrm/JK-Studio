@@ -51,6 +51,7 @@ SELBSTTEST = (
     ("e2", "modell"),         # E2: Werkzeugleiste wie Blender (selbsttest_e2.inc)
     ("modelltab", "modell"),  # MODELLTAB: Zeitleiste wie 3ds Max, Skin und LODs (selbsttest_modelltab.inc)
     ("numpad", "karteneditor"),
+    ("tester", "karteneditor"),   # TESTER1811, TESTER2111: Testermeldungen im Karten-Editor (selbsttest_tester*.inc)
     ("uiform", "programm"),
     ("gdpfad", "programm"),   # GDPFAD: das Programm ohne den eingerichteten Spielordner (Lauf spielordnerfehlt)
 )

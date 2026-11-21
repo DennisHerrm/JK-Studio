@@ -343,6 +343,12 @@ lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="kart
 # TESTER1811: Himmel, Portalhimmel und deren Licht, Wetter und bewegte Entities in der Echtzeit-Ansicht gegen die gebaute Karte
 # (gui/selbsttest_tester1811.inc; Teile mit BHED_T1811=himmel,licht,...)
 lauf("ke_tester1811", "karteneditor", 3600, ["BHED_KARTE_NUR=tester1811", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
+# TESTER2111 (21.11.): zwei Himmelsshader mit Sonne - jede Sonne nur durch ihren Himmel wie in der gebauten Karte; Textur, Verschieben,
+# Drehen, Skalieren und Fit auf eine ganze Brush-Entity aus der Entity List; zuletzt die Schalter, die NRC dauerhaft speichert (Texture Lock,
+# Texture Vertex Lock, View > Show ...) umgestellt - ke_tester2111neu startet mit dessen Einstellungen und prueft sie
+# (gui/selbsttest_tester2111.inc; Teile mit BHED_T2111=sonnen,gruppe,schalter)
+lauf("ke_tester2111", "karteneditor", 1800, ["BHED_KARTE_NUR=tester2111", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")
+lauf("ke_tester2111neu", "karteneditor", 900, ["BHED_KARTE_NUR=tester2111", "BHED_T2111_NEUSTART=1"], behalten="ke_tester2111", bereich="karteneditor")
 # ECHTZIEHEN (20.11.): Ziehen im Echtzeit-Licht auf der kleinen und der grossen Karte (Pinsel, Licht, misc_model; Budget der
 # Schattenwuerfel, Bild nach dem Loslassen) und die Pfeile des Verschiebe-Griffs beim Kameradrehen (gui/selbsttest_echtziehen.inc;
 # Teile mit BHED_EZ=klein,gross,pfeile)
