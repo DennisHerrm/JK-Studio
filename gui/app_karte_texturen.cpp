@@ -37,6 +37,7 @@
 #include "bhed/karte/auswahlbefehle.h"
 #include "bhed/karte/patch.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/sicherschreiben.h"
 #include "karte_gpu.h"
 #include "platform.h"
 
@@ -48,8 +49,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <set>
 #include <string>
 #include <string_view>
@@ -61,10 +60,6 @@ namespace bhed::gui::karteneditor {
 namespace {
 
 Editor& e() { return editor(); }
-
-std::filesystem::path pfadAus(const std::string& p) {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(p.data()), p.size()));
-}
 
 ImU32 stil(ImGuiCol c, float a = 1.0F) { return ImGui::GetColorU32(c, a); }
 
@@ -246,6 +241,18 @@ void shaderAnsehen(const std::string& datei, const std::string& name, bool exter
 }
 
 namespace {
+
+// PRUEF3 (B15): Save und "Yes" der Frage beim Schliessen - bis 21.11. direkt in die Datei (trunc), ohne Pruefung nach dem Schreiben, und
+// die Aenderungsmarke ging weg (bei "Yes" auch, wenn die Datei nicht aufging): die .shader-Datei halb, "gespeichert". Jetzt
+// bhed::sicherSchreiben; scheitert es, bleibt die alte Datei, der Text bleibt geaendert und das Fenster offen.
+bool shaderTextSchreiben(Editor::ShaderText& t) {
+    if (!bhed::sicherSchreiben(t.pfad, t.text)) {
+        fehler("Error saving file\"" + t.pfad + "\"");
+        return false;
+    }
+    t.geaendert = false;
+    return true;
+}
 
 void shaderInfo(const std::string& name, const std::string& datei) {   // DoShaderInfoDlg
     Editor& ed = e();
@@ -1204,15 +1211,7 @@ void texturDialogeZeichnen() {
                 ImGui::EndChild();
             }
             ImGui::BeginDisabled(!t.geaendert);
-            if (ImGui::Button(trK(Str::KeSave))) {   // editor_save
-                std::ofstream f(pfadAus(t.pfad), std::ios::binary);
-                if (f) {
-                    f << t.text;
-                    t.geaendert = false;
-                } else {
-                    fehler("Error saving file\"" + t.pfad + "\"");
-                }
-            }
+            if (ImGui::Button(trK(Str::KeSave))) { (void)shaderTextSchreiben(t); }   // editor_save
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::SetNextItemWidth(-FLT_MIN);
@@ -1269,10 +1268,7 @@ void texturDialogeZeichnen() {
         if (ui::modalBegin(frage.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(tr(Str::KeSeModified));
             if (ImGui::Button(trK(Str::KeYes))) {
-                std::ofstream f(pfadAus(t.pfad), std::ios::binary);
-                if (f) { f << t.text; }
-                t.geaendert = false;
-                t.offen = false;
+                if (shaderTextSchreiben(t)) { t.offen = false; }
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();

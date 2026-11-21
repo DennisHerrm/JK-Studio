@@ -337,6 +337,39 @@ std::vector<Schritt> nebel() {
                      std::to_string(ke::shaderNeuGeladen()));
         return imImport && inhalt.find("( 0.90 0.10 0.10 )") != std::string::npos && nach[0] > vor[0] + 20.0 && nach[1] < vor[1] - 20.0;
     }));
+    // PRUEF3 (B12): scheitert beim Save das Schliessen (volles Laufwerk), meldet der Shader-Editor den Fehler und die .shader-Datei bleibt
+    // die alte. Bis 21.11. schnitt shaderEditorSpeichern die Datei ab, schloss sie ungeprueft und meldete "gespeichert" - die Datei halb.
+    {
+        auto alt = std::make_shared<std::string>();
+        auto erg = std::make_shared<int>(-1);
+        add(tu("PRUEF3 B12: Shader-Editor - fogParms grau, Save mit einem Fehler beim Schliessen", [alt, erg] {
+            *alt = dateiInhalt(importShaderPfad());
+            ke::konsoleLeeren();
+            std::string& t = ke::shaderEditorText();
+            const std::size_t p = t.find("( 0.90 0.10 0.10 )");
+            if (p != std::string::npos) { t.replace(p, 18, "( 0.50 0.50 0.50 )"); }
+            ke::shaderEditorTextGeaendert();
+            bhed::sicherSchreibenFehlerEinbauen(2);
+            *erg = ke::shaderEditorSpeichern() ? 1 : 0;
+            bhed::sicherSchreibenFehlerEinbauen(0);
+        }));
+        add(pruefe("PRUEF3 B12 Shader-Editor mit Fehler beim Schliessen: false, \"Error saving file\" in der Konsole, die Datei bleibt die alte", [alt, erg] {
+            const bool gleich = !alt->empty() && dateiInhalt(importShaderPfad()) == *alt;
+            const std::string k = stufe3::konsoleText();
+            diag::detail("Knopftest: PRUEF3 B12 Shader-Editor mit Fehler - Ergebnis " + std::to_string(*erg) + ", Datei " + (gleich ? "die alte" : "veraendert") +
+                         ", Konsole " + (k.find("Error saving file") != std::string::npos ? "Error saving file" : "-"));
+            return *erg == 0 && gleich && k.find("Error saving file") != std::string::npos;
+        }));
+        add(tu("PRUEF3 B12: Shader-Editor - fogParms wieder rot, Save (ohne Fehler)", [] {
+            std::string& t = ke::shaderEditorText();
+            const std::size_t p = t.find("( 0.50 0.50 0.50 )");
+            if (p != std::string::npos) { t.replace(p, 18, "( 0.90 0.10 0.10 )"); }
+            ke::shaderEditorTextGeaendert();
+            (void)ke::shaderEditorSpeichern();
+        }));
+        add(warteBis("PRUEF3 B12: Shader-Editor - wieder rot geladen", [] { return ke::kameraBilderFertig(); }, 3000));
+        add(pause(1.0));
+    }
     add(tu("Stufe 9d/4: die Datei von aussen aendern (blau), der Waechter laedt neu", [] { nebelShaderSchreiben(0.1F, 0.1F, 0.9F); }));
     add(warteBis("Stufe 9d/4: Waechter", [] { return dateiInhalt(importShaderPfad()).find("0.90 )") != std::string::npos; }, 100));
     add(pause(2.0));
@@ -368,6 +401,54 @@ std::vector<Schritt> nebel() {
         ke::shaderEditorSchliessen();
     }));
     add(pause(1.5));
+    // PRUEF3 (B15): das Fenster Shader-Text (Texturbrowser, "Show shader" einer losen Datei) - scheitert beim Save das Schliessen, bleibt
+    // die Datei die alte, der Text gilt weiter als geaendert und die Konsole meldet den Fehler. Bis 21.11. schrieb der Knopf direkt in
+    // die Datei (trunc), ohne Pruefung nach dem Schreiben, und nahm die Aenderungsmarke weg - die .shader-Datei halb, "gespeichert".
+    {
+        const auto datei = [] { return platform::settingsDirectory() + "\\pruef3_shadertext.shader"; };
+        add(tu("PRUEF3 B15: Shader-Text einer losen Datei, geaendert", [datei] {
+            const std::string d = datei();
+            std::ofstream(std::filesystem::path(std::u8string(d.begin(), d.end())), std::ios::binary | std::ios::trunc) << "alt\n";
+            ke::Editor::ShaderText& t = ke::editor().shaderText;
+            t.offen = true;
+            t.datei = d;
+            t.pfad = d;
+            t.text = "neu\n";
+            t.editierbar = true;
+            t.geaendert = true;
+            t.cursor = 0;
+            t.auswahlEnde = 0;
+            t.springen = -1;
+            ke::konsoleLeeren();
+        }));
+        add(pause(0.3));
+        add(tu("PRUEF3 B15: Shader-Text nach vorn; das naechste Schreiben scheitert beim Schliessen", [] {
+            ImGui::SetWindowFocus("###shadertext");
+            bhed::sicherSchreibenFehlerEinbauen(2);
+        }));
+        add(pause(0.3));
+        add(klick(ke::trK(Str::KeSave), "###shadertext"));
+        add(tu("PRUEF3 B15: Fehler aus", [] { bhed::sicherSchreibenFehlerEinbauen(0); }));
+        add(pause(0.2));
+        add(pruefe("PRUEF3 B15 Shader-Text mit Fehler beim Schliessen: die Datei bleibt die alte, der Text bleibt geaendert, \"Error saving file\" in der Konsole",
+                   [datei] {
+                       const ke::Editor::ShaderText& t = ke::editor().shaderText;
+                       const bool gleich = dateiInhalt(datei()) == "alt\n";
+                       const std::string k = stufe3::konsoleText();
+                       diag::detail(std::string("Knopftest: PRUEF3 B15 Shader-Text mit Fehler - Datei ") + (gleich ? "die alte" : "veraendert") + ", geaendert " +
+                                    (t.geaendert ? "ja" : "nein") + ", Konsole " + (k.find("Error saving file") != std::string::npos ? "Error saving file" : "-"));
+                       return gleich && t.geaendert && k.find("Error saving file") != std::string::npos;
+                   }));
+        add(tu("PRUEF3 B15: Shader-Text zu, Datei weg", [datei] {
+            ke::Editor::ShaderText& t = ke::editor().shaderText;
+            t.geaendert = false;
+            t.offen = false;
+            const std::string d = datei();
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(std::u8string(d.begin(), d.end())), ec);
+        }));
+        add(pause(0.2));
+    }
     return s;
 }
 

@@ -18,6 +18,7 @@
 #include "platform.h"
 
 #include "bhed/i18n.h"
+#include "bhed/sicherschreiben.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -270,15 +271,12 @@ void shaderEditorOeffnen(const std::string& shader) {
 
 bool shaderEditorSpeichern() {
     if (!g_se.offen || g_se.ziel.empty()) { return false; }
-    std::error_code ec;
-    fs::create_directories(pfadVon(g_se.ziel).parent_path(), ec);
-    std::ofstream f(pfadVon(g_se.ziel), std::ios::binary | std::ios::trunc);
-    if (!f) {
+    // PRUEF3 (B12): bis 21.11. abgeschnitten, ungeprueft geschlossen und "gespeichert" - ein Fehler beim Leeren (volles Laufwerk)
+    // liess eine halbe .shader-Datei zurueck. Jetzt bhed::sicherSchreiben: scheitert ein Schritt, bleibt die alte Datei.
+    if (!bhed::sicherSchreiben(g_se.ziel, g_se.text)) {
         fehler("Error saving file\"" + g_se.ziel + "\"");
         return false;
     }
-    f << g_se.text;
-    f.close();
     g_se.geaendert = false;
     g_se.gespeichert = zeilenVon(g_se.text);
     char z[1400];
