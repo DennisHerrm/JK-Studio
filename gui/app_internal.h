@@ -1126,6 +1126,8 @@ struct App {
     std::vector<SchmerzAufruf> schmerzen;
     std::shared_ptr<const std::map<std::string, std::vector<std::shared_ptr<const LaufPlan>>>> stossWege;
     std::string stossSchluessel;
+    // KAMPF a3: die Wuerfe der Machtstoesse (Actor::machtWurf) des letzten Aufbaus - ein neuer gilt noch im selben Aufbau
+    std::string machtStossSchluessel;
     std::string schadenKarte;
     std::set<int> schadenZiele;       // takedamage: func_breakable, misc_model_breakable, misc_trip_mine
     std::map<int, double> fallenFremd;

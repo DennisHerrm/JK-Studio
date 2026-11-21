@@ -523,6 +523,269 @@ void machtSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
         return n >= 1;
     }));
 }
+// --- KAMPF a3 (21.11.2026): der Stoss -----------------------------------------------------------------------------------
+//  17. md_tfu/cin1_jedi: vad4 stoesst mit SET_FORCE_PUSH_FAKE - im Denkbild des Befehls BOTH_FORCEPUSH, das Bild
+//      ps.powerups[PW_FORCE_PUSH] (Q3_Interface.cpp:10210-10228 MD: ForceThrow_JKA fake).
+//  18. G_Sound push.wav am Ort des Werfers.
+//  19. fake: wer im Kegel steht, widersteht (WP_ResistForcePush) - niemand wird geworfen.
+//  20. md_gd/cin3_jedi: dooku4 stoesst mit SET_FORCE_PUSH true (WP_CheckForcedPowers -> ForceThrow_JKA, echt).
+//  20b. wen er wirft, der verlaesst den Skriptweg (G_Throw, ein Weg wie beim Rueckstoss).
+//  21. nichts Unerreichbares beim Stoss.
+//  22. unter OpenJK ebenso (ForceThrow, push.wav).
+// Rot: BHED_KAMPF_MACHT=0. Fotos: stoss_<nn> (md_tfu/cin1_jedi, Kamera der Szene) und stosswurf_<nn> (md_gd/cin3_jedi).
+// BHED_KAMPF_NUR_STOSS=1: nur diese Punkte.
+struct StossStand {
+    int werfer = -1;
+    double befehl = -1.0;     // Denkbild des ersten Befehls (auch ohne Kraefte - dieselben Fotozeiten vorher und nachher)
+    double stossAb = -1.0;    // erstes Bild des Stosses im Plan
+    int stoesse = 0;
+    int regelVorher = 0;
+    std::string geworfen;     // md_gd: wer geworfen wurde
+};
+// Das Denkbild des ersten Stossbefehls der Figur `name` (SET_FORCE_PUSH_FAKE: dasselbe, SET_FORCE_PUSH: das naechste).
+double ersterStossBefehl(const std::string& name) {
+    const int i = figur(name.c_str());
+    if (i < 0) { return 0.0; }
+    double t = -1.0;
+    for (const ActorStep& st : g_app->scene.actors[static_cast<std::size_t>(i)].steps) {
+        if (st.kind != ActorStep::Kind::Macht || (st.text != "PUSH_FAKE" && !(st.text == "FP_PUSH" && st.value > 0.5F))) { continue; }
+        const double d = (std::floor(st.startMs / kKampfDenkMs) + (st.text == "PUSH_FAKE" ? 0.0 : 1.0)) * kKampfDenkMs;
+        if (t < 0.0 || d < t) { t = d; }
+    }
+    return t < 0.0 ? 0.0 : t;
+}
+void stossLesen(StossStand& m, const std::string& name) {
+    m.werfer = figur(name.c_str());
+    m.befehl = ersterStossBefehl(name);
+    m.stossAb = -1.0;
+    m.stoesse = 0;
+    if (m.werfer < 0) { return; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m.werfer)];
+    if (!a.kampf) { return; }
+    m.stoesse = static_cast<int>(a.kampf->stossBild.size());
+    if (!a.kampf->stossBild.empty()) { m.stossAb = a.kampf->stossBild.front().first; }
+}
+std::string stossTorso(const Actor& a) {
+    std::string t;
+    if (!a.kampf) { return t; }
+    for (const KampfStueck& k : a.kampf->torso) { t += std::to_string(static_cast<int>(k.abMs)) + ":" + (k.anim.empty() ? "-" : k.anim) + " "; }
+    return t;
+}
+// Ein Szenenwechsel: Karte laden, Skript oeffnen, einmal durchlaufen (die Schwerkraft und die Wege der Ziele).
+void stossSzene(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::string& karte, const std::string& skript) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    add(tu("KAMPF a3: Karte " + karte, [z, karte] {
+        if (!z->daten) { return; }
+        if (!loadMapFromArchive("maps/" + karte + ".bsp")) {
+            z->daten = false;
+            z->grund = "maps/" + karte + ".bsp (Movie Duels) nicht in den Spielordnern";
+        }
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a3: Karte bereit", [z] { return !z->daten || g_app->mapBereit; }, 2400));
+    add(tu("KAMPF a3: " + skript + " oeffnen", [z, skript] {
+        if (!z->daten) { return; }
+        if (!skriptOeffnen(skript)) {
+            z->daten = false;
+            z->grund = "scripts/" + skript + " (Movie Duels) nicht in den Spielordnern";
+        }
+    }));
+    add(warteBis("KAMPF a3: Szene aufgebaut", [z] { return !z->daten || g_app->camTrackValid; }, 2400));
+    add({"KAMPF a3: vorlaufen", [z](int b) {
+             if (!z->daten) { return true; }
+             if (b >= 8) {
+                 g_app->playing = false;
+                 g_app->playMs = 0.0;
+                 g_app->mapDirty = true;
+                 return true;
+             }
+             g_app->playing = false;
+             g_app->playMs = b * 1000.0;
+             g_app->mapDirty = true;
+             return false;
+         }});
+    add(warteBis("KAMPF a3: Szene steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 1200));
+    add(pause(0.5));
+}
+void stossFotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::string& werfer, const char* praefix, double vorMs,
+                double schrittMs, int zahl) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    for (int i = 0; i < zahl; ++i) {
+        add(tu("KAMPF a3: Zeit fuer Foto " + std::to_string(i), [z, werfer, vorMs, schrittMs, i] {
+            if (!z->daten) { return; }
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, ersterStossBefehl(werfer) - vorMs) + i * schrittMs;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a3: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s_%02d", praefix, i);
+        add(foto(name));
+    }
+}
+void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<StossStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF a3: Daten", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_tfu_jedi", "md_tfu/cin1_jedi");
+    add(pruefeMitDaten("KAMPF 17: vad4 stoesst mit SET_FORCE_PUSH_FAKE - im Denkbild des Befehls BOTH_FORCEPUSH und das Bild des Stosses",
+                       fehlt, [m] {
+        stossLesen(*m, "vad4");
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        bool anim = false;
+        if (a.kampf) {
+            for (const KampfStueck& k : a.kampf->torso) { anim = anim || (k.anim == "BOTH_FORCEPUSH" && std::fabs(k.abMs - m->befehl) < 1.0); }
+        }
+        std::string bilder;
+        if (a.kampf) {
+            for (const auto& [ab, bis] : a.kampf->stossBild) { bilder += std::to_string(static_cast<int>(ab)) + "-" + std::to_string(static_cast<int>(bis)) + " "; }
+        }
+        diag::detail("Knopftest: KAMPF 17 vad4: Befehl im Denkbild " + std::to_string(static_cast<int>(m->befehl)) + ", Stoesse " +
+                     std::to_string(m->stoesse) + " (" + bilder + ") | Oberkoerper " + stossTorso(a));
+        return m->stoesse >= 1 && std::fabs(m->stossAb - m->befehl) < 1.0 && anim;
+    }));
+    add(pruefeMitDaten("KAMPF 18: ForceThrow_JKA spielt push.mp3 als G_Sound am Ort des Werfers", fehlt, [m] {
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        std::string klaenge;
+        bool da = false;
+        if (a.kampf) {
+            for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) {
+                klaenge += std::to_string(static_cast<int>(k.ms)) + ":" + k.klang.datei + "@" + std::to_string(k.klang.kanal) + " ";
+                da = da || (k.klang.datei == "sound/weapons/force/push.mp3" && k.klang.kanal == 0 && std::fabs(k.ms - m->befehl) < 1.0);
+            }
+        }
+        diag::detail("Knopftest: KAMPF 18 vad4: Klaenge " + klaenge);
+        return da;
+    }));
+    add(pruefeMitDaten("KAMPF 19: fake - wer im Kegel steht, widersteht (WP_ResistForcePush), niemand wird geworfen", fehlt, [m] {
+        if (m->werfer < 0) { return false; }
+        std::string text;
+        bool geworfen = false;
+        for (const Actor& b : g_app->scene.actors) {
+            geworfen = geworfen || !b.machtWurf.empty();
+            if (!b.machtFolge) { continue; }
+            text += b.name + ":";
+            for (const KampfStueck& k : b.machtFolge->torso) {
+                if (!k.anim.empty()) { text += std::to_string(static_cast<int>(k.abMs)) + ":" + k.anim + " "; }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 19: Folgen an den Zielen " + (text.empty() ? std::string("keine") : text) + (geworfen ? " | GEWORFEN" : ""));
+        return !geworfen && m->stoesse >= 1;
+    }));
+    add(pruefeMitDaten("KAMPF 21a: nichts Unerreichbares beim Stoss (md_tfu/cin1_jedi)", fehlt, [m] {
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        if (a.kampf && !a.kampf->unerwartet.empty()) { diag::detail("Knopftest: KAMPF 21a vad4: unerwartet " + a.kampf->unerwartet.front()); }
+        return a.kampf && a.kampf->unerwartet.empty();
+    }));
+    stossFotos(s, z, "vad4", "stoss", 300.0, 50.0, 16);
+    // --- unter OpenJK ebenso ---
+    add(tu("KAMPF a3: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a3: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 22: unter OpenJK ebenso - ForceThrow fake, BOTH_FORCEPUSH, push.wav", fehlt, [m] {
+        stossLesen(*m, "vad4");
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        bool klang = false;
+        if (a.kampf) {
+            for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) { klang = klang || k.klang.datei == "sound/weapons/force/push.wav"; }
+        }
+        diag::detail("Knopftest: KAMPF 22 vad4 unter OpenJK: Stoesse " + std::to_string(m->stoesse) + " ab " +
+                     std::to_string(static_cast<int>(m->stossAb)) + ", Klang " + (klang ? "ja" : "nein") + " | Oberkoerper " + stossTorso(a) +
+                     (a.kampf && !a.kampf->unerwartet.empty() ? " | unerwartet " + a.kampf->unerwartet.front() : std::string()));
+        return m->stoesse >= 1 && std::fabs(m->stossAb - m->befehl) < 1.0 && klang && a.kampf->unerwartet.empty() && !regelwerkMovieDuels();
+    }));
+    add(tu("KAMPF a3: zurueck zum Regelwerk davor", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a3: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // --- der echte Stoss: md_gd/cin3_jedi ---
+    stossSzene(s, z, "md_gd_jedi", "md_gd/cin3_jedi");
+    add(pruefeMitDaten("KAMPF 20: dooku4 stoesst mit SET_FORCE_PUSH true - im Denkbild nach dem Befehl (WP_CheckForcedPowers)", fehlt, [m] {
+        stossLesen(*m, "dooku4");
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        std::string folgen;
+        m->geworfen.clear();
+        for (const Actor& b : g_app->scene.actors) {
+            for (const LaufStoss& ls : b.machtWurf) {
+                folgen += b.name + "@" + std::to_string(static_cast<int>(ls.ms)) + "(" + std::to_string(static_cast<int>(ls.tempo[0])) + "," +
+                          std::to_string(static_cast<int>(ls.tempo[1])) + "," + std::to_string(static_cast<int>(ls.tempo[2])) + ";" +
+                          std::to_string(ls.pmZeit) + ") ";
+                if (m->geworfen.empty()) { m->geworfen = b.name; }
+            }
+            if (b.machtFolge) {
+                folgen += b.name + ":";
+                for (const KampfStueck& k : b.machtFolge->torso) {
+                    if (!k.anim.empty()) { folgen += std::to_string(static_cast<int>(k.abMs)) + ":" + k.anim + " "; }
+                }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 20 dooku4: Befehl wirkt im Denkbild " + std::to_string(static_cast<int>(m->befehl)) + ", Stoesse " +
+                     std::to_string(m->stoesse) + " ab " + std::to_string(static_cast<int>(m->stossAb)) + " | Ziele " +
+                     (folgen.empty() ? std::string("keine") : folgen) + " | Oberkoerper " + stossTorso(a) +
+                     (a.kampf && !a.kampf->unerwartet.empty() ? " | unerwartet " + a.kampf->unerwartet.front() : std::string()));
+        return m->stoesse == 1 && std::fabs(m->stossAb - m->befehl) < 1.0;
+    }));
+    add(pruefeMitDaten("KAMPF 20b: wen der Stoss wirft, der verlaesst den Skriptweg (G_Throw, ein Weg wie beim Rueckstoss)", fehlt, [m] {
+        if (m->geworfen.empty()) {
+            diag::detail("Knopftest: KAMPF 20b: niemand geworfen");
+            return false;
+        }
+        const int i = figur(m->geworfen.c_str());
+        if (i < 0) { return false; }
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(i)];
+        const double t = b.machtWurf.front().ms;
+        const ActorState vor = b.at(t);
+        const ActorState nach = b.at(t + 1000.0);
+        const float dx = nach.pos[0] - vor.pos[0];
+        const float dy = nach.pos[1] - vor.pos[1];
+        const float weg = std::sqrt(dx * dx + dy * dy);
+        // der Weg kommt aus dem Wurf (stossWege, wie der Rueckstoss aus G_Damage) - nicht nur der Skriptweg
+        bool ausWurf = false;
+        if (g_app->stossWege) {
+            std::string kl = m->geworfen;
+            for (char& c : kl) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            const auto it = g_app->stossWege->find(kl);
+            if (it != g_app->stossWege->end()) {
+                for (const ActorStep& st : b.steps) {
+                    for (const std::shared_ptr<const LaufPlan>& p : it->second) {
+                        ausWurf = ausWurf || (st.kind == ActorStep::Kind::WalkTo && p && st.lauf == p);
+                    }
+                }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 20b: " + m->geworfen + " bei " + std::to_string(static_cast<int>(t)) + " ms, nach 1 s " +
+                     std::to_string(static_cast<int>(weg)) + " Einheiten weiter, Weg aus dem Wurf " + (ausWurf ? "ja" : "nein"));
+        return weg > 8.0F && ausWurf;
+    }));
+    add(pruefeMitDaten("KAMPF 21b: nichts Unerreichbares beim echten Stoss (md_gd/cin3_jedi)", fehlt, [m] {
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        if (a.kampf && !a.kampf->unerwartet.empty()) { diag::detail("Knopftest: KAMPF 21b dooku4: unerwartet " + a.kampf->unerwartet.front()); }
+        return a.kampf && a.kampf->unerwartet.empty();
+    }));
+    stossFotos(s, z, "dooku4", "stosswurf", 200.0, 100.0, 16);
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -530,8 +793,11 @@ std::vector<Schritt> kampfSchritte() {
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto z = std::make_shared<kampftest::Stand>();
     const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
-    // KAMPF a: nur die Punkte der Machtkraefte (schneller fuer Rot/Gruen und die Bildfolge)
-    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); v != nullptr && std::strcmp(v, "1") == 0) {
+    // KAMPF a: nur die Punkte der Machtkraefte (schneller fuer Rot/Gruen und die Bildfolge); KAMPF a3: BHED_KAMPF_NUR_STOSS=1 nur
+    // die des Stosses
+    const char* nurStoss = std::getenv("BHED_KAMPF_NUR_STOSS");
+    const bool nurStossAn = nurStoss != nullptr && std::strcmp(nurStoss, "1") == 0;
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || (v != nullptr && std::strcmp(v, "1") == 0)) {
         add(tu("KAMPF a: Fenster 2560 x 1440", [z] {
             z->skala = g_app->uiScale;
             z->saatVorher = g_app->settings.kampfSaat;
@@ -539,7 +805,8 @@ std::vector<Schritt> kampfSchritte() {
             if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
             g_app->leftMode = 1;
         }));
-        kampftest::machtSchritte(s, z);
+        if (!nurStossAn) { kampftest::machtSchritte(s, z); }
+        kampftest::stossSchritte(s, z);
         add(tu("KAMPF a: Fenster zurueck", [z] {
             g_app->uiScale = z->skala;
             g_app->settings.kampfSaat = z->saatVorher;
@@ -965,6 +1232,7 @@ std::vector<Schritt> kampfSchritte() {
                            return gut;
                        }));
     kampftest::machtSchritte(s, z);
+    kampftest::stossSchritte(s, z);
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;

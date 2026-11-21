@@ -6204,6 +6204,8 @@ std::shared_ptr<const std::map<std::string, std::vector<std::shared_ptr<const La
                 if (!a.at(ls.ms).moving) { frei.push_back(ls); }
             }
             if (frei.empty()) { continue; }
+            // KAMPF a3: die Stoesse der Machtkraefte kommen vor denen aus G_Damage in die Liste - nach der Zeit ordnen
+            std::stable_sort(frei.begin(), frei.end(), [](const LaufStoss& x, const LaufStoss& y) { return x.ms < y.ms; });
             const ActorState st = a.at(frei.front().ms);
             LaufZustand start = laufZustandBei(a, frei.front().ms);
             for (int k = 0; k < 3; ++k) { start.ort[static_cast<std::size_t>(k)] = st.pos[k]; }
@@ -6231,6 +6233,10 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
     g_app->geschuetzUsesNeu.clear();
     g_app->schadenBruecheNeu.clear();
     g_app->stoesseNeu.clear();
+    // KAMPF a3: G_Throw des Stosses (kampfMachtZiele, nach der Schwerkraft) - ein Rueckstoss wie aus G_Damage
+    for (const Actor& a : g_app->scene.actors) {
+        for (const LaufStoss& ls : a.machtWurf) { g_app->stoesseNeu[a.name].push_back(ls); }
+    }
     g_app->schmerzenNeu.clear();
     g_app->fallenFremdNeu.clear();
     g_app->schadenZiele.clear();
@@ -8216,6 +8222,14 @@ void prepareScene() {
             for (const LaufStoss& ls : liste) { stossNeu += "|" + std::to_string(static_cast<long>(ls.ms)); }
         }
         const bool stossAnders = stossNeu != g_app->stossSchluessel || g_app->schmerzenNeu != g_app->schmerzen;
+        // KAMPF a3: ein neuer Wurf aus einem Machtstoss (kampfMachtZiele) gilt im selben Aufbau - noch ein Durchgang mit seinem
+        // Weg (ohne Machtstoss bleibt der Schluessel leer, der Ablauf wie bisher)
+        std::string machtStoss;
+        for (const Actor& a : g_app->scene.actors) {
+            for (const LaufStoss& ls : a.machtWurf) { machtStoss += a.name + "|" + std::to_string(static_cast<long>(ls.ms)) + ";"; }
+        }
+        const bool machtStossAnders = machtStoss != g_app->machtStossSchluessel;
+        g_app->machtStossSchluessel = machtStoss;
         if (stossAnders) {
             g_app->stossSchluessel = stossNeu;
             g_app->schmerzen = g_app->schmerzenNeu;
@@ -8235,9 +8249,10 @@ void prepareScene() {
             g_app->fallenFremd = g_app->fallenFremdNeu;
             g_app->fallenFremdKarte = g_app->map.path;
             const bool etwas = !g_app->hurtTode.empty() || !g_app->schadenBrueche.empty() || !g_app->geschuetzUses.empty() || !g_app->fallenFremd.empty();
-            if ((vorher || etwas) && hurtDurchgang < 3) {
+            if ((vorher || etwas || machtStossAnders) && hurtDurchgang < 3) {
                 ++hurtDurchgang;
-                diag::detail("trigger_hurt: " + std::to_string(g_app->hurtTode.size()) + " Tode - Durchgang mit ihnen im Nachbau");
+                diag::detail("trigger_hurt: " + std::to_string(g_app->hurtTode.size()) + " Tode - Durchgang mit ihnen im Nachbau" +
+                             (machtStossAnders ? " (KAMPF a3: Wuerfe aus Machtstoessen " + machtStoss + ")" : std::string()));
                 prepareScene();
                 --hurtDurchgang;
                 return;

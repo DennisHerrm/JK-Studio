@@ -471,7 +471,7 @@ void schwerkraftVorschau(bool mitMovern) {
     };
     {
         const std::shared_ptr<const NavWelt> welt = navWeltVorschau();
-        kampfMachtZiele(g_app->scene, hilfe, welt.get());
+        kampfMachtZiele(g_app->scene, hilfe, welt);
     }
     // rc608 Teil 5: NPC_RemoveBody. cg.refdef: die Kamera der Szene, wenn sie an ist, sonst der Spieler.
     {
