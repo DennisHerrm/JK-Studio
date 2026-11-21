@@ -187,11 +187,14 @@ Schritt auswahlMelden(const std::string& wann) {
 std::string zahlenText() {
     const ke::tempo5::Zahlen& z = ke::tempo5::zahlen();
     const karte::SzenenTestZahlen& a = karte::szenenTestZahlen();
-    char t[600];
+    char t[800];
     std::snprintf(t, sizeof(t),
                   "Modell-Browser %zu Bilder gezeichnet, %zu stehen gelassen, %zu Ecken gerechnet; Texturbrowser %zu Anordnungen; Auswahl %zu getestet, "
-                  "%zu ausserhalb ausgelassen, Probe %zu Treffer im Ausgelassenen",
-                  z.modellBilder, z.modellGemerkt, z.modellEcken, ke::editor().texBro.anordnungen, a.getestet, a.uebersprungen, a.probeTreffer);
+                  "%zu ausserhalb ausgelassen, Probe %zu Treffer im Ausgelassenen; 2D-Rest Grund %zu neu, %zu nur Auswahl, Modelldreiecke %zu gerechnet, "
+                  "%zu gemerkt, Probe %zu Vergleiche %zu Abweichungen; spielPruefen %zu ausgefuehrt, %zu ausgelassen",
+                  z.modellBilder, z.modellGemerkt, z.modellEcken, ke::editor().texBro.anordnungen, a.getestet, a.uebersprungen, a.probeTreffer,
+                  z.xyGrundNeu, z.xyAuswahlGaenge, z.xyModellDreieckeGerechnet, z.xyModellDreieckeGemerkt, z.xyProbeVergleiche, z.xyProbeAbweichungen, z.spielPruefungen,
+                  z.spielPruefungGespart);
     return t;
 }
 
@@ -259,7 +262,9 @@ std::vector<Schritt> schritte() {
     }));
     add(pause(2.0));
     if (teilGewaehlt("ruhe")) {
+        add(zahlenMelden("vor ruhe"));
         bildzeit(s, "ruhe", nullptr);
+        add(zahlenMelden("nach ruhe"));
         // Im Alltag zeichnen die Ansichten nur bei Bedarf (jede Eingabe ueber dem Editor zeichnet alle neu - das ist "ruhe" oben,
         // der Selbsttest zeichnet sonst immer)
         add(tu("TEMPO5: nur bei Bedarf zeichnen", [] { ke::zeichnenNachBedarfImTest(true); }));
@@ -475,6 +480,10 @@ std::vector<Schritt> schritte() {
         add(pruefe("TEMPO5 Probe: nichts Ausgelassenes der Auswahl haette getroffen", [] {
             const karte::SzenenTestZahlen& a = karte::szenenTestZahlen();
             return a.uebersprungen > 0 && a.probeTreffer == 0;
+        }));
+        add(pruefe("TEMPO5 Probe: der 2D-Rest aus Grund und Auswahl gleich dem vollen Neubau", [] {
+            const ke::tempo5::Zahlen& z = ke::tempo5::zahlen();
+            return z.xyProbeVergleiche > 0 && z.xyProbeAbweichungen == 0;
         }));
     }
     add(tu("TEMPO5: Speicher am Ende", [] { leistung::speicher("TEMPO5 am Ende"); }));
