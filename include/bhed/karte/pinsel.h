@@ -333,6 +333,8 @@ public:
         m_ebeneGeaendert = true;
         aenderungZaehlen();   // TEMPO Teil 3
     }
+    // TEMPO2: die Ebenen haben sich geaendert, das B-Rep (Wicklungen der Flaechen, Grenzen) ist noch nicht neu gebaut (bRep)
+    [[nodiscard]] bool bRepVeraltet() const { return m_ebeneGeaendert; }
     [[nodiscard]] bool entartet(const Kontext& k) const { bRep(k); return m_entartet; }
     [[nodiscard]] const Kasten& grenzen(const Kontext& k) const { bRep(k); return m_grenzen; }   // localAABB
     [[nodiscard]] bool hatBeitragendeFlaechen(const Kontext& k) const;   // hasContributingFaces

@@ -33,6 +33,7 @@
 #include "bhed/karte/mathe.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -44,6 +45,7 @@ class Karte;
 class Entitaet;
 class Flaeche;
 class Pinsel;
+class Primitiv;
 
 // q3map2.h: pointScale, spotScale, areaScale, linearScale, falloffTolerance
 inline constexpr float kEchtPunktSkala = 7500.0F;
@@ -251,9 +253,20 @@ struct EchtLichtWelt {
 // q3map_sun der Himmelsflaechen (nach Shadername); darf leer sein. Stufe 9d: dazu
 // die Flaechen der Patches und der misc_model (k.kontext.modelle, wie AddTriangleModels:
 // ohne target in der Welt, mit target in der Pinsel-Entitaet dieses Namens).
+// TEMPO2 (21.11.): nachPrimitiv (darf leer sein) nach jedem Pinsel und Patch mit der Zahl der Lichter bis dahin - nur wenn flaechenShader
+// oder sonne gegeben ist (ohne beide entsteht aus den Flaechen kein Licht, die Schleife ueber sie entfaellt).
 [[nodiscard]] EchtLichtWelt echtLichterSammeln(const Karte& k,
                                                const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
-                                               const std::function<EchtSonne(const std::string&)>& sonne);
+                                               const std::function<EchtSonne(const std::string&)>& sonne,
+                                               const std::function<void(const Primitiv&, std::size_t)>& nachPrimitiv = nullptr);
+// TEMPO2: die Flaechenlichter eines Pinsels oder Patches wie in echtLichterSammeln (dort ohne die Pruefung des Himmels) - fuer einen
+// Teil-Neubau der Lichter aus der Geometrie
+void echtPrimitivLichter(const Primitiv& prim, const Entitaet* quelle, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
+                         std::vector<EchtLicht>& aus);
+// TEMPO2: der Zaehler der Sonnengruppen (EchtLicht::sonnenGruppe: je Sonne eine neue Zahl, fuer alle Aufrufe) - ein Teil-Neubau der Lichter
+// stellt ihn wie ein voller Bau weiter, die Probe stellt ihn danach zurueck
+[[nodiscard]] int echtSonnenGruppen();
+void echtSonnenGruppenSetzen(int stand);
 
 // Der Beitrag (light.color * add) an punkt mit normale, ohne Schatten -
 // dieselben Formeln wie der Shader der Grafikkarte (und LightContributionToSample).

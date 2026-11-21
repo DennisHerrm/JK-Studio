@@ -904,11 +904,13 @@ namespace {
 
 // CreateSunLight (light.cpp): numSamples Sonnen, je photons / numSamples; die erste in der
 // Richtung, die weiteren mit Abweichung (Zufall von q3map2, siehe EchtZufall)
+// die Proben einer Sonne (sun_t) gehoeren zusammen: je Sonne eine neue Zahl (TEMPO2: echtSonnenGruppen, vorher static in sonnenLichter)
+int g_sonnenGruppen = 0;
+
 void sonnenLichter(const EchtLicht& vorlage, const Vektor3f& richtung, float photonen, float abweichung, int proben, EchtZufall& zufall,
                    std::vector<EchtLicht>& aus) {
     proben = std::max(proben, 1);
-    static int gruppen = 0;   // die Proben einer Sonne (sun_t) gehoeren zusammen
-    const int gruppe = ++gruppen;
+    const int gruppe = ++g_sonnenGruppen;
     for (int i = 0; i < proben; ++i) {
         Vektor3f r = richtung;
         if (i != 0) {
@@ -1296,8 +1298,99 @@ float echtNebelDichte(const EchtNebel& n, const Vektor3f& punkt, const Vektor3f&
     return echtNebelBild(st.s, st.t);
 }
 
+namespace {
+
+// die Dreiecke der .bsp laufen im Uhrzeigersinn von vorn (die Rechte-Hand-Normale zeigt nach
+// hinten) - sonst wird PointToPolygonFormFactor vor der Flaeche negativ
+void vonVorn(std::vector<Vektor3f>& d, const Vektor3f& n, std::vector<Vektor3f>* nd = nullptr) {
+    const Vektor3f u = d[1] - d[0];
+    const Vektor3f v = d[2] - d[0];
+    const Vektor3f rh(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+    if (punkt3(rh, n) > 0) {
+        std::swap(d[1], d[2]);
+        if (nd != nullptr) { std::swap((*nd)[1], (*nd)[2]); }
+    }
+}
+
+// TEMPO2 (21.11.): die Lichter eines Primitivs - Patch: RadLightForPatch, Pinsel: je Flaeche RadLightForTriangles; vor jedem Shader
+// vorShader(shader) (in echtLichterSammeln die Pruefung des Himmels beim ersten Auftreten). echtLichterSammeln und echtPrimitivLichter
+// rechnen hier, also gleich.
+template <class VorShader>
+void primitivLichter(const Primitiv& prim, const Entitaet* quelle, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
+                     VorShader&& vorShader, std::vector<EchtLicht>& aus) {
+    if (prim.art() == Primitiv::Art::Patch) {
+        // Stufe 9d: RadLightForPatch mit dem Netz von TessellatedMesh
+        const auto& patch = static_cast<const Patch&>(prim);
+        vorShader(patch.shader());
+        if (!flaechenShader) { return; }
+        const EchtFlaechenShader fs = flaechenShader(patch.shader());
+        if (fs.flaechenlicht <= 0) { return; }
+        std::vector<Vektor3f> kontrolle;
+        for (const PatchPunkt& pp : patch.punkte()) { kontrolle.push_back(pp.vertex); }
+        const std::size_t vorher = aus.size();
+        if (fs.autosprite) {
+            autospriteLicht(fs, kontrolle, quelle, aus);
+        } else {
+            echtPatchFlaechenLichter(echtPatchNetz(kontrolle, static_cast<int>(patch.breite()), static_cast<int>(patch.hoehe())), fs, aus);
+        }
+        for (std::size_t i = vorher; i < aus.size(); ++i) { aus[i].quelle = quelle; }
+        return;
+    }
+    if (prim.art() != Primitiv::Art::Pinsel) { return; }
+    const auto& pinsel = static_cast<const Pinsel&>(prim);
+    for (const auto& fl : pinsel.flaechen()) {
+        if (!fl->traegtBei()) { continue; }
+        const std::string& sh = fl->shader();
+        vorShader(sh);
+        if (!flaechenShader) { continue; }
+        const EchtFlaechenShader fs = flaechenShader(sh);
+        if (fs.flaechenlicht <= 0) { continue; }
+        const Wicklung& wk = fl->wicklung();
+        if (wk.numpoints < 3) { continue; }
+        const Vektor3d& nd = fl->ebene().normal();
+        const Vektor3f n(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
+        const std::size_t vorher = aus.size();
+        std::vector<Vektor3f> ecken;
+        for (std::size_t i = 0; i < wk.numpoints; ++i) { ecken.push_back(Vektor3f(wk[i].vertex)); }
+        if (fs.autosprite) {
+            autospriteLicht(fs, ecken, quelle, aus);
+        } else {
+            // RadLightForTriangles: die Dreiecke von -meta (Stufe 9d: StripFaceSurface statt Faecher),
+            // jedes unterteilt nach q3map_lightSubdivide
+            bool mitte = false;
+            const std::vector<int> idx = echtFlaechenStreifen(ecken, &mitte);
+            if (mitte) {   // FanFaceSurface: der Mittelpunkt (Mittel der Ecken in double)
+                double c[3] = {0, 0, 0};
+                for (const Vektor3f& v : ecken) {
+                    for (int a = 0; a < 3; ++a) { c[a] += v[static_cast<std::size_t>(a)]; }
+                }
+                const double iv = 1.0 / static_cast<double>(ecken.size());
+                ecken.push_back(Vektor3f(static_cast<float>(c[0] * iv), static_cast<float>(c[1] * iv), static_cast<float>(c[2] * iv)));
+            }
+            for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
+                std::vector<Vektor3f> dreieck = {ecken[static_cast<std::size_t>(idx[i])], ecken[static_cast<std::size_t>(idx[i + 1])],
+                                                 ecken[static_cast<std::size_t>(idx[i + 2])]};
+                vonVorn(dreieck, n);
+                echtFlaechenLichter(dreieck, n, fs, aus);
+            }
+        }
+        for (std::size_t i = vorher; i < aus.size(); ++i) { aus[i].quelle = quelle; }
+    }
+}
+
+}  // namespace
+
+void echtPrimitivLichter(const Primitiv& prim, const Entitaet* quelle, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
+                         std::vector<EchtLicht>& aus) {
+    primitivLichter(prim, quelle, flaechenShader, [](const std::string&) {}, aus);
+}
+
+int echtSonnenGruppen() { return g_sonnenGruppen; }
+void echtSonnenGruppenSetzen(int stand) { g_sonnenGruppen = stand; }
+
 EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
-                                 const std::function<EchtSonne(const std::string&)>& sonne) {
+                                 const std::function<EchtSonne(const std::string&)>& sonne,
+                                 const std::function<void(const Primitiv&, std::size_t)>& nachPrimitiv) {
     EchtLichtWelt w;
     EchtZufall zufall;   // Stufe 9d: srand( 0 ) - erst die Jitter-Kopien der Lichter, dann die Sonnen
     const auto welt = k.welt();
@@ -1419,76 +1512,13 @@ EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaeche
         }
         for (const EchtSonne::Himmelslicht& h : s.himmel) { echtHimmelsLichter(h, normiert(s.shaderFarbe), w.lichter, &s.proben); }
     };
-    // die Dreiecke der .bsp laufen im Uhrzeigersinn von vorn (die Rechte-Hand-Normale zeigt nach
-    // hinten) - sonst wird PointToPolygonFormFactor vor der Flaeche negativ
-    const auto vonVorn = [](std::vector<Vektor3f>& d, const Vektor3f& n, std::vector<Vektor3f>* nd = nullptr) {
-        const Vektor3f u = d[1] - d[0];
-        const Vektor3f v = d[2] - d[0];
-        const Vektor3f rh(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
-        if (punkt3(rh, n) > 0) {
-            std::swap(d[1], d[2]);
-            if (nd != nullptr) { std::swap((*nd)[1], (*nd)[2]); }
-        }
-    };
-    for (const auto& ep : k.entitaeten()) {
-        for (const auto& prim : ep->kinder()) {
-            if (prim->art() == Primitiv::Art::Patch) {
-                // Stufe 9d: RadLightForPatch mit dem Netz von TessellatedMesh
-                const auto& patch = static_cast<const Patch&>(*prim);
-                himmelPruefen(patch.shader());
-                if (!flaechenShader) { continue; }
-                const EchtFlaechenShader fs = flaechenShader(patch.shader());
-                if (fs.flaechenlicht <= 0) { continue; }
-                std::vector<Vektor3f> kontrolle;
-                for (const PatchPunkt& pp : patch.punkte()) { kontrolle.push_back(pp.vertex); }
-                const std::size_t vorher = w.lichter.size();
-                if (fs.autosprite) {
-                    autospriteLicht(fs, kontrolle, ep.get(), w.lichter);
-                } else {
-                    echtPatchFlaechenLichter(echtPatchNetz(kontrolle, static_cast<int>(patch.breite()), static_cast<int>(patch.hoehe())), fs, w.lichter);
-                }
-                for (std::size_t i = vorher; i < w.lichter.size(); ++i) { w.lichter[i].quelle = ep.get(); }
-                continue;
-            }
-            if (prim->art() != Primitiv::Art::Pinsel) { continue; }
-            const auto& pinsel = static_cast<const Pinsel&>(*prim);
-            for (const auto& fl : pinsel.flaechen()) {
-                if (!fl->traegtBei()) { continue; }
-                const std::string& sh = fl->shader();
-                himmelPruefen(sh);
-                if (!flaechenShader) { continue; }
-                const EchtFlaechenShader fs = flaechenShader(sh);
-                if (fs.flaechenlicht <= 0) { continue; }
-                const Wicklung& wk = fl->wicklung();
-                if (wk.numpoints < 3) { continue; }
-                const Vektor3d& nd = fl->ebene().normal();
-                const Vektor3f n(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
-                const std::size_t vorher = w.lichter.size();
-                std::vector<Vektor3f> ecken;
-                for (std::size_t i = 0; i < wk.numpoints; ++i) { ecken.push_back(Vektor3f(wk[i].vertex)); }
-                if (fs.autosprite) {
-                    autospriteLicht(fs, ecken, ep.get(), w.lichter);
-                } else {
-                    // RadLightForTriangles: die Dreiecke von -meta (Stufe 9d: StripFaceSurface statt Faecher),
-                    // jedes unterteilt nach q3map_lightSubdivide
-                    bool mitte = false;
-                    const std::vector<int> idx = echtFlaechenStreifen(ecken, &mitte);
-                    if (mitte) {   // FanFaceSurface: der Mittelpunkt (Mittel der Ecken in double)
-                        double c[3] = {0, 0, 0};
-                        for (const Vektor3f& v : ecken) {
-                            for (int a = 0; a < 3; ++a) { c[a] += v[static_cast<std::size_t>(a)]; }
-                        }
-                        const double iv = 1.0 / static_cast<double>(ecken.size());
-                        ecken.push_back(Vektor3f(static_cast<float>(c[0] * iv), static_cast<float>(c[1] * iv), static_cast<float>(c[2] * iv)));
-                    }
-                    for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
-                        std::vector<Vektor3f> dreieck = {ecken[static_cast<std::size_t>(idx[i])], ecken[static_cast<std::size_t>(idx[i + 1])],
-                                                         ecken[static_cast<std::size_t>(idx[i + 2])]};
-                        vonVorn(dreieck, n);
-                        echtFlaechenLichter(dreieck, n, fs, w.lichter);
-                    }
-                }
-                for (std::size_t i = vorher; i < w.lichter.size(); ++i) { w.lichter[i].quelle = ep.get(); }
+    // TEMPO2: ohne beide Rueckrufe entsteht aus den Flaechen kein Licht (die Pruefung des Himmels kehrt ohne `sonne` sofort zurueck, die
+    // Flaechenlichter brauchen flaechenShader) - die Schleife ueber alle Flaechen entfaellt dann (bis TEMPO2 lief sie leer)
+    if (sonne || flaechenShader) {
+        for (const auto& ep : k.entitaeten()) {
+            for (const auto& prim : ep->kinder()) {
+                primitivLichter(*prim, ep.get(), flaechenShader, himmelPruefen, w.lichter);
+                if (nachPrimitiv) { nachPrimitiv(*prim, w.lichter.size()); }
             }
         }
     }
