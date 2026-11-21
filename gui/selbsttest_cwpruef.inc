@@ -294,6 +294,25 @@ std::vector<Schritt> schritte() {
                      ", Stufe bei " + std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(z) + ", Shader " + std::to_string(shader ? 1 : 0));
         return gueltig && ort && x >= -700.5F && x <= -499.5F && y >= -400.5F && y <= -199.5F && std::fabs(z - 24.0F) < 0.5F && shader && grenzen;
     }));
+    // PRUEF3 (B12): scheitert das Schliessen eines Berichts (volles Laufwerk), ist das Ergebnis false und die Datei die alte. Bis 21.11.
+    // schnitten optimiererBerichtSchreiben und optimiererBerichtJsonSchreiben die Datei ab und fragten den Strom VOR dem Schliessen:
+    // "Exported", die Datei halb.
+    add(pruefe("PRUEF3 B12: Text- und JSON-Bericht mit einem Fehler beim Schliessen - false, die Dateien bleiben die alten", [] {
+        const std::string pj = stufe2::laufDatei("cw_bericht.json");
+        const std::string pt = stufe2::laufDatei("cw_bericht.txt");
+        const std::string altJ = dateiInhalt(pj);
+        std::ofstream(std::filesystem::path(std::u8string(pt.begin(), pt.end())), std::ios::binary | std::ios::trunc) << "alt\n";
+        bhed::sicherSchreibenFehlerEinbauen(2);
+        const bool okT = ke::optimiererBerichtSchreiben(pt);
+        bhed::sicherSchreibenFehlerEinbauen(2);
+        const bool okJ = ke::optimiererBerichtJsonSchreiben(pj);
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const bool gleichT = dateiInhalt(pt) == "alt\n";
+        const bool gleichJ = !altJ.empty() && dateiInhalt(pj) == altJ;
+        diag::detail(std::string("Knopftest: PRUEF3 B12 Berichte mit Fehler - Text ") + (okT ? "true" : "false") + (gleichT ? ", die alte" : ", veraendert") +
+                     ", JSON " + (okJ ? "true" : "false") + (gleichJ ? ", die alte" : ", veraendert"));
+        return !okT && !okJ && gleichT && gleichJ;
+    }));
     add(pruefe("CW-PRUEF: Textbericht nennt die Shader und Bilder der Karte", [st] {
         const std::string t = ke::optimiererBericht();
         return t.find(ke::trK(Str::KeOptBerichtTexturen)) != std::string::npos && t.find("textures/" + st->fest) != std::string::npos;

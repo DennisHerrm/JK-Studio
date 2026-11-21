@@ -38,6 +38,7 @@
 #include "bhed/karte/texturen.h"
 #include "bhed/md3.h"
 #include "bhed/modell/detailstufen.h"
+#include "bhed/sicherschreiben.h"
 #include "platform.h"
 #include "textumbruch.h"
 
@@ -857,13 +858,8 @@ std::string optimiererBericht() {
     return o.str();
 }
 
-bool optimiererBerichtSchreiben(const std::string& pfad) {
-    std::ofstream f(pfadVon(pfad), std::ios::binary | std::ios::trunc);
-    if (!f) { return false; }
-    const std::string t = optimiererBericht();
-    f.write(t.data(), static_cast<std::streamsize>(t.size()));
-    return static_cast<bool>(f);
-}
+// PRUEF3 (B12): beide Berichte ueber bhed::sicherSchreiben (bis 21.11. der Zustand des Stroms VOR dem Schliessen: halbe Datei, "Exported")
+bool optimiererBerichtSchreiben(const std::string& pfad) { return bhed::sicherSchreiben(pfad, optimiererBericht()); }
 
 // --- CW-PRUEF: der Bericht als JSON (mit Koordinaten) fuer andere Werkzeuge ------------------------------------------
 
@@ -1006,13 +1002,7 @@ std::string optimiererBerichtJson() {
     return o.str();
 }
 
-bool optimiererBerichtJsonSchreiben(const std::string& pfad) {
-    std::ofstream f(pfadVon(pfad), std::ios::binary | std::ios::trunc);
-    if (!f) { return false; }
-    const std::string t = optimiererBerichtJson();
-    f.write(t.data(), static_cast<std::streamsize>(t.size()));
-    return static_cast<bool>(f);
-}
+bool optimiererBerichtJsonSchreiben(const std::string& pfad) { return bhed::sicherSchreiben(pfad, optimiererBerichtJson()); }
 
 void optimiererJsonExportieren() {
     abholen();
@@ -1439,10 +1429,15 @@ void zeichneOptimierer() {
         std::string vorschlag = "optimizer.txt";
         if (g_z.e && !stamm(g_z.e->karteName).empty()) { vorschlag = stamm(g_z.e->karteName) + "_optimizer.txt"; }
         const std::string pfad = kartenDateiDialog(false, trK(Str::KeOptExportTitel), "*.txt|*.txt", kartenStartOrdner(), vorschlag);
-        if (!pfad.empty() && optimiererBerichtSchreiben(pfad)) {
+        if (!pfad.empty()) {
             char z[1024];
-            std::snprintf(z, sizeof(z), trK(Str::KeOptExportiert), pfad.c_str());
-            ausgabe(z);
+            if (optimiererBerichtSchreiben(pfad)) {
+                std::snprintf(z, sizeof(z), trK(Str::KeOptExportiert), pfad.c_str());
+                ausgabe(z);
+            } else {   // PRUEF3 (B12): bis 21.11. ohne Meldung
+                std::snprintf(z, sizeof(z), trK(Str::KeOptJsonFehler), pfad.c_str());
+                warnung(z);
+            }
             g_z.meldung = z;
         }
     }
