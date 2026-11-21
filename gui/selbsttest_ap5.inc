@@ -512,6 +512,35 @@ void szeneSchritte(std::vector<Schritt>& s) {
                // SKINLOD: eine Wahl ueber dem letzten LOD klemmt sichtbar (Kyle aus Movie Duels hat ein LOD: die Szene nennt dann LOD 1)
                sz.lod == std::min(2, std::max(mtab().dok.inhalt().stufenZahl, 1)) && sz.sichtfeld == 10.0F && sz.boden == 1;
     }));
+    // PRUEF3 (B14): scheitert beim Speichern das Schliessen (volles Laufwerk), heisst die Szene "nicht gespeichert" und die Datei bleibt
+    // die alte. Bis 21.11. schrieb modellSzeneSpeichern direkt in die Datei (trunc) und fragte den Strom VOR dem Schliessen: "gespeichert",
+    // die Datei halb.
+    {
+        auto alt = std::make_shared<std::string>();
+        auto erg = std::make_shared<int>(-1);
+        const auto lies = [] {
+            std::ifstream f(ordner() + "\\ap5_szene.mvs", std::ios::binary);
+            std::stringstream ss;
+            ss << f.rdbuf();
+            return ss.str();
+        };
+        add(tu("PRUEF3 B14: FOV 20, Szene speichern mit einem Fehler beim Schliessen", [alt, erg, lies] {
+            *alt = lies();
+            const float fov = g_app->modelCam.fovY;
+            g_app->modelCam.fovY = 20.0F;
+            bhed::sicherSchreibenFehlerEinbauen(2);
+            *erg = modellSzeneSpeichern(ordner() + "\\ap5_szene.mvs") ? 1 : 0;
+            bhed::sicherSchreibenFehlerEinbauen(0);
+            g_app->modelCam.fovY = fov;
+        }));
+        add(pruefe("PRUEF3 B14: Szene speichern mit Fehler beim Schliessen - false, Meldung \"nicht gespeichert\", die Datei bleibt die alte", [alt, erg, lies] {
+            const bool gleich = !alt->empty() && lies() == *alt;
+            char z[600];
+            std::snprintf(z, sizeof z, tr(Str::PqSzeneSpeichernFehler), (ordner() + "\\ap5_szene.mvs").c_str());
+            melde("B14: Ergebnis " + std::to_string(*erg) + ", Datei " + (gleich ? "die alte" : "veraendert") + ", Meldung " + mtab().meldung);
+            return *erg == 0 && gleich && mtab().meldung == z;
+        }));
+    }
     add(tu("AP5 P7: alles anders - Kyle neu, ohne Anbau, LOD automatisch, FOV 80, Boden aus", [] {
         std::string fehler;
         (void)oeffneModellAusArchiv("models/players/kyle/model.glm", &fehler);

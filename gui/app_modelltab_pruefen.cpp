@@ -22,6 +22,7 @@
 #include "bhed/modell/dokument.h"
 #include "bhed/modell/g2.h"
 #include "bhed/modell/szene.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <array>
@@ -342,11 +343,11 @@ bool modellSzeneSpeichern(const std::string& pfad) {
     s.sichtfeld = g_app->modelCam.fovY;
     s.boden = t.an.boden ? 1 : 0;
     s.bodenZ = t.an.bodenZ;
-    std::ofstream f(pfad, std::ios::binary);
+    // PRUEF3 (B14): bis 21.11. direkt in die Datei (trunc) und der Zustand des Stroms VOR dem Schliessen - ein Fehler beim Leeren
+    // (volles Laufwerk) hiess "gespeichert", die Szene war halb. Jetzt Temp-Datei, Schreiben und Schliessen geprueft, atomar ersetzt.
     const std::string text = modell::szeneSchreiben(s);
-    f << text;
     char z[600];
-    if (!f.good()) {
+    if (!bhed::sicherSchreiben(pfad, text)) {
         std::snprintf(z, sizeof z, tr(Str::PqSzeneSpeichernFehler), pfad.c_str());
         t.meldung = z;
         return false;
