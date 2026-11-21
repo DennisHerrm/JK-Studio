@@ -53,10 +53,13 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <regex>
+#include <set>
+#include <unordered_map>
 
 namespace bhed::gui::karteneditor {
 
@@ -1203,12 +1206,106 @@ bool beginntOhneFall(const std::string& s, const std::string& anfang) {   // str
 
 std::set<const void*> g_listeGewaehlt;   // QItemSelectionModel der Entity List
 
+// tree_view_filter: sichtbar, wenn ein Kind sichtbar ist oder der Name passt
+void listeFiltern(std::vector<ListenZeile>& zeilen, const EntitaetenOberflaeche& u) {
+    if (u.listeFilter.empty()) { return; }
+    for (std::size_t i = zeilen.size(); i-- > 0;) {
+        ListenZeile& z = zeilen[i];
+        bool kindSichtbar = false;
+        for (std::size_t j = i + 1; j < zeilen.size() && zeilen[j].tiefe > z.tiefe; ++j) {
+            if (zeilen[j].tiefe == z.tiefe + 1 && zeilen[j].sichtbar) { kindSichtbar = true; }
+        }
+        z.sichtbar = kindSichtbar || (u.listeVonAnfang ? beginntOhneFall(z.name, u.listeFilter) : enthaeltOhneFall(z.name, u.listeFilter));
+    }
+}
+
+// TESTER2111 (Befund TEMPO5, 21.11.): die Zeilen der Liste (GraphTreeModel, sortiert, gefiltert), ihre sichtbaren und die breiteste
+// sichtbare Zeile werden nur neu gebaut, wenn sich etwas daran aendern kann - die Karte (ein Objekt geaendert, angelegt oder zerstoert,
+// neu geladen), die aufgeklappten Knoten, der Namensschluessel (Entity Names = Targetnames), der Filter oder die Schrift. Vorher baute
+// die offene Liste sie in jedem Bild neu (auf der Karte eines Testers mit 8900 Pinseln je Bild alle Zeilen sortiert und vermessen). Die
+// Auswahl aendert keine Zeile (sie faerbt nur beim Zeichnen). Gezeichnet wird daraus dasselbe wie vorher.
+struct ListenMerk {
+    bool gueltig = false;
+    std::uint64_t aenderungen = 0;   // karte::aenderungenGesamt
+    std::uint64_t zerstoert = 0;     // karte::objekteZerstoert
+    const void* wurzel = nullptr;    // die Liste der Entitaeten (neu nach leeren())
+    std::size_t anzahl = 0;
+    std::size_t laden = 0;           // ladeZaehler
+    std::string name;                // Kartenname (Wurzel)
+    bool zielnamen = false;
+    std::set<std::string> offen;
+    std::string filter;
+    bool vonAnfang = false;
+    float schrift = 0.0F;
+    float skala = 0.0F;
+    std::vector<ListenZeile> zeilen;
+    std::vector<const ListenZeile*> sichtbar;
+    std::unordered_map<const void*, std::size_t> index;   // Instanz -> Zeile
+    float breitest = 0.0F;
+};
+ListenMerk g_listeMerk;
+
+// Selbsttest (BHED_T2111_VORHER=1): wie bis TESTER2111 in jedem Bild neu (Rot-Lauf im selben Programm)
+bool listeJedesBild() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_T2111_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+
+// Die Zeilen dieses Bilds (mit der Dialogschrift des Fensters gerufen: die Breite der Zeilen haengt an ihr)
+const ListenMerk& listeAktuell() {
+    Editor& ed = e();
+    const EntitaetenOberflaeche& u = ed.ent;
+    ListenMerk& m = g_listeMerk;
+    const auto& ents = ed.karte.entitaeten();
+    const std::uint64_t aenderungen = karte::aenderungenGesamt();
+    const std::uint64_t zerstoert = karte::objekteZerstoert();
+    const float schrift = ImGui::GetFontSize();
+    const float skala = px(1.0F);
+    if (m.gueltig && !listeJedesBild() && m.aenderungen == aenderungen && m.zerstoert == zerstoert && m.wurzel == static_cast<const void*>(ents.data()) &&
+        m.anzahl == ents.size() && m.laden == ed.ladeZaehler && m.name == ed.name && m.zielnamen == u.zielnamen && m.offen == u.listeOffeneKnoten &&
+        m.filter == u.listeFilter && m.vonAnfang == u.listeVonAnfang && m.schrift == schrift && m.skala == skala) {
+        return m;
+    }
+    m.zeilen = listenZeilen();
+    listeFiltern(m.zeilen, u);
+    m.sichtbar.clear();
+    m.index.clear();
+    m.breitest = 0.0F;
+    for (std::size_t i = 0; i < m.zeilen.size(); ++i) {
+        const ListenZeile& z = m.zeilen[i];
+        m.index.emplace(z.schluessel, i);
+        if (!z.sichtbar) { continue; }
+        m.sichtbar.push_back(&z);
+        m.breitest = std::max(m.breitest, px(static_cast<float>(kEinzug * (z.tiefe + 1) + kTextRand)) + ImGui::CalcTextSize(z.name.c_str()).x);
+    }
+    m.gueltig = true;
+    m.aenderungen = aenderungen;
+    m.zerstoert = zerstoert;
+    m.wurzel = ents.data();
+    m.anzahl = ents.size();
+    m.laden = ed.ladeZaehler;
+    m.name = ed.name;
+    m.zielnamen = u.zielnamen;
+    m.offen = u.listeOffeneKnoten;
+    m.filter = u.listeFilter;
+    m.vonAnfang = u.listeVonAnfang;
+    m.schrift = schrift;
+    m.skala = skala;
+    ++ed.tempo.entListeNeubauten;
+    ed.tempo.entListeZeilen += m.zeilen.size();
+    return m;
+}
+
 void entitaetenListeZeichnen() {
     Editor& ed = e();
     EntitaetenOberflaeche& u = ed.ent;
     if (!u.listeOffen) {
         // Filter_QLineEdit::event( Hide ): Filter leeren
         u.listeFilter.clear();
+        if (g_listeMerk.gueltig) { g_listeMerk = ListenMerk{}; }   // TESTER2111: die gemerkten Zeilen halten keine Objekte fest
         return;
     }
     dialogSchriftAn();
@@ -1232,25 +1329,16 @@ void entitaetenListeZeichnen() {
         // QVBoxLayout( 4, 0, 4, 4 ): Baum, darunter die Zeile (Haken | Filter)
         const int zeileH = kFeldH;
         const int baumH = std::max(0, h - 4 - zeileH - kAbstand);
+        // TESTER2111: die Zeilen (gefiltert) nur bei Aenderung neu (listeAktuell)
+        const ListenMerk& merk = listeAktuell();
+        const std::vector<ListenZeile>& zeilen = merk.zeilen;
         // "deselect tree items on deselection in the scene"
-        std::vector<ListenZeile> zeilen = listenZeilen();
         for (auto it = g_listeGewaehlt.begin(); it != g_listeGewaehlt.end();) {
-            const auto z = std::find_if(zeilen.begin(), zeilen.end(), [&](const ListenZeile& r) { return r.schluessel == *it; });
-            if (z == zeilen.end() || !zeileGewaehlt(*z)) {
+            const auto z = merk.index.find(*it);
+            if (z == merk.index.end() || !zeileGewaehlt(zeilen[z->second])) {
                 it = g_listeGewaehlt.erase(it);
             } else {
                 ++it;
-            }
-        }
-        // tree_view_filter: sichtbar, wenn ein Kind sichtbar ist oder der Name passt
-        if (!u.listeFilter.empty()) {
-            for (std::size_t i = zeilen.size(); i-- > 0;) {
-                ListenZeile& z = zeilen[i];
-                bool kindSichtbar = false;
-                for (std::size_t j = i + 1; j < zeilen.size() && zeilen[j].tiefe > z.tiefe; ++j) {
-                    if (zeilen[j].tiefe == z.tiefe + 1 && zeilen[j].sichtbar) { kindSichtbar = true; }
-                }
-                z.sichtbar = kindSichtbar || (u.listeVonAnfang ? beginntOhneFall(z.name, u.listeFilter) : enthaeltOhneFall(z.name, u.listeFilter));
             }
         }
         merkeFeld("EntityList:Baum", 4, 0, b - 8, baumH);
@@ -1265,14 +1353,8 @@ void entitaetenListeZeichnen() {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float zeile = px(kZeile);
         const ImVec4 hervor = ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive);   // QPalette::Highlight
-        float breitest = 0.0F;
-        for (const ListenZeile& z : zeilen) {
-            if (z.sichtbar) { breitest = std::max(breitest, px(static_cast<float>(kEinzug * (z.tiefe + 1) + kTextRand)) + ImGui::CalcTextSize(z.name.c_str()).x); }
-        }
-        std::vector<const ListenZeile*> sichtbar;
-        for (const ListenZeile& z : zeilen) {
-            if (z.sichtbar) { sichtbar.push_back(&z); }
-        }
+        const float breitest = merk.breitest;
+        const std::vector<const ListenZeile*>& sichtbar = merk.sichtbar;
         ImGuiListClipper clip;
         clip.Begin(static_cast<int>(sichtbar.size()), zeile);
         int geklickt = -1;
@@ -1985,6 +2067,20 @@ void farbDialogZeichnen() {
 }
 
 }  // namespace
+
+bool entitaetenListeProbe() {
+    if (!g_listeMerk.gueltig) { return false; }
+    std::vector<ListenZeile> frisch = listenZeilen();
+    listeFiltern(frisch, e().ent);
+    const std::vector<ListenZeile>& m = g_listeMerk.zeilen;
+    if (frisch.size() != m.size()) { return false; }
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        const ListenZeile& a = frisch[i];
+        const ListenZeile& b = m[i];
+        if (a.tiefe != b.tiefe || a.name != b.name || a.schluessel != b.schluessel || a.hatKinder != b.hatKinder || a.sichtbar != b.sichtbar) { return false; }
+    }
+    return true;
+}
 
 void farbDialogOeffnen(const karte::Vektor3f& farbe, std::function<void(const karte::Vektor3f&)> fertig) {
     EntitaetenOberflaeche& u = e().ent;

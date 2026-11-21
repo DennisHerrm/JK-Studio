@@ -1112,6 +1112,10 @@ struct Editor {
         std::size_t xyVollPrimitive = 0;
         std::size_t xyProbeVergleiche = 0;
         std::size_t xyProbeAbweichungen = 0;
+        // TESTER2111 (Befund TEMPO5): die Zeilen der Entity List - wie oft neu gebaut und wie viele Zeilen dabei (zusammen); im Stillstand
+        // bleiben beide stehen
+        std::size_t entListeNeubauten = 0;
+        std::size_t entListeZeilen = 0;
     };
     TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
@@ -1652,6 +1656,9 @@ void entitaetBefehl(const std::string& name);
 // Ein Eintrag des Entitaetenmenues wurde gewaehlt (entitycreate_activated)
 // bzw. mit Rechtsklick (Scene_EntitySetClassname_Selected).
 void entitaetMenueGewaehlt(const std::string& klasse);
+// TESTER2111 (Selbsttest): die gemerkten Zeilen der Entity List gegen frisch gebaute (Namen, Instanzen, Tiefe, Kinder, Filter) -
+// false ohne gemerkte Zeilen oder bei einem Unterschied
+[[nodiscard]] bool entitaetenListeProbe();
 // Der Farbdialog (color_dialog): fertig wird nur bei OK gerufen.
 void farbDialogOeffnen(const karte::Vektor3f& farbe, std::function<void(const karte::Vektor3f&)> fertig);
 // Die Schriften der Qt-Widgets: Tahoma 8 pt (MS Shell Dlg 2, Qt 5 systemDefaultFont),
