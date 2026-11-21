@@ -163,6 +163,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Model tab: a little less work per frame (the model checks run once per frame instead of twice).
 - Map editor with real-time light: after an edit only the shadow geometry and the lights of the changed brushes and patches are rebuilt instead of those of the whole map - on duel_mos_espa the light part of a click drops from about 60-90 ms to under 10 ms. The picture is the same.
 - Map editor with real-time light: a surface light whose image was still loading when the lights were gathered no longer stays white until the next edit - the lights are gathered again as soon as the image arrives.
+- Map editor: after an edit only the changed brushes and patches are looked at again for grass, fog and the 2D views, and all parts share one check of what changed - on duel_mos_espa a click settles in about 45 instead of 75 ms with real-time light and in about 26 instead of 39 ms without. The picture is the same.
 
 ### Deutsch
 - Karten-Editor: Aenderungen auf grossen Karten gehen viel schneller - auf duel_mos_espa ist ein Klick (Verschieben, Textur) mit Echtzeit-Licht in etwa zwei Dritteln der Zeit fertig, ohne in etwa der Haelfte; nach jeder Aenderung bleibt das Echtzeit-Licht jetzt an, statt ein Bild lang die Editor-Schattierung zu zeigen. Das Bild bleibt dasselbe.
@@ -170,6 +171,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Model-Tab: etwas weniger Arbeit je Bild (die Pruefung des Modells laeuft einmal statt zweimal je Bild).
 - Karten-Editor mit Echtzeit-Licht: nach einer Aenderung werden nur noch Schattengeometrie und Lichter der geaenderten Pinsel und Patches neu gebaut statt die der ganzen Karte - auf duel_mos_espa sinkt der Licht-Anteil eines Klicks von etwa 60-90 ms auf unter 10 ms. Das Bild bleibt dasselbe.
 - Karten-Editor mit Echtzeit-Licht: ein Flaechenlicht, dessen Bild beim Sammeln der Lichter noch lud, bleibt nicht mehr bis zur naechsten Aenderung weiss - die Lichter werden neu gesammelt, sobald das Bild da ist.
+- Karten-Editor: nach einer Aenderung werden fuer Halme, Nebel und die 2D-Ansichten nur noch die geaenderten Pinsel und Patches neu angesehen, und alle Teile teilen sich eine Pruefung, was sich geaendert hat - auf duel_mos_espa ist ein Klick mit Echtzeit-Licht in rund 45 statt 75 ms fertig, ohne in rund 26 statt 39 ms. Das Bild bleibt gleich.
 
 ### 中文
 - 地图编辑器：大地图上的编辑快了很多——在 duel_mos_espa 上，一次点击（移动、纹理）开启实时光照时约用原来三分之二的时间完成，不开启时约一半；每次编辑后实时光照现在保持开启，不再闪现一帧编辑器着色。画面不变。
@@ -177,6 +179,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - 模型选项卡：每帧工作量略少（模型检查每帧只运行一次而不是两次）。
 - 地图编辑器（实时光照）：编辑后只重建已更改的笔刷和面片的阴影几何与光源，而不是整张地图的——在 duel_mos_espa 上，一次点击中光照部分从约 60-90 毫秒降到 10 毫秒以下。画面不变。
 - 地图编辑器（实时光照）：收集光源时图像仍在加载的面光源不再在下次编辑前一直显示为白色——图像一到就重新收集光源。
+- 地图编辑器：编辑后，草、雾和 2D 视图只重新检查已更改的笔刷和面片，所有部分共用一次变更检查——在 duel_mos_espa 上，开启实时光照时一次点击约 45 毫秒完成（原来约 75 毫秒），不开启时约 26 毫秒（原来约 39 毫秒）。画面不变。
 
 ### 日本語
 - マップエディター：大きなマップでの編集が大幅に速くなりました。duel_mos_espa では 1 回のクリック（移動、テクスチャ）がリアルタイムライトありで約 3 分の 2、なしで約半分の時間で落ち着きます。編集のたびにリアルタイムライトは有効のままとなり、エディターのシェーディングが 1 フレーム表示されることはなくなりました。画像は同じです。
@@ -184,6 +187,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Model タブ：フレームごとの処理が少し減りました（モデルのチェックが 1 フレームに 2 回ではなく 1 回）。
 - マップエディター（リアルタイムライト）：編集後は、マップ全体ではなく変更されたブラシとパッチの影ジオメトリとライトだけを再構築します。duel_mos_espa では 1 回のクリックのライト部分が約 60-90 ms から 10 ms 未満になりました。画像は同じです。
 - マップエディター（リアルタイムライト）：ライトの収集時に画像がまだ読み込み中だった面光源が、次の編集まで白いままになることはなくなりました。画像が届くとすぐにライトを収集し直します。
+- マップエディター：編集後、草・フォグ・2D ビューでは変更されたブラシとパッチだけを見直し、すべての部分が変更の確認を 1 回で共有します。duel_mos_espa では 1 回のクリックがリアルタイムライトありで約 75 ms から約 45 ms、なしで約 39 ms から約 26 ms で完了します。画像は同じです。
 
 ### Español
 - Editor de mapas: las ediciones en mapas grandes son mucho más rápidas; en duel_mos_espa un clic (mover, textura) termina en unos dos tercios del tiempo con luz en tiempo real y en aproximadamente la mitad sin ella; tras cada edición la luz en tiempo real sigue activa en lugar de mostrar un fotograma con el sombreado del editor. La imagen es la misma.
@@ -191,6 +195,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Pestaña Model: algo menos de trabajo por fotograma (la comprobación del modelo se ejecuta una vez por fotograma en lugar de dos).
 - Editor de mapas con luz en tiempo real: tras una edición solo se reconstruyen la geometría de sombras y las luces de los pinceles y parches modificados, no las de todo el mapa; en duel_mos_espa la parte de luz de un clic baja de unos 60-90 ms a menos de 10 ms. La imagen es la misma.
 - Editor de mapas con luz en tiempo real: una luz de superficie cuya imagen aún se estaba cargando al reunir las luces ya no queda blanca hasta la siguiente edición; las luces se vuelven a reunir en cuanto llega la imagen.
+- Editor de mapas: tras una edición, la hierba, la niebla y las vistas 2D solo vuelven a mirar los pinceles y parches modificados, y todas las partes comparten una sola comprobación de lo que cambió; en duel_mos_espa un clic termina en unos 45 ms en lugar de 75 con luz en tiempo real y en unos 26 en lugar de 39 sin ella. La imagen es la misma.
 
 ### Čeština
 - Editor map: úpravy na velkých mapách jsou mnohem rychlejší – na duel_mos_espa se kliknutí (posun, textura) se světlem v reálném čase dokončí zhruba za dvě třetiny času a bez něj zhruba za polovinu; po každé úpravě teď světlo v reálném čase zůstává zapnuté, místo aby na jeden snímek ukázalo stínování editoru. Obraz zůstává stejný.
@@ -198,6 +203,7 @@ Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
 - Karta Model: o něco méně práce za snímek (kontrola modelu běží jednou za snímek místo dvakrát).
 - Editor map se světlem v reálném čase: po úpravě se znovu sestavuje jen stínová geometrie a světla změněných štětců a patchů místo celé mapy – na duel_mos_espa klesne světelná část kliknutí zhruba z 60–90 ms pod 10 ms. Obraz zůstává stejný.
 - Editor map se světlem v reálném čase: plošné světlo, jehož obrázek se při sběru světel ještě načítal, už nezůstává bílé až do další úpravy – světla se sesbírají znovu, jakmile obrázek dorazí.
+- Editor map: po úpravě se pro trávu, mlhu a 2D pohledy znovu prochází jen změněné štětce a patche a všechny části sdílejí jednu kontrolu toho, co se změnilo – na duel_mos_espa je kliknutí se světlem v reálném čase hotové zhruba za 45 místo 75 ms, bez něj zhruba za 26 místo 39 ms. Obraz zůstává stejný.
 
 ## 5. Am Rand (gefunden, nicht gebaut)
 - ke_grund: am 21.11. auf jedem Stand rot (auch exe_rot1 = Basis + Zaehler), vermutlich gesperrte Sitzung/Bildschirm aus. Danach stuerzt der
@@ -374,3 +380,91 @@ auf 3b und exe_t3d bei Wiederholung gruen.
   41,9 23,8 13,6).
 - ke_echtziehen "gross Licht: nach dem Loslassen dasselbe Bild wie vor dem Ziehen" (1 FEHLER beim Hauptchat, auch einmal auf exe_t3d): mit
   `BHED_TEMPO_BILDVERZUG=1500` auf dem Stand ohne Fix nicht nachgestellt (21 OK, 0 FEHLER) - ein anderes, aelteres Rennen; offen.
+
+## 8. TEMPO3: Halme, Nebel, ein gemeinsamer Lauf ueber alle Flaechen, 2D-Kanten - nur Geaendertes neu (21.11. abends, Nachfolger TEMPO3)
+
+Basis p_3bfix (6b856add7 = TEMPO2 3b + 3b-Fix, Abschnitt 7b). Auftrag von main: Halme (a), Nebel teilen (b), Pruefung aller Flaechen (c),
+Schritt 4 2D-Ansichten (d); je Teil rot (Zaehler), beheben, gruen, Probe, gleiches Bild.
+
+### Messung vorher (exe_t2b bzw. BHED_TEMPO_VORHER=t3, ke_tempo, duel_mos_espa, erstes Bild nach einem Klick mit Echtzeit-Licht)
+- Halme 13-20 ms: `grasFlaechenSammeln` (`gui/app_karte_echtgras.inc`) lief nach jeder Aenderung ueber alle 38 491 sichtbaren Primitive (B-Rep,
+  Shader je Flaeche, neue Liste mit Wiederverwendung ueber den Schluessel), das Netz der Halme hing am Stand der Geometrie.
+- Nebel teilen 10-15 ms: `nebelListe` -> `karte::echtNebelSammeln` fragte je Flaeche den Shader (166 635 Fragen) - duel_mos_espa hat keinen
+  Nebelpinsel, das Ergebnis war jedes Mal dasselbe.
+- Pruefung aller Flaechen: Kamera (kameraSzeneTeil), Schattengeometrie, Lichter, dazu jetzt Halme, Nebel und 2D lasen je fuer sich nach jeder
+  Aenderung den Aenderungsstand aller Flaechen - 865 646 bis 1 039 101 gelesene Flaechen je Klick (ohne Echtzeit-Licht 173 455).
+- 2D-Kanten: `geoBauen` (`gui/app_karte_xy.cpp`) baute je Ansicht alle Kanten neu (~7 ms je Klick und Ansicht).
+
+### (c) Ein gemeinsamer Lauf (`gui/app_karte_echtlicht.cpp` aenderungsLauf, `gui/karte_echtlicht.h` AenderungsLauf)
+- Die Aenderungsstaende aller Entities und Primitive in ihrer Folge, je Primitiv der Stand fuer Schatten/Lichter/Halme/Nebel/2D und der der
+  Kamera (mit Klasse und Filter, `karte::kameraPrimitivStand`). Er gilt, solange der Zaehler aller Aenderungsstaende (`karte::aenderungenGesamt`,
+  neu in `include/bhed/karte/rueckgaengig.h`), die Zahl der zerstoerten Objekte und der Stand der Geometrie gleich sind - jede Aenderung eines
+  Objekts zaehlt diesen Zaehler (sichern, aenderungZaehlen). Wer an Stelle i ein anderes Primitiv findet, rechnet selbst (standVon).
+- Kamera: `KameraSzenenOptionen::primitivStand` (`include/bhed/karte/kameraszene.h`), der Stand fuer den Plan nur noch mit Plan (vorher lief
+  jeder Bau ohne Plan - Rest, Bewegtes - einmal ueber alle Flaechen).
+- Kein Umbau von Kern oder Undo (der Pinsel zaehlt seine Flaechen nicht mit; das waere der naechste Schritt, nur als Befund).
+- Probe: der behaltene Lauf gegen einen neu gerechneten.
+
+### (a) Halme (`gui/app_karte_echtgras.inc`: GrasPlan, grasTeil, grasAlleFlaechen, grasVergleich)
+- Der volle Bau zeichnet je sichtbarer Entity ihren Stand und je sichtbarem Primitiv seinen Stand und Bereich in g_gras.flaechen auf (dahinter
+  die misc_model). Teil-Neubau: dieselben sichtbaren Entities (unveraendert) und Primitive in derselben Folge, Laden/Sicht/Shader/Karte gleich;
+  die geaenderten Primitive neu (dieselbe Funktion grasPrimitivFlaechen wie der volle Bau), ihre Flaechen an ihre Stelle, gebaute Halme bleiben
+  ueber den Schluessel wie bisher. Hatte und hat keines Halme, bleibt die Liste.
+- Das Netz der Halme haengt an einem Stand der Liste (g_gras.inhalt) statt am Stand der Geometrie: es entsteht aus den Flaechen und der Sicht,
+  bleibt die Liste, ist es dasselbe.
+- Probe: voll gesammelt (ohne gebaute Halme) und verglichen - Schluessel, Shader, Mindestlicht, Art, Dreiecke bzw. Gitter, Kasten, Plan.
+
+### (b) Nebel (`src/karte/echtlicht.cpp` echtNebelSammeln mit EchtNebelProben, echtNebelInPinsel; `gui/app_karte_echtlicht.cpp` NebelPlan, nebelTeil)
+- Der Kern schreibt beim vollen Sammeln die Pruefpunkte auf (wo er prueft, ob eine Seite eines Nebelpinsels sichtbar ist - dieselbe Rechnung,
+  herausgezogen als probenVon) und die deckenden Pinsel, die einen davon enthalten. Die Liste des Nebels bleibt Bit fuer Bit dieselbe, wenn
+  kein geaendertes Primitiv ein Nebelpinsel der Liste war oder einen Pruefpunkt enthielt (Plan) und keiner der geaenderten Pinsel jetzt einen
+  Nebel-Shader traegt oder - deckend - einen Pruefpunkt enthaelt. Dann wird nicht gesammelt; nebelTeilerFuer und damit nebelStand (geoGlobal der
+  Kamera) bleiben, wie sie waren. Ein Nebelpinsel mit altem B-Rep beim Sammeln: beim naechsten Mal voll.
+- Probe: voll gesammelt und alles verglichen, was echtNebelSammeln liefert (dazu die Pruefpunkte).
+
+### (d) 2D-Kanten (`gui/app_karte_xy.cpp`: Plan je Szene, geoTeil)
+- Je sichtbarer Entity ihr Stand (Klasse: die Farbe), je sichtbarem Primitiv Stand und Bereich in geo; Sicht, Filter, Laden, Pinselfarbe und
+  Karte gleich. Die geaenderten Primitive neu (primitivKanten), gleich viele Linien: an ihre Stelle, sonst geo neu in Folge. Hochgeladen wird
+  weiter alles (der Linienpuffer ist DYNAMIC/WRITE_DISCARD; Teil-Hochladen waere ein eigener Umbau).
+- Probe: alles neu und die Linien Byte fuer Byte und der Plan verglichen.
+
+### Rot/Gruen (Zaehler ohne Uhr, ke_tempo, je Klick bis ruhig; rot = BHED_TEMPO_VORHER=t3 im selben Programm, t3a/t3b/t3c/t3d einzeln)
+| je Klick | rot | gruen |
+|---|---|---|
+| Flaechen fuer Aenderungsstaende gelesen (mit Echtzeit-Licht) | 865 646 - 1 039 101 | 173 455 (ein Lauf, 7 mal genutzt) |
+| Halme: Primitive gelesen | 38 491 | 1 |
+| Nebel: Fragen nach Shadern | 166 635 | 7 (die Flaechen des geaenderten Pinsels) |
+| 2D-Kanten: Primitive neu (eine Ansicht) | 38 491 | 1 |
+
+### Gleiches Bild
+- ke_tempo mit BHED_TEMPO_SUMME=1, BHED_TEMPO_MSAA1=1 (exe_t3n4): rot (BHED_TEMPO_VORHER=t3), gruen unter D3D12 und gruen unter D3D11 - die 7 Fotos
+  (ba144f90112b343e, e129ddc8c3811832 x3, d3bab1daf69c4042 x3) und die 12 Szene-Summen gleich der Erwartung aus exe_rot1 und exe_fix3b.
+
+### Probe (BHED_TEMPO_PROBE=1, exe_t3n4, die 17 Gruppen wie in Abschnitt 7)
+- Kamera 860/0, Schattengeometrie 220/0, Lichter 220/0, Lauf 8 177/0, Halme 378/0, Nebel 382/0, 2D-Kanten 932/0 (Vergleiche/Abweichungen) -
+  zusammen 11 169 Vergleiche, 0 Abweichungen. Halme und Nebel kommen in ke_echtziehen (372), ke_karte (Nebel 4) und ke_tempo vor, die 2D-Kanten
+  in ke_befehle (365), ke_echtziehen (428), ke_bau (88), ke_karte, ke_licht, kartemission.
+- 1 FEHLER in ke_echtziehen: "gross misc_model: nach dem Loslassen dasselbe Bild wie vor dem Ziehen", 24 Bildpunkte um hoechstens 1 Stufe. Gleich
+  einmal auf exe_fix3b ohne TEMPO3 ("gross Pinsel", 8 Bildpunkte) und beim Hauptchat auf exe_t3d ("gross misc_model") und auf 3b ("gross Licht")
+  - ein aelteres Rennen unter Last, nicht von TEMPO3 (die Probe ist ohne Abweichung). Mit BHED_TEMPO_BILDVERZUG=1500 nicht nachgestellt. Offen.
+- ctest siehe Abgabe; Lints 33/0.
+
+### Messung (je Klick bis ruhig, ms, ke_tempo; vorher exe_fix3b = 3b + 3b-Fix, nachher exe_t3n4; unter der Messsperre im Wechsel zt1/zt2,
+### D3D12 ohne Debugschicht; neben den Laeufen der anderen Agenten - die absoluten Zahlen streuen, der Abstand nicht)
+| Klick | vorher zt1 | nachher zt1 | vorher zt2 | nachher zt2 |
+|---|---|---|---|---|
+| mit Echtzeit-Licht 1-6 | 99,3 110,2 130,3 137,2 136,1 84,1 | 74,1 63,0 52,9 49,9 49,7 51,4 | 75,4 70,7 70,1 74,7 74,1 73,8 | 46,0 45,9 42,4 41,9 45,8 45,9 |
+| ohne Echtzeit-Licht 1-6 | 56,3 65,5 82,2 78,5 45,3 43,4 | 37,7 26,3 29,2 29,3 26,0 30,2 | 40,2 39,5 39,8 37,4 37,7 39,5 | 31,4 25,1 25,0 26,7 26,2 26,2 |
+| Bild 0 mit: Kamera | 46,7-67,5 | 18,2-28,7 | 30,6-34,1 | 14,7-19,6 |
+| Bild 0 mit: Nebel teilen | 5,8-15,1 | 0,1-0,2 | 5,1-6,3 | 0,1 |
+| Bild 0 mit: Halme | 6,6-16,4 | 0,4 | 5,2-6,0 | 0,3-1,0 |
+- Mit Echtzeit-Licht ~70-75 -> ~42-46 ms je Klick (ruhigerer Lauf zt2), ohne ~38-40 -> ~25-27 ms. Ab Basis von TEMPO (exe_rot1: ~310-350 bzw.
+  ~180-200 ms) zusammen etwa ein Siebtel.
+- Der gemeinsame Lauf kostet nach einer Aenderung einmal ~3-6 ms (er steht jetzt im ersten, der fragt - meist in den 2D-Ansichten).
+
+### Offen (nicht gebaut)
+- Pinsel-Stand im Kern (die Flaeche zaehlt beim sichern() ihren Pinsel mit): dann muesste auch der eine Lauf nicht mehr alle Flaechen lesen -
+  beruehrt Undo (Rueckgaengigbar), nur Befund.
+- 2D: Teil-Hochladen des Linienpuffers (DYNAMIC mit WRITE_DISCARD -> eigener Umbau).
+- Im ersten Bild danach bleiben: Bewegtes (bewegungPflegen, 4-8 ms), Rest der Kamera-Szene (Auswahl, 4-9 ms), Effekte.
+- autosprite-Fund (Abschnitt 7): nicht gebaut (Auftrag).
