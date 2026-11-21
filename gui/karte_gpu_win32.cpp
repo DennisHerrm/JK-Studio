@@ -2046,7 +2046,7 @@ float3 lichtVon(uint k, float3 p, float3 n) {
     if (add <= 0.0) { return float3(0, 0, 0); }
 #ifdef DXR_SCHATTEN
     // DXR (rc612): ein Schattenstrahl je Licht statt der Schattenkarten - gui/karte_dxr.hlsl, vom Bau mit dxc uebersetzt
-    float3 s = dxrSicht((int)L.farbe.a, L.pos.xyz, L.richtung.xyz, p, n);
+    float3 s = dxrSicht((int)L.farbe.a, L.pos.xyz, L.richtung.xyz, (int)round(L.zusatz.z) - 1, p, n);   // TESTER2111: zusatz.z Himmel + 1
 #else
     float s;
     if ((int)L.farbe.a == 2) {

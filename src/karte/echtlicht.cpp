@@ -1531,6 +1531,7 @@ EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaeche
         std::vector<EchtSonne::Sonne> liste = s.sonnen;
         if (s.da && liste.empty()) { liste.push_back({s.farbe, s.staerke, s.grad, s.hoehe, 0.0F, 1}); }
         if (keineShaderSonne) { liste.clear(); }
+        const std::size_t ab = w.lichter.size();   // TESTER2111
         for (const EchtSonne::Sonne& so : liste) {
             // CreateSunLight mit q3map_sunExt <deviance> <samples> (Stufe 9d)
             EchtLicht l;
@@ -1538,6 +1539,8 @@ EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaeche
             sonnenLichter(l, kugelRichtung(so.grad, so.hoehe), so.staerke, so.abweichung, so.proben, zufall, w.lichter);
         }
         for (const EchtSonne::Himmelslicht& h : s.himmel) { echtHimmelsLichter(h, normiert(s.shaderFarbe), w.lichter, &s.proben); }
+        // TESTER2111: light.skyIndex = sun.skyIndex (CreateSunLight light.cpp:113; CreateSkyLights :248 fuer die Himmelslichter)
+        for (std::size_t i = ab; i < w.lichter.size(); ++i) { w.lichter[i].himmelNr = s.himmelNr; }
     };
     // TEMPO2: ohne beide Rueckrufe entsteht aus den Flaechen kein Licht (die Pruefung des Himmels kehrt ohne `sonne` sofort zurueck, die
     // Flaechenlichter brauchen flaechenShader) - die Schleife ueber alle Flaechen entfaellt dann (bis TEMPO2 lief sie leer)

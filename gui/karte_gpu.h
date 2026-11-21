@@ -310,6 +310,7 @@ struct SchattenTeil {
     std::size_t anzahl = 0;
     int art = 0;
     void* bild = nullptr;        // art 3
+    int himmel = -1;             // TESTER2111, art 2: die Nummer des Himmels (skyIndex), -1 ein Himmel ohne Sonne und Himmelslicht
     float mn[3]{0, 0, 0};        // Grenzen (Ausschnitt je Licht)
     float mx[3]{0, 0, 0};
 };

@@ -86,6 +86,7 @@ struct Blas {
     std::vector<float> orte;           //   ... dafuer seine Ecken (je Dreieck neun Werte)
     std::vector<float> st;             // art 3: je Dreieck sechs Werte
     int filterNummer = -1;             // art 3: Nummer des Filter-Teils (Kennung der Instanz)
+    int himmel = -1;                   // TESTER2111, art 2: die Nummer des Himmels (Kennung der Instanz kDxrKennungHimmel + Nummer)
 };
 
 struct FilterBild {
@@ -494,8 +495,11 @@ bool szeneBauen(ID3D12GraphicsCommandList4* l) {
         if (b.adresse == 0U || b.art < 0 || b.art > 4) { continue; }
         D3D12_RAYTRACING_INSTANCE_DESC i{};
         i.Transform[0][0] = i.Transform[1][1] = i.Transform[2][2] = 1.0F;
-        // karte_dxr.hlsl: Filter-Teile tragen ihre Nummer, die anderen kDxrKennungArt + art; die Maske ist 1 << art
-        i.InstanceID = b.art == 3 ? static_cast<UINT>(b.filterNummer) : 0xFFFF00U + static_cast<UINT>(b.art);
+        // karte_dxr.hlsl: Filter-Teile tragen ihre Nummer, die anderen kDxrKennungArt + art; die Maske ist 1 << art. TESTER2111: die
+        // Flaechen eines Himmels mit Sonne oder Himmelslicht kDxrKennungHimmel + seine Nummer (die Sonne sieht nur ihren Himmel)
+        i.InstanceID = b.art == 3                     ? static_cast<UINT>(b.filterNummer)
+                       : (b.art == 2 && b.himmel >= 0) ? 0xFFFE00U + (static_cast<UINT>(b.himmel) & 0xFFU)
+                                                       : 0xFFFF00U + static_cast<UINT>(b.art);
         i.InstanceMask = 1U << static_cast<UINT>(b.art);
         // nur Himmelsflaechen zaehlen einseitig (der Strahl zur Sonne schneidet Rueckseiten weg); alles andere beidseitig
         // wie TraceTriangle und wie die Schattenkarten (CullMode NONE)
@@ -663,6 +667,10 @@ bool geoSetzen(const std::vector<Punkt3>& ecken, const std::vector<Teil>& teile)
             const auto f = (t.bild != nullptr && (t.filter & 3) != 0) ? g.filterBilder.find(t.bild) : g.filterBilder.end();
             if (f == g.filterBilder.end() || !f->second.lesbar) { art = 0; }
         }
+        // TESTER2111: die Nummer des Himmels steht in der Kennung der Instanz - aendert sie sich, wird die Szene neu gesetzt
+        const int himmel = art == 2 ? t.himmel : -1;
+        if (!neu && b.himmel != himmel) { geaendert = true; }
+        b.himmel = himmel;
         if (!neu && b.summe == t.summe && b.art == art && b.bild == (art == 3 ? t.bild : nullptr) && b.filter == (art == 3 ? (t.filter & 3) : 0)) { continue; }
         filterGeaendert = filterGeaendert || art == 3 || b.art == 3;
         // bewegt: der Eimer wurde eben erst gebaut und aendert sich schon wieder

@@ -48,6 +48,7 @@ struct Teil {
     int art = 0;                 // wie SchattenTeil::art (0 deckend, 1 Volumen, 2 Himmel, 3 alphashadow/lightfilter, 4 Himmelsvolumen)
     void* bild = nullptr;        // art 3: das Bild (ID3D11ShaderResourceView*)
     int filter = 0;              // art 3: 1 alphashadow, 2 lightfilter, 3 beide
+    int himmel = -1;             // TESTER2111, art 2: die Nummer des Himmels (SchattenTeil::himmel) - steht in der Kennung der Instanz
 };
 // Die Schattengeometrie gilt neu: geaenderte Teile neu bauen, die uebrigen behalten, verschwundene freigeben, die Szene
 // neu zusammensetzen. Vor beginnen() der Kamera. false: geht nicht (grund() nennt danach Fehler) - dann Schattenkarten.

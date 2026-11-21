@@ -42,6 +42,8 @@ static const uint kDxrFilter = 8u;
 static const uint kDxrHimmelVolumen = 16u;
 // Kennung einer Instanz ohne Filter: kDxrKennungArt + art; mit Filter: die Nummer des Filter-Teils
 static const uint kDxrKennungArt = 0xFFFF00u;
+// TESTER2111: die Flaechen eines Himmels mit Sonne oder Himmelslicht: kDxrKennungHimmel + seine Nummer (skyIndex, 0..255)
+static const uint kDxrKennungHimmel = 0xFFFE00u;
 
 static const float kDxrVersatz = 1.0;     // DEFAULT_LIGHTMAP_SAMPLE_OFFSET
 static const float kDxrNah = 1.5;         // DEFAULT_INHIBIT_RADIUS
@@ -91,21 +93,37 @@ float3 dxrZumLicht(float3 q, float3 licht) {
     return s.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? float3(0.0, 0.0, 0.0) : f;
 }
 
-// Sonne: hell, wenn der Strahl zuerst den Himmel trifft; davor liegende Filter faerben
-float3 dxrZurSonne(float3 q, float3 zurSonne) {
+// Sonne: hell, wenn der Strahl zuerst den Himmel trifft; davor liegende Filter faerben. TESTER2111: himmel >= 0 - die Sonne eines
+// Himmelsshaders leuchtet nur durch die Flaechen IHRES Himmels (LightContributionToSample light.cpp:1123-1125, TraceTriangle
+// light_trace.cpp:1305-1309): die Flaeche eines anderen Himmels haelt den Strahl nicht auf, sie zaehlt nur nicht - er geht weiter.
+float3 dxrZurSonne(float3 q, float3 zurSonne, int himmel) {
     RayDesc r;
     r.Origin = q;
     r.Direction = normalize(zurSonne);
     r.TMin = kDxrNah;
     r.TMax = kDxrFern;
-    // Himmelsflaechen zaehlen nur von vorn (die Instanzen der anderen Arten schalten das Wegschneiden ab)
+    float bisHimmel = -1.0;
+    // Himmelsflaechen zaehlen nur von vorn (die Instanzen der anderen Arten schalten das Wegschneiden ab); TraceRayInline setzt die
+    // Abfrage jede Runde neu auf
     RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> s;
-    s.TraceRayInline(dxrSzene, RAY_FLAG_NONE, kDxrDeckend | kDxrVolumen | kDxrHimmel, r);
-    s.Proceed();
-    if (s.CommittedStatus() != COMMITTED_TRIANGLE_HIT || s.CommittedInstanceID() != kDxrKennungArt + 2u) { return float3(0.0, 0.0, 0.0); }
+    [loop] for (int runde = 0; runde < 8 && bisHimmel < 0.0; ++runde) {
+        s.TraceRayInline(dxrSzene, RAY_FLAG_NONE, kDxrDeckend | kDxrVolumen | kDxrHimmel, r);
+        s.Proceed();
+        if (s.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { return float3(0.0, 0.0, 0.0); }
+        uint id = s.CommittedInstanceID();
+        bool nummer = (id & 0xFFFF00u) == kDxrKennungHimmel;
+        if (id != kDxrKennungArt + 2u && !nummer) { return float3(0.0, 0.0, 0.0); }
+        if (himmel < 0 || (nummer && (int)(id & 0xFFu) == himmel)) {
+            bisHimmel = s.CommittedRayT();
+        } else {
+            r.TMin = s.CommittedRayT() + 0.01;   // ein anderer Himmel: weiter dahinter
+        }
+    }
+    if (bisHimmel < 0.0) { return float3(0.0, 0.0, 0.0); }
     float3 f = float3(1.0, 1.0, 1.0);
     if (dxrDaten[0].x < 0.5) { return f; }
-    r.TMax = s.CommittedRayT();
+    r.TMin = kDxrNah;
+    r.TMax = bisHimmel;
     RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> t;
     t.TraceRayInline(dxrSzene, RAY_FLAG_NONE, kDxrFilter, r);
     while (t.Proceed()) {
@@ -120,9 +138,10 @@ float3 dxrZurSonne(float3 q, float3 zurSonne) {
     return f;
 }
 
-// Der Anteil des Lichts, der an der Stelle p (Normale n) ankommt. art: 2 Sonne (richtung = zur Sonne), sonst das Licht am Ort.
-float3 dxrSicht(int art, float3 ort, float3 richtung, float3 p, float3 n) {
+// Der Anteil des Lichts, der an der Stelle p (Normale n) ankommt. art: 2 Sonne (richtung = zur Sonne, himmel: die Nummer ihres Himmels
+// oder -1), sonst das Licht am Ort.
+float3 dxrSicht(int art, float3 ort, float3 richtung, int himmel, float3 p, float3 n) {
     float3 q = p + n * kDxrVersatz;
-    if (art == 2) { return dxrZurSonne(q, richtung); }
+    if (art == 2) { return dxrZurSonne(q, richtung, himmel); }
     return dxrZumLicht(q, ort);
 }

@@ -82,6 +82,9 @@ struct EchtLicht {
     bool himmel = false;                // Sonne aus q3map_skyLight (viele schwache Sonnen)
     int sonnenGruppe = 0;               // Stufe 9d: die Proben einer Sonne (q3map_sunExt, _samples) - gleiche Zahl
     int sonnenProbe = 0;                //   ... die wievielte (0: die Richtung ohne Abweichung)
+    // TESTER2111: light.skyIndex (CreateSunLight light.cpp:113, CreateSkyLights :248) - die Nummer des Himmelsshaders, aus dem die
+    // Sonne kommt (EchtSonne::himmelNr); sie leuchtet nur durch die Flaechen dieses Himmels. -1: durch jeden (Sonnen aus Entities, _sun)
+    int himmelNr = -1;
 };
 
 // Was eine Flaeche mit q3map_surfacelight ausstrahlt (Shader-Skript), fuer
@@ -122,6 +125,9 @@ struct EchtSonne {
     };
     std::vector<Himmelslicht> himmel;
     Vektor3f shaderFarbe{1, 1, 1};   // si.color (Farbe der Himmelslichter ohne Himmelsbilder)
+    // TESTER2111: shaderInfo_t::skyIndex (assign_sky_index light.cpp:604-611) - je Shader mit Sonne oder Himmelslicht eine eigene
+    // Nummer >= 0; echtLichterSammeln gibt sie jeder Sonne und jedem Himmelslicht des Shaders mit (EchtLicht::himmelNr)
+    int himmelNr = -1;
     // SkyProbes (light.cpp): je Bildblock der sechs Himmelsbilder Farbe und Richtung
     struct Probe {
         Vektor3f farbe{0, 0, 0};

@@ -354,6 +354,38 @@ bool flaechenGleich(const karte::EchtFlaechenShader& a, const karte::EchtFlaeche
     return a.flaechenlicht == b.flaechenlicht && a.farbe == b.farbe && a.unterteilung == b.unterteilung && a.backsplashAnteil == b.backsplashAnteil &&
            a.backsplashWeite == b.backsplashWeite && a.himmel == b.himmel && a.zweiseitig == b.zweiseitig && a.autosprite == b.autosprite;
 }
+// TESTER2111: die Nummer eines Himmelsshaders mit Sonne oder Himmelslicht - wie shaderInfo_t::skyIndex in q3map2: jeder benutzte Shader
+// mit Sonne oder Himmelslicht bekommt eine eigene (assign_sky_index light.cpp:604-611), jeder andere keine (-1). Ein Strahl merkt sich die
+// Nummern der Himmelsflaechen, die er kreuzt (TraceTriangle light_trace.cpp:1305-1309), und eine Sonne leuchtet nur, wenn ihre dabei ist
+// (LightContributionToSample light.cpp:1123-1125, ohne -onesky). Hier je Name fest fuer die Sitzung - die Nummern dienen nur dem
+// Vergleich. MAX_SKIES (32, q3map2.h:180) gilt hier nicht: ab dem 33. solchen Himmel einer Karte leuchtet dessen Sonne in q3map2 durch
+// jeden Himmel.
+int himmelsNummer(const std::string& sh) {
+    const karte::ShaderSkript& s = skript(sh);
+    if (!s.sonne && s.sonnen.empty() && s.himmelsLichter.empty()) { return -1; }
+    static std::unordered_map<std::string, int> nummern;
+    std::string k = sh;
+    for (char& c : k) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    const int neu = static_cast<int>(nummern.size());
+    return nummern.emplace(std::move(k), neu).first->second;
+}
+// TESTER2111: der Text im Schluessel eines Eimers der Schattengeometrie - der Shader fuer alphashadow/lightfilter (Art 3: sein Bild) und
+// fuer die Flaechen eines Himmels mit Sonne oder Himmelslicht (Art 2: seine Nummer), sonst leer. Eine Karte mit einem Himmel hat damit
+// dieselben Eimer in derselben Folge wie vorher.
+const std::string& eimerText(int art, const std::string& sh) {
+    static const std::string leer;
+    return (art == 3 || (art == 2 && himmelsNummer(sh) >= 0)) ? sh : leer;
+}
+// TESTER2111 (nur Selbsttest, BHED_T2111_VORHER=1): fuer den Rot-Lauf im selben Programm wie vor TESTER2111 - jede Sonne durch jeden
+// Himmel (sonnenTeile, Schattenstrahlen), die staerkste Sonne bekommt die Kaskaden (hauptHimmelRechnen)
+bool t2111Vorher() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_T2111_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+
 // Was echtLichterSammeln aus einem Himmels-Shader an Sonnen und Himmelslicht liest
 karte::EchtSonne sonnenAntwort(const std::string& sh) {
     const karte::ShaderSkript& s = skript(sh);
@@ -375,6 +407,7 @@ karte::EchtSonne sonnenAntwort(const std::string& sh) {
         r.shaderFarbe = shaderFarbe(sh);
         if (!s.himmelsBild.empty()) { r.proben = himmelsProben(s.himmelsBild); }
     }
+    r.himmelNr = himmelsNummer(sh);   // TESTER2111
     return r;
 }
 // die Lichter aus der Geometrie, die das Echtzeit-Licht nimmt (Flaechenlicht; Sonnen und Himmelslicht der Shader)
@@ -774,6 +807,7 @@ struct SonnenKarte {
     Vektor3f richtung{0, 0, 0};
     Vektor3f mitte{0, 0, 0};
     std::size_t geoStand = 0;
+    int himmel = -1;   // TESTER2111: die Nummer des Himmels der Sonne (sonnenTeile)
 };
 std::array<SonnenKarte, 2> g_kaskade;
 std::array<SonnenKarte, kartegpu::kHimmelSonnenMax> g_himmelKarten;
@@ -829,6 +863,8 @@ kartegpu::LichtGpu gpuLicht(const EchtLicht& l, std::vector<float>& ecken) {
         g.zusatz[2] = radius;
     }
     g.zusatz[0] = l.negativ ? 1.0F : 0.0F;
+    // TESTER2111: die Nummer des Himmels einer Sonne plus 1 (0: jeder Himmel) fuer die Schattenstrahlen (karte_dxr.hlsl dxrZurSonne)
+    if (l.art == EchtLicht::Art::Sonne && !t2111Vorher()) { g.zusatz[2] = static_cast<float>(l.himmelNr + 1); }
     return g;
 }
 
@@ -1143,8 +1179,9 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     // vorher std::map mit dem Schluessel samt Text); ausgegeben werden die Eimer am Ende in der Reihenfolge der Schluessel wie
     // bisher (dieselben Puffer, Byte fuer Byte). Der zuletzt benutzte Eimer vorweg: die Dreiecke einer Flaeche liegen meist in einem.
     const auto zelle = [](float v) { return static_cast<int>(std::floor(v / 512.0F)); };
-    const auto gleicherEimer = [](const EimerSchluessel& k, int art, int zx, int zy, int zz, const std::string& sh) {
-        return std::get<0>(k) == art && std::get<1>(k) == zx && std::get<2>(k) == zy && std::get<3>(k) == zz && (art != 3 || std::get<4>(k) == sh);
+    // TESTER2111: text = eimerText(art, shader) - leer ausser bei Art 3 und den Himmeln mit Sonne (Art 2)
+    const auto gleicherEimer = [](const EimerSchluessel& k, int art, int zx, int zy, int zz, const std::string& text) {
+        return std::get<0>(k) == art && std::get<1>(k) == zx && std::get<2>(k) == zy && std::get<3>(k) == zz && std::get<4>(k) == text;
     };
     const auto punkteDazu = [](std::vector<kartegpu::Punkt3>& v, const Vektor3f* p, const Vektor3f& n, const karte::Vektor2f* st) {
         for (int i = 0; i < 3; ++i) {
@@ -1178,8 +1215,9 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         const int zx = zelle(m[0]);
         const int zy = zelle(m[1]);
         const int zz = zelle(m[2]);
-        if (letzterEimer == nullptr || !gleicherEimer(letzterSchluessel, art, zx, zy, zz, sh)) {
-            letzterSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
+        const std::string& text = eimerText(art, sh);   // TESTER2111
+        if (letzterEimer == nullptr || !gleicherEimer(letzterSchluessel, art, zx, zy, zz, text)) {
+            letzterSchluessel = EimerSchluessel{art, zx, zy, zz, text};
             letzterEimer = &eimer[letzterSchluessel];
         }
         auto& v = *letzterEimer;
@@ -1502,8 +1540,9 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
             const int zx = zelle(m[0]);
             const int zy = zelle(m[1]);
             const int zz = zelle(m[2]);
-            if (teilNr == ~0U || !gleicherEimer(teilSchluessel, art, zx, zy, zz, sh)) {
-                teilSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
+            const std::string& text = eimerText(art, sh);   // TESTER2111
+            if (teilNr == ~0U || !gleicherEimer(teilSchluessel, art, zx, zy, zz, text)) {
+                teilSchluessel = EimerSchluessel{art, zx, zy, zz, text};
                 const auto it = std::lower_bound(pl.schluessel.begin(), pl.schluessel.end(), teilSchluessel);
                 if (it == pl.schluessel.end() || *it != teilSchluessel) {
                     eimerFehlt = true;   // ein Eimer, den es nicht gab
@@ -1767,6 +1806,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         teil.anzahl = v.size();
         teil.art = std::get<0>(schluessel);
         if (teil.art == 3) { teil.bild = kameraTexturBild(std::get<4>(schluessel)); }
+        if (teil.art == 2 && !std::get<4>(schluessel).empty()) { teil.himmel = himmelsNummer(std::get<4>(schluessel)); }   // TESTER2111
         for (int a = 0; a < 3; ++a) {
             teil.mn[a] = 1e30F;
             teil.mx[a] = -1e30F;
@@ -1859,6 +1899,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
             d.anzahl = t.anzahl;
             d.art = t.art;
             d.bild = t.bild;
+            d.himmel = t.himmel;   // TESTER2111
             if (t.art == 3) {   // TraceTriangle: alphashadow mal (255 - Alpha) / 255, lightfilter mal Farbe
                 const karte::ShaderSkript& sk = skript(sh);
                 d.filter = (sk.alphaSchatten ? 1 : 0) | (sk.lichtFilter ? 2 : 0);
@@ -3245,6 +3286,7 @@ struct BlickMerk {
     int breite = 0;
     int hoehe = 0;
     std::size_t weltNummer = 0;
+    int hauptHimmel = -1;     // TESTER2111: g_hauptHimmel beim Rechnen
     std::vector<Wahl> wahl;   // die Lichter im Bild nach dem Rang
     std::vector<Wahl> sw;     // die Sonnen
     // Eingaenge der Lichtliste: der Stand der Wuerfel (je Eintrag von wahl) und der Sonnenkarten (je Eintrag von sw)
@@ -3302,6 +3344,102 @@ kartegpu::LichtGpu gpuLichtGemerkt(const karte::EchtLichtWelt& w, std::size_t i,
     return g;
 }
 
+// TESTER2111: mit Sonnen aus mehreren Himmeln (verschiedene EchtLicht::himmelNr) der Himmel, dessen Sonne die Kaskaden bekommt (der
+// Hof, in dem die Kamera steht, saehe sonst nur die eine Karte seiner Sonne ueber die ganze Karte): je Himmel der Kasten seiner Flaechen
+// und seine staerkste Sonne (ohne q3map_skyLight); es gilt der Himmel, dessen Kasten der Strahl von der Kamera zu dieser Sonne am
+// naechsten trifft (in ihm: 0). -1 (die staerkste Sonne wie bisher): ein Himmel, keine Schattengeometrie oder gleich nahe Kaesten.
+// Einmal je Bild aus der Kamera des Editors (alle Blicke eines Bilds, auch Spiegel und Himmelsportal, waehlen dieselbe Sonne).
+int g_hauptHimmel = -1;
+struct HimmelsKaesten {
+    std::size_t welt = static_cast<std::size_t>(-1);
+    std::size_t geo = static_cast<std::size_t>(-1);
+    std::vector<std::pair<int, std::size_t>> sonnen;   // je Himmel (>= 2): seine Nummer und seine staerkste Sonne
+    std::vector<std::array<float, 6>> kaesten;          // ... der Kasten seiner Flaechen (mn, mx)
+};
+HimmelsKaesten g_himmelsKaesten;
+int hauptHimmelRechnen(const karte::EchtLichtWelt& w, std::size_t weltNummer, const Vektor3f& kamera) {
+    if (t2111Vorher()) { return -1; }
+    HimmelsKaesten& h = g_himmelsKaesten;
+    if (h.welt != weltNummer || h.geo != g_schatten.geoStand) {
+        h.welt = weltNummer;
+        h.geo = g_schatten.geoStand;
+        h.sonnen.clear();
+        h.kaesten.clear();
+        for (std::size_t i = 0; i < w.lichter.size(); ++i) {
+            const EchtLicht& l = w.lichter[i];
+            if (l.art != EchtLicht::Art::Sonne || l.himmel || l.himmelNr < 0) { continue; }
+            auto it = std::find_if(h.sonnen.begin(), h.sonnen.end(), [&l](const auto& s) { return s.first == l.himmelNr; });
+            if (it == h.sonnen.end()) {
+                h.sonnen.emplace_back(l.himmelNr, i);
+            } else if (l.photonen > w.lichter[it->second].photonen) {
+                it->second = i;
+            }
+        }
+        if (h.sonnen.size() < 2) {
+            h.sonnen.clear();
+        } else {
+            h.kaesten.assign(h.sonnen.size(), {1e30F, 1e30F, 1e30F, -1e30F, -1e30F, -1e30F});
+            for (const kartegpu::SchattenTeil& t : g_schatten.teile) {
+                if (t.art != 2 || t.himmel < 0) { continue; }
+                for (std::size_t j = 0; j < h.sonnen.size(); ++j) {
+                    if (h.sonnen[j].first != t.himmel) { continue; }
+                    for (int a = 0; a < 3; ++a) {
+                        h.kaesten[j][static_cast<std::size_t>(a)] = std::min(h.kaesten[j][static_cast<std::size_t>(a)], t.mn[a]);
+                        h.kaesten[j][static_cast<std::size_t>(a) + 3] = std::max(h.kaesten[j][static_cast<std::size_t>(a) + 3], t.mx[a]);
+                    }
+                }
+            }
+        }
+    }
+    if (h.sonnen.empty()) { return -1; }
+    int beste = -1;
+    float besterAbstand = 0;
+    bool gleich = false;
+    for (std::size_t j = 0; j < h.sonnen.size(); ++j) {
+        const Vektor3f& r = w.lichter[h.sonnen[j].second].sonnenRichtung;
+        const std::array<float, 6>& k = h.kaesten[j];
+        // Strahl kamera + t * r gegen den Kasten (Plattenverfahren); verfehlt: unendlich
+        float t0 = 0.0F;
+        float t1 = 1e30F;
+        for (int a = 0; a < 3 && t0 <= t1; ++a) {
+            const float mn = k[static_cast<std::size_t>(a)];
+            const float mx = k[static_cast<std::size_t>(a) + 3];
+            if (std::fabs(r[a]) < 1e-6F) {
+                if (kamera[a] < mn || kamera[a] > mx) { t0 = 2e30F; }
+                continue;
+            }
+            float ta = (mn - kamera[a]) / r[a];
+            float tb = (mx - kamera[a]) / r[a];
+            if (ta > tb) { std::swap(ta, tb); }
+            t0 = std::max(t0, ta);
+            t1 = std::min(t1, tb);
+        }
+        const float abstand = t0 <= t1 ? t0 : 2e30F;
+        if (beste < 0 || abstand < besterAbstand) {
+            beste = h.sonnen[j].first;
+            besterAbstand = abstand;
+            gleich = false;
+        } else if (abstand == besterAbstand) {
+            gleich = true;
+        }
+    }
+    return (gleich || besterAbstand >= 1e30F) ? -1 : beste;
+}
+
+// TESTER2111: die Schattenteile fuer die Karten einer Sonne. Fuer die Karte S (Himmelstiefe) zaehlen nur die Flaechen ihres Himmels
+// (himmelsNummer); die Flaechen anderer Himmel - auch eines Himmels ohne Sonne - verdecken in q3map2 nicht (TraceTriangle "don't trace
+// against sky"), sie lassen die Sonne nur nicht herein: sie fehlen in S und O. Sonnen aus Entities (_sun, himmel -1): jeder Himmel.
+// Tragen alle Himmelsflaechen die Nummer der Sonne (eine Karte mit einem Himmel), bleibt es die Liste selbst.
+const std::vector<kartegpu::SchattenTeil>& sonnenTeile(const std::vector<kartegpu::SchattenTeil>& alle, int himmel, std::vector<kartegpu::SchattenTeil>& platz) {
+    const auto fremd = [himmel](const kartegpu::SchattenTeil& t) { return t.art == 2 && t.himmel != himmel; };
+    if (himmel < 0 || t2111Vorher() || std::none_of(alle.begin(), alle.end(), fremd)) { return alle; }
+    platz.clear();
+    for (const kartegpu::SchattenTeil& t : alle) {
+        if (!fremd(t)) { platz.push_back(t); }
+    }
+    return platz;
+}
+
 // Schritt 1 und 2: die Lichter im Bild nach dem Rang (wahl) und die Sonnen (sw)
 void auswahlRechnen(const karte::EchtLichtWelt& w, const Vektor3f& auge, const float* vp, int breite, int hoehe, int kachelnX, int kachelnY,
                     std::vector<Wahl>& wahl, std::vector<Wahl>& sw) {
@@ -3349,8 +3487,14 @@ void auswahlRechnen(const karte::EchtLichtWelt& w, const Vektor3f& auge, const f
     // je eine Karte (zu viele: gleichmaessig ausgewaehlt, Energie erhalten)
     {
         std::size_t haupt = static_cast<std::size_t>(-1);
+        bool hauptVorn = false;   // TESTER2111: die Sonne des Himmels ueber der Kamera (g_hauptHimmel) geht vor
         for (const std::size_t i : sonnen) {
-            if (!w.lichter[i].himmel && (haupt == static_cast<std::size_t>(-1) || w.lichter[i].photonen > w.lichter[haupt].photonen)) { haupt = i; }
+            if (w.lichter[i].himmel) { continue; }
+            const bool vorn = g_hauptHimmel >= 0 && w.lichter[i].himmelNr == g_hauptHimmel;
+            if (haupt == static_cast<std::size_t>(-1) || (vorn && !hauptVorn) || (vorn == hauptVorn && w.lichter[i].photonen > w.lichter[haupt].photonen)) {
+                haupt = i;
+                hauptVorn = vorn;
+            }
         }
         std::vector<std::size_t> andere;
         std::vector<std::size_t> proben;   // Stufe 9d: die anderen Proben der Hauptsonne (q3map_sunExt, _samples)
@@ -3746,11 +3890,12 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     const int kachelnY = std::max(1, (hoehe + kartegpu::kKachel - 1) / kartegpu::kKachel);
     // 1. und 2. Die Auswahl dieses Blicks: gemerkt oder neu (auswahlRechnen)
     const float augeJetzt[3] = {auge[0], auge[1], auge[2]};
+    g_hauptHimmel = hauptHimmelRechnen(w, g_welt.nummer, e.kamera.ursprung);   // TESTER2111
     BlickMerk* m = nullptr;
     BlickMerk* frei = nullptr;
     for (BlickMerk& b : g_blicke) {
         if (b.belegt && b.weltNummer == g_welt.nummer && b.breite == breite && b.hoehe == hoehe && std::memcmp(b.vp, vp, sizeof(b.vp)) == 0 &&
-            std::memcmp(b.auge, augeJetzt, sizeof(b.auge)) == 0) {
+            std::memcmp(b.auge, augeJetzt, sizeof(b.auge)) == 0 && b.hauptHimmel == g_hauptHimmel) {
             m = &b;
             break;
         }
@@ -3775,6 +3920,7 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
         m->breite = breite;
         m->hoehe = hoehe;
         m->weltNummer = g_welt.nummer;
+        m->hauptHimmel = g_hauptHimmel;   // TESTER2111
         m->listeDa = false;
         auswahlRechnen(w, auge, vp, breite, hoehe, kachelnX, kachelnY, m->wahl, m->sw);
         ++g_merkStand.auswahlNeu;
@@ -3797,40 +3943,45 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     int sonnenBudget = strahlen ? 0 : 1;   // DXR: keine Sonnenkarten
     int himmelBudget = strahlen ? 0 : 2;
     bool hauptDa = false;
+    std::vector<kartegpu::SchattenTeil> eigeneTeile;   // TESTER2111: sonnenTeile
     for (const Wahl& x : sw) {
         const EchtLicht& l = w.lichter[x.i];
         const float r[3] = {l.sonnenRichtung[0], l.sonnenRichtung[1], l.sonnenRichtung[2]};
         if (x.platz == -3) {
             hauptDa = true;
             SonnenKarte& k0 = g_kaskade[0];
-            if ((!k0.gueltig || k0.geoStand != schattenStand || !gleicherOrt(k0.richtung, l.sonnenRichtung)) && sonnenBudget > 0) {
+            if ((!k0.gueltig || k0.geoStand != schattenStand || !gleicherOrt(k0.richtung, l.sonnenRichtung) || k0.himmel != l.himmelNr) && sonnenBudget > 0) {
                 const float mi[3] = {wm[0], wm[1], wm[2]};
-                k0.gueltig = kartegpu::sonnenKaskade(0, r, mi, radius, radius + 64.0F, g_schatten.teile);
+                k0.gueltig = kartegpu::sonnenKaskade(0, r, mi, radius, radius + 64.0F, sonnenTeile(g_schatten.teile, l.himmelNr, eigeneTeile));
                 k0.richtung = l.sonnenRichtung;
                 k0.geoStand = schattenStand;
+                k0.himmel = l.himmelNr;
                 g_kaskade[1].gueltig = false;
                 --sonnenBudget;
             }
             SonnenKarte& k1 = g_kaskade[1];
             const Vektor3f dk = auge - k1.mitte;
             const bool weg = std::sqrt(dk[0] * dk[0] + dk[1] * dk[1] + dk[2] * dk[2]) > 256.0F;
-            if (k0.gueltig && (!k1.gueltig || k1.geoStand != schattenStand || !gleicherOrt(k1.richtung, l.sonnenRichtung) || weg) && sonnenBudget > 0) {
+            if (k0.gueltig && (!k1.gueltig || k1.geoStand != schattenStand || !gleicherOrt(k1.richtung, l.sonnenRichtung) || k1.himmel != l.himmelNr || weg) &&
+                sonnenBudget > 0) {
                 const float mi[3] = {auge[0], auge[1], auge[2]};
                 const Vektor3f dz = auge - wm;
                 const float tiefe = radius + std::sqrt(dz[0] * dz[0] + dz[1] * dz[1] + dz[2] * dz[2]) + 64.0F;
-                k1.gueltig = kartegpu::sonnenKaskade(1, r, mi, 1536.0F, tiefe, g_schatten.teile);
+                k1.gueltig = kartegpu::sonnenKaskade(1, r, mi, 1536.0F, tiefe, sonnenTeile(g_schatten.teile, l.himmelNr, eigeneTeile));
                 k1.richtung = l.sonnenRichtung;
                 k1.mitte = auge;
                 k1.geoStand = schattenStand;
+                k1.himmel = l.himmelNr;
                 --sonnenBudget;
             }
         } else if (x.platz >= 0) {
             SonnenKarte& k = g_himmelKarten[static_cast<std::size_t>(x.platz)];
-            if ((!k.gueltig || k.geoStand != schattenStand || !gleicherOrt(k.richtung, l.sonnenRichtung)) && himmelBudget > 0) {
+            if ((!k.gueltig || k.geoStand != schattenStand || !gleicherOrt(k.richtung, l.sonnenRichtung) || k.himmel != l.himmelNr) && himmelBudget > 0) {
                 const float mi[3] = {wm[0], wm[1], wm[2]};
-                k.gueltig = kartegpu::himmelsSonne(x.platz, r, mi, radius, radius + 64.0F, g_schatten.teile);
+                k.gueltig = kartegpu::himmelsSonne(x.platz, r, mi, radius, radius + 64.0F, sonnenTeile(g_schatten.teile, l.himmelNr, eigeneTeile));
                 k.richtung = l.sonnenRichtung;
                 k.geoStand = schattenStand;
+                k.himmel = l.himmelNr;
                 --himmelBudget;
             }
         }
