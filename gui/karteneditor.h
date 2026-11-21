@@ -1068,6 +1068,20 @@ struct Editor {
         std::size_t schattenSkriptFragen = 0; // schattenGeoBauen: skript() fuer Pinselflaechen (je Neubau)
         std::size_t probeVergleiche = 0;      // BHED_TEMPO_PROBE=1: voller Neubau gegen Teil-Neubau verglichen
         std::size_t probeAbweichungen = 0;
+        // TEMPO2 Schritt 3b: Teil-Neubauten der Schattengeometrie des Echtzeit-Lichts (nur Geaendertes), ihre neu gerechneten Primitive und
+        // Ecken (letzter), abgelehnt (voll gebaut, obwohl ein Teil-Neubau erlaubt war); die Probe (BHED_TEMPO_PROBE=1) wie oben
+        std::size_t schattenTeilNeubauten = 0;
+        std::size_t schattenTeilPrimitive = 0;
+        std::size_t schattenTeilEcken = 0;
+        std::size_t schattenTeilAbgelehnt = 0;
+        std::size_t schattenProbeVergleiche = 0;
+        std::size_t schattenProbeAbweichungen = 0;
+        // TEMPO2: dasselbe fuer die Lichter aus der Geometrie (weltAktualisieren: Flaechenlicht, Sonnen der Shader)
+        std::size_t lichtTeilNeubauten = 0;
+        std::size_t lichtTeilPrimitive = 0;
+        std::size_t lichtTeilAbgelehnt = 0;
+        std::size_t lichtProbeVergleiche = 0;
+        std::size_t lichtProbeAbweichungen = 0;
     };
     TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)

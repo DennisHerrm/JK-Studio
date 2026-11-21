@@ -67,6 +67,9 @@ void echtLichtSummen(bool an);
 void echtLichtZiehenWieVorher(bool an);
 // ECHTZIEHEN Schritt 2: der Schatten des Gezogenen laeuft waehrend des Ziehens mit (Vorgabe an; aus: Selbsttest, Messung)
 void echtLichtSchattenMitlaufen(bool an);
+// TEMPO2 Schritt 3b (Selbsttest): die Schattengeometrie und die Lichter aus der Geometrie nach einer Aenderung immer voll bauen (wie bis
+// Schritt 3b; Vorgabe: nur die geaenderten Pinsel und Patches, wo das Ergebnis dasselbe ist)
+void echtLichtSchattenTeilAus(bool aus);
 // ECHTZIEHEN (Selbsttest, mit echtLichtSummen): Abweichungen der Gegenproben der schnelleren Wege (Raster der Leere, gemerkte
 // Antworten der Shader) seit dem Start; proben: wie viele verglichen wurden
 [[nodiscard]] std::size_t echtLichtProbeAbweichungen(std::size_t* proben);

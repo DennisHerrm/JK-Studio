@@ -52,6 +52,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -176,6 +177,28 @@ const std::vector<karte::EchtSonne::Probe>& himmelsProben(const std::string& bas
     return g_himmelsProben.emplace(basis, karte::echtHimmelsProben(zeiger, b, h)).first->second;
 }
 
+// TEMPO2 (21.11.): der Aenderungsstand eines Primitivs fuer Schattengeometrie und Lichter (Pinsel samt Flaechen, Patch - wie primitivStand der
+// Kamera in kameraszene.cpp ohne Klasse und Filter) und einer Entity (ihre Schluessel und Klasse: Wurf, Welt, misc_model, Lichter)
+std::uint64_t standMisch(std::uint64_t h, std::uint64_t w) { return h ^ (w + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2)); }
+std::uint64_t primitivAenderung(const karte::Primitiv& p) {
+    std::uint64_t h = standMisch(0, p.aenderungsStand());
+    if (p.art() == karte::Primitiv::Art::Pinsel) {
+        for (const auto& fl : static_cast<const karte::Pinsel&>(p).flaechen()) { h = standMisch(h, fl->aenderungsStand()); }
+    }
+    return h;
+}
+std::uint64_t entitaetAenderung(const karte::Entitaet& e) {
+    return standMisch(e.aenderungsStand(), static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(e.klasse())));
+}
+// BHED_TEMPO_PROBE=1 (Selbsttest): nach jedem Teil-Neubau ein voller Bau zum Vergleich (Schattengeometrie, Lichter)
+bool tempoProbeAn() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_TEMPO_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+
 struct LichtWelt {
     std::size_t geoStand = static_cast<std::size_t>(-1);
     std::size_t entStand = static_cast<std::size_t>(-1);
@@ -241,22 +264,387 @@ std::uint64_t summeDazu(std::uint64_t h, const void* d, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i) { h = (h ^ b[i]) * 1099511628211ULL; }
     return h;
 }
+// die Werte eines Lichts ohne den Zeiger auf die Entitaet (lichterSumme; TEMPO2: auch fuer die Probe der Lichter)
+std::uint64_t lichtDazu(std::uint64_t h, const EchtLicht& l) {
+    const float f[19] = {l.ursprung[0], l.ursprung[1], l.ursprung[2], l.farbe[0], l.farbe[1], l.farbe[2], l.photonen, l.fade, l.winkelSkala, l.extraAbstand,
+                         l.normale[0], l.normale[1], l.normale[2], l.radiusJeAbstand, l.sonnenRichtung[0], l.sonnenRichtung[1], l.sonnenRichtung[2], l.huelle,
+                         l.add};
+    const int i[8] = {static_cast<int>(l.art), l.linear ? 1 : 0, l.winkel ? 1 : 0, l.negativ ? 1 : 0, l.stil, l.zweiseitig ? 1 : 0, l.himmel ? 1 : 0,
+                      l.sonnenGruppe * 1000 + l.sonnenProbe};
+    h = summeDazu(summeDazu(h, f, sizeof(f)), i, sizeof(i));
+    for (const Vektor3f& v : l.wicklung) { h = summeDazu(h, &v[0], 3 * sizeof(float)); }
+    return h;
+}
 // die Werte der Lichter ohne den Zeiger auf die Entitaet (zwischen zwei Programmen vergleichbar)
 std::uint64_t lichterSumme(const karte::EchtLichtWelt& w) {
     std::uint64_t h = 1469598103934665603ULL;
     const float u[9] = {w.umgebung[0], w.umgebung[1], w.umgebung[2], w.minimum[0], w.minimum[1], w.minimum[2], w.minimumEcken[0], w.minimumEcken[1],
                         w.minimumEcken[2]};
     h = summeDazu(h, u, sizeof(u));
-    for (const EchtLicht& l : w.lichter) {
-        const float f[19] = {l.ursprung[0], l.ursprung[1], l.ursprung[2], l.farbe[0], l.farbe[1], l.farbe[2], l.photonen, l.fade, l.winkelSkala, l.extraAbstand,
-                             l.normale[0], l.normale[1], l.normale[2], l.radiusJeAbstand, l.sonnenRichtung[0], l.sonnenRichtung[1], l.sonnenRichtung[2], l.huelle,
-                             l.add};
-        const int i[8] = {static_cast<int>(l.art), l.linear ? 1 : 0, l.winkel ? 1 : 0, l.negativ ? 1 : 0, l.stil, l.zweiseitig ? 1 : 0, l.himmel ? 1 : 0,
-                          l.sonnenGruppe * 1000 + l.sonnenProbe};
-        h = summeDazu(summeDazu(h, f, sizeof(f)), i, sizeof(i));
-        for (const Vektor3f& v : l.wicklung) { h = summeDazu(h, &v[0], 3 * sizeof(float)); }
+    for (const EchtLicht& l : w.lichter) { h = lichtDazu(h, l); }
+    return h;
+}
+
+// Was echtLichterSammeln aus einem Shader an Flaechenlicht liest (ohne Merken)
+karte::EchtFlaechenShader flaechenAntwort(const std::string& sh) {
+    const karte::ShaderSkript& s = skript(sh);
+    karte::EchtFlaechenShader r;
+    r.flaechenlicht = static_cast<float>(s.flaechenlicht);
+    if (s.lichtFarbe) {
+        r.farbe = Vektor3f(static_cast<float>(s.lichtRGB[0]), static_cast<float>(s.lichtRGB[1]), static_cast<float>(s.lichtRGB[2]));
+    } else {
+        r.farbe = shaderFarbe(sh);
+    }
+    r.unterteilung = static_cast<float>(s.lichtUnterteilung);
+    r.backsplashAnteil = static_cast<float>(s.backsplashAnteil);
+    r.backsplashWeite = static_cast<float>(s.backsplashWeite);
+    r.himmel = s.himmel;
+    r.zweiseitig = s.zweiseitig || s.nebel;
+    r.autosprite = s.autosprite;   // Stufe 9d
+    return r;
+}
+bool flaechenGleich(const karte::EchtFlaechenShader& a, const karte::EchtFlaechenShader& b) {
+    return a.flaechenlicht == b.flaechenlicht && a.farbe == b.farbe && a.unterteilung == b.unterteilung && a.backsplashAnteil == b.backsplashAnteil &&
+           a.backsplashWeite == b.backsplashWeite && a.himmel == b.himmel && a.zweiseitig == b.zweiseitig && a.autosprite == b.autosprite;
+}
+// Was echtLichterSammeln aus einem Himmels-Shader an Sonnen und Himmelslicht liest
+karte::EchtSonne sonnenAntwort(const std::string& sh) {
+    const karte::ShaderSkript& s = skript(sh);
+    karte::EchtSonne r;
+    r.da = s.sonne;
+    r.farbe = Vektor3f(static_cast<float>(s.sonneFarbe[0]), static_cast<float>(s.sonneFarbe[1]), static_cast<float>(s.sonneFarbe[2]));
+    r.staerke = static_cast<float>(s.sonneStaerke);
+    r.grad = static_cast<float>(s.sonneGrad);
+    r.hoehe = static_cast<float>(s.sonneHoehe);
+    for (const karte::ShaderSkript::Sonne& so : s.sonnen) {
+        r.sonnen.push_back({Vektor3f(static_cast<float>(so.farbe[0]), static_cast<float>(so.farbe[1]), static_cast<float>(so.farbe[2])),
+                            static_cast<float>(so.staerke), static_cast<float>(so.grad), static_cast<float>(so.hoehe),
+                            static_cast<float>(so.abweichung * 3.14159265358979 / 180.0), so.proben});   // Stufe 9d: q3map_sunExt
+    }
+    for (const karte::ShaderSkript::Himmelslicht& h : s.himmelsLichter) {
+        r.himmel.push_back({static_cast<float>(h.wert), h.schritte, h.horizontMin, h.horizontMax});
+    }
+    if (!r.himmel.empty()) {
+        r.shaderFarbe = shaderFarbe(sh);
+        if (!s.himmelsBild.empty()) { r.proben = himmelsProben(s.himmelsBild); }
+    }
+    return r;
+}
+// die Lichter aus der Geometrie, die das Echtzeit-Licht nimmt (Flaechenlicht; Sonnen und Himmelslicht der Shader)
+bool lichtAusGeometrie(const EchtLicht& l) { return l.art == EchtLicht::Art::Flaeche || (l.art == EchtLicht::Art::Sonne && l.quelle == nullptr); }
+
+// TEMPO2 (21.11.): der Plan des letzten vollen Sammelns der Lichter aus der Geometrie (weltAktualisieren) - je Entity ihr Stand, je Primitiv
+// sein Stand und seine Lichter in LichtWelt::flaechen [von, bis); je Shader mit Sonne oder Himmelslicht das Primitiv seines ersten Auftretens
+// (dort entstehen seine Sonnen, mit dem Zufall von q3map2 in ihrer Folge); die Antworten der Shader mit Flaechenlicht und die Farben der
+// Himmelslichter (sie haengen am Laden der Bilder); die Kaesten der Pinsel (Grenzen der Welt); der Zaehler der Sonnengruppen vor dem
+// Sammeln und wie viele Gruppen es anlegte. Ein Teil-Neubau rechnet nur die Lichter der geaenderten Primitive neu - wenn dabei kein Shader
+// mit Sonne oder Himmelslicht sein erstes Auftreten wechselt und alle Antworten gleich sind, ist alles andere wie bei einem vollen Sammeln.
+struct LichtPlanEintrag {
+    const karte::Primitiv* primitiv = nullptr;
+    std::uint64_t stand = 0;          // primitivAenderung
+    std::uint32_t entitaet = 0;       // Index in LichtPlan::entitaeten
+    std::uint32_t von = 0;            // seine Lichter in LichtWelt::flaechen
+    std::uint32_t bis = 0;
+    std::uint32_t kasten = ~0U;       // Pinsel: Index seines Kastens
+    bool sonneHier = false;           // hier trat ein Shader mit Sonne oder Himmelslicht zum ersten Mal auf
+    bool veraltet = false;            // ein Pinsel, dessen B-Rep beim Sammeln noch nicht neu gebaut war: beim naechsten Mal neu
+};
+struct LichtPlan {
+    bool gueltig = false;
+    std::uint64_t global = 0;
+    std::vector<std::pair<const karte::Entitaet*, std::uint64_t>> entitaeten;
+    std::vector<LichtPlanEintrag> eintraege;
+    std::map<std::string, std::uint32_t> ersteSonne;                     // Shader -> Primitiv (eintraege.size(): in den misc_model)
+    std::map<std::string, karte::EchtFlaechenShader> flaechenAntworten;  // nur flaechenlicht > 0
+    std::map<std::string, Vektor3f> himmelFarben;
+    std::vector<std::array<Vektor3f, 2>> kaesten;
+    int gruppenVorher = 0;
+    int gruppenAnzahl = 0;
+};
+LichtPlan g_lichtPlan;
+bool g_lichtTeilAus = false;   // TEMPO2 (Selbsttest): die Lichter aus der Geometrie immer voll sammeln (wie bis TEMPO2)
+
+std::uint64_t lichtGlobal() {
+    const Editor& e = ed();
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto zeiger = [](const void* p) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)); };
+    for (const std::uint64_t v : {static_cast<std::uint64_t>(e.ladeZaehler), static_cast<std::uint64_t>(e.neuGeladen), zeiger(&e.karte), zeiger(e.karte.kontext.modelle),
+                                  zeiger(e.karte.welt().get()), zeiger(e.karteSpiel.get())}) {
+        h = (h ^ v) * 1099511628211ULL;
     }
     return h;
+}
+
+// Die Lichter aus der Geometrie voll sammeln (wie bis TEMPO2: echtLichterSammeln mit den Shadern, davon Flaechenlicht und die Sonnen der
+// Shader; die Grenzen der Welt aus den Kaesten aller Pinsel) - dazu der Plan fuer einen Teil-Neubau
+void lichterVoll(std::vector<EchtLicht>& flaechen, karte::Kasten& grenzenAus, LichtPlan& pl) {
+    pl = LichtPlan();
+    pl.global = lichtGlobal();
+    // ECHTZIEHEN: die Antworten je Shader merken - echtLichterSammeln fragt je Flaeche; die Antwort haengt nur am Namen
+    std::unordered_map<std::string, karte::EchtFlaechenShader> flaechenMerk;
+    // TEMPO Teil 3: die letzte Antwort vorweg (die Flaechen eines Pinsels haben meist denselben Shader)
+    std::string letzterName;
+    karte::EchtFlaechenShader letzteAntwort;
+    bool letzteDa = false;
+    std::vector<std::size_t> nachPrimitiv;   // je Primitiv die Zahl der Lichter danach (alle)
+    std::vector<char> veraltet;              // je Primitiv: ein Pinsel mit altem B-Rep
+    pl.gruppenVorher = karte::echtSonnenGruppen();
+    const karte::EchtLichtWelt f = karte::echtLichterSammeln(
+        ed().karte,
+        [&flaechenMerk, &letzterName, &letzteAntwort, &letzteDa](const std::string& sh) {
+            if (letzteDa && !g_summen && sh == letzterName) { return letzteAntwort; }
+            const auto it = flaechenMerk.find(sh);
+            if (it != flaechenMerk.end() && g_summen) {   // Gegenprobe: neu gefragt dasselbe?
+                const karte::EchtFlaechenShader n = flaechenAntwort(sh);
+                ++g_proben;
+                g_probeAbweichungen += flaechenGleich(n, it->second) ? 0U : 1U;
+            }
+            const karte::EchtFlaechenShader& a = it != flaechenMerk.end() ? it->second : flaechenMerk.emplace(sh, flaechenAntwort(sh)).first->second;
+            letzterName = sh;
+            letzteAntwort = a;
+            letzteDa = true;
+            return a;
+        },
+        [&pl, &nachPrimitiv](const std::string& sh) {
+            karte::EchtSonne r = sonnenAntwort(sh);
+            if (r.da || !r.sonnen.empty() || !r.himmel.empty()) {   // TEMPO2: das erste Auftreten (je Shader wird nur einmal gefragt)
+                pl.ersteSonne.emplace(sh, static_cast<std::uint32_t>(nachPrimitiv.size()));
+                if (!r.himmel.empty()) { pl.himmelFarben[sh] = r.shaderFarbe; }
+            }
+            return r;
+        },
+        [&nachPrimitiv, &veraltet](const karte::Primitiv& p, std::size_t n) {
+            nachPrimitiv.push_back(n);
+            veraltet.push_back(p.art() == karte::Primitiv::Art::Pinsel && static_cast<const karte::Pinsel&>(p).bRepVeraltet() ? 1 : 0);
+        });
+    pl.gruppenAnzahl = karte::echtSonnenGruppen() - pl.gruppenVorher;
+    flaechen.clear();
+    std::vector<std::uint32_t> bis(nachPrimitiv.size(), 0);
+    std::size_t g = 0;
+    for (std::size_t i = 0; i < f.lichter.size(); ++i) {
+        while (g < nachPrimitiv.size() && nachPrimitiv[g] == i) { bis[g++] = static_cast<std::uint32_t>(flaechen.size()); }
+        if (lichtAusGeometrie(f.lichter[i])) {
+            flaechen.push_back(f.lichter[i]);
+            // Flaechenlichter mit Ecken: die Ecken haengen am Licht
+        }
+    }
+    while (g < nachPrimitiv.size()) { bis[g++] = static_cast<std::uint32_t>(flaechen.size()); }
+    // Grenzen der Welt (fuer die Schattenkarte der Sonne); TEMPO2: dabei der Plan je Entity und Primitiv
+    bool erst = true;
+    Vektor3f mn(0, 0, 0);
+    Vektor3f mx(0, 0, 0);
+    std::uint32_t nr = 0;
+    std::uint32_t kastenNr = 0;
+    for (const auto& e : ed().karte.entitaeten()) {
+        pl.entitaeten.emplace_back(e.get(), entitaetAenderung(*e));
+        for (const auto& p : e->kinder()) {
+            LichtPlanEintrag le;
+            le.primitiv = p.get();
+            le.stand = primitivAenderung(*p);
+            le.entitaet = static_cast<std::uint32_t>(pl.entitaeten.size() - 1);
+            le.von = nr == 0 || nr > bis.size() ? 0U : bis[nr - 1];
+            le.bis = nr < bis.size() ? bis[nr] : le.von;
+            le.veraltet = nr < veraltet.size() && veraltet[nr] != 0;
+            ++nr;
+            if (p->art() == karte::Primitiv::Art::Pinsel) {
+                le.kasten = kastenNr++;
+                const karte::Kasten b = static_cast<const karte::Pinsel&>(*p).grenzen(ed().karte.kontext);
+                const Vektor3f a = b.origin - b.extents;
+                const Vektor3f z = b.origin + b.extents;
+                pl.kaesten.push_back({a, z});
+                for (int i = 0; i < 3; ++i) {
+                    mn[i] = erst ? a[i] : std::min(mn[i], a[i]);
+                    mx[i] = erst ? z[i] : std::max(mx[i], z[i]);
+                }
+                erst = false;
+            }
+            pl.eintraege.push_back(le);
+        }
+    }
+    grenzenAus = karte::Kasten((mn + mx) * 0.5F, (mx - mn) * 0.5F);
+    for (const auto& [sh, i] : pl.ersteSonne) {
+        if (i < pl.eintraege.size()) { pl.eintraege[i].sonneHier = true; }
+    }
+    for (const auto& [sh, a] : flaechenMerk) {
+        if (a.flaechenlicht > 0) { pl.flaechenAntworten.emplace(sh, a); }
+    }
+    pl.gueltig = nr == nachPrimitiv.size();
+}
+
+// TEMPO2: zwei Sammlungen der Lichter aus der Geometrie gleich? Leer: gleich, sonst der erste andere Teil (Probe)
+std::string lichterVergleich(const std::vector<EchtLicht>& fa, const karte::Kasten& ga, const LichtPlan& a, const std::vector<EchtLicht>& fb, const karte::Kasten& gb,
+                             const LichtPlan& b) {
+    if (fa.size() != fb.size()) { return "Zahl der Lichter"; }
+    for (std::size_t i = 0; i < fa.size(); ++i) {
+        if (fa[i].quelle != fb[i].quelle || lichtDazu(1469598103934665603ULL, fa[i]) != lichtDazu(1469598103934665603ULL, fb[i])) { return "Licht " + std::to_string(i); }
+    }
+    if (std::memcmp(&ga, &gb, sizeof(ga)) != 0) { return "Grenzen"; }
+    if (a.entitaeten != b.entitaeten || a.ersteSonne != b.ersteSonne || a.himmelFarben.size() != b.himmelFarben.size() || a.kaesten.size() != b.kaesten.size() ||
+        (!a.kaesten.empty() && std::memcmp(a.kaesten.data(), b.kaesten.data(), a.kaesten.size() * sizeof(a.kaesten[0])) != 0) || a.gruppenAnzahl != b.gruppenAnzahl ||
+        a.global != b.global) {
+        return "Plan";
+    }
+    for (const auto& [sh, x] : b.flaechenAntworten) {   // der Teil-Neubau behaelt auch Antworten von Shadern, die nicht mehr vorkommen
+        const auto it = a.flaechenAntworten.find(sh);
+        if (it == a.flaechenAntworten.end() || !flaechenGleich(it->second, x)) { return "Plan (Antworten)"; }
+    }
+    if (a.eintraege.size() != b.eintraege.size()) { return "Plan (Eintraege)"; }
+    for (std::size_t i = 0; i < a.eintraege.size(); ++i) {
+        const LichtPlanEintrag& x = a.eintraege[i];
+        const LichtPlanEintrag& y = b.eintraege[i];
+        if (x.primitiv != y.primitiv || x.stand != y.stand || x.entitaet != y.entitaet || x.von != y.von || x.bis != y.bis || x.kasten != y.kasten ||
+            x.sonneHier != y.sonneHier || x.veraltet != y.veraltet) {
+            return "Plan (Eintrag " + std::to_string(i) + ")";
+        }
+    }
+    return std::string();
+}
+
+// TEMPO2: die Lichter aus der Geometrie nur fuer die geaenderten Primitive neu (LichtPlan). false: voll sammeln.
+bool lichterTeil(LichtWelt& w) {
+    LichtPlan& pl = g_lichtPlan;
+    Editor& e = ed();
+    if (!pl.gueltig || g_lichtTeilAus || pl.global != lichtGlobal()) { return false; }
+    pl.gueltig = false;   // erst am Ende wieder: ein Abbruch verlangt das volle Sammeln
+    // 1. dieselben Entities (unveraendert) und Primitive in derselben Folge - welche sich geaendert haben
+    std::vector<std::uint32_t> neu;
+    std::size_t ei = 0;
+    std::size_t pi = 0;
+    for (const auto& ep : e.karte.entitaeten()) {
+        if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != entitaetAenderung(*ep)) { return false; }
+        ++ei;
+        for (const auto& prim : ep->kinder()) {
+            if (pi >= pl.eintraege.size() || pl.eintraege[pi].primitiv != prim.get()) { return false; }
+            if (pl.eintraege[pi].veraltet || primitivAenderung(*prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
+            ++pi;
+        }
+    }
+    if (ei != pl.entitaeten.size() || pi != pl.eintraege.size()) { return false; }
+    // 2. die Antworten der Shader mit Flaechenlicht und die Farben der Himmelslichter wie beim Sammeln (sie haengen am Laden der Bilder)
+    for (const auto& [sh, a] : pl.flaechenAntworten) {
+        if (!flaechenGleich(flaechenAntwort(sh), a)) { return false; }
+    }
+    for (const auto& [sh, f] : pl.himmelFarben) {
+        if (!(shaderFarbe(sh) == f)) { return false; }
+    }
+    // 3. die geaenderten: kein Pinsel mit altem B-Rep (das volle Sammeln laese seine alten Wicklungen), hier trat kein Shader mit Sonne oder
+    // Himmelslicht zum ersten Mal auf und tritt jetzt keiner zum ersten Mal auf
+    const auto frei = [&pl](const std::string& sh, std::uint32_t i) {
+        const karte::ShaderSkript& s = skript(sh);
+        if (!s.sonne && s.sonnen.empty() && s.himmelsLichter.empty()) { return true; }
+        const auto it = pl.ersteSonne.find(sh);
+        return it != pl.ersteSonne.end() && it->second < i;
+    };
+    for (const std::uint32_t i : neu) {
+        const LichtPlanEintrag& le = pl.eintraege[i];
+        if (le.sonneHier) { return false; }
+        if (le.primitiv->art() == karte::Primitiv::Art::Patch) {
+            if (!frei(static_cast<const karte::Patch&>(*le.primitiv).shader(), i)) { return false; }
+        } else if (le.primitiv->art() == karte::Primitiv::Art::Pinsel) {
+            const auto& pinsel = static_cast<const karte::Pinsel&>(*le.primitiv);
+            if (pinsel.bRepVeraltet()) { return false; }
+            for (const auto& fl : pinsel.flaechen()) {
+                if (fl->traegtBei() && !frei(fl->shader(), i)) { return false; }
+            }
+        }
+    }
+    // 4. ihre Lichter neu (wie echtLichterSammeln, mit frischen Antworten der Shader)
+    const std::function<karte::EchtFlaechenShader(const std::string&)> antwort = [&pl](const std::string& sh) {
+        karte::EchtFlaechenShader a = flaechenAntwort(sh);
+        if (a.flaechenlicht > 0) { pl.flaechenAntworten.insert_or_assign(sh, a); }
+        return a;
+    };
+    std::vector<std::vector<EchtLicht>> neuLichter;
+    bool gleicheZahl = true;
+    std::vector<EchtLicht> roh;
+    for (const std::uint32_t i : neu) {
+        const LichtPlanEintrag& le = pl.eintraege[i];
+        roh.clear();
+        karte::echtPrimitivLichter(*le.primitiv, pl.entitaeten[le.entitaet].first, antwort, roh);
+        std::vector<EchtLicht> l;
+        for (const EchtLicht& x : roh) {
+            if (lichtAusGeometrie(x)) { l.push_back(x); }
+        }
+        gleicheZahl = gleicheZahl && l.size() == le.bis - le.von;
+        neuLichter.push_back(std::move(l));
+    }
+    // 5. einsetzen: gleiche Zahl an ihrer Stelle, sonst die Liste neu zusammen (die Bereiche der folgenden Primitive verschieben sich)
+    if (gleicheZahl) {
+        for (std::size_t k = 0; k < neu.size(); ++k) {
+            const LichtPlanEintrag& le = pl.eintraege[neu[k]];
+            std::copy(neuLichter[k].begin(), neuLichter[k].end(), w.flaechen.begin() + le.von);
+        }
+    } else {
+        std::vector<EchtLicht> neueListe;
+        neueListe.reserve(w.flaechen.size());
+        std::size_t k = 0;
+        std::uint32_t alt = 0;   // bis hier aus der alten Liste uebernommen
+        for (std::size_t i = 0; i < pl.eintraege.size(); ++i) {
+            LichtPlanEintrag& le = pl.eintraege[i];
+            const bool ersetzt = k < neu.size() && neu[k] == i;
+            neueListe.insert(neueListe.end(), w.flaechen.begin() + alt, w.flaechen.begin() + le.von);   // Lichter vor ihm (Sonnen)
+            const std::uint32_t von = static_cast<std::uint32_t>(neueListe.size());
+            if (ersetzt) {
+                neueListe.insert(neueListe.end(), neuLichter[k].begin(), neuLichter[k].end());
+                ++k;
+            } else {
+                neueListe.insert(neueListe.end(), w.flaechen.begin() + le.von, w.flaechen.begin() + le.bis);
+            }
+            alt = le.bis;
+            le.von = von;
+            le.bis = static_cast<std::uint32_t>(neueListe.size());
+        }
+        neueListe.insert(neueListe.end(), w.flaechen.begin() + alt, w.flaechen.end());   // die der misc_model
+        w.flaechen = std::move(neueListe);
+    }
+    for (const std::uint32_t i : neu) {
+        pl.eintraege[i].stand = primitivAenderung(*pl.eintraege[i].primitiv);
+        pl.eintraege[i].veraltet = false;
+    }
+    // 6. die Sonnengruppen wie ein volles Sammeln: es finge beim jetzigen Zaehler an und legte ebenso viele an
+    const int gruppenJetzt = karte::echtSonnenGruppen();
+    for (EchtLicht& l : w.flaechen) {
+        if (l.sonnenGruppe != 0) { l.sonnenGruppe += gruppenJetzt - pl.gruppenVorher; }
+    }
+    pl.gruppenVorher = gruppenJetzt;
+    // 7. die Grenzen der Welt: die Kaesten der geaenderten Pinsel neu, dann wie beim vollen Sammeln ueber alle in ihrer Folge
+    for (const std::uint32_t i : neu) {
+        const LichtPlanEintrag& le = pl.eintraege[i];
+        if (le.kasten == ~0U || le.kasten >= pl.kaesten.size()) { continue; }
+        const karte::Kasten b = static_cast<const karte::Pinsel&>(*le.primitiv).grenzen(e.karte.kontext);
+        pl.kaesten[le.kasten] = {b.origin - b.extents, b.origin + b.extents};
+    }
+    bool erst = true;
+    Vektor3f mn(0, 0, 0);
+    Vektor3f mx(0, 0, 0);
+    for (const std::array<Vektor3f, 2>& k : pl.kaesten) {
+        for (int i = 0; i < 3; ++i) {
+            mn[i] = erst ? k[0][i] : std::min(mn[i], k[0][i]);
+            mx[i] = erst ? k[1][i] : std::max(mx[i], k[1][i]);
+        }
+        erst = false;
+    }
+    w.grenzen = karte::Kasten((mn + mx) * 0.5F, (mx - mn) * 0.5F);
+    ++e.tempo.lichtTeilNeubauten;
+    e.tempo.lichtTeilPrimitive = neu.size();
+    // Probe (BHED_TEMPO_PROBE=1): voll sammeln zum Vergleich - mit demselben Zaehler der Sonnengruppen, danach wie ohne Probe
+    if (tempoProbeAn()) {
+        std::vector<EchtLicht> fv;
+        karte::Kasten gv;
+        LichtPlan pv;
+        lichterVoll(fv, gv, pv);
+        karte::echtSonnenGruppenSetzen(gruppenJetzt);
+        const std::string anders = lichterVergleich(w.flaechen, w.grenzen, pl, fv, gv, pv);
+        ++e.tempo.lichtProbeVergleiche;
+        if (!anders.empty()) { ++e.tempo.lichtProbeAbweichungen; }
+        diag::detail("TEMPO Probe Lichter: Vergleich " + std::to_string(e.tempo.lichtProbeVergleiche) + ", " + std::to_string(neu.size()) + " Primitive neu, " +
+                     (anders.empty() ? std::string("gleich") : "ABWEICHUNG (" + anders + ")") + " (bisher " + std::to_string(e.tempo.lichtProbeAbweichungen) +
+                     " Abweichungen)");
+        if (!anders.empty()) { return false; }   // dann voll (das Ergebnis der Probe gilt)
+    }
+    karte::echtSonnenGruppenSetzen(gruppenJetzt + pl.gruppenAnzahl);
+    pl.gueltig = true;
+    return true;
 }
 
 // halten: ein Ziehen laeuft - die Lichter aus der Geometrie bleiben (ECHTZIEHEN), die der Entities folgen
@@ -272,97 +660,11 @@ void weltAktualisieren(std::size_t geoStand, bool halten) {
     const auto tFlaechen = std::chrono::steady_clock::now();
     if (w.geoStand != geoStand && !(halten && w.geoStand != static_cast<std::size_t>(-1))) {
         w.geoStand = geoStand;
-        // ECHTZIEHEN: die Antworten je Shader merken - echtLichterSammeln fragt je Flaeche; die Antwort haengt nur am Namen
-        std::unordered_map<std::string, karte::EchtFlaechenShader> flaechenMerk;
-        const auto flaechenRoh = [](const std::string& sh) {
-                const karte::ShaderSkript& s = skript(sh);
-                karte::EchtFlaechenShader r;
-                r.flaechenlicht = static_cast<float>(s.flaechenlicht);
-                if (s.lichtFarbe) {
-                    r.farbe = Vektor3f(static_cast<float>(s.lichtRGB[0]), static_cast<float>(s.lichtRGB[1]), static_cast<float>(s.lichtRGB[2]));
-                } else {
-                    r.farbe = shaderFarbe(sh);
-                }
-                r.unterteilung = static_cast<float>(s.lichtUnterteilung);
-                r.backsplashAnteil = static_cast<float>(s.backsplashAnteil);
-                r.backsplashWeite = static_cast<float>(s.backsplashWeite);
-                r.himmel = s.himmel;
-                r.zweiseitig = s.zweiseitig || s.nebel;
-                r.autosprite = s.autosprite;   // Stufe 9d
-                return r;
-        };
-        // TEMPO Teil 3: die letzte Antwort vorweg (die Flaechen eines Pinsels haben meist denselben Shader)
-        std::string letzterName;
-        karte::EchtFlaechenShader letzteAntwort;
-        bool letzteDa = false;
-        const karte::EchtLichtWelt f = karte::echtLichterSammeln(
-            ed().karte,
-            [&flaechenMerk, &flaechenRoh, &letzterName, &letzteAntwort, &letzteDa](const std::string& sh) {
-                if (letzteDa && !g_summen && sh == letzterName) { return letzteAntwort; }
-                const auto it = flaechenMerk.find(sh);
-                if (it != flaechenMerk.end() && g_summen) {   // Gegenprobe: neu gefragt dasselbe?
-                    const karte::EchtFlaechenShader n = flaechenRoh(sh);
-                    const karte::EchtFlaechenShader& a = it->second;
-                    ++g_proben;
-                    g_probeAbweichungen += (n.flaechenlicht == a.flaechenlicht && n.farbe == a.farbe && n.unterteilung == a.unterteilung &&
-                                            n.backsplashAnteil == a.backsplashAnteil && n.backsplashWeite == a.backsplashWeite && n.himmel == a.himmel &&
-                                            n.zweiseitig == a.zweiseitig && n.autosprite == a.autosprite)
-                                               ? 0U
-                                               : 1U;
-                }
-                const karte::EchtFlaechenShader& a = it != flaechenMerk.end() ? it->second : flaechenMerk.emplace(sh, flaechenRoh(sh)).first->second;
-                letzterName = sh;
-                letzteAntwort = a;
-                letzteDa = true;
-                return a;
-            },
-            [](const std::string& sh) {
-                const karte::ShaderSkript& s = skript(sh);
-                karte::EchtSonne r;
-                r.da = s.sonne;
-                r.farbe = Vektor3f(static_cast<float>(s.sonneFarbe[0]), static_cast<float>(s.sonneFarbe[1]), static_cast<float>(s.sonneFarbe[2]));
-                r.staerke = static_cast<float>(s.sonneStaerke);
-                r.grad = static_cast<float>(s.sonneGrad);
-                r.hoehe = static_cast<float>(s.sonneHoehe);
-                for (const karte::ShaderSkript::Sonne& so : s.sonnen) {
-                    r.sonnen.push_back({Vektor3f(static_cast<float>(so.farbe[0]), static_cast<float>(so.farbe[1]), static_cast<float>(so.farbe[2])),
-                                        static_cast<float>(so.staerke), static_cast<float>(so.grad), static_cast<float>(so.hoehe),
-                                        static_cast<float>(so.abweichung * 3.14159265358979 / 180.0), so.proben});   // Stufe 9d: q3map_sunExt
-                }
-                for (const karte::ShaderSkript::Himmelslicht& h : s.himmelsLichter) {
-                    r.himmel.push_back({static_cast<float>(h.wert), h.schritte, h.horizontMin, h.horizontMax});
-                }
-                if (!r.himmel.empty()) {
-                    r.shaderFarbe = shaderFarbe(sh);
-                    if (!s.himmelsBild.empty()) { r.proben = himmelsProben(s.himmelsBild); }
-                }
-                return r;
-            });
-        w.flaechen.clear();
-        for (const EchtLicht& l : f.lichter) {
-            if (l.art == EchtLicht::Art::Flaeche || (l.art == EchtLicht::Art::Sonne && l.quelle == nullptr)) {
-                w.flaechen.push_back(l);
-                // Flaechenlichter mit Ecken: die Ecken haengen am Licht
-            }
+        // TEMPO2: nach einer Aenderung nur die Lichter der geaenderten Pinsel und Patches (wo das Ergebnis dasselbe ist), sonst voll
+        if (!lichterTeil(w)) {
+            ++ed().tempo.lichtTeilAbgelehnt;
+            lichterVoll(w.flaechen, w.grenzen, g_lichtPlan);
         }
-        // Grenzen der Welt (fuer die Schattenkarte der Sonne)
-        bool erst = true;
-        Vektor3f mn(0, 0, 0);
-        Vektor3f mx(0, 0, 0);
-        for (const auto& e : ed().karte.entitaeten()) {
-            for (const auto& p : e->kinder()) {
-                if (p->art() != karte::Primitiv::Art::Pinsel) { continue; }
-                const karte::Kasten b = static_cast<const karte::Pinsel&>(*p).grenzen(ed().karte.kontext);
-                const Vektor3f a = b.origin - b.extents;
-                const Vektor3f z = b.origin + b.extents;
-                for (int i = 0; i < 3; ++i) {
-                    mn[i] = erst ? a[i] : std::min(mn[i], a[i]);
-                    mx[i] = erst ? z[i] : std::max(mx[i], z[i]);
-                }
-                erst = false;
-            }
-        }
-        w.grenzen = karte::Kasten((mn + mx) * 0.5F, (mx - mn) * 0.5F);
         w.entStand = static_cast<std::size_t>(-1);
     }
     const auto tEnt = std::chrono::steady_clock::now();
@@ -461,6 +763,73 @@ struct EimerInhalt {
     float mn[3]{0, 0, 0};
     float mx[3]{0, 0, 0};
 };
+// ECHTZIEHEN: die Eimer ueber eine Hashtabelle (je Dreieck ein Zugriff)
+struct EimerHash {
+    std::size_t operator()(const EimerSchluessel& k) const {
+        std::size_t h = std::hash<std::string>()(std::get<4>(k));
+        for (const int x : {std::get<0>(k), std::get<1>(k), std::get<2>(k), std::get<3>(k)}) { h = (h ^ static_cast<std::size_t>(x)) * 1099511628211ULL; }
+        return h;
+    }
+};
+// ECHTZIEHEN: die Kaesten aller Pinsel je Achse in einem Raster der beiden anderen Achsen (Pruefung zur Leere in schattenGeoBauen)
+struct LeereRaster {
+    std::unordered_map<std::int64_t, std::vector<std::uint32_t>> zellen;
+    std::vector<std::uint32_t> gross;
+};
+using PinselKasten = std::array<Vektor3f, 2>;
+
+// TEMPO2 Schritt 3b (21.11.): der Plan des letzten vollen Baus der Schattengeometrie der ganzen Karte - je Entity ihr Aenderungsstand, je
+// Primitiv (Pinsel, Patch) sein Aenderungsstand und seine Beitraege: je Eimer, in den es Dreiecke legt, die erste Ecke darin, die Zahl,
+// Pruefsumme und Grenzen. Die Dreiecke eines Primitivs liegen in einem Eimer am Stueck (zwischen seinem ersten und letzten kommt kein
+// anderes Primitiv dazu), dahinter folgen die der misc_model. Ein Teil-Neubau rechnet nur die geaenderten Primitive neu (und, wenn sich der
+// Kasten eines Pinsels aenderte, die Pinsel mit Himmelsseiten - ihre Pruefung zur Leere haengt an den Kaesten aller Pinsel): hat die Karte
+// dieselben Entities und Primitive in derselben Folge und fuellt jedes neu gerechnete dieselben Eimer mit denselben Zahlen, sind alle
+// uebrigen Ecken, die Eimer und ihre Folge dieselben wie bei einem vollen Bau, und die neuen Ecken gehen in ihren Bereich des Puffers.
+constexpr std::uint32_t kKeinKasten = ~0U;
+struct SchattenBeitrag {
+    std::uint32_t eimer = 0;     // Index des Eimers in SchattenGeo::teile (Folge der Schluessel)
+    std::uint32_t erstes = 0;    // erste Ecke im Eimer
+    std::uint32_t anzahl = 0;    // Ecken
+    std::uint64_t summe = 0;     // pruefsumme der Ecken
+    float mn[3]{0, 0, 0};        // Grenzen der Ecken (wie je Eimer: std::min/max ab 1e30 in ihrer Folge)
+    float mx[3]{0, 0, 0};
+};
+struct SchattenPlanEintrag {
+    const karte::Primitiv* primitiv = nullptr;
+    std::uint64_t stand = 0;          // primitivAenderung (Pinsel samt Flaechen, Patch)
+    std::uint32_t entitaet = 0;       // Index in SchattenPlan::entitaeten
+    std::uint32_t von = 0;            // seine Beitraege [von, bis) in SchattenPlan::beitraege
+    std::uint32_t bis = 0;
+    std::uint32_t kasten = kKeinKasten;   // Pinsel: Index seines Kastens (SchattenPlan::kaesten)
+    bool himmel = false;              // ein Pinsel mit einer Himmelsseite
+};
+struct SchattenPlanEimer {
+    std::uint32_t von = 0;            // seine Beitraege in SchattenPlan::folge [von, bis) - in ihrer Folge im Eimer
+    std::uint32_t bis = 0;
+    std::uint32_t modellAb = 0;       // ab dieser Ecke die Dreiecke der misc_model
+    std::uint32_t modellAnzahl = 0;
+    std::uint64_t modellSumme = 0;
+    float modellMn[3]{0, 0, 0};
+    float modellMx[3]{0, 0, 0};
+    void* bild = nullptr;             // art 3: kameraTexturBild beim Bau
+};
+struct SchattenPlan {
+    bool gueltig = false;
+    std::uint64_t global = 0;         // schattenGlobal beim Bau
+    std::vector<std::pair<const karte::Entitaet*, std::uint64_t>> entitaeten;   // je Entity in Folge: sie und entitaetAenderung
+    std::vector<SchattenPlanEintrag> eintraege;   // je Primitiv in der Folge des Baus
+    std::vector<std::uint32_t> himmelEintraege;   // die Eintraege der Pinsel mit Himmelsseiten (aufsteigend)
+    std::vector<SchattenBeitrag> beitraege;       // in der Folge des Baus (je Eintrag am Stueck)
+    std::vector<std::uint32_t> folge;             // je Eimer seine Beitraege (Indizes in beitraege)
+    std::vector<SchattenPlanEimer> eimer;         // je Eimer (Folge der Schluessel)
+    std::vector<EimerSchluessel> schluessel;      // je Eimer sein Schluessel (aufsteigend)
+    std::vector<PinselKasten> kaesten;            // die Kaesten aller Pinsel (Pruefung zur Leere)
+    std::array<LeereRaster, 3> raster;
+    bool himmelDa = false;
+    std::size_t patchDreiecke = 0;
+    std::vector<kartegpu::Punkt3> kopie;          // nur Probe und Pruefsummen (BHED_TEMPO_PROBE, echtLichtSummen): alle Ecken
+};
+
 struct SchattenGeo {
     std::size_t geoStand = static_cast<std::size_t>(-1);
     bool patches = false;
@@ -479,8 +848,10 @@ struct SchattenGeo {
     // DXR (rc612): alphashadow-/lightfilter-Shader, deren Bild beim Bau noch nicht geladen war - ihre Teile verdecken solange
     // ganz; sobald eines da ist, wird neu gebaut (schattenBildDa)
     std::vector<std::string> bildFehlt;
+    SchattenPlan plan;   // TEMPO2 Schritt 3b: nur beim Bau der ganzen Karte
 };
 SchattenGeo g_schatten;
+bool g_schattenTeilAus = false;   // TEMPO2 (Selbsttest): die Schattengeometrie immer voll bauen (wie bis Schritt 3b)
 // ECHTZIEHEN Schritt 2: die Schattengeometrie waehrend eines Ziehens - die Karte ohne das Gezogene (beim Beginn), das Gezogene an seiner
 // Stelle jetzt, beide zusammen fuer die Wuerfel; die Grenzen des Gezogenen beim letzten Bau
 struct ZiehSchatten {
@@ -505,6 +876,36 @@ std::uint64_t pruefsumme(const void* daten, std::size_t bytes, std::uint64_t h) 
     }
     for (; i < bytes; ++i) { h = (h ^ b[i]) * 1099511628211ULL; }
     return h;
+}
+
+// TEMPO2 Schritt 3b: Pruefsumme und Grenzen eines Beitrags (Ecken am Stueck). Die Grenzen wie bisher je Eimer - std::min/max ab 1e30 in der
+// Folge der Ecken (bei Gleichstand bleibt der erste Wert): die Folge der Beitraege ergibt mit grenzenDazu dieselben Grenzen wie die Ecken am
+// Stueck, Bit fuer Bit.
+void beitragRechnen(const kartegpu::Punkt3* p, std::size_t n, std::uint64_t& summe, float* mn, float* mx) {
+    summe = pruefsumme(p, n * sizeof(kartegpu::Punkt3), 1469598103934665603ULL);
+    for (int i = 0; i < 3; ++i) {
+        mn[i] = 1e30F;
+        mx[i] = -1e30F;
+    }
+    for (std::size_t j = 0; j < n; ++j) {
+        for (int i = 0; i < 3; ++i) {
+            mn[i] = std::min(mn[i], p[j].pos[i]);
+            mx[i] = std::max(mx[i], p[j].pos[i]);
+        }
+    }
+}
+void grenzenDazu(float* mn, float* mx, const float* bmn, const float* bmx) {
+    for (int i = 0; i < 3; ++i) {
+        mn[i] = std::min(mn[i], bmn[i]);
+        mx[i] = std::max(mx[i], bmx[i]);
+    }
+}
+// TEMPO2 Schritt 3b: die Pruefsumme eines Eimers aus denen seiner Beitraege und der Modelle (in ihrer Folge, mit ihrer Zahl) - bis TEMPO2
+// ueber die Ecken am Stueck. Sie dient nur dem Vergleich zweier Baue (Wuerfel ungueltig, DXR-Strukturen behalten) und aendert sich wie
+// diese, wenn sich eine Ecke aendert; ein Teil-Neubau rechnet sie ohne die Ecken der anderen Primitive.
+std::uint64_t eimerSummeDazu(std::uint64_t h, std::uint64_t summe, std::uint32_t anzahl) {
+    const std::uint64_t w[2] = {summe, anzahl};
+    return pruefsumme(w, sizeof(w), h);
 }
 
 // rc609 L: ParseEntityCompileParams (map.cpp) - worldspawn und func_group WORLDSPAWN_CAST_SHADOWS (1), andere
@@ -538,18 +939,114 @@ bool auswahlWirftSchatten() {
     return false;
 }
 
-void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool strahlen, SchattenWas was = SchattenWas::Alle) {
+// TEMPO2 Schritt 3b: was ausser den Primitiven und Entities an der Schattengeometrie haengt - aendert es sich, wird voll gebaut
+std::uint64_t schattenGlobal(bool patches) {
+    const Editor& e = ed();
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto zeiger = [](const void* p) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)); };
+    for (const std::uint64_t w : {static_cast<std::uint64_t>(e.ladeZaehler), static_cast<std::uint64_t>(e.neuGeladen), static_cast<std::uint64_t>(patches ? 1U : 0U),
+                                  static_cast<std::uint64_t>(t1811Vorher("sonne") ? 1U : 0U), static_cast<std::uint64_t>(t1811Vorher("sonne4") ? 1U : 0U),
+                                  zeiger(&e.karte), zeiger(e.karte.kontext.modelle), zeiger(e.karte.welt().get()), zeiger(e.karteSpiel.get())}) {
+        h = (h ^ w) * 1099511628211ULL;
+    }
+    return h;
+}
+
+// TEMPO2 (Probe): zwei Baue derselben Karte gleich? Leer: gleich, sonst der erste andere Teil
+std::string schattenVergleich(const SchattenGeo& a, const SchattenGeo& b) {
+    const auto gleichBytes = [](const void* x, const void* y, std::size_t n) { return n == 0 || std::memcmp(x, y, n) == 0; };
+    const SchattenPlan& pa = a.plan;
+    const SchattenPlan& pb = b.plan;
+    if (pa.kopie.size() != pb.kopie.size() || !gleichBytes(pa.kopie.data(), pb.kopie.data(), pa.kopie.size() * sizeof(kartegpu::Punkt3))) { return "Ecken"; }
+    if (a.teile.size() != b.teile.size()) { return "Eimer (Zahl)"; }
+    for (std::size_t i = 0; i < a.teile.size(); ++i) {
+        const kartegpu::SchattenTeil& x = a.teile[i];
+        const kartegpu::SchattenTeil& y = b.teile[i];
+        if (x.erstes != y.erstes || x.anzahl != y.anzahl || x.art != y.art || x.bild != y.bild || !gleichBytes(x.mn, y.mn, sizeof(x.mn)) ||
+            !gleichBytes(x.mx, y.mx, sizeof(x.mx))) {
+            return "Eimer " + std::to_string(i);
+        }
+    }
+    if (a.inhalt.size() != b.inhalt.size()) { return "Inhalt (Zahl)"; }
+    for (auto x = a.inhalt.begin(), y = b.inhalt.begin(); x != a.inhalt.end(); ++x, ++y) {
+        if (x->first != y->first || x->second.summe != y->second.summe || !gleichBytes(x->second.mn, y->second.mn, sizeof(x->second.mn)) ||
+            !gleichBytes(x->second.mx, y->second.mx, sizeof(x->second.mx))) {
+            return "Inhalt";
+        }
+    }
+    if (a.geaendert.size() != b.geaendert.size() || !gleichBytes(a.geaendert.data(), b.geaendert.data(), a.geaendert.size() * sizeof(a.geaendert[0])) ||
+        a.alleGeaendert != b.alleGeaendert) {
+        return "geaenderte Eimer";
+    }
+    if (a.dreiecke != b.dreiecke || a.modellDreiecke != b.modellDreiecke || a.bildFehlt != b.bildFehlt) { return "Zahlen"; }
+    if (pa.entitaeten != pb.entitaeten || pa.himmelEintraege != pb.himmelEintraege || pa.folge != pb.folge || pa.schluessel != pb.schluessel ||
+        pa.himmelDa != pb.himmelDa || pa.patchDreiecke != pb.patchDreiecke || pa.global != pb.global) {
+        return "Plan";
+    }
+    if (pa.eintraege.size() != pb.eintraege.size()) { return "Plan (Eintraege)"; }
+    for (std::size_t i = 0; i < pa.eintraege.size(); ++i) {
+        const SchattenPlanEintrag& x = pa.eintraege[i];
+        const SchattenPlanEintrag& y = pb.eintraege[i];
+        if (x.primitiv != y.primitiv || x.stand != y.stand || x.entitaet != y.entitaet || x.von != y.von || x.bis != y.bis || x.kasten != y.kasten ||
+            x.himmel != y.himmel) {
+            return "Plan (Eintrag " + std::to_string(i) + ")";
+        }
+    }
+    if (pa.beitraege.size() != pb.beitraege.size()) { return "Plan (Beitraege)"; }
+    for (std::size_t i = 0; i < pa.beitraege.size(); ++i) {
+        const SchattenBeitrag& x = pa.beitraege[i];
+        const SchattenBeitrag& y = pb.beitraege[i];
+        if (x.eimer != y.eimer || x.erstes != y.erstes || x.anzahl != y.anzahl || x.summe != y.summe || !gleichBytes(x.mn, y.mn, sizeof(x.mn)) ||
+            !gleichBytes(x.mx, y.mx, sizeof(x.mx))) {
+            return "Plan (Beitrag " + std::to_string(i) + ")";
+        }
+    }
+    if (pa.eimer.size() != pb.eimer.size()) { return "Plan (Eimer)"; }
+    for (std::size_t i = 0; i < pa.eimer.size(); ++i) {
+        const SchattenPlanEimer& x = pa.eimer[i];
+        const SchattenPlanEimer& y = pb.eimer[i];
+        if (x.von != y.von || x.bis != y.bis || x.modellAb != y.modellAb || x.modellAnzahl != y.modellAnzahl || x.modellSumme != y.modellSumme ||
+            !gleichBytes(x.modellMn, y.modellMn, sizeof(x.modellMn)) || !gleichBytes(x.modellMx, y.modellMx, sizeof(x.modellMx)) || x.bild != y.bild) {
+            return "Plan (Eimer " + std::to_string(i) + ")";
+        }
+    }
+    if (pa.kaesten.size() != pb.kaesten.size() || !gleichBytes(pa.kaesten.data(), pb.kaesten.data(), pa.kaesten.size() * sizeof(PinselKasten))) { return "Kaesten"; }
+    // das Raster: dieselben Kaesten je Zelle (die Folge in einer Zelle und leere Zellen zaehlen nicht - die Pruefung zur Leere fragt nur, ob
+    // einer der Kaesten trifft)
+    for (std::size_t achse = 0; achse < 3; ++achse) {
+        const auto sortiert = [](std::vector<std::uint32_t> v) {
+            std::sort(v.begin(), v.end());
+            return v;
+        };
+        const LeereRaster& x = pa.raster[achse];
+        const LeereRaster& y = pb.raster[achse];
+        if (sortiert(x.gross) != sortiert(y.gross)) { return "Raster (gross)"; }
+        std::size_t xVoll = 0;
+        for (const auto& [k, v] : x.zellen) {
+            if (v.empty()) { continue; }
+            ++xVoll;
+            const auto it = y.zellen.find(k);
+            if (it == y.zellen.end() || sortiert(v) != sortiert(it->second)) { return "Raster"; }
+        }
+        std::size_t yVoll = 0;
+        for (const auto& [k, v] : y.zellen) { yVoll += v.empty() ? 0U : 1U; }
+        if (xVoll != yVoll) { return "Raster (Zellen)"; }
+    }
+    return std::string();
+}
+
+// teilErlaubt (TEMPO2 Schritt 3b): erst einen Teil-Neubau versuchen (nur die ganze Karte; der Aufrufer weiss, dass sich hoechstens die Geometrie
+// aenderte). probe: ein voller Bau nur zum Vergleich - nichts hochladen, keine Zaehler; Plan und Ecken stehen danach in sg.plan.
+void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool strahlen, SchattenWas was = SchattenWas::Alle, bool teilErlaubt = false,
+                      bool probe = false) {
     const bool ganzeKarte = was == SchattenWas::Alle;
     const bool nurAuswahl = was == SchattenWas::NurAuswahl;
-    sg.teile.clear();
-    sg.bildFehlt.clear();
-    sg.dreiecke = 0;
-    sg.modellDreiecke = 0;
+    const bool zaehlen = ganzeKarte && !probe;   // TEMPO2: Zaehler, Zeiten und Gegenproben (nicht die Probe)
     std::size_t patchDreiecke = 0;
+    std::size_t skriptFragen = 0;   // TEMPO Teil 3
     using Uhr = std::chrono::steady_clock;
     const auto ms = [](Uhr::time_point a, Uhr::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
     auto& teileMs = ed().echtLicht.teile;
-    const auto t0 = Uhr::now();
     double leereMs = 0;
     double patchMs = 0;
     struct Messen {   // misst einen Block mit continue
@@ -560,29 +1057,11 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     // Eimer: Art, Zelle (512er Raster), Shader (nur alphashadow). ECHTZIEHEN: ueber eine Hashtabelle (je Dreieck ein Zugriff,
     // vorher std::map mit dem Schluessel samt Text); ausgegeben werden die Eimer am Ende in der Reihenfolge der Schluessel wie
     // bisher (dieselben Puffer, Byte fuer Byte). Der zuletzt benutzte Eimer vorweg: die Dreiecke einer Flaeche liegen meist in einem.
-    struct EimerHash {
-        std::size_t operator()(const EimerSchluessel& k) const {
-            std::size_t h = std::hash<std::string>()(std::get<4>(k));
-            for (const int x : {std::get<0>(k), std::get<1>(k), std::get<2>(k), std::get<3>(k)}) { h = (h ^ static_cast<std::size_t>(x)) * 1099511628211ULL; }
-            return h;
-        }
+    const auto zelle = [](float v) { return static_cast<int>(std::floor(v / 512.0F)); };
+    const auto gleicherEimer = [](const EimerSchluessel& k, int art, int zx, int zy, int zz, const std::string& sh) {
+        return std::get<0>(k) == art && std::get<1>(k) == zx && std::get<2>(k) == zy && std::get<3>(k) == zz && (art != 3 || std::get<4>(k) == sh);
     };
-    std::unordered_map<EimerSchluessel, std::vector<kartegpu::Punkt3>, EimerHash> eimer;
-    EimerSchluessel letzterSchluessel{-1, 0, 0, 0, std::string()};
-    std::vector<kartegpu::Punkt3>* letzterEimer = nullptr;
-    const auto dreieck = [&eimer, &letzterSchluessel, &letzterEimer](int art, const std::string& sh, const Vektor3f* p, const Vektor3f& n,
-                                                                     const karte::Vektor2f* st) {
-        const Vektor3f m = (p[0] + p[1] + p[2]) / 3.0F;
-        const auto zelle = [](float v) { return static_cast<int>(std::floor(v / 512.0F)); };
-        const int zx = zelle(m[0]);
-        const int zy = zelle(m[1]);
-        const int zz = zelle(m[2]);
-        if (letzterEimer == nullptr || std::get<0>(letzterSchluessel) != art || std::get<1>(letzterSchluessel) != zx || std::get<2>(letzterSchluessel) != zy ||
-            std::get<3>(letzterSchluessel) != zz || (art == 3 && std::get<4>(letzterSchluessel) != sh)) {
-            letzterSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
-            letzterEimer = &eimer[letzterSchluessel];
-        }
-        auto& v = *letzterEimer;
+    const auto punkteDazu = [](std::vector<kartegpu::Punkt3>& v, const Vektor3f* p, const Vektor3f& n, const karte::Vektor2f* st) {
         for (int i = 0; i < 3; ++i) {
             kartegpu::Punkt3 q{};
             q.pos[0] = p[i][0];
@@ -597,6 +1076,44 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
             v.push_back(q);
         }
     };
+    std::unordered_map<EimerSchluessel, std::vector<kartegpu::Punkt3>, EimerHash> eimer;
+    EimerSchluessel letzterSchluessel{-1, 0, 0, 0, std::string()};
+    std::vector<kartegpu::Punkt3>* letzterEimer = nullptr;
+    // TEMPO2 Schritt 3b: die Beitraege der Primitive in der Folge des Baus (je Primitiv am Stueck) - je Eimer die erste Ecke und die Zahl
+    struct Roh {
+        std::vector<kartegpu::Punkt3>* eimer;
+        std::uint32_t erstes;
+        std::uint32_t anzahl;
+    };
+    std::vector<Roh> roh;
+    std::size_t rohAb = 0;      // der erste Beitrag des Primitivs, das gerade baut
+    bool inModellen = false;    // die misc_model bauen (hinter allen Primitiven)
+    const auto dreieck = [&](int art, const std::string& sh, const Vektor3f* p, const Vektor3f& n, const karte::Vektor2f* st) {
+        const Vektor3f m = (p[0] + p[1] + p[2]) / 3.0F;
+        const int zx = zelle(m[0]);
+        const int zy = zelle(m[1]);
+        const int zz = zelle(m[2]);
+        if (letzterEimer == nullptr || !gleicherEimer(letzterSchluessel, art, zx, zy, zz, sh)) {
+            letzterSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
+            letzterEimer = &eimer[letzterSchluessel];
+        }
+        auto& v = *letzterEimer;
+        if (!inModellen) {
+            Roh* r = nullptr;
+            for (std::size_t j = roh.size(); j > rohAb; --j) {
+                if (roh[j - 1].eimer == &v) {
+                    r = &roh[j - 1];
+                    break;
+                }
+            }
+            if (r != nullptr) {
+                r->anzahl += 3;
+            } else {
+                roh.push_back({&v, static_cast<std::uint32_t>(v.size()), 3U});
+            }
+        }
+        punkteDazu(v, p, n, st);
+    };
     const auto welt = ed().karte.welt();
     // TESTER1811 Punkt 1c: eine Himmelsseite, vor der Leere liegt (die Aussenseite eines Himmelspinsels, der ringsum den Himmelsshader
     // traegt), gibt es in der gebauten Karte nicht: q3map2 fuellt alles, was kein Entity erreicht (FloodEntities portals.cpp:529,
@@ -609,7 +1126,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     // Selbsttest (Zeitvergleich): die Seiten zur Leere als Volumen in der Schattengeometrie wie im Stand bis 19.11. Sie koennen
     // nichts im Inneren der Karte verschatten, machten aber die Schattengeometrie der Punktlichter groesser.
     const bool leereAlsVolumen = t1811Vorher("sonne4");
-    std::vector<std::array<Vektor3f, 2>> pinselKaesten;
+    std::vector<PinselKasten> pinselKaesten;
     bool himmelDa = false;
     bool kaestenDa = false;
     // ECHTZIEHEN Schritt 2: die Kaesten aller Pinsel (fuer die Pruefung zur Leere) - fuer die ganze Karte wie bisher vorab, fuer
@@ -626,41 +1143,52 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
             }
         }
     };
-    if (!nurAuswahl) { kaestenSammeln(); }
     // ECHTZIEHEN: die Kaesten je Achse in einem Raster der beiden anderen Achsen (Zellen 1024, ein Kasten in jeder Zelle, die er
     // beruehrt; Kaesten ueber mehr als 64 Zellen in einer Liste fuer alle) - die Pruefung fragt nur die Kaesten der Zelle, in der
     // die Stelle liegt, statt aller Pinsel (TESTER1811 fragte je Himmelsseite alle Pinselkaesten). Dieselbe Bedingung je Kasten,
     // also dasselbe Ergebnis.
-    struct LeereRaster {
-        std::unordered_map<std::int64_t, std::vector<std::uint32_t>> zellen;
-        std::vector<std::uint32_t> gross;
-    };
     std::array<LeereRaster, 3> leereRaster;
     constexpr float kLeereZelle = 1024.0F;
     const auto leereZelle = [](float v) { return static_cast<std::int64_t>(std::floor(v / kLeereZelle)); };
     const auto leereSchluessel = [](std::int64_t a, std::int64_t b) { return (a << 32) ^ (b & 0xFFFFFFFFLL); };
-    const auto rasterBauen = [&] {
-        for (int achse = 0; achse < 3; ++achse) {
-            const int a1 = (achse + 1) % 3;
-            const int a2 = (achse + 2) % 3;
-            LeereRaster& r = leereRaster[static_cast<std::size_t>(achse)];
-            for (std::uint32_t i = 0; i < pinselKaesten.size(); ++i) {
-                const auto& k = pinselKaesten[i];
-                const std::int64_t x0 = leereZelle(k[0][a1]);
-                const std::int64_t x1 = leereZelle(k[1][a1]);
-                const std::int64_t y0 = leereZelle(k[0][a2]);
-                const std::int64_t y1 = leereZelle(k[1][a2]);
-                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
-                    r.gross.push_back(i);
-                    continue;
-                }
-                for (std::int64_t x = x0; x <= x1; ++x) {
-                    for (std::int64_t y = y0; y <= y1; ++y) { r.zellen[leereSchluessel(x, y)].push_back(i); }
+    // einen Kasten (Nummer i) in das Raster einer Achse legen oder herausnehmen (TEMPO2: ein Teil-Neubau nimmt den alten Kasten eines
+    // geaenderten Pinsels heraus und legt den neuen hinein - die Folge in einer Zelle aendert dabei nichts am Ergebnis)
+    const auto rasterKasten = [&leereRaster, &leereZelle, &leereSchluessel](int achse, std::uint32_t i, const PinselKasten& k, bool dazu) {
+        const int a1 = (achse + 1) % 3;
+        const int a2 = (achse + 2) % 3;
+        LeereRaster& r = leereRaster[static_cast<std::size_t>(achse)];
+        const auto weg = [i](std::vector<std::uint32_t>& v) {
+            const auto it = std::find(v.begin(), v.end(), i);
+            if (it != v.end()) { v.erase(it); }
+        };
+        const std::int64_t x0 = leereZelle(k[0][a1]);
+        const std::int64_t x1 = leereZelle(k[1][a1]);
+        const std::int64_t y0 = leereZelle(k[0][a2]);
+        const std::int64_t y1 = leereZelle(k[1][a2]);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
+            if (dazu) {
+                r.gross.push_back(i);
+            } else {
+                weg(r.gross);
+            }
+            return;
+        }
+        for (std::int64_t x = x0; x <= x1; ++x) {
+            for (std::int64_t y = y0; y <= y1; ++y) {
+                std::vector<std::uint32_t>& z = r.zellen[leereSchluessel(x, y)];
+                if (dazu) {
+                    z.push_back(i);
+                } else {
+                    weg(z);
                 }
             }
         }
     };
-    if (himmelDa) { rasterBauen(); }
+    const auto rasterBauen = [&] {
+        for (int achse = 0; achse < 3; ++achse) {
+            for (std::uint32_t i = 0; i < pinselKaesten.size(); ++i) { rasterKasten(achse, i, pinselKaesten[i], true); }
+        }
+    };
     const auto vorLeereAlle = [&pinselKaesten](const Vektor3f& q) {   // wie bis ECHTZIEHEN (Gegenprobe)
         for (int achse = 0; achse < 3; ++achse) {
             const int a1 = (achse + 1) % 3;
@@ -702,108 +1230,385 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         }
         return false;
     };
-    const auto tKaesten = Uhr::now();
     std::vector<const karte::ShaderSkript*> flaechenSkripte;   // TEMPO Teil 3
-    ed().tempo.schattenSkriptFragen = 0;
+    // Die Dreiecke eines Primitivs an je(art, shader, ecken, normale, st) - voller Bau und Teil-Neubau (TEMPO2) rechnen sie hier.
+    // true: ein Pinsel mit einer Himmelsseite.
+    const auto primitivDreiecke = [&](const karte::Primitiv& prim, bool istWelt, int wirft, auto&& je) -> bool {
+        if (prim.art() == karte::Primitiv::Art::Pinsel) {
+            const auto& pinsel = static_cast<const karte::Pinsel&>(prim);
+            bool durch = false;
+            bool himmel = false;
+            // TEMPO Teil 3: die Skripte der Flaechen einmal (vorher hier und unten noch einmal je Flaeche)
+            flaechenSkripte.clear();
+            for (const auto& fl : pinsel.flaechen()) {
+                const karte::ShaderSkript& s = skript(fl->shader());
+                ++skriptFragen;
+                flaechenSkripte.push_back(&s);
+                durch = durch || s.durchscheinend;
+                himmel = himmel || s.himmel;
+            }
+            std::size_t flaechenNr = 0;
+            // SetBrushContents: durchscheinende Pinsel sind immer detail; deckend = keine durchscheinende Seite
+            const bool volumen = istWelt && !pinsel.istDetail() && !durch;
+            for (const auto& fl : pinsel.flaechen()) {
+                const karte::ShaderSkript& s = *flaechenSkripte[flaechenNr++];
+                if (!fl->traegtBei()) { continue; }
+                const karte::Wicklung& wk = fl->wicklung();
+                if (wk.numpoints < 3) { continue; }
+                int art = -1;
+                if (s.himmel) {
+                    art = 2;
+                    // TESTER1811: vor der Seite liegt Leere - kein Himmel und kein Teil der Schattengeometrie (fuer Punkt- und
+                    // Flaechenlichter zaehlte eine Himmelsseite auch vorher nicht)
+                    if (!kaestenDa) {   // nur das Gezogene: die Kaesten erst jetzt
+                        kaestenSammeln();
+                        rasterBauen();
+                    }
+                    if (himmelDa && !leereVorher) {
+                        const karte::Vektor3d& hn = fl->ebene().normal();
+                        Vektor3f mitte(0, 0, 0);
+                        for (std::size_t i = 0; i < wk.numpoints; ++i) { mitte = mitte + Vektor3f(wk[i].vertex); }
+                        mitte = mitte / static_cast<float>(wk.numpoints);
+                        const Vektor3f davor(mitte[0] + static_cast<float>(hn[0]), mitte[1] + static_cast<float>(hn[1]), mitte[2] + static_cast<float>(hn[2]));
+                        const auto tl = Uhr::now();
+                        const bool leer = vorLeere(davor);
+                        leereMs += ms(tl, Uhr::now());
+                        if (g_summen && !probe) {   // Gegenprobe: alle Kaesten wie bis ECHTZIEHEN
+                            ++g_proben;
+                            g_probeAbweichungen += leer == vorLeereAlle(davor) ? 0U : 1U;
+                        }
+                        if (leer) { art = (volumen && leereAlsVolumen) ? 4 : -1; }
+                    }
+                } else if (s.nichtZeichnen || wirft <= 0 || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) {
+                    art = volumen ? (himmel ? 4 : 1) : -1;
+                } else {
+                    art = (s.alphaSchatten || s.lichtFilter) ? 3 : 0;
+                }
+                if (art < 0) { continue; }
+                const karte::Vektor3d& nd = fl->ebene().normal();
+                const Vektor3f n(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
+                for (std::size_t i = 2; i < wk.numpoints; ++i) {
+                    const Vektor3f p[3] = {Vektor3f(wk[0].vertex), Vektor3f(wk[i - 1].vertex), Vektor3f(wk[i].vertex)};
+                    const karte::Vektor2f st[3] = {karte::Vektor2f(static_cast<float>(wk[0].texcoord[0]), static_cast<float>(wk[0].texcoord[1])),
+                                                   karte::Vektor2f(static_cast<float>(wk[i - 1].texcoord[0]), static_cast<float>(wk[i - 1].texcoord[1])),
+                                                   karte::Vektor2f(static_cast<float>(wk[i].texcoord[0]), static_cast<float>(wk[i].texcoord[1]))};
+                    je(art, fl->shader(), p, n, st);
+                }
+            }
+            return himmel;
+        }
+        if (prim.art() == karte::Primitiv::Art::Patch && patches && wirft > 0) {
+            const Messen messen{patchMs};
+            const auto& patch = static_cast<const karte::Patch&>(prim);
+            const karte::ShaderSkript& s = skript(patch.shader());
+            if (s.himmel || s.nichtZeichnen || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) { return false; }
+            const int art = (s.alphaSchatten || s.lichtFilter) ? 3 : 0;
+            // rc609 L: das Netz von -light statt der Editor-Ansicht - PopulateWithBSPModel (light_trace.cpp):
+            // TessellatedMesh( ds, info.patchIterations ), patchIterations = IterationsForCurve( longestCurve,
+            // patchSubdivisions ) (lightmaps_ydnar.cpp), longestCurve aus ParsePatch; entartete Patches
+            // verwirft ParsePatch schon in -bsp
+            std::vector<karte::EchtNetzPunkt> netz;
+            for (const karte::PatchPunkt& pp : patch.punkte()) { netz.push_back(karte::EchtNetzPunkt{pp.vertex, Vektor3f(0, 0, 0), {pp.texcoord[0], pp.texcoord[1]}}); }
+            int breite = static_cast<int>(patch.breite());
+            int hoehe = static_cast<int>(patch.hoehe());
+            float kurve = 0;
+            if (!karte::echtPatchSteuernetz(netz, breite, hoehe, kurve)) { return false; }
+            karte::echtNetzTesselieren(netz, breite, hoehe, karte::echtIterationenFuerKurve(kurve, kPatchUnterteilungen));
+            // MeshQuadIterator (q3map2.h): je Viereck (q0 q1 q2) und (q0 q2 q3), die Ecken nach (x + y) & 1
+            for (int y = 0; y + 1 < hoehe; ++y) {
+                for (int x = 0; x + 1 < breite; ++x) {
+                    const int pw[5] = {x + (y * breite), x + ((y + 1) * breite), x + 1 + ((y + 1) * breite), x + 1 + (y * breite), x + (y * breite)};
+                    const int r = (x + y) & 1;
+                    const auto P = [&netz, &pw, r](int i) -> const karte::EchtNetzPunkt& { return netz[static_cast<std::size_t>(pw[r + i])]; };
+                    for (const std::array<int, 3>& d : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
+                        const Vektor3f p[3] = {P(d[0]).ort, P(d[1]).ort, P(d[2]).ort};
+                        const karte::Vektor2f st[3] = {karte::Vektor2f(P(d[0]).st[0], P(d[0]).st[1]), karte::Vektor2f(P(d[1]).st[0], P(d[1]).st[1]),
+                                                       karte::Vektor2f(P(d[2]).st[0], P(d[2]).st[1])};
+                        je(art, patch.shader(), p, P(d[0]).normale, st);
+                        ++patchDreiecke;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+    const std::uint64_t global = ganzeKarte ? schattenGlobal(patches) : 0U;
+
+    // --- TEMPO2 Schritt 3b: nur die geaenderten Primitive neu (SchattenPlan). false: voll bauen (der Plan gilt dann nicht mehr) ---
+    const auto teilNeubau = [&]() -> bool {
+        SchattenPlan& pl = sg.plan;
+        const auto tA = Uhr::now();
+        if (!pl.gueltig || pl.global != global || strahlen || sg.strahlen || sg.strahlenWahl || sg.geraet != kartegpu::geraetStand() || sg.patches != patches ||
+            sg.dreiecke == 0 || !sg.puffer.gueltig()) {
+            return false;
+        }
+        pl.gueltig = false;   // erst am Ende wieder: ein Abbruch verlangt den vollen Bau
+        const bool kopie = tempoProbeAn() || g_summen;
+        if (kopie && pl.kopie.size() != sg.dreiecke * 3) { return false; }
+        // 1. die Bilder der Eimer mit alphashadow/lightfilter wie beim Bau (kameraTexturBild): ist eines anders, voll
+        for (std::size_t i = 0; i < pl.eimer.size(); ++i) {
+            if (std::get<0>(pl.schluessel[i]) == 3 && kameraTexturBild(std::get<4>(pl.schluessel[i])) != pl.eimer[i].bild) { return false; }
+        }
+        // 2. dieselben Entities (unveraendert) und Primitive in derselben Folge - welche Primitive sich geaendert haben
+        std::vector<std::uint32_t> neu;
+        std::size_t ei = 0;
+        std::size_t pi = 0;
+        for (const auto& ep : ed().karte.entitaeten()) {
+            if (ei >= pl.entitaeten.size() || pl.entitaeten[ei].first != ep.get() || pl.entitaeten[ei].second != entitaetAenderung(*ep)) { return false; }
+            ++ei;
+            for (const auto& prim : ep->kinder()) {
+                if (pi >= pl.eintraege.size() || pl.eintraege[pi].primitiv != prim.get()) { return false; }
+                if (primitivAenderung(*prim) != pl.eintraege[pi].stand) { neu.push_back(static_cast<std::uint32_t>(pi)); }
+                ++pi;
+            }
+        }
+        if (ei != pl.entitaeten.size() || pi != pl.eintraege.size()) { return false; }
+        // 3. die Kaesten der geaenderten Pinsel (Pruefung zur Leere); ob ein Pinsel eine Himmelsseite hat, muss bleiben
+        pinselKaesten = std::move(pl.kaesten);
+        leereRaster = std::move(pl.raster);
+        himmelDa = pl.himmelDa;
+        kaestenDa = true;
+        bool kastenAnders = false;
+        for (const std::uint32_t i : neu) {
+            const SchattenPlanEintrag& e = pl.eintraege[i];
+            if (e.kasten == kKeinKasten) { continue; }
+            if (e.kasten >= pinselKaesten.size()) { return false; }
+            const auto& pinsel = static_cast<const karte::Pinsel&>(*e.primitiv);
+            bool himmel = false;
+            for (const auto& fl : pinsel.flaechen()) { himmel = himmel || skript(fl->shader()).himmel; }
+            if (himmel != e.himmel) { return false; }
+            const karte::Kasten b = pinsel.grenzen(ed().karte.kontext);
+            const PinselKasten k{b.origin - b.extents, b.origin + b.extents};
+            PinselKasten& alt = pinselKaesten[e.kasten];
+            if (std::memcmp(&k, &alt, sizeof(k)) != 0) {
+                if (himmelDa) {
+                    for (int achse = 0; achse < 3; ++achse) {
+                        rasterKasten(achse, e.kasten, alt, false);
+                        rasterKasten(achse, e.kasten, k, true);
+                    }
+                }
+                alt = k;
+                kastenAnders = true;
+            }
+        }
+        // 4. neu zu rechnen: die geaenderten Primitive - und hat sich ein Kasten geaendert, alle Pinsel mit Himmelsseiten (aendert sich ein
+        // Kasten, kann eine Himmelsseite eines anderen Pinsels zur Leere werden oder aufhoeren, es zu sein)
+        std::vector<std::uint32_t> rechnen;
+        if (kastenAnders && himmelDa) {
+            std::set_union(neu.begin(), neu.end(), pl.himmelEintraege.begin(), pl.himmelEintraege.end(), std::back_inserter(rechnen));
+        } else {
+            rechnen = std::move(neu);
+        }
+        const auto tB = Uhr::now();
+        // 5. rechnen wie der volle Bau - jedes muss dieselben Eimer mit denselben Zahlen fuellen, sonst voll
+        struct Ersatz {
+            std::uint32_t beitrag;
+            std::vector<kartegpu::Punkt3> punkte;
+        };
+        std::vector<Ersatz> ersatz;
+        std::vector<std::pair<std::uint32_t, std::vector<kartegpu::Punkt3>>> jeEimer;   // die Ecken des Primitivs je Eimer
+        bool eimerFehlt = false;
+        EimerSchluessel teilSchluessel{-1, 0, 0, 0, std::string()};
+        std::uint32_t teilNr = ~0U;
+        const auto teilAusgabe = [&](int art, const std::string& sh, const Vektor3f* p, const Vektor3f& n, const karte::Vektor2f* st) {
+            if (eimerFehlt) { return; }
+            const Vektor3f m = (p[0] + p[1] + p[2]) / 3.0F;
+            const int zx = zelle(m[0]);
+            const int zy = zelle(m[1]);
+            const int zz = zelle(m[2]);
+            if (teilNr == ~0U || !gleicherEimer(teilSchluessel, art, zx, zy, zz, sh)) {
+                teilSchluessel = EimerSchluessel{art, zx, zy, zz, art == 3 ? sh : std::string()};
+                const auto it = std::lower_bound(pl.schluessel.begin(), pl.schluessel.end(), teilSchluessel);
+                if (it == pl.schluessel.end() || *it != teilSchluessel) {
+                    eimerFehlt = true;   // ein Eimer, den es nicht gab
+                    return;
+                }
+                teilNr = static_cast<std::uint32_t>(it - pl.schluessel.begin());
+            }
+            std::vector<kartegpu::Punkt3>* v = nullptr;
+            for (std::size_t j = jeEimer.size(); j > 0; --j) {
+                if (jeEimer[j - 1].first == teilNr) {
+                    v = &jeEimer[j - 1].second;
+                    break;
+                }
+            }
+            if (v == nullptr) { v = &jeEimer.emplace_back(teilNr, std::vector<kartegpu::Punkt3>()).second; }
+            punkteDazu(*v, p, n, st);
+        };
+        for (const std::uint32_t i : rechnen) {
+            const SchattenPlanEintrag& e = pl.eintraege[i];
+            const karte::Entitaet& ent = *pl.entitaeten[e.entitaet].first;
+            const bool istWelt = &ent == welt.get() || ent.klassenname() == "func_group";
+            jeEimer.clear();
+            (void)primitivDreiecke(*e.primitiv, istWelt, entitaetWirft(ent, istWelt), teilAusgabe);
+            if (eimerFehlt || jeEimer.size() != e.bis - e.von) { return false; }
+            for (auto& [nr, punkte] : jeEimer) {
+                std::uint32_t b = e.von;
+                while (b < e.bis && pl.beitraege[b].eimer != nr) { ++b; }
+                if (b == e.bis || pl.beitraege[b].anzahl != punkte.size()) { return false; }
+                const kartegpu::SchattenTeil& t = sg.teile[nr];
+                if (t.erstes + pl.beitraege[b].erstes + punkte.size() > sg.dreiecke * 3) { return false; }
+                ersatz.push_back({b, std::move(punkte)});
+            }
+        }
+        // die Eintraege der Eimer, die sich aendern koennen (vor jeder Aenderung: ein Abbruch danach liesse sg halb neu)
+        for (const Ersatz& z : ersatz) {
+            if (sg.inhalt.find(pl.schluessel[pl.beitraege[z.beitrag].eimer]) == sg.inhalt.end()) { return false; }
+        }
+        const auto tC = Uhr::now();
+        // Probe (BHED_TEMPO_PROBE=1): ein voller Bau zum Vergleich, mit den Eimern vor diesem Bau (fuer die geaenderten Grenzen)
+        std::unique_ptr<SchattenGeo> voll;
+        if (tempoProbeAn()) {
+            voll = std::make_unique<SchattenGeo>();
+            voll->inhalt = sg.inhalt;
+            voll->alleGeaendert = sg.alleGeaendert;
+            voll->geraet = sg.geraet;
+            schattenGeoBauen(*voll, geoStand, patches, false, SchattenWas::Alle, false, true);
+        }
+        const auto tD = Uhr::now();
+        // 6. uebernehmen: die neuen Ecken in ihren Bereich des Puffers (wie Puffer3::teilSetzen der Kamera), dann Beitraege und Eimer
+        std::size_t ecken = 0;
+        for (const Ersatz& z : ersatz) {
+            const SchattenBeitrag& b = pl.beitraege[z.beitrag];
+            const std::size_t ab = sg.teile[b.eimer].erstes + b.erstes;
+            if (!sg.puffer.teilSetzen(ab * sizeof(kartegpu::Punkt3), z.punkte.data(), z.punkte.size() * sizeof(kartegpu::Punkt3))) { return false; }
+            ecken += z.punkte.size();
+        }
+        std::vector<std::uint32_t> anders;
+        for (const Ersatz& z : ersatz) {
+            SchattenBeitrag& b = pl.beitraege[z.beitrag];
+            if (kopie) {
+                const std::size_t ab = sg.teile[b.eimer].erstes + b.erstes;
+                std::copy(z.punkte.begin(), z.punkte.end(), pl.kopie.begin() + static_cast<std::ptrdiff_t>(ab));
+            }
+            const std::uint64_t alt = b.summe;
+            beitragRechnen(z.punkte.data(), z.punkte.size(), b.summe, b.mn, b.mx);
+            if (b.summe != alt) { anders.push_back(b.eimer); }
+        }
+        for (const std::uint32_t i : rechnen) { pl.eintraege[i].stand = primitivAenderung(*pl.eintraege[i].primitiv); }
+        std::sort(anders.begin(), anders.end());
+        anders.erase(std::unique(anders.begin(), anders.end()), anders.end());
+        // die geaenderten Eimer wie im vollen Bau: Grenzen neu, und wo die Pruefsumme anders ist, neue und alte Grenzen in geaendert
+        sg.geaendert.clear();
+        const auto dazu = [&sg](const EimerInhalt& x) { sg.geaendert.push_back({x.mn[0], x.mn[1], x.mn[2], x.mx[0], x.mx[1], x.mx[2]}); };
+        for (const std::uint32_t i : anders) {
+            const SchattenPlanEimer& pe = pl.eimer[i];
+            kartegpu::SchattenTeil& t = sg.teile[i];
+            EimerInhalt in;
+            for (int a = 0; a < 3; ++a) {
+                in.mn[a] = 1e30F;
+                in.mx[a] = -1e30F;
+            }
+            std::uint64_t h = 1469598103934665603ULL;
+            for (std::uint32_t f = pe.von; f < pe.bis; ++f) {
+                const SchattenBeitrag& b = pl.beitraege[pl.folge[f]];
+                h = eimerSummeDazu(h, b.summe, b.anzahl);
+                grenzenDazu(in.mn, in.mx, b.mn, b.mx);
+            }
+            if (pe.modellAnzahl > 0) {
+                h = eimerSummeDazu(h, pe.modellSumme, pe.modellAnzahl);
+                grenzenDazu(in.mn, in.mx, pe.modellMn, pe.modellMx);
+            }
+            const std::uintptr_t bild = reinterpret_cast<std::uintptr_t>(t.bild);
+            in.summe = pruefsumme(&t.art, sizeof(t.art), pruefsumme(&bild, sizeof(bild), h));
+            std::copy(in.mn, in.mn + 3, t.mn);
+            std::copy(in.mx, in.mx + 3, t.mx);
+            EimerInhalt& vorher = sg.inhalt.find(pl.schluessel[i])->second;
+            if (vorher.summe != in.summe) {
+                dazu(in);
+                dazu(vorher);
+            }
+            vorher = in;
+        }
+        sg.alleGeaendert = sg.alleGeaendert || sg.geaendert.size() * 2 > sg.inhalt.size() + sg.inhalt.size();
+        sg.geoStand = geoStand;
+        pl.kaesten = std::move(pinselKaesten);
+        pl.raster = std::move(leereRaster);
+        pl.gueltig = true;
+        Editor& e = ed();
+        e.echtLicht.geoAlleGeaendert += sg.alleGeaendert ? 1U : 0U;
+        e.echtLicht.geoDreiecke += ecken / 3;
+        e.echtLicht.schattenModellDreiecke = sg.modellDreiecke;
+        e.echtLicht.schattenPatchDreiecke = pl.patchDreiecke;
+        e.tempo.schattenSkriptFragen = skriptFragen;
+        ++e.tempo.schattenTeilNeubauten;
+        e.tempo.schattenTeilPrimitive = rechnen.size();
+        e.tempo.schattenTeilEcken = ecken;
+        if (g_summen) {   // ECHTZIEHEN (Selbsttest): Ecken und Teile ohne Zeiger, wie der volle Bau
+            std::uint64_t h = summeDazu(1469598103934665603ULL, pl.kopie.data(), pl.kopie.size() * sizeof(kartegpu::Punkt3));
+            for (const kartegpu::SchattenTeil& t : sg.teile) {
+                const std::uint64_t w[3] = {t.erstes, t.anzahl, static_cast<std::uint64_t>(t.art)};
+                h = summeDazu(h, w, sizeof(w));
+            }
+            teileMs.geoSumme = h;
+        }
+        if (voll) {
+            const std::string anders2 = schattenVergleich(sg, *voll);
+            ++e.tempo.schattenProbeVergleiche;
+            if (!anders2.empty()) {
+                ++e.tempo.schattenProbeAbweichungen;
+                pl.gueltig = false;   // der naechste Bau voll
+            }
+            diag::detail("TEMPO Probe Schattengeometrie: Vergleich " + std::to_string(e.tempo.schattenProbeVergleiche) + ", " + std::to_string(rechnen.size()) +
+                         " Primitive neu, " + std::to_string(ecken) + " Ecken, " + (anders2.empty() ? "gleich" : "ABWEICHUNG (" + anders2 + ")") + " (bisher " +
+                         std::to_string(e.tempo.schattenProbeAbweichungen) + " Abweichungen)");
+        }
+        const auto tE = Uhr::now();
+        teileMs.geoKaesten = ms(tA, tB);
+        teileMs.geoLeere = leereMs;
+        teileMs.geoPatches = patchMs;
+        teileMs.geoFlaechen = ms(tB, tC) - leereMs - patchMs;
+        teileMs.geoModelle = 0;
+        teileMs.geoEimer = ms(tC, tE) - ms(tC, tD);
+        teileMs.geoHoch = 0;
+        return true;
+    };
+    if (teilErlaubt && ganzeKarte && !probe) {
+        if (teilNeubau()) { return; }
+        ++ed().tempo.schattenTeilAbgelehnt;
+        // voll: was der Versuch gesammelt hat, gilt nicht
+        pinselKaesten.clear();
+        leereRaster = std::array<LeereRaster, 3>();
+        himmelDa = false;
+        kaestenDa = false;
+        skriptFragen = 0;
+        patchDreiecke = 0;
+        leereMs = 0;
+        patchMs = 0;
+    }
+
+    sg.teile.clear();
+    sg.bildFehlt.clear();
+    sg.dreiecke = 0;
+    sg.modellDreiecke = 0;
+    const auto t0 = Uhr::now();
+    if (!nurAuswahl) { kaestenSammeln(); }
+    if (himmelDa) { rasterBauen(); }
+    const auto tKaesten = Uhr::now();
+    // TEMPO2 Schritt 3b: der Plan (ganze Karte, auch die Probe)
+    SchattenPlan* const plan = ganzeKarte ? &sg.plan : nullptr;
+    if (plan != nullptr) { *plan = SchattenPlan(); }
+    std::uint32_t kastenNr = 0;
     for (const auto& ep : ed().karte.entitaeten()) {
         const karte::Entitaet& ent = *ep;
         const bool istWelt = ep == welt || ent.klassenname() == "func_group";
         const int wirft = entitaetWirft(ent, istWelt);
+        if (plan != nullptr) { plan->entitaeten.emplace_back(&ent, entitaetAenderung(ent)); }
         for (const auto& prim : ent.kinder()) {
             if (!ganzeKarte && gezogen(ent, prim.get()) != nurAuswahl) { continue; }   // ECHTZIEHEN Schritt 2
-            if (prim->art() == karte::Primitiv::Art::Pinsel) {
-                const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
-                bool durch = false;
-                bool himmel = false;
-                // TEMPO Teil 3: die Skripte der Flaechen einmal (vorher hier und unten noch einmal je Flaeche)
-                flaechenSkripte.clear();
-                for (const auto& fl : pinsel.flaechen()) {
-                    const karte::ShaderSkript& s = skript(fl->shader());
-                    ++ed().tempo.schattenSkriptFragen;
-                    flaechenSkripte.push_back(&s);
-                    durch = durch || s.durchscheinend;
-                    himmel = himmel || s.himmel;
-                }
-                std::size_t flaechenNr = 0;
-                // SetBrushContents: durchscheinende Pinsel sind immer detail; deckend = keine durchscheinende Seite
-                const bool volumen = istWelt && !pinsel.istDetail() && !durch;
-                for (const auto& fl : pinsel.flaechen()) {
-                    const karte::ShaderSkript& s = *flaechenSkripte[flaechenNr++];
-                    if (!fl->traegtBei()) { continue; }
-                    const karte::Wicklung& wk = fl->wicklung();
-                    if (wk.numpoints < 3) { continue; }
-                    int art = -1;
-                    if (s.himmel) {
-                        art = 2;
-                        // TESTER1811: vor der Seite liegt Leere - kein Himmel und kein Teil der Schattengeometrie (fuer Punkt- und
-                        // Flaechenlichter zaehlte eine Himmelsseite auch vorher nicht)
-                        if (!kaestenDa) {   // nur das Gezogene: die Kaesten erst jetzt
-                            kaestenSammeln();
-                            rasterBauen();
-                        }
-                        if (himmelDa && !leereVorher) {
-                            const karte::Vektor3d& hn = fl->ebene().normal();
-                            Vektor3f mitte(0, 0, 0);
-                            for (std::size_t i = 0; i < wk.numpoints; ++i) { mitte = mitte + Vektor3f(wk[i].vertex); }
-                            mitte = mitte / static_cast<float>(wk.numpoints);
-                            const Vektor3f davor(mitte[0] + static_cast<float>(hn[0]), mitte[1] + static_cast<float>(hn[1]), mitte[2] + static_cast<float>(hn[2]));
-                            const auto tl = Uhr::now();
-                            const bool leer = vorLeere(davor);
-                            leereMs += ms(tl, Uhr::now());
-                            if (g_summen) {   // Gegenprobe: alle Kaesten wie bis ECHTZIEHEN
-                                ++g_proben;
-                                g_probeAbweichungen += leer == vorLeereAlle(davor) ? 0U : 1U;
-                            }
-                            if (leer) { art = (volumen && leereAlsVolumen) ? 4 : -1; }
-                        }
-                    } else if (s.nichtZeichnen || wirft <= 0 || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) {
-                        art = volumen ? (himmel ? 4 : 1) : -1;
-                    } else {
-                        art = (s.alphaSchatten || s.lichtFilter) ? 3 : 0;
-                    }
-                    if (art < 0) { continue; }
-                    const karte::Vektor3d& nd = fl->ebene().normal();
-                    const Vektor3f n(static_cast<float>(nd[0]), static_cast<float>(nd[1]), static_cast<float>(nd[2]));
-                    for (std::size_t i = 2; i < wk.numpoints; ++i) {
-                        const Vektor3f p[3] = {Vektor3f(wk[0].vertex), Vektor3f(wk[i - 1].vertex), Vektor3f(wk[i].vertex)};
-                        const karte::Vektor2f st[3] = {karte::Vektor2f(static_cast<float>(wk[0].texcoord[0]), static_cast<float>(wk[0].texcoord[1])),
-                                                       karte::Vektor2f(static_cast<float>(wk[i - 1].texcoord[0]), static_cast<float>(wk[i - 1].texcoord[1])),
-                                                       karte::Vektor2f(static_cast<float>(wk[i].texcoord[0]), static_cast<float>(wk[i].texcoord[1]))};
-                        dreieck(art, fl->shader(), p, n, st);
-                    }
-                }
-            } else if (prim->art() == karte::Primitiv::Art::Patch && patches && wirft > 0) {
-                const Messen messen{patchMs};
-                const auto& patch = static_cast<const karte::Patch&>(*prim);
-                const karte::ShaderSkript& s = skript(patch.shader());
-                if (s.himmel || s.nichtZeichnen || (s.durchscheinend && !s.alphaSchatten && !s.lichtFilter)) { continue; }
-                const int art = (s.alphaSchatten || s.lichtFilter) ? 3 : 0;
-                // rc609 L: das Netz von -light statt der Editor-Ansicht - PopulateWithBSPModel (light_trace.cpp):
-                // TessellatedMesh( ds, info.patchIterations ), patchIterations = IterationsForCurve( longestCurve,
-                // patchSubdivisions ) (lightmaps_ydnar.cpp), longestCurve aus ParsePatch; entartete Patches
-                // verwirft ParsePatch schon in -bsp
-                std::vector<karte::EchtNetzPunkt> netz;
-                for (const karte::PatchPunkt& pp : patch.punkte()) { netz.push_back(karte::EchtNetzPunkt{pp.vertex, Vektor3f(0, 0, 0), {pp.texcoord[0], pp.texcoord[1]}}); }
-                int breite = static_cast<int>(patch.breite());
-                int hoehe = static_cast<int>(patch.hoehe());
-                float kurve = 0;
-                if (!karte::echtPatchSteuernetz(netz, breite, hoehe, kurve)) { continue; }
-                karte::echtNetzTesselieren(netz, breite, hoehe, karte::echtIterationenFuerKurve(kurve, kPatchUnterteilungen));
-                // MeshQuadIterator (q3map2.h): je Viereck (q0 q1 q2) und (q0 q2 q3), die Ecken nach (x + y) & 1
-                for (int y = 0; y + 1 < hoehe; ++y) {
-                    for (int x = 0; x + 1 < breite; ++x) {
-                        const int pw[5] = {x + (y * breite), x + ((y + 1) * breite), x + 1 + ((y + 1) * breite), x + 1 + (y * breite), x + (y * breite)};
-                        const int r = (x + y) & 1;
-                        const auto P = [&netz, &pw, r](int i) -> const karte::EchtNetzPunkt& { return netz[static_cast<std::size_t>(pw[r + i])]; };
-                        for (const std::array<int, 3>& d : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
-                            const Vektor3f p[3] = {P(d[0]).ort, P(d[1]).ort, P(d[2]).ort};
-                            const karte::Vektor2f st[3] = {karte::Vektor2f(P(d[0]).st[0], P(d[0]).st[1]), karte::Vektor2f(P(d[1]).st[0], P(d[1]).st[1]),
-                                                           karte::Vektor2f(P(d[2]).st[0], P(d[2]).st[1])};
-                            dreieck(art, patch.shader(), p, P(d[0]).normale, st);
-                            ++patchDreiecke;
-                        }
-                    }
-                }
+            rohAb = roh.size();
+            const bool himmel = primitivDreiecke(*prim, istWelt, wirft, dreieck);
+            if (plan != nullptr) {
+                SchattenPlanEintrag e;
+                e.primitiv = prim.get();
+                e.stand = primitivAenderung(*prim);
+                e.entitaet = static_cast<std::uint32_t>(plan->entitaeten.size() - 1);
+                e.von = static_cast<std::uint32_t>(rohAb);
+                e.bis = static_cast<std::uint32_t>(roh.size());
+                if (prim->art() == karte::Primitiv::Art::Pinsel) { e.kasten = kastenNr++; }
+                e.himmel = himmel;
+                if (himmel) { plan->himmelEintraege.push_back(static_cast<std::uint32_t>(plan->eintraege.size())); }
+                plan->eintraege.push_back(e);
             }
         }
     }
@@ -812,6 +1617,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     // castShadows in der Welt 1, sonst die Schluessel _castShadows/_cs); ohne C_NODRAW, durchscheinende nur mit
     // alphashadow/lightfilter, Himmel als Himmel. Gruppen (castShadows > 1) werfen auf alles mit
     // recvShadows 1 - wie die Vorgabe.
+    inModellen = true;
     const auto modellFilter = [nurAuswahl](const karte::Entitaet& e) { return gezogen(e, nullptr) == nurAuswahl; };
     karte::echtModellFlaechen(ed().karte, [&dreieck, &sg](const karte::EchtModellFlaeche& f) {
         if (f.wirft <= 0) { return; }
@@ -843,38 +1649,72 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         gesamt += v.size();
     }
     std::sort(reihe.begin(), reihe.end(), [](const auto& a, const auto& b) { return *a.first < *b.first; });
+    // TEMPO2 Schritt 3b: je Eimer seine Beitraege in ihrer Folge (zaehlend sortiert nach dem Eimer; roh steht in der Folge des Baus, in einem
+    // Eimer also nach der ersten Ecke)
+    std::unordered_map<const std::vector<kartegpu::Punkt3>*, std::uint32_t> eimerNr;
+    eimerNr.reserve(reihe.size());
+    for (std::size_t i = 0; i < reihe.size(); ++i) { eimerNr.emplace(reihe[i].second, static_cast<std::uint32_t>(i)); }
+    std::vector<SchattenBeitrag> beitraege(roh.size());
+    std::vector<std::uint32_t> folgeAb(reihe.size() + 1, 0);
+    for (std::size_t j = 0; j < roh.size(); ++j) {
+        SchattenBeitrag& b = beitraege[j];
+        b.eimer = eimerNr.find(roh[j].eimer)->second;
+        b.erstes = roh[j].erstes;
+        b.anzahl = roh[j].anzahl;
+        ++folgeAb[b.eimer + 1];
+    }
+    for (std::size_t i = 0; i < reihe.size(); ++i) { folgeAb[i + 1] += folgeAb[i]; }
+    std::vector<std::uint32_t> folge(roh.size());
+    {
+        std::vector<std::uint32_t> platz(folgeAb.begin(), folgeAb.end() - 1);
+        for (std::size_t j = 0; j < roh.size(); ++j) { folge[platz[beitraege[j].eimer]++] = static_cast<std::uint32_t>(j); }
+    }
+    std::vector<SchattenPlanEimer> planEimer(plan != nullptr ? reihe.size() : 0U);
     alle.reserve(gesamt);
-    for (auto& [schluesselZeiger, vZeiger] : reihe) {
-        const EimerSchluessel& schluessel = *schluesselZeiger;
-        std::vector<kartegpu::Punkt3>& v = *vZeiger;
+    for (std::size_t i = 0; i < reihe.size(); ++i) {
+        const EimerSchluessel& schluessel = *reihe[i].first;
+        std::vector<kartegpu::Punkt3>& v = *reihe[i].second;
         kartegpu::SchattenTeil teil;
         teil.puffer = &sg.puffer;
         teil.erstes = alle.size();
         teil.anzahl = v.size();
         teil.art = std::get<0>(schluessel);
         if (teil.art == 3) { teil.bild = kameraTexturBild(std::get<4>(schluessel)); }
-        for (int i = 0; i < 3; ++i) {
-            teil.mn[i] = 1e30F;
-            teil.mx[i] = -1e30F;
+        for (int a = 0; a < 3; ++a) {
+            teil.mn[a] = 1e30F;
+            teil.mx[a] = -1e30F;
         }
-        for (const kartegpu::Punkt3& q : v) {
-            for (int i = 0; i < 3; ++i) {
-                teil.mn[i] = std::min(teil.mn[i], q.pos[i]);
-                teil.mx[i] = std::max(teil.mx[i], q.pos[i]);
-            }
+        // TEMPO2: Pruefsumme und Grenzen je Beitrag, der Eimer aus ihnen (dieselben Grenzen wie ueber die Ecken am Stueck)
+        SchattenPlanEimer pe;
+        pe.von = folgeAb[i];
+        pe.bis = folgeAb[i + 1];
+        std::uint64_t h = 1469598103934665603ULL;
+        for (std::uint32_t f = pe.von; f < pe.bis; ++f) {
+            SchattenBeitrag& b = beitraege[folge[f]];
+            beitragRechnen(v.data() + b.erstes, b.anzahl, b.summe, b.mn, b.mx);
+            h = eimerSummeDazu(h, b.summe, b.anzahl);
+            grenzenDazu(teil.mn, teil.mx, b.mn, b.mx);
+            pe.modellAb = b.erstes + b.anzahl;
         }
+        pe.modellAnzahl = static_cast<std::uint32_t>(v.size() - pe.modellAb);
+        if (pe.modellAnzahl > 0) {
+            beitragRechnen(v.data() + pe.modellAb, pe.modellAnzahl, pe.modellSumme, pe.modellMn, pe.modellMx);
+            h = eimerSummeDazu(h, pe.modellSumme, pe.modellAnzahl);
+            grenzenDazu(teil.mn, teil.mx, pe.modellMn, pe.modellMx);
+        }
+        pe.bild = teil.bild;
         if (teil.art == 3 && teil.bild == nullptr) {   // Bild noch nicht da: deckend, bis es geladen ist
             teil.art = 0;
             sg.bildFehlt.push_back(std::get<4>(schluessel));
         }
         EimerInhalt& in = inhalt.emplace_hint(inhalt.end(), schluessel, EimerInhalt{})->second;
-        in.summe = pruefsumme(v.data(), v.size() * sizeof(kartegpu::Punkt3), 1469598103934665603ULL);
         const std::uintptr_t bild = reinterpret_cast<std::uintptr_t>(teil.bild);
-        in.summe = pruefsumme(&teil.art, sizeof(teil.art), pruefsumme(&bild, sizeof(bild), in.summe));
+        in.summe = pruefsumme(&teil.art, sizeof(teil.art), pruefsumme(&bild, sizeof(bild), h));
         std::copy(teil.mn, teil.mn + 3, in.mn);
         std::copy(teil.mx, teil.mx + 3, in.mx);
         alle.insert(alle.end(), v.begin(), v.end());
         sg.teile.push_back(teil);
+        if (plan != nullptr) { planEimer[i] = pe; }
     }
     // rc610 LICHT1: welche Eimer sich geaendert haben (neu, weg, anderer Inhalt) - alte und neue Grenzen
     sg.geaendert.clear();
@@ -890,16 +1730,17 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         if (inhalt.find(k) == inhalt.end()) { dazu(x); }
     }
     sg.alleGeaendert = sg.alleGeaendert || sg.geraet != kartegpu::geraetStand() || sg.geaendert.size() * 2 > inhalt.size() + sg.inhalt.size();
-    if (ganzeKarte) { ed().echtLicht.geoAlleGeaendert += sg.alleGeaendert ? 1U : 0U; }
+    if (zaehlen) { ed().echtLicht.geoAlleGeaendert += sg.alleGeaendert ? 1U : 0U; }
     sg.inhalt = std::move(inhalt);
     sg.dreiecke = alle.size() / 3;
-    if (ganzeKarte) {
+    if (zaehlen) {
         ed().echtLicht.geoDreiecke += sg.dreiecke;
         ed().echtLicht.schattenModellDreiecke = sg.modellDreiecke;
         ed().echtLicht.schattenPatchDreiecke = patchDreiecke;
+        ed().tempo.schattenSkriptFragen = skriptFragen;
     }
     const auto tEimer = Uhr::now();
-    if (g_summen && ganzeKarte) {   // ECHTZIEHEN (Selbsttest): Ecken und Teile ohne Zeiger
+    if (g_summen && zaehlen) {   // ECHTZIEHEN (Selbsttest): Ecken und Teile ohne Zeiger
         std::uint64_t h = summeDazu(1469598103934665603ULL, alle.data(), alle.size() * sizeof(kartegpu::Punkt3));
         for (const kartegpu::SchattenTeil& t : sg.teile) {
             const std::uint64_t w[3] = {t.erstes, t.anzahl, static_cast<std::uint64_t>(t.art)};
@@ -908,7 +1749,7 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         teileMs.geoSumme = h;
     }
     const auto tHoch = Uhr::now();
-    if (!alle.empty()) { (void)sg.puffer.setzen(alle.data(), alle.size() * sizeof(kartegpu::Punkt3)); }
+    if (!probe && !alle.empty()) { (void)sg.puffer.setzen(alle.data(), alle.size() * sizeof(kartegpu::Punkt3)); }
     sg.geoStand = geoStand;
     sg.patches = patches;
     sg.geraet = kartegpu::geraetStand();
@@ -916,16 +1757,16 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
     // Pruefsumme gleich ist (karte_dxr.h). sg.inhalt und sg.teile stehen in derselben Reihenfolge (beide aus `eimer`).
     sg.strahlenWahl = strahlen;
     sg.strahlen = false;
-    if (strahlen) {
+    if (strahlen && !probe) {
         std::vector<kartegpu::dxr::Teil> dt;
         dt.reserve(sg.teile.size());
         std::size_t i = 0;
         for (const auto& [schluessel, in] : sg.inhalt) {
             const kartegpu::SchattenTeil& t = sg.teile[i++];
             kartegpu::dxr::Teil d;
-            const int zelle[4] = {std::get<0>(schluessel), std::get<1>(schluessel), std::get<2>(schluessel), std::get<3>(schluessel)};
+            const int zelleNr[4] = {std::get<0>(schluessel), std::get<1>(schluessel), std::get<2>(schluessel), std::get<3>(schluessel)};
             const std::string& sh = std::get<4>(schluessel);
-            d.kennung = pruefsumme(sh.data(), sh.size(), pruefsumme(zelle, sizeof(zelle), 1469598103934665603ULL));
+            d.kennung = pruefsumme(sh.data(), sh.size(), pruefsumme(zelleNr, sizeof(zelleNr), 1469598103934665603ULL));
             d.summe = in.summe;
             d.erstes = t.erstes;
             d.anzahl = t.anzahl;
@@ -939,7 +1780,22 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         }
         sg.strahlen = kartegpu::dxr::geoSetzen(alle, dt);
     }
-    if (!ganzeKarte) { return; }
+    // TEMPO2 Schritt 3b: der Plan dieses Baus (ganze Karte)
+    if (plan != nullptr) {
+        plan->global = global;
+        plan->beitraege = std::move(beitraege);
+        plan->folge = std::move(folge);
+        plan->eimer = std::move(planEimer);
+        plan->schluessel.reserve(reihe.size());
+        for (const auto& r : reihe) { plan->schluessel.push_back(*r.first); }
+        plan->kaesten = std::move(pinselKaesten);
+        plan->raster = std::move(leereRaster);
+        plan->himmelDa = himmelDa;
+        plan->patchDreiecke = patchDreiecke;
+        if (probe || tempoProbeAn() || g_summen) { plan->kopie = std::move(alle); }
+        plan->gueltig = true;
+    }
+    if (!zaehlen) { return; }
     teileMs.geoKaesten = ms(t0, tKaesten);
     teileMs.geoLeere = leereMs;
     teileMs.geoPatches = patchMs;
@@ -2453,6 +3309,10 @@ void echtLichtBudgetRegel(int regel) { g_budgetRegel = regel; }
 void echtLichtSummen(bool an) { g_summen = an; }
 void echtLichtZiehenWieVorher(bool an) { g_ziehenWieVorher = an; }
 void echtLichtSchattenMitlaufen(bool an) { g_mitlaufen = an; }
+void echtLichtSchattenTeilAus(bool aus) {
+    g_schattenTeilAus = aus;
+    g_lichtTeilAus = aus;
+}
 bool echtLichtZiehenLaeuft() { return ed().karte.undo.befehlOffen() && !g_ziehenWieVorher; }
 std::size_t echtLichtProbeAbweichungen(std::size_t* proben) {
     if (proben != nullptr) { *proben = g_proben; }
@@ -2565,13 +3425,17 @@ void echtLichtBildVorbereiten(const Vektor3f& auge, const float* vp, int breite,
     }
     // ECHTZIEHEN: waehrend eines Ziehens nicht wegen der Geometrie (einmal danach); alles andere wie bisher
     const bool geoAnders = g_schatten.geoStand != geoStand && !(ziehen && g_schatten.geoStand != static_cast<std::size_t>(-1));
+    // TEMPO2 Schritt 3b: hoechstens die Geometrie der Karte ist anders (sonst - Patch-Schatten, Geraet, Shader neu geladen, Schattenstrahlen -
+    // voll; ein neues Bild eines alphashadow-Shaders bemerkt der Teil-Neubau selbst)
+    const bool nurGeometrie = g_schatten.patches == patches && g_schatten.geraet == kartegpu::geraetStand() && schattenNeuGeladen == e.neuGeladen &&
+                              g_schatten.strahlenWahl == strahlenWahl && !strahlenWahl && !g_schatten.strahlen;
     if (geoAnders || g_schatten.patches != patches || g_schatten.geraet != kartegpu::geraetStand() ||
         schattenNeuGeladen != e.neuGeladen || g_schatten.strahlenWahl != strahlenWahl || (g_schatten.strahlen && !kartegpu::dxr::szeneSteht()) ||
         schattenBildDa()) {
         schattenNeuGeladen = e.neuGeladen;
         geoNeu = true;
         const auto tBau = std::chrono::steady_clock::now();
-        schattenGeoBauen(g_schatten, geoStand, patches, strahlenWahl);
+        schattenGeoBauen(g_schatten, geoStand, patches, strahlenWahl, SchattenWas::Alle, nurGeometrie && !g_schattenTeilAus);
         ++e.echtLicht.geoBauten;   // ECHTZIEHEN
         e.echtLicht.geoBauMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tBau).count();
         wuerfelPruefen();
