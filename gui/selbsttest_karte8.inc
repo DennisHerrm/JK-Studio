@@ -532,6 +532,42 @@ std::vector<Schritt> editordaten() {
                      " Byte; Lichter " + std::to_string(lichterImLump(a[0])) + " -> " + std::to_string(lichterImLump(b[0])) + "; andere Lumps:" + welche);
         return anders == 0 && a[0] != b[0] && lichterImLump(b[0]) == 3 && b[14].size() > 0;
     }));
+    // PRUEF4 (B1): .bhed und karte_bauzeiten.json (alle Karten in einer Datei) wurden mit trunc geschrieben, ohne Pruefung nach dem
+    // Schliessen - eine halbe Datei verlor den Verlauf aller Karten. Jetzt bhed::sicherSchreiben, ein Fehler steht in der Konsole.
+    auto zeiten = std::make_shared<std::string>();
+    add(tu("PRUEF4 B1: .bsp und .bhed zur Seite, .bhed weg; Fehler beim Schliessen fuer .bhed und karte_bauzeiten.json; noch einmal bauen", [zeiten] {
+        std::error_code ec;
+        for (const char* x : {".bsp", ".bhed"}) {
+            std::filesystem::copy_file(std::filesystem::path(edStamm() + x), std::filesystem::path(edStamm() + "_p4" + x),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+        }
+        std::filesystem::remove(std::filesystem::path(edStamm() + ".bhed"), ec);
+        *zeiten = dateiInhalt(bauZeitenDatei());
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, ".bhed");
+        bhed::sicherSchreibenFehlerEinbauen(2, "karte_bauzeiten.json");
+    }));
+    add(bauMenuepunkt(kEintrag));
+    add(warteSek("PRUEF4 B1: Bau mit Schreibfehlern fertig", [] { return !ke::bauLaeuft(); }, 300));
+    add(pruefe("PRUEF4 B1: keine .bhed und keine .bhed.tmp, Konsole \"writing ... failure\"; karte_bauzeiten.json unveraendert, Konsole \"Could not write\"", [zeiten] {
+        const std::string k = konsoleText();
+        const bool bhedOk = !istDatei(edStamm() + ".bhed") && !istDatei(edStamm() + ".bhed.tmp") && k.find(".bhed failure") != std::string::npos;
+        const std::string jetzt = dateiInhalt(bauZeitenDatei());
+        const bool zeitenOk = !zeiten->empty() && jetzt == *zeiten && !istDatei(bauZeitenDatei() + ".tmp") &&
+                              k.find(vorlageAnfang(Str::KePkFehler)) != std::string::npos && k.find("karte_bauzeiten.json") != std::string::npos;
+        diag::detail("Knopftest: PRUEF4 B1 - .bhed da " + std::to_string(istDatei(edStamm() + ".bhed") ? 1 : 0) + ", Bauzeiten " +
+                     std::to_string(zeiten->size()) + " -> " + std::to_string(jetzt.size()) + " Byte, gleich " + std::to_string(jetzt == *zeiten ? 1 : 0));
+        return bhedOk && zeitenOk;
+    }));
+    add(tu("PRUEF4 B1: Fehler aus, .bsp und .bhed zurueck", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        std::error_code ec;
+        for (const char* x : {".bsp", ".bhed"}) {
+            std::filesystem::copy_file(std::filesystem::path(edStamm() + "_p4" + x), std::filesystem::path(edStamm() + x),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::remove(std::filesystem::path(edStamm() + "_p4" + x), ec);
+        }
+    }));
     add(tu("File > Open .bsp (mit ed.bhed daneben)", [] {
         ke::konsoleLeeren();
         (void)ke::bspOeffnenDatei(edStamm() + ".bsp");

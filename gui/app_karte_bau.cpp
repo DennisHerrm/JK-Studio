@@ -1561,8 +1561,8 @@ void editorDatenSchreiben() {
     if (dateiLesen(l.editorDatenQuelle, mapText) && dateiLesen(l.editorDatenBsp, bsp)) {
         const std::string pfad = karte::editorDatenPfad(l.editorDatenBsp);
         const std::string inhalt = karte::editorDatenSchreiben(mapText, bsp);
-        std::ofstream f(pfadAus(pfad), std::ios::binary | std::ios::trunc);
-        if (f && f.write(inhalt.data(), static_cast<std::streamsize>(inhalt.size()))) {
+        // PRUEF4 (B1): bis 21.11. abgeschnitten und ohne Pruefung nach dem Schliessen - jetzt bhed::sicherSchreiben (die alte bleibt)
+        if (bhed::sicherSchreiben(pfad, inhalt)) {
             char z[1024];
             std::snprintf(z, sizeof(z), trK(Str::KeEdGeschrieben), mitSchraegstrich(pfad).c_str());
             ausgabe(z);
@@ -1635,9 +1635,14 @@ void zusammenfassung(int art, const std::string& grund) {   // 0 fertig, 1 gesto
             if (!l.kartenPfad.empty() && !l.p.fortgesetzt) {
                 karte::BauZeitenSpeicher sp = bauZeitenLesen();
                 sp.setzen(l.kartenPfad, l.eintrag, l.jetzt);
-                std::ofstream f(pfadAus(bauZeitenPfad()), std::ios::binary | std::ios::trunc);
-                const std::string j = sp.schreiben();
-                if (f) { f.write(j.data(), static_cast<std::streamsize>(j.size())); }
+                // PRUEF4 (B1): alle Karten in EINER Datei - bis 21.11. abgeschnitten und ohne Pruefung nach dem Schliessen (eine halbe
+                // Datei verlor still den Verlauf aller Karten). Jetzt bhed::sicherSchreiben; scheitert es, bleibt die alte, die Konsole sagt es.
+                std::string warum;   // nicht "grund": der Parameter heisst so (C4457)
+                if (!bhed::sicherSchreiben(bauZeitenPfad(), sp.schreiben(), &warum)) {
+                    char meldung[1400];
+                    std::snprintf(meldung, sizeof(meldung), trK(Str::KePkFehler), mitSchraegstrich(bauZeitenPfad()).c_str(), warum.c_str());
+                    warnung(meldung);
+                }
             }
         }
         editorDatenSchreiben();
