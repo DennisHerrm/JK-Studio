@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -130,6 +131,7 @@ static cvar_t* const g_AnimWarning = &c_null;             // nur Meldungen
 static cvar_t* const g_saberRealisticCombat = &c_null;    // "0"
 static cvar_t* const g_speederControlScheme = &c_null;    // nur Fahrzeuge
 static cvar_t* const g_debugMelee = &c_null;              // "0" (g_main.cpp:673)
+static cvar_t* const g_saberRestrictForce = &c_null;      // "0" (g_main.cpp:674) - KAMPF a, WP_ForcePowerUsable
 static const vmCvar_t cg_debugAnim{};                     // "0"
 static const vmCvar_t cg_debugAnimTarget{};
 static const vmCvar_t cg_debugSaber{};
@@ -148,7 +150,13 @@ struct KnochenStart {
     const CGhoul2Info* info = nullptr;   // wessen Skelett (Stufe 2: zwei Figuren in einem Aufruf)
 };
 thread_local std::vector<KnochenStart>* t_starts = nullptr;
-void freieSpur(trace_t* results, const vec3_t, const vec3_t, const vec3_t, const vec3_t end, int, int, int, int) {
+// KAMPF a: die Welt der Machtkraefte (Ziele, Sicht, Spuren) - Ruempfe nach den Zielen (unten).
+bool machtSpur(trace_t* results, const vec3_t start, const vec3_t end, int pass);
+int machtImKasten(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int max);
+bool machtSicht(const vec3_t a, const vec3_t b);
+void freieSpur(trace_t* results, const vec3_t start, const vec3_t, const vec3_t, const vec3_t end, int pass, int, int, int) {
+    // KAMPF a: die Spuren von ForceShootLightning beantwortet die Vorschau (KampfZiel::spurHand, KampfTaktEingabe::linie*).
+    if (machtSpur(results, start, end, pass)) { return; }
     // Spuren laufen in der Scheibe nur gegen einen Gegner (PM_CheckStabDown, PM_CheckEnemyInBack ...),
     // den ein NPC ohne Feind nicht hat. Kommt doch eine: frei, und gemeldet.
     // Stufe 2: im Kontakt laeuft die Spur "push enemies away" (wp_saber.cpp:4823-4870) - sie antwortet frei (OFFEN:
@@ -208,6 +216,12 @@ struct GameImport {
                       int g2 = 0, int lod = 0) {
         freieSpur(results, start, mins, maxs, end, pass, maske, g2, lod);
     }
+    // KAMPF a: SV_AreaEntities - die Entities, deren absmin/absmax den Kasten beruehren (ForceShootLightning).
+    static int EntitiesInBox(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int max) { return machtImKasten(mins, maxs, liste, max); }
+    static qboolean inPVS(const vec3_t a, const vec3_t b) { return machtSicht(a, b) ? qtrue : qfalse; }
+    // Nur in den Faellen anderer Kraefte (FP_HEAL, FP_SPEED) erreichbar.
+    static void G2API_ClearSkinGore(CGhoul2Info_v&) { unerwartet("G2API_ClearSkinGore"); }
+    static void cvar_set(const char*, const char*) { unerwartet("cvar_set"); }
 };
 }  // namespace
 static GameImport gi;
@@ -229,6 +243,65 @@ namespace {
 cvar_t c_zwei{"2", 2.0F, 2};
 }  // namespace
 static cvar_t* const g_saberLockRandomNess = &c_zwei;     // "2" (g_main.cpp:672)
+
+// --- KAMPF a (21.11.2026): Machtkraefte aus dem Skript ----------------------------------
+// Was die Kraefte nach aussen melden (Klaenge, Treffer am Ziel); die Vorschau spielt Klang und Effekt selbst.
+namespace {
+struct MachtMeldung {
+    std::vector<KampfMachtKlang> klaenge;   // G_SoundOnEnt / G_Sound: Figur (s.number), Kanal, Datei
+    std::vector<KampfMachtSchaden> schaden; // G_Damage: gemeldet (Treffer am Koerper sind Teil c, 2.6)
+    std::vector<KampfMachtEffekt> effekte;  // G_PlayEffect
+};
+thread_local MachtMeldung* t_macht = nullptr;
+// G_SoundIndex / G_EffectIndex: die Engine fuehrt eine Tafel der Namen (CS_SOUNDS); hier dieselbe Tafel fuer alle Figuren,
+// damit s.loopSound als Zahl im Zustand der Figur stehen kann (Kopien bleiben gueltig).
+std::mutex g_klangTafelSperre;
+std::vector<std::string> g_klangTafel{""};   // Nummer 0: kein Klang
+const std::string& klangName(int nummer) {
+    const std::lock_guard<std::mutex> sperre(g_klangTafelSperre);
+    static const std::string leer;
+    return (nummer > 0 && static_cast<std::size_t>(nummer) < g_klangTafel.size()) ? g_klangTafel[static_cast<std::size_t>(nummer)] : leer;
+}
+// Die Ziele dieses Denkbilds (die anderen Figuren, KampfTaktEingabe::ziele) als Entities der Engine.
+struct ZielEntity {
+    gentity_t gent;
+    gclient_t client;
+    gNPC_t npc;
+    const KampfZiel* ziel = nullptr;
+};
+thread_local std::vector<ZielEntity>* t_ziele = nullptr;
+thread_local const KampfTaktEingabe* t_eingabe = nullptr;
+}  // namespace
+// --- KAMPF a: was Q3_SetForcePower / Q3_SetForcePowerLevel (Q3_Interface.cpp) daneben brauchen ---------------
+// Die Meldungen von ICARUS (Quake3Game()->DebugPrint) - hier still.
+struct IGameInterface {
+    enum { WL_ERROR = 1, WL_WARNING, WL_VERBOSE, WL_DEBUG };
+    void DebugPrint(int, const char*, ...) {}
+};
+namespace {
+IGameInterface g_icarusMeldung;
+}  // namespace
+static IGameInterface* Quake3Game() { return &g_icarusMeldung; }
+// Q3_SetForcePowerLevel (Q3_Interface.cpp:3962 ff.): der Hinweis im Datapad - nur fuer den Spieler und dort hinter if (0).
+static thread_local qboolean missionInfo_Updated = qfalse;
+static thread_local vmCvar_t cg_updatedDataPadForcePower1;
+static thread_local vmCvar_t cg_updatedDataPadForcePower2;
+static thread_local vmCvar_t cg_updatedDataPadForcePower3;
+// g_utils.cpp:237: nur fuer FP_RAGE (WP_ForcePowerStop) - in diesem Teil kommt nur der Blitz aus dem Skript.
+static void G_StopEffect(int, int, int, int) { unerwartet("G_StopEffect"); }
+static void G_StopEffect(const char*, int, int, int) { unerwartet("G_StopEffect"); }
+// q_shared.cpp:661 (va): eine Zeichenkette nach Format, in einem von zwei Puffern.
+static const char* va(const char* format, ...) {
+    static thread_local char puffer[2][1024];
+    static thread_local int welcher = 0;
+    char* p = puffer[welcher];
+    welcher = (welcher + 1) & 1;
+    va_list ap;
+    va_start(ap, format);
+    std::vsnprintf(p, sizeof(puffer[0]), format, ap);
+    va_end(ap);
+    return p;
+}
 
 #define KAMPF_SCHEIBE_TEIL_B
 #include "kampf_oj_scheibe.inc"
@@ -281,8 +354,6 @@ qboolean PM_HasAnimation(gentity_t* ent, int animation) {
 }
 // Schwertmodelle (nur die Zeichnung; die Vorschau zeichnet sie aus ihrem eigenen Zustand).
 void WP_SaberAddG2SaberModels(gentity_t*, int) {}
-// wp_saber.cpp:12637: Machtpunkte fuer Sonderzuege - nur aus dem Rollstich.
-void WP_ForcePowerDrain(gentity_t*, forcePowers_t, int) { unerwartet("WP_ForcePowerDrain"); }
 // wp_saber.cpp:684-716: der Klang des Schwungs. Dieselben Wuerfe wie dort.
 void WP_SaberSwingSound(gentity_t* ent, int saberNum, swingType_t swingType) {
     int index = 1;
@@ -322,7 +393,12 @@ qboolean Q3_TaskIDPending(gentity_t*, taskID_t) { return qfalse; }
 void Q3_TaskIDComplete(gentity_t*, taskID_t) {}
 void Q3_TaskIDClear(int*) {}
 // g_utils.cpp:259: Klaenge der Sonderzuege (Ausfall, Sprung) - in Stufe 1 nur der Schwung (WP_SaberSwingSound).
-void G_SoundOnEnt(gentity_t*, soundChannel_t, const char*) {}
+// KAMPF a: die Klaenge der Kraefte (ForceLightning: lightning.wav auf CHAN_BODY, wp_saber.cpp:10967) werden gemeldet.
+void G_SoundOnEnt(gentity_t* ent, soundChannel_t channel, const char* soundPath) {
+    if (t_macht != nullptr && ent != nullptr && soundPath != nullptr) {
+        t_macht->klaenge.push_back({ent->s.number, static_cast<int>(channel), soundPath});
+    }
+}
 // g_items.cpp:190: Munition - beim Schwert ohne Wirkung.
 void Add_Ammo(gentity_t*, int, int) {}
 // AI_AssassinDroid.cpp:51: nur CLASS_ASSASSIN_DROID.
@@ -345,7 +421,6 @@ thread_local KontaktMeldung* t_kontakt = nullptr;
 // "some other kind of in-hand saber collision" (:5470 ff.).
 qboolean WP_SabersCheckLock(gentity_t*, gentity_t*) { return qfalse; }
 // Nur fuer ein geworfenes Schwert (inFlightSaberBlocked, wp_saber.cpp:5097-5104 und :5612 ff.) - Kino-NPCs werfen nicht.
-void Jedi_PlayDeflectSound(gentity_t*) { unerwartet("Jedi_PlayDeflectSound"); }
 void WP_SaberReturn(gentity_t*, gentity_t*) { unerwartet("WP_SaberReturn"); }
 void WP_SaberDrop(gentity_t*, gentity_t*) { unerwartet("WP_SaberDrop"); }
 void G_ReflectMissile(gentity_t*, gentity_t*, vec3_t) { unerwartet("G_ReflectMissile"); }
@@ -380,6 +455,147 @@ void G_SetEnemy(gentity_t*, gentity_t*) {
     if (t_kontakt != nullptr) { t_kontakt->feindGesetzt = true; }
 }
 
+// g_utils.cpp:99 (G_FindConfigstringIndex mit CS_SOUNDS): die Nummer eines Klangs.
+int G_SoundIndex(const char* name) {
+    if (name == nullptr || name[0] == 0) { return 0; }
+    const std::lock_guard<std::mutex> sperre(g_klangTafelSperre);
+    for (std::size_t i = 1; i < g_klangTafel.size(); ++i) {
+        if (g_klangTafel[i] == name) { return static_cast<int>(i); }
+    }
+    g_klangTafel.emplace_back(name);
+    return static_cast<int>(g_klangTafel.size() - 1);
+}
+// g_utils.cpp:107: nur fuer FP_RAGE (WP_ForcePowerStart) - in diesem Teil kommt nur der Blitz aus dem Skript.
+int G_EffectIndex(const char*) {
+    unerwartet("G_EffectIndex");
+    return 0;
+}
+void G_PlayEffect(int, int, int, int, const vec3_t, int, qboolean) { unerwartet("G_PlayEffect"); }
+// g_utils.cpp:1162 (G_Sound): EV_GENERAL_SOUND am Ort der Entity - gemeldet (der Klang des Treffers am Ziel, wp_saber.cpp:11126).
+void G_Sound(gentity_t* ent, int soundIndex) {
+    if (t_macht != nullptr && ent != nullptr) { t_macht->klaenge.push_back({ent->s.number, 0, klangName(soundIndex)}); }
+}
+// g_combat.cpp:5487: der Schaden. Treffer am Koerper (Schmerz, Tod) sind Teil c (2.6) - hier nur gemeldet.
+void G_Damage(gentity_t* targ, gentity_t*, gentity_t*, const vec3_t, const vec3_t, int damage, int, int mod, int) {
+    if (t_macht != nullptr && targ != nullptr) { t_macht->schaden.push_back({targ->s.number, damage, mod}); }
+}
+// AI_Jedi.cpp:2092: weicht ein Jedi der Linie des Blitzes aus (nur Stufe 1 und 2, ForceShootLightning wp_saber.cpp:11278)?
+// OFFEN: noch nicht geschnitten - gemeldet, und wie "weicht nicht aus".
+qboolean Jedi_DodgeEvasion(gentity_t*, gentity_t*, trace_t*, int) {
+    unerwartet("Jedi_DodgeEvasion");
+    return qtrue;
+}
+// Kraefte, die in diesem Teil nicht aus dem Skript kommen (nur FP_LIGHTNING wird durchgereicht, kampfszene.cpp):
+// NPC_sounds.cpp: eine Stimme der Figur (EV_DEFLECT1-3 aus Jedi_PlayDeflectSound, wenn ein Boss dem Blitz widersteht,
+// wp_saber.cpp:11049) - OFFEN: gemeldet, die Vorschau spielt die Stimmen der Figuren aus dem Kampf nicht.
+void G_AddVoiceEvent(gentity_t* self, int event, int) {
+    if (t_macht != nullptr && self != nullptr) { t_macht->klaenge.push_back({self->s.number, -1, "voice:" + std::to_string(event)}); }
+}
+void Jedi_RageStop(gentity_t*) { unerwartet("Jedi_RageStop"); }
+void G_AngerAlert(gentity_t*) { unerwartet("G_AngerAlert"); }
+void Boba_StopFlameThrower(gentity_t*) { unerwartet("Boba_StopFlameThrower"); }
+void Boba_DoFlameThrower(gentity_t*) { unerwartet("Boba_DoFlameThrower"); }
+qboolean Rosh_TwinNearBy(gentity_t*) {
+    unerwartet("Rosh_TwinNearBy");
+    return qfalse;
+}
+void CG_PlayerLockedWeaponSpeech(int) { unerwartet("CG_PlayerLockedWeaponSpeech"); }
+void ForceSpeed(gentity_t*, int) { unerwartet("ForceSpeed"); }
+void ForceDrain(gentity_t*, qboolean) { unerwartet("ForceDrain"); }
+qboolean ForceDrain2(gentity_t*) {
+    unerwartet("ForceDrain2");
+    return qtrue;
+}
+void WP_StartForceHealEffects(gentity_t*) { unerwartet("WP_StartForceHealEffects"); }
+void WP_StopForceHealEffects(gentity_t*) { unerwartet("WP_StopForceHealEffects"); }
+void ForceHeal(gentity_t*) { unerwartet("ForceHeal"); }
+void ForceProtect(gentity_t*) { unerwartet("ForceProtect"); }
+void ForceAbsorb(gentity_t*) { unerwartet("ForceAbsorb"); }
+void ForceRage(gentity_t*) { unerwartet("ForceRage"); }
+void ForceJump(gentity_t*, usercmd_t*) { unerwartet("ForceJump"); }
+void ForceTelepathy(gentity_t*) { unerwartet("ForceTelepathy"); }
+void ForceGrip(gentity_t*) { unerwartet("ForceGrip"); }
+void ForceThrow(gentity_t*, qboolean, qboolean) { unerwartet("ForceThrow"); }
+// wp_saber.cpp:13343 (WP_ForcePowerRun, 817 Zeilen): je laufender Kraft ein Fall. Woertlich eingebunden sind die Faelle der
+// Kraefte, die das Skript in diesem Teil ausloest; ein anderer Fall meldet sich.
+static void WP_ForcePowerRun(gentity_t* self, forcePowers_t forcePower, usercmd_t* cmd) {
+    switch ((int)forcePower) {
+#define KAMPF_SCHEIBE_ABSCHNITT_blitzLauf
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_blitzLauf
+    default:
+        unerwartet("WP_ForcePowerRun");
+        break;
+    }
+}
+
+// --- KAMPF a: die Welt der Kraefte (die Antworten liegen in KampfTaktEingabe::ziele und linie*) ----------
+namespace {
+bool fastGleich(const vec3_t a, const float* b) {
+    return std::fabs(a[0] - b[0]) < 0.01F && std::fabs(a[1] - b[1]) < 0.01F && std::fabs(a[2] - b[2]) < 0.01F;
+}
+// Die Mitte des Kastens, wie ForceShootLightning sie rechnet (wp_saber.cpp:11226-11227 OJ).
+void zielMitte(const gentity_t& g, vec3_t mitte) {
+    vec3_t groesse;
+    VectorSubtract(g.absmax, g.absmin, groesse);
+    VectorMA(g.absmin, 0.5F, groesse, mitte);
+}
+const ZielEntity* zielMitMitte(const vec3_t p) {
+    if (t_ziele == nullptr) { return nullptr; }
+    for (const ZielEntity& z : *t_ziele) {
+        vec3_t m;
+        zielMitte(z.gent, m);
+        if (fastGleich(m, p)) { return &z; }
+    }
+    return nullptr;
+}
+// (die Ruempfe zu den Vorausdeklarationen vor GameImport - im selben namenlosen Namensraum)
+bool machtSpur(trace_t* results, const vec3_t start, const vec3_t end, int) {
+    if (t_eingabe == nullptr || !t_eingabe->lageDa || !fastGleich(start, t_eingabe->handL)) { return false; }
+    *results = trace_t{};
+    // gi.trace( handLPoint -> Mitte des Ziels ) (wp_saber.cpp:11245 OJ)
+    if (const ZielEntity* z = zielMitMitte(end)) {
+        VectorCopy(end, results->endpos);
+        if (z->ziel->spurHand >= 0) {
+            results->fraction = 0.5F;
+            results->entityNum = z->ziel->spurHand;
+        }
+        return true;
+    }
+    // die Linie (Stufe 1 und 2): gi.trace( handLPoint -> handLPoint + 2048 * vorn ) (wp_saber.cpp:11268-11272 OJ)
+    if (t_eingabe->linieEntity >= 0) {
+        results->fraction = 0.5F;
+        results->entityNum = t_eingabe->linieEntity;
+        VectorCopy(t_eingabe->linieEnde, results->endpos);
+    } else {
+        VectorCopy(end, results->endpos);
+    }
+    return true;
+}
+int machtImKasten(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int max) {
+    int n = 0;
+    const auto dazu = [&](gentity_t* g) {
+        if (g == nullptr || n >= max) { return; }
+        for (int i = 0; i < 3; ++i) {
+            if (g->absmin[i] > maxs[i] || g->absmax[i] < mins[i]) { return; }
+        }
+        liste[n++] = g;
+    };
+    if (t_eingabe != nullptr && t_ziele != nullptr) {
+        // die Figur selbst steht auch im Kasten (ForceShootLightning ueberspringt sie, :11187)
+        if (NPC != nullptr) { dazu(NPC); }
+        for (ZielEntity& z : *t_ziele) { dazu(&z.gent); }
+    } else {
+        unerwartet("EntitiesInBox");
+    }
+    return n;
+}
+bool machtSicht(const vec3_t a, const vec3_t) {
+    if (const ZielEntity* z = zielMitMitte(a)) { return z->ziel->sichtHand; }
+    unerwartet("inPVS");
+    return true;
+}
+}  // namespace
 // --- Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt -----------------
 // WP_SaberDamageTrace (wp_saber.cpp:4499) ohne seine Spuren - die rechnet saberkontakt.cpp (klingenSpur,
 // schadensSpur) und reicht das Ergebnis herein (saberHitFraction, saberHitEntity, sabersCrossed, saberHitLocation,
@@ -434,6 +650,18 @@ const std::unordered_map<std::string, int>& klassenTafel() {
     static const std::unordered_map<std::string, int> m = tafelVon(kKlassenNamen);
     return m;
 }
+const std::unordered_map<std::string, int>& kraftTafel() {
+    static const std::unordered_map<std::string, int> m = tafelVon(kKraftNamen);
+    return m;
+}
+const std::unordered_map<std::string, int>& waffenTafel() {
+    static const std::unordered_map<std::string, int> m = tafelVon(kWaffenNamen);
+    return m;
+}
+const std::unordered_map<std::string, int>& teamTafel() {
+    static const std::unordered_map<std::string, int> m = tafelVon(kTeamNamen);
+    return m;
+}
 const std::unordered_map<std::string, int>& saberTypTafel() {
     static const std::unordered_map<std::string, int> m = tafelVon(kSaberTypNamen);
     return m;
@@ -465,7 +693,7 @@ int rangVon(const std::string& r) {
     return RANK_CREWMAN;
 }
 
-thread_local animFileSet_t t_animSatz[2];   // [0] die Figur, [1] der Gegner im Kontakt
+thread_local animFileSet_t t_animSatz[64];   // [0] die Figur, [1] der Gegner im Kontakt, ab [2] die Ziele einer Kraft (KAMPF a)
 
 class Figur final : public KampfFigur {
 public:
@@ -481,12 +709,14 @@ public:
                 a.firstFrame = e.wert * kBildBereich;
                 a.numFrames = std::min(m.bilder, kBildBereich - 1);
                 a.frameLerp = static_cast<short>(m.bildMs == 0 ? 50 : m.bildMs);
+                // KAMPF a: loopFrames nur fuer Figuren mit Kraeften - der Saber-Kampf (Stufe 1, 2) rechnet wie bisher ohne
+                if (w.macht) { a.loopFrames = static_cast<signed char>(std::clamp(m.schleife, -1, 127)); }
             }
         }
         anims_ = std::move(tafel);
         playerState_t& ps = client_.ps;
         ps.clientNum = nummer_;
-        ps.weapon = WP_SABER;
+        ps.weapon = w.waffe.empty() ? WP_SABER : nummerVon(waffenTafel(), w.waffe, WP_SABER);
         ps.weaponstate = WEAPON_READY;
         ps.saberMove = LS_READY;
         ps.saberAnimLevel = w.stil;
@@ -520,17 +750,42 @@ public:
                 si.blade[b].lengthMax = 40.0F;
             }
         }
-        client_.NPC_class = nummerVon(klassenTafel(), w.klasse, CLASS_NONE);
+        client_.NPC_class = static_cast<class_t>(nummerVon(klassenTafel(), w.klasse, CLASS_NONE));
         npc_.rank = rangVon(w.rang);
         npc_.behaviorState = BS_CINEMATIC;
         gent_.s.number = nummer_;
+        gent_.s.weapon = ps.weapon;
         gent_.health = 100;
+        // KAMPF a: die Kraefte der .npc (NPC_ParseParms, NPC_stats.cpp:3565-3585) und WP_InitForcePowers (NPC_spawn.cpp:386,
+        // wp_saber.cpp:14404 ff.: forcePowerMax 100, Regeneration alle 100 ms, voll)
+        for (const auto& [name, stufe] : w.kraefte) {
+            const int fp = nummerVon(kraftTafel(), name, -1);
+            if (fp < 0 || fp >= NUM_FORCE_POWERS) { continue; }
+            const int n = std::clamp(stufe, 0, 5);
+            if (n != 0) {
+                ps.forcePowersKnown |= (1 << fp);
+            } else {
+                ps.forcePowersKnown &= ~(1 << fp);
+            }
+            ps.forcePowerLevel[fp] = n;
+        }
+        // Die Abwehr und der Angriff mit dem Schwert kommen ueber die eigenen Felder (Stufe 1); stehen sie auch in den Kraeften,
+        // gelten sie wie oben gesetzt.
+        if (w.kraefte.find("FP_SABER_OFFENSE") == w.kraefte.end()) { ps.forcePowerLevel[FP_SABER_OFFENSE] = w.saberAngriff; }
+        if (w.kraefte.find("FP_SABER_DEFENSE") == w.kraefte.end()) { ps.forcePowerLevel[FP_SABER_DEFENSE] = w.saberAbwehr; }
+        macht_ = w.macht;
+        kaempft_ = w.kaempft;
+        if (macht_ && ps.forcePowersKnown != 0) {
+            ps.forcePowerMax = 100;   // FORCE_POWER_MAX
+            ps.forcePowerRegenRate = 100;
+            ps.forcePower = ps.forcePowerMax;
+        }
     }
     // Kopie fuer Zwischenstaende (der zweite Parameter unterscheidet sie vom geloeschten Kopierkonstruktor der Basis).
     Figur(const Figur& o, int)
         : regeln_(o.regeln_), saat_(o.saat_), animStilAn_(o.animStilAn_), nummer_(o.nummer_), anims_(o.anims_), client_(o.client_), npc_(o.npc_),
           gent_(o.gent_), timer_(o.timer_), schwung_(o.schwung_), killZeit_(o.killZeit_), erster_(o.erster_),
-          beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_) {}
+          beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_), macht_(o.macht_), kaempft_(o.kaempft_), zielAnims_(o.zielAnims_) {}
 
     [[nodiscard]] std::unique_ptr<KampfFigur> kopie() const override { return std::make_unique<Figur>(*this, 0); }
 
@@ -694,6 +949,37 @@ public:
         Next_Kill_Attack_Move_Check[nummer_] = killZeit_;
         t_feld[nummer_] = &gent_;
         t_leeresEntity = gentity_t{};
+        // KAMPF a: ein Feld ohne Figur ist fuer die Kraefte die Welt (g_entities[ENTITYNUM_WORLD]: kein client, takedamage
+        // qfalse) - die Linie des Blitzes kann sie treffen (ForceShootLightning, ForceLightningDamage prueft takedamage).
+        if (macht_) {
+            t_leeresEntity.takedamage = qfalse;
+            t_leeresEntity.s.number = ENTITYNUM_WORLD;
+        }
+        // --- KAMPF a: was das Skript seit dem letzten Denkbild an Kraeften setzte (am Ende von NPC_Think, ICARUS) ---
+        if (macht_) {
+            for (const KampfMachtBefehl& b : e.macht) {
+                const int fp = nummerVon(kraftTafel(), b.kraft, -1);
+                if (fp < 0) { continue; }
+                if (b.stufe) {
+                    Q3_SetForcePowerLevel(nummer_, fp, b.wert);                     // Q3_Interface.cpp:3930
+                } else {
+                    Q3_SetForcePower(nummer_, fp, b.wert != 0 ? qtrue : qfalse);   // Q3_Interface.cpp:5986
+                }
+            }
+            if (e.lageDa) {
+                for (int i = 0; i < 3; ++i) {
+                    gent_.currentOrigin[i] = e.ort[i];
+                    gent_.currentAngles[i] = e.winkel[i];
+                    ps.viewangles[i] = e.winkel[i];
+                    client_.renderInfo.handLPoint[i] = e.handL[i];
+                    client_.renderInfo.handRPoint[i] = e.handR[i];
+                    client_.renderInfo.eyePoint[i] = e.auge[i];
+                }
+                VectorAdd(gent_.currentOrigin, gent_.mins, gent_.absmin);
+                VectorAdd(gent_.currentOrigin, gent_.maxs, gent_.absmax);
+            }
+            client_.playerTeam = e.team.empty() ? TEAM_FREE : nummerVon(teamTafel(), e.team, TEAM_FREE);
+        }
         // --- was die Vorschau in diesem Denkbild von der Figur weiss ---
         ps.groundEntityNum = e.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
         if (e.amBoden) { ps.lastOnGround = e.zeit; }
@@ -773,18 +1059,57 @@ public:
         pml = pml_t{};
         pml.msec = std::clamp(e.msec, 1, 200);
         pml.frametime = static_cast<float>(pml.msec) * 0.001F;
+        // --- KAMPF a: ClientThink_real -> WP_ForcePowersUpdate vor dem Pmove (g_active.cpp:5238) ---
+        std::vector<ZielEntity> ziele;
+        MachtMeldung meldung;
+        std::size_t machtAb = starts.size();
+        if (macht_) {
+            zieleAufbauen(e, ziele);
+            t_ziele = &ziele;
+            t_eingabe = &e;
+            t_macht = &meldung;
+            WP_ForcePowersUpdate(&gent_, &ucmd);
+            pmove.cmd = ucmd;
+        }
+        const bool phase = macht_ && machtPhase();
         PM_DropTimers();
-        PM_WeaponLightsaber();   // PM_Weapon: beim Schwert nur das (bg_pmove.cpp:31858-31877)
-        PM_TorsoAnimation();
+        if (kaempft_) {
+            PM_WeaponLightsaber();   // PM_Weapon: beim Schwert nur das (bg_pmove.cpp:31858-31877)
+            PM_TorsoAnimation();
+        } else if (phase) {
+            // Ohne Kampf gehoert der Oberkoerper der Vorschau (pmanim) - nur in der Machtphase rechnet ihn die Scheibe
+            // (PM_TorsoAnimation haelt die Machtanimationen: bg_panimate.cpp:5639, :5724).
+            if (ps.weapon == WP_SABER) { PM_WeaponLightsaber(); }
+            PM_TorsoAnimation();
+        }
+        if (macht_) {
+            zieleMelden(ziele, starts, a);
+            a.machtKlaenge = std::move(meldung.klaenge);
+            a.schaden = std::move(meldung.schaden);
+            a.machtEffekte = std::move(meldung.effekte);
+            a.schleife = klangName(gent_.s.loopSound);
+            a.machtPhase = machtPhase();
+            a.blitz = blitzArt();
+            t_ziele = nullptr;
+            t_eingabe = nullptr;
+            t_macht = nullptr;
+            for (const ZielEntity& z : ziele) {
+                if (z.gent.s.number != nummer_) { t_feld[z.gent.s.number] = nullptr; }
+            }
+            if (!a.machtPhase && !phase) { machtAb = starts.size(); }
+        } else {
+            machtAb = starts.size();
+        }
         pm = nullptr;
         t_feld[nummer_] = nullptr;
         NPC = nullptr;
         NPCInfo = nullptr;
         client = nullptr;
         killZeit_ = Next_Kill_Attack_Move_Check[nummer_];
-        // --- was dabei neu begann ---
-        for (const KnochenStart& s : starts) {
-            if (s.knochen > 1) { continue; }   // Motion laeuft mit dem Oberkoerper
+        // --- was dabei neu begann (die Ziele melden ihre Starts in zieleMelden) ---
+        for (std::size_t si = 0; si < starts.size(); ++si) {
+            const KnochenStart& s = starts[si];
+            if (s.knochen > 1 || s.info != &gent_.ghoul2.info) { continue; }   // Motion laeuft mit dem Oberkoerper
             const int nummer = s.anfang / kBildBereich;
             const animation_t& an =
                 (*anims_)[static_cast<std::size_t>(std::clamp(nummer, 0, static_cast<int>(MAX_ANIMATIONS) - 1))];
@@ -797,6 +1122,7 @@ public:
             st.timerMs = st.torso ? ps.torsoAnimTimer : ps.legsAnimTimer;
             st.versatzMs = s.setzBild >= 0.0F ? (s.setzBild - static_cast<float>(s.anfang)) * std::fabs(static_cast<float>(an.frameLerp)) : 0.0F;
             st.schleife = (s.flags & BONE_ANIM_OVERRIDE_LOOP) != 0;
+            st.macht = si >= machtAb;
             if (!st.torso) { beineVomZug_ = true; }
             a.starts.push_back(std::move(st));
         }
@@ -812,6 +1138,145 @@ public:
     }
 
 private:
+    // KAMPF a: die Machtphase (KampfTaktAusgabe::machtPhase) - eine Kraft laeuft, das Skript haelt eine, oder eine
+    // Machtanimation laeuft noch mit Timer (PM_TorsoAnimation kehrt dann zurueck, bg_panimate.cpp:5724-5728).
+    [[nodiscard]] bool machtPhase() const {
+        const playerState_t& ps = client_.ps;
+        return ps.forcePowersActive != 0 || ps.forcePowersForced != 0 || (ps.torsoAnimTimer > 0 && PM_ForceAnim(ps.torsoAnim));
+    }
+    // cg_players.cpp:7826-7848: wie cgame den Blitz zeichnet (KampfTaktAusgabe::blitz).
+    [[nodiscard]] int blitzArt() const {
+        const playerState_t& ps = client_.ps;
+        if (!(ps.forcePowersActive & (1 << FP_LIGHTNING))) { return 0; }
+        if (ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2) {
+            if (ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING || ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START ||
+                ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD || ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE) {
+                return 3;
+            }
+            return 2;
+        }
+        return 1;
+    }
+    // KAMPF a: die anderen Figuren dieses Denkbilds als Entities der Engine (Ziele einer Kraft).
+    void zieleAufbauen(const KampfTaktEingabe& e, std::vector<ZielEntity>& ziele) {
+        ziele.clear();
+        ziele.resize(std::min<std::size_t>(e.ziele.size(), 60));
+        for (std::size_t i = 0; i < ziele.size(); ++i) {
+            const KampfZiel& k = e.ziele[i];
+            ZielEntity& z = ziele[i];
+            z.ziel = &k;
+            gentity_t& g = z.gent;
+            gclient_t& c = z.client;
+            playerState_t& zps = c.ps;
+            const int nr = std::clamp(k.nummer, 0, kFigurenMax - 1);
+            g.s.number = nr;
+            zps.clientNum = nr;
+            g.client = &c;
+            g.NPC = nr != 0 ? &z.npc : nullptr;
+            g.health = k.gesundheit;
+            zps.stats[STAT_HEALTH] = k.gesundheit;
+            g.takedamage = qtrue;   // NPC_Begin bzw. der Spieler (ClientSpawn)
+            for (int j = 0; j < 3; ++j) {
+                g.currentOrigin[j] = k.ort[j];
+                g.currentAngles[j] = k.winkel[j];
+                zps.viewangles[j] = k.winkel[j];
+                g.mins[j] = k.mins[j];
+                g.maxs[j] = k.maxs[j];
+            }
+            VectorAdd(g.currentOrigin, g.mins, g.absmin);
+            VectorAdd(g.currentOrigin, g.maxs, g.absmax);
+            zps.weapon = k.waffe.empty() ? WP_NONE : nummerVon(waffenTafel(), k.waffe, WP_NONE);
+            g.s.weapon = zps.weapon;
+            zps.saber[0].numBlades = 1;
+            zps.saber[0].blade[0].active = k.schwertAn ? qtrue : qfalse;
+            zps.saber[0].blade[0].length = k.schwertAn ? 40.0F : 0.0F;
+            zps.saber[0].blade[0].lengthMax = 40.0F;
+            zps.groundEntityNum = k.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+            c.NPC_class = static_cast<class_t>(nummerVon(klassenTafel(), k.klasse, CLASS_NONE));
+            c.playerTeam = nummerVon(teamTafel(), k.team, TEAM_FREE);
+            z.npc.rank = rangVon(k.rang);
+            if (k.keineMacht) { z.npc.scriptFlags |= SCF_NO_FORCE; }
+            if (k.boss) { z.npc.aiFlags |= NPCAI_BOSS_CHARACTER; }
+            if (k.unsichtbar) { g.s.eFlags |= EF_NODRAW; }
+            for (const auto& [name, stufe] : k.kraefte) {
+                const int fp = nummerVon(kraftTafel(), name, -1);
+                if (fp < 0 || fp >= NUM_FORCE_POWERS) { continue; }
+                zps.forcePowerLevel[fp] = std::clamp(stufe, 0, 5);
+                if (stufe > 0) { zps.forcePowersKnown |= (1 << fp); }
+            }
+            // die Animationen des Ziels (fuer NPC_SetAnim am Ziel), einmal je Figur gebaut
+            std::shared_ptr<const std::vector<animation_t>>& tafel = zielAnims_[nr];
+            if (!tafel) {
+                auto t = std::make_shared<std::vector<animation_t>>(static_cast<std::size_t>(MAX_ANIMATIONS));
+                if (k.anim) {
+                    for (const auto& n : kAnimNamen) {
+                        if (n.wert < 0 || n.wert >= MAX_ANIMATIONS) { continue; }
+                        animation_t& an = (*t)[static_cast<std::size_t>(n.wert)];
+                        if (an.numFrames != 0) { continue; }
+                        const KampfAnimMass m = k.anim(n.name);
+                        an.firstFrame = n.wert * kBildBereich;
+                        an.numFrames = std::min(m.bilder, kBildBereich - 1);
+                        an.frameLerp = static_cast<short>(m.bildMs == 0 ? 50 : m.bildMs);
+                        an.loopFrames = static_cast<signed char>(std::clamp(m.schleife, -1, 127));
+                    }
+                }
+                tafel = std::move(t);
+            }
+            const int satz = 2 + static_cast<int>(i);
+            t_animSatz[satz].animations = const_cast<animation_t*>(tafel->data());
+            c.clientInfo.animFileIndex = satz;
+            const int beine = nummerVon(animTafel(), k.beine, BOTH_STAND1);
+            const int torso = nummerVon(animTafel(), k.torso, beine);
+            zps.legsAnim = beine;
+            zps.torsoAnim = torso;
+            zps.legsAnimTimer = k.beineTimer;
+            zps.torsoAnimTimer = k.torsoTimer;
+            const auto knochen = [&](int welcher, int anim) {
+                const animation_t& an = (*tafel)[static_cast<std::size_t>(std::clamp(anim, 0, static_cast<int>(MAX_ANIMATIONS) - 1))];
+                KnochenAnim& kn = g.ghoul2.info.knochen[welcher];
+                kn.gesetzt = true;
+                kn.anfang = an.firstFrame;
+                kn.ende = an.firstFrame + an.numFrames;
+                kn.flags = BONE_ANIM_OVERRIDE_LOOP;
+                kn.tempo = 50.0F / static_cast<float>(an.frameLerp == 0 ? 50 : an.frameLerp);
+                kn.zeit = e.zeit;
+                kn.setzBild = -1.0F;
+            };
+            knochen(0, beine);
+            knochen(1, torso);
+            if (nr != nummer_) { t_feld[nr] = &g; }
+        }
+    }
+    // KAMPF a: was die Kraefte an den Zielen taten (KampfTaktAusgabe::ziele).
+    void zieleMelden(std::vector<ZielEntity>& ziele, const std::vector<KnochenStart>& starts, KampfTaktAusgabe& a) {
+        for (ZielEntity& z : ziele) {
+            KampfZielFolge f;
+            f.nummer = z.gent.s.number;
+            f.schockBis = z.client.ps.powerups[PW_SHOCKED];
+            const animation_t* tafel = t_animSatz[z.client.clientInfo.animFileIndex].animations;
+            for (const KnochenStart& s : starts) {
+                if (s.knochen > 1 || s.info != &z.gent.ghoul2.info || tafel == nullptr) { continue; }
+                const int nummer = s.anfang / kBildBereich;
+                const animation_t& an = tafel[std::clamp(nummer, 0, static_cast<int>(MAX_ANIMATIONS) - 1)];
+                KampfAnimStart st;
+                st.torso = s.knochen == 1;
+                st.anim = animName(nummer);
+                st.tempo = s.tempo * static_cast<float>(an.frameLerp) / 50.0F;
+                st.blendMs = (s.flags & BONE_ANIM_BLEND) != 0 ? s.blend : 0;
+                st.timerMs = st.torso ? z.client.ps.torsoAnimTimer : z.client.ps.legsAnimTimer;
+                st.versatzMs = s.setzBild >= 0.0F ? (s.setzBild - static_cast<float>(s.anfang)) * std::fabs(static_cast<float>(an.frameLerp)) : 0.0F;
+                st.schleife = (s.flags & BONE_ANIM_OVERRIDE_LOOP) != 0;
+                st.macht = true;
+                f.starts.push_back(std::move(st));
+            }
+            if (z.client.ps.saberBlocked != BLOCKED_NONE) {
+                for (const auto& b : kBlockNamen) {
+                    if (b.wert == z.client.ps.saberBlocked) { f.geblockt = b.name; }
+                }
+            }
+            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty()) { a.ziele.push_back(std::move(f)); }
+        }
+    }
     // Was fuer DIESE Figur an Animationen begann (im Kontakt stehen die Starts beider Figuren in einer Liste).
     void startsMelden(const std::vector<KnochenStart>& starts, std::vector<KampfAnimStart>& aus) {
         const playerState_t& ps = client_.ps;
@@ -860,6 +1325,10 @@ private:
     bool erster_ = true;
     bool beineVomZug_ = false;
     std::string beineEin_;
+    bool macht_ = false;     // KAMPF a: das Skript loest Kraefte aus (KampfFigurWerte::macht)
+    bool kaempft_ = true;    // SET_FIRE_WEAPON mit dem Schwert (Stufe 1)
+    // KAMPF a: die Animationstafeln der Ziele (je s.number), einmal gebaut
+    std::map<int, std::shared_ptr<const std::vector<animation_t>>> zielAnims_;
 };
 
 }  // namespace

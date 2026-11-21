@@ -34,9 +34,11 @@
 #ifndef BHED_KAMPF_H
 #define BHED_KAMPF_H
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +67,17 @@ struct KampfRegeln {
     // G_InScriptedEvent :12101) - es gilt der klassische
     // WP_SaberDamageTrace (wp_saber.cpp:12933).
     bool kinoKlassisch = true;
+    // KAMPF a - die Machtkraefte aus dem Skript laufen in beiden Regelwerken durch die geschnittene Quelle; was sich dabei
+    // unterscheidet, steht dort und ist kein Schalter (NOTIZEN_kampf_1911.md, 10.4):
+    //   * Klang beim Start: OpenJK lightning.wav (wp_saber.cpp:10968), Movie Duels lightning3.mp3 bzw. lightning2.wav bei
+    //     Stufe 1 (wp_saber.cpp:38204-38209); Schleife lightning2.wav (:10975) bzw. lightningloop.mp3 (:47714).
+    //   * Kosten: OpenJK-NPCs zahlen keine Punkte (WP_ForcePowerDrain, wp_saber.cpp:12639), Movie Duels 25 je Sekunde, mit
+    //     beiden Haenden 50 (WP_LightningDrain :40916, g_lightningDrainRate "25") - der Blitz endet, wenn sie nicht reichen.
+    //   * Am Ziel: PW_SHOCKED 500 ms (wp_saber.cpp:11149) bzw. 1500 ms (:39011); Movie Duels laesst im Kameramodus eine
+    //     Figur mit Schwert den Blitz abwehren (Parade-Animation und saber/fizz, :38721 ff.) und nimmt Ziele mit EF_NODRAW
+    //     aus (WP_IsScriptInvisible :5405).
+    //   * cgame: OpenJK spielt den Blitz in jedem Bild (cg_players.cpp:7826), Movie Duels hoechstens alle 50 ms je Figur
+    //     (CG_ContinuousFxReady :5279, cg_lightningFxInterval "50").
 };
 [[nodiscard]] KampfRegeln kampfRegeln(bool movieDuels) noexcept;
 
@@ -73,6 +86,9 @@ struct KampfRegeln {
 struct KampfAnimMass {
     int bilder = 0;         // numFrames; 0: die Figur hat die Animation nicht (PM_HasAnimation)
     int bildMs = 50;        // frameLerp
+    // KAMPF a: loopFrames der animation.cfg (-1: keine Schleife; PM_SetAnimFinal waehlt danach BONE_ANIM_OVERRIDE_LOOP
+    // oder _FREEZE, bg_panimate.cpp:4721). Gelesen nur fuer Figuren mit Kraeften und fuer ihre Ziele.
+    int schleife = -1;
 };
 
 // --- Ein Schwert, so weit die Zugwahl es liest (saberInfo_t, .sab) -----------
@@ -105,6 +121,12 @@ struct KampfFigurWerte {
     bool animStilAn = false;     // g_ActivateAnimationStyle (Vorgabe 0, g_main.cpp:1077 MD)
     bool zweiSchwerter = false;  // ps.dualSabers
     std::array<KampfSchwert, 2> schwert{};
+    // KAMPF a: ps.weapon ("WP_SABER", "WP_NONE" ...; leer = WP_SABER) und die Machtkraefte der .npc (NPC_ParseParms,
+    // NPC_stats.cpp:3565 ff. OJ: "FP_LIGHTNING" -> Stufe; Stufe > 0 setzt das Bit in forcePowersKnown).
+    std::string waffe;
+    std::map<std::string, int> kraefte;
+    bool macht = false;          // das Skript loest Kraefte aus (KampfTaktEingabe::macht) - nur dann laeuft WP_ForcePowersUpdate
+    bool kaempft = true;         // SET_FIRE_WEAPON mit dem Schwert (Stufe 1); false: nur Kraefte
     // Die Animationen der Figur. Fehlt der Rueckruf, hat sie keine (dann kein Zug).
     std::function<KampfAnimMass(const std::string& anim)> anim;
     std::uint64_t saat = 0;      // Saat der Szene, schon mit der Figur verknuepft
@@ -134,6 +156,27 @@ struct KampfTaktEingabe {
     std::string torsoSkript;
     int torsoSkriptTimer = 0;
     int schwierigkeit = 2;       // g_spskill
+    // --- KAMPF a: Machtkraefte aus dem Skript ---
+    // Die Befehle des Skripts seit dem letzten Denkbild, in ihrer Reihenfolge (das Skript laeuft am Ende von NPC_Think;
+    // was es setzt, sieht der naechste ClientThink -> WP_ForcePowersUpdate, g_active.cpp:5238 OJ).
+    std::vector<struct KampfMachtBefehl> macht;
+    // Was der Server von der Figur weiss: currentOrigin, viewangles und renderInfo (cgame schreibt die Haende und das
+    // Auge aus dem zuletzt gezeichneten Skelett). lageDa false: unbekannt (Nullen).
+    bool lageDa = false;
+    float ort[3]{};
+    float winkel[3]{};
+    float handL[3]{};
+    float handR[3]{};
+    float auge[3]{};
+    // client->playerTeam der Figur in diesem Denkbild ("TEAM_ENEMY"; .npc "playerTeam", SET_PLAYER_TEAM) - der Blitz trifft
+    // nur, wer zu einem anderen Team gehoert (ForceLightningDamage, wp_saber.cpp:10992 OJ). Leer: TEAM_FREE.
+    std::string team;
+    // Die anderen Figuren in diesem Denkbild (Ziele einer Kraft) samt den Spuren, die die Vorschau fuer sie
+    // beantwortet; leer: keine (ForceShootLightning findet niemanden).
+    std::vector<struct KampfZiel> ziele;
+    // Die Spur der Linie des Blitzes (Stufe 1 und 2: gi.trace von handLPoint 2048 nach vorn, wp_saber.cpp:11268 OJ).
+    int linieEntity = -1;        // entityNum des ersten Treffers; -1: frei (ENTITYNUM_NONE)
+    float linieEnde[3]{};
 };
 
 // Was PM_SetAnimFinal in diesem Denkbild neu gestartet hat.
@@ -147,7 +190,73 @@ struct KampfAnimStart {
     // an, wenn beide dieselbe Animation spielen): so weit in ihrem Ablauf.
     float versatzMs = 0.0F;      // ... in ms bei Tempo 1
     bool schleife = false;       // BONE_ANIM_OVERRIDE_LOOP
+    bool macht = false;          // KAMPF a: begann in WP_ForcePowersUpdate (eine Kraft) bzw. in der Machtphase
 };
+// --- KAMPF a: Machtkraefte ----------------------------------------------------------
+// SET_FORCE_<Kraft> "true"/"false" (Q3_SetForcePower, Q3_Interface.cpp:6654 MD / :5986 OJ: Bit in
+// ps.forcePowersForced) bzw. SET_FORCE_<Kraft>_LEVEL n (Q3_SetForcePowerLevel: forcePowerLevel und forcePowersKnown).
+struct KampfMachtBefehl {
+    std::string kraft;           // "FP_LIGHTNING"
+    bool stufe = false;          // SET_FORCE_<Kraft>_LEVEL
+    int wert = 0;                // an (1) / aus (0), bzw. die Stufe
+};
+// Eine andere Figur, wie der Server sie sieht - als Ziel einer Kraft (ForceShootLightning: gi.EntitiesInBox).
+struct KampfZiel {
+    int nummer = 0;              // s.number (0: der Spieler)
+    float ort[3]{};              // currentOrigin
+    float mins[3]{-15.0F, -15.0F, -24.0F};
+    float maxs[3]{15.0F, 15.0F, 40.0F};
+    float winkel[3]{};           // viewangles
+    int gesundheit = 100;
+    std::string klasse;          // NPC_class ("CLASS_LUKE")
+    std::string rang;            // rank, klein
+    std::string team;            // playerTeam ("TEAM_PLAYER")
+    std::string waffe;           // s.weapon ("WP_SABER")
+    bool schwertAn = false;      // ps.SaberActive()
+    bool keineMacht = false;     // SCF_NO_FORCE (SET_NO_FORCE)
+    bool boss = false;           // NPCAI_BOSS_CHARACTER
+    bool unsichtbar = false;     // EF_NODRAW (SET_INVISIBLE; Movie Duels: keine Wirkung, WP_IsScriptInvisible wp_saber.cpp:5405)
+    bool amBoden = true;
+    std::string beine;           // legsAnim und Timer
+    int beineTimer = 0;
+    std::string torso;           // torsoAnim und Timer
+    int torsoTimer = 0;
+    std::map<std::string, int> kraefte;   // forcePowerLevel ("FP_SABER_DEFENSE", "FP_ABSORB", "FP_LEVITATION" ...)
+    std::function<KampfAnimMass(const std::string& anim)> anim;   // fuer NPC_SetAnim am Ziel
+    // Was die Vorschau fuer dieses Ziel beantwortet (sie hat die Welt):
+    bool sichtHand = true;       // gi.inPVS(Mitte des Ziels, handLPoint der Figur)
+    int spurHand = -1;           // gi.trace(handLPoint -> Mitte): entityNum des ersten Treffers (-1: frei)
+};
+// Ein Klang, den eine Kraft ausloest (G_SoundOnEnt, G_Sound).
+struct KampfMachtKlang {
+    int figur = 0;               // s.number der Figur, auf der er spielt
+    int kanal = 0;               // soundChannel_t (CHAN_AUTO 0, CHAN_BODY 5 ...); 0 bei G_Sound (EV_GENERAL_SOUND)
+    std::string datei;
+};
+// Ein Effekt, den eine Kraft auf dem Server ausloest (G_PlayEffect: EV_PLAY_EFFECT) - am Ort mit Richtung oder an einem
+// Bolzen einer Figur (Movie Duels: "saber/fizz", "force/HBlockLightning" beim Abwehren des Blitzes, wp_saber.cpp:38278 ff.).
+struct KampfMachtEffekt {
+    std::string datei;           // "saber/fizz.efx"
+    int figur = -1;              // s.number der Figur mit dem Bolzen, -1: am Ort
+    std::string bolzen;          // "*l_hand", "*r_hand" ... (leer: am Ort)
+    float ort[3]{};
+    float richtung[3]{0.0F, 0.0F, 1.0F};
+    int dauer = 0;               // iLoopTime
+};
+// Schaden aus einer Kraft (G_Damage) - nur gemeldet; Treffer am Koerper sind Teil c (2.6).
+struct KampfMachtSchaden {
+    int figur = 0;
+    int schaden = 0;
+    int art = 0;                 // meansOfDeath (MOD_FORCE_LIGHTNING ...)
+};
+// Was eine Kraft an einem Ziel in diesem Denkbild tat.
+struct KampfZielFolge {
+    int nummer = 0;
+    int schockBis = 0;           // ps.powerups[PW_SHOCKED] (level.time-Zeit, cg_players.cpp:4756: die Huelle)
+    std::vector<KampfAnimStart> starts;   // NPC_SetAnim am Ziel (BOTH_RESISTPUSH, Paraden ...)
+    std::string geblockt;        // ps.saberBlocked danach ("BLOCKED_UPPER_LEFT"), leer: unveraendert
+};
+
 struct KampfTaktAusgabe {
     std::vector<KampfAnimStart> starts;
     std::string zug;             // saberMoveData[ps.saberMove].name nach dem Denkbild ("Ready", "TL2BR Att" ...)
@@ -162,6 +271,19 @@ struct KampfTaktAusgabe {
     // der .sab oder "sound/weapons/sword/swing<1-4>.wav" (SABER_SITH_SWORD).
     std::string klang;
     int wuerfe = 0;              // Zahl der Zufallswuerfe in diesem Denkbild
+    // --- KAMPF a: Machtkraefte ---
+    std::vector<KampfMachtKlang> machtKlaenge;
+    std::vector<KampfMachtSchaden> schaden;
+    std::vector<KampfMachtEffekt> machtEffekte;
+    std::vector<KampfZielFolge> ziele;
+    std::string schleife;        // s.loopSound nach dem Denkbild (leer: keiner)
+    // Wie cgame den Blitz zeichnet (cg_players.cpp:7826 OJ, :18329 MD): 0 keiner (FP_LIGHTNING nicht aktiv), 1 Linie
+    // (Stufe <= 2, force/lightning an handLPoint), 2 Bogen (Stufe 3, force/lightningwide an handLPoint), 3 Bogen mit
+    // beiden Haenden (dazu handRPoint: torsoAnim ist eine der 2HANDEDLIGHTNING-Animationen).
+    int blitz = 0;
+    // Die Machtphase: eine Kraft laeuft (forcePowersActive), das Skript haelt eine (forcePowersForced) oder eine
+    // Machtanimation laeuft noch (PM_ForceAnim mit Timer). Solange gehoert der Oberkoerper dem Plan.
+    bool machtPhase = false;
     // Stellen der Scheibe, die fuer einen Kino-NPC nicht erreichbar sein duerfen,
     // wurden doch erreicht (Name der Funktion) - dann stimmt eine Annahme der
     // Umgebung nicht. Leer im Normalfall; die Tests pruefen das.
@@ -258,7 +380,8 @@ struct KampfStueck {
     double versatzMs = 0.0;      // die Animation beginnt so weit in ihrem Ablauf (bei Tempo 1)
     bool angriff = false;        // Zug, in dem die Klinge schneidet
     bool schlag = false;         // der Schlag selbst (LS_A_...)
-    std::string zug;             // Name des Zugs
+    std::string zug;             // Name des Zugs ("Macht": eine Animation der Machtkraefte, KAMPF a)
+    bool schleife = false;       // BONE_ANIM_OVERRIDE_LOOP: die Animation laeuft im Kreis (die Haltung des Blitzes)
     // Leeres `anim`: hier endet der Zug - der Oberkoerper (die Beine) gehoert wieder der Vorschau,
     // mit der Blende blendMs vom letzten Bild des Zugs davor.
 };
@@ -275,9 +398,32 @@ struct KampfPlan {
     // je Denkbild ab abMs (50 ms): WEAPON_FIRING?
     std::vector<std::uint8_t> feuert;
     int zuege = 0;               // begonnene Angriffe (Zuege mit `angriff`)
+    // --- KAMPF a: Machtkraefte ---
+    std::vector<std::uint8_t> blitz;   // je Denkbild ab abMs: KampfTaktAusgabe::blitz
+    struct MachtKlang {
+        double ms = 0.0;
+        KampfMachtKlang klang;
+    };
+    std::vector<MachtKlang> machtKlaenge;
+    std::vector<std::pair<double, std::string>> schleife;   // s.loopSound ab der Zeit (leer: aus)
+    struct ZielFolge {
+        double ms = 0.0;
+        KampfZielFolge folge;
+    };
+    std::vector<ZielFolge> zielFolgen;
+    std::vector<KampfMachtSchaden> schaden;
+    struct MachtEffekt {
+        double ms = 0.0;
+        KampfMachtEffekt effekt;
+    };
+    std::vector<MachtEffekt> machtEffekte;
     int wuerfe = 0;
     std::vector<std::string> unerwartet;
     [[nodiscard]] bool leer() const noexcept { return torso.empty() && beine.empty(); }
+    [[nodiscard]] bool hatMacht() const noexcept {
+        return !machtKlaenge.empty() || !schleife.empty() || !zielFolgen.empty() || !machtEffekte.empty() ||
+               std::find_if(blitz.begin(), blitz.end(), [](std::uint8_t b) { return b != 0; }) != blitz.end();
+    }
 };
 // Das Stueck, das zur Zeit ms gilt (nullptr: keins - vor dem ersten oder nach
 // dem Ende des letzten, wenn danach nichts mehr haelt).

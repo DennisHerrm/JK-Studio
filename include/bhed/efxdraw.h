@@ -110,6 +110,12 @@ struct EffectInstance {
     // Vorgabe: nach oben. Das ist die haeufigste Lage (Boden) und niemals
     // sinnlos.
     float normal[3]{0.0F, 0.0F, 1.0F};
+    // KAMPF a: PlayEffect( id, org, axis[3] ) - die ganze Achse statt nur der Richtung (der breite Machtblitz faechert in
+    // axis[1], cg_players.cpp:7833 OJ: AnglesToAxis( lerpAngles )). Gesetzt, gelten achse1/achse2 als ax[1]/ax[2] statt
+    // MakeNormalVectors aus `normal`; ohne (die Vorgabe) bleibt alles wie bisher.
+    bool achseGesetzt = false;
+    float achse1[3]{};
+    float achse2[3]{};
     // Ein fx_runner mit START_OFF laeuft ab dem ersten `use` und bis zum
     // naechsten (fx_runner_use, g_fx.cpp). -1: kein Ende.
     double endMs = -1.0;

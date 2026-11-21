@@ -909,7 +909,15 @@ Teilchen ziehe(const EffectInstance& inst, std::size_t primitiv,
     for (int k = 0; k < 3; ++k) {
         t.ax[0][k] = t.geburt.fwd[k];
     }
-    achseAus(t.ax[0], t.ax[1], t.ax[2]);
+    if (inst.achseGesetzt && !inst.anker) {
+        // KAMPF a: PlayEffect( id, org, axis ) - die Achse des Aufrufers (AxisCopy, FxScheduler.cpp)
+        for (int k = 0; k < 3; ++k) {
+            t.ax[1][k] = inst.achse1[k];
+            t.ax[2][k] = inst.achse2[k];
+        }
+    } else {
+        achseAus(t.ax[0], t.ax[1], t.ax[2]);
+    }
     // --- FX_RAND_ROT_AROUND_FWD (FxScheduler.cpp:1546) --------------------
     //
     //     RotatePointAroundVector( ax[1], ax[0], axis[1], Q_flrand(0,1) * 360 );

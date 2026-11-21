@@ -24,6 +24,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -85,6 +86,24 @@ std::uint64_t figurSaat(std::uint64_t saat, const std::string& name) {
     return h ^ (saat << 1);
 }
 
+// KAMPF a: die Befehle der Kraefte, die dieser Teil rechnet - der Blitz (SET_FORCE_LIGHTNING, SET_FORCE_LIGHTNING_LEVEL).
+// Stoss, Griff und die uebrigen Kraefte folgen (NOTIZEN_kampf_1911.md, Abschnitt 10).
+bool machtImTeil(const ActorStep& s) {
+    return (s.kind == ActorStep::Kind::Macht || s.kind == ActorStep::Kind::MachtStufe) && s.text == "FP_LIGHTNING";
+}
+
+// KAMPF a: client->playerTeam zur Zeit t - die .npc ("playerTeam") und SET_PLAYER_TEAM aus dem Skript (Actor::teamGesetzt).
+std::string teamDerFigur(const Actor& a, const SzenenHilfe* hilfe, double t) {
+    std::string team;
+    if (hilfe != nullptr && hilfe->npcs != nullptr) {
+        if (const auto it = hilfe->npcs->find(klein(a.npcType)); it != hilfe->npcs->end()) { team = gross(it->second.team); }
+    }
+    for (const auto& [ab, neu] : a.teamGesetzt) {
+        if (ab < t) { team = gross(neu); }
+    }
+    return team;
+}
+
 using AnimTafel = std::unordered_map<std::string, KampfAnimMass>;
 std::shared_ptr<const AnimTafel> animTafelAus(const std::vector<AnimEntry>& satz) {
     auto t = std::make_shared<AnimTafel>();
@@ -95,6 +114,7 @@ std::shared_ptr<const AnimTafel> animTafelAus(const std::vector<AnimEntry>& satz
         // frameLerp wie die Engine: ceil(1000 / fps), rueckwaerts negativ (animBildMs gibt den Betrag)
         const double b = animBildMs(e);
         m.bildMs = static_cast<int>(e.fps < 0 ? -b : b);
+        m.schleife = e.loopFrame;
         t->emplace(e.name, m);   // der erste Eintrag eines Namens gilt (wie frameForAnimationIn)
     }
     return t;
@@ -117,12 +137,23 @@ bool kampfAn() noexcept {
     return an;
 }
 
+bool kampfMachtAn() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_MACHT");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+
 void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
     sc.kampfSaat = hilfe != nullptr ? hilfe->kampfSaat : 0;
     sc.kampfFiguren = 0;
     for (Actor& a : sc.actors) {
         a.kampf.reset();
         a.kampfQuelle.reset();
+        a.machtQuelle.reset();
+        a.machtFolge.reset();
+        a.machtSchock.clear();
     }
     if (hilfe == nullptr || !hilfe->animSatz || !kampfAn()) { return; }
     const KampfRegeln regeln = kampfRegeln(regelwerkMovieDuels());
@@ -149,27 +180,49 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
                 an = false;
             }
         }
-        if (ersteAn < 0.0) { continue; }
-        // PM_SaberDroidWeapon (bg_pmove.cpp:26486 MD, :11256 OJ): Saber-Droiden waehlen ihre Zuege anders - kein Plan.
-        const std::string klasse = gross(a.klasse);
-        if (klasse == "CLASS_SABER_DROID" || klasse == "CLASS_SBD") { continue; }
-        const double feuerEnde = (an || letzteAus < ersteAn) ? szenenEnde : letzteAus;
-        // Das Skript laeuft am Ende von NPC_Think: das Flag gilt ab dem naechsten Denkbild.
-        const int abZeit = (static_cast<int>(std::floor(ersteAn / kKampfDenkMs)) + 1) * kKampfDenkMs;
-        int t0 = -1;
-        for (int t = abZeit; static_cast<double>(t) <= feuerEnde + kKampfDenkMs; t += kKampfDenkMs) {
-            if (kaempft(a, a.at(static_cast<double>(t) - 0.5))) {
-                t0 = t;
-                break;
+        // KAMPF a: setzt das Skript Kraefte dieser Figur (SET_FORCE_<Kraft>, SET_FORCE_<Kraft>_LEVEL)?
+        double ersteMacht = -1.0;
+        if (kampfMachtAn()) {
+            for (const ActorStep& s : a.steps) {
+                if (!machtImTeil(s)) { continue; }
+                if (ersteMacht < 0.0 || s.startMs < ersteMacht) { ersteMacht = s.startMs; }
             }
         }
-        if (t0 < 0) { continue; }
+        const bool macht = ersteMacht >= 0.0;
+        if (ersteAn < 0.0 && !macht) { continue; }
+        // PM_SaberDroidWeapon (bg_pmove.cpp:26486 MD, :11256 OJ): Saber-Droiden waehlen ihre Zuege anders - kein Plan.
+        const std::string klasse = gross(a.klasse);
+        const bool droide = klasse == "CLASS_SABER_DROID" || klasse == "CLASS_SBD";
+        if (droide && !macht) { continue; }
+        const double feuerEnde = (an || letzteAus < ersteAn) ? szenenEnde : letzteAus;
+        int t0 = -1;
+        if (ersteAn >= 0.0 && !droide) {
+            // Das Skript laeuft am Ende von NPC_Think: das Flag gilt ab dem naechsten Denkbild.
+            const int abZeit = (static_cast<int>(std::floor(ersteAn / kKampfDenkMs)) + 1) * kKampfDenkMs;
+            for (int t = abZeit; static_cast<double>(t) <= feuerEnde + kKampfDenkMs; t += kKampfDenkMs) {
+                if (kaempft(a, a.at(static_cast<double>(t) - 0.5))) {
+                    t0 = t;
+                    break;
+                }
+            }
+        }
+        const bool kaempftJe = t0 >= 0;
+        if (!kaempftJe && !macht) { continue; }
+        // KAMPF a: auch die Kraefte gelten ab dem Denkbild nach dem Befehl (ICARUS am Ende von NPC_Think).
+        const int tMacht = macht ? (static_cast<int>(std::floor(ersteMacht / kKampfDenkMs)) + 1) * kKampfDenkMs : -1;
+        const int tStart = kaempftJe ? (macht ? std::min(t0, tMacht) : t0) : tMacht;
         const std::vector<AnimEntry>* satz = hilfe->animSatz(a.name);
         if (satz == nullptr || satz->empty()) { continue; }
         std::shared_ptr<const AnimTafel>& tafel = tafeln[satz];
         if (!tafel) { tafel = animTafelAus(*satz); }
-        const ActorState anfang = a.at(static_cast<double>(t0) - 0.5);
+        const ActorState anfang = a.at(static_cast<double>(tStart) - 0.5);
         KampfFigurWerte w;
+        w.macht = macht;
+        w.kaempft = kaempftJe;
+        {
+            std::string waffe = anfang.waffe.empty() ? a.startWaffe : anfang.waffe;
+            w.waffe = gross(waffe);
+        }
         w.klasse = klasse;
         w.rang = klein(a.rang);
         w.stil = saberStilJetzt(a, anfang);
@@ -182,6 +235,10 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
                 };
                 w.saberAngriff = kraft("fp_saber_offense");
                 w.saberAbwehr = kraft("fp_saber_defense");
+                // KAMPF a: alle Kraefte der .npc (die Namen der FPTable gross: "fp_lightning" -> "FP_LIGHTNING")
+                if (macht) {
+                    for (const auto& [k, v] : it->second.kraefte) { w.kraefte[gross(k)] = v; }
+                }
             }
         }
         w.animStil = gross(a.animStil);
@@ -214,14 +271,31 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         const std::unique_ptr<KampfFigur> figur = kampfFigur(regeln, w);
         if (!figur) { continue; }
         const int schwierigkeit = hilfe->schwierigkeit;
+        // KAMPF a: eine Kraft laeuft ueber das Skript hinaus (der Blitz haelt 500 ms nach, die Animation laeuft aus) - die
+        // Eingaben einer Figur mit Kraeften gehen bis zum Ende der Szene.
+        const double eingabeEnde = std::max(kaempftJe ? feuerEnde : -1.0, macht ? szenenEnde : -1.0);
         const auto eingabe = [&](int zeit, KampfTaktEingabe& e) {
             const double t = static_cast<double>(zeit);
-            if (t > feuerEnde + kKampfDenkMs) { return false; }
+            if (t > eingabeEnde + kKampfDenkMs) { return false; }
             const ActorState st = a.at(t - 0.5);
             if (st.removed) { return false; }
             e = KampfTaktEingabe{};
             e.zeit = zeit;
-            e.feuer = kaempft(a, st);
+            e.feuer = kaempftJe && kaempft(a, st);
+            if (macht) {
+                e.team = teamDerFigur(a, hilfe, t);
+                // die Befehle, die das Skript im Denkbild davor setzte (am Ende von NPC_Think), in ihrer Reihenfolge
+                for (const ActorStep& s : a.steps) {
+                    if (!machtImTeil(s)) { continue; }
+                    const int gilt = (static_cast<int>(std::floor(s.startMs / kKampfDenkMs)) + 1) * kKampfDenkMs;
+                    if (gilt != zeit) { continue; }
+                    KampfMachtBefehl b;
+                    b.kraft = s.text;
+                    b.stufe = s.kind == ActorStep::Kind::MachtStufe;
+                    b.wert = static_cast<int>(s.value);
+                    e.macht.push_back(std::move(b));
+                }
+            }
             e.schussAbstand = -1;   // SET_SHOT_SPACING gilt fuer Schusswaffen; ChangeWeapon setzt beim Schwert 0
             e.kamera = kameraBei(hilfe, t);
             e.schwierigkeit = schwierigkeit;
@@ -252,8 +326,8 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         // Klingenkontakte neu rechnen kann (Stufe 2). Hier laeuft er einmal ohne Kontakt durch.
         auto quelle = std::make_shared<KampfQuelle>();
         quelle->anfang = figur->kopie();
-        quelle->abZeit = t0;
-        for (int zeit = t0;; zeit += kKampfDenkMs) {
+        quelle->abZeit = tStart;
+        for (int zeit = tStart;; zeit += kKampfDenkMs) {
             KampfTaktEingabe e;
             if (!eingabe(zeit, e)) { break; }
             quelle->eingaben.push_back(std::move(e));
@@ -261,18 +335,283 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         KampfLauf lauf(quelle);
         while (lauf.schritt()) {}
         KampfPlan plan = lauf.plan();
-        if (plan.torso.empty() && plan.beine.empty() && plan.klaenge.empty()) { continue; }
-        if (plan.wuerfe > 0) { ++sc.kampfFiguren; }
+        if (plan.torso.empty() && plan.beine.empty() && plan.klaenge.empty() && !plan.hatMacht()) { continue; }
+        if (plan.wuerfe > 0 && kaempftJe) { ++sc.kampfFiguren; }
         a.kampf = std::make_shared<const KampfPlan>(std::move(plan));
-        a.kampfQuelle = std::move(quelle);
+        // Nur Kaempfer rechnet die Kopplung der Klingen nach (gui/app_saber.cpp, Stufe 2); eine Figur nur mit Kraeften
+        // fuehrt ihre Quelle fuer die Ziele (kampfMachtZiele).
+        if (kaempftJe) {
+            a.kampfQuelle = std::move(quelle);
+        } else {
+            a.machtQuelle = std::move(quelle);
+        }
     }
 }
 
-void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
-    if (!a.kampf) { return; }
-    const KampfPlan& p = *a.kampf;
+// --- KAMPF a: die Ziele der Kraefte --------------------------------------------------------------------------------
+namespace {
+constexpr double kClientMs = 8.0;   // com_maxfps 125: cgame schreibt renderInfo je Clientbild (wie saberkontakt.h)
+constexpr int kEntityWelt = 1022;   // ENTITYNUM_WORLD
+// NPC_SetMiscDefaultData (NPC_spawn.cpp:343-346 und :400-410 OJ, :491-503, :540-545 und :619-630 MD): wem keine Kraft
+// etwas tut (SCF_NO_FORCE) und wer ein Boss ist (NPCAI_BOSS_CHARACTER: widersteht dem Blitz, ForceLightningDamage).
+bool npcKeineMachtVorgabe(const Actor& b, const SzenenHilfe& hilfe, bool md) {
+    const auto gleich = [&](const char* n) { return engineNamenGleich(b.npcType, n); };
+    if (gleich("Yoda")) { return true; }
+    if (!md) { return false; }
+    if (gleich("Ep1_Yoda") || gleich("Ep2_Yoda") || gleich("Ep3_Yoda") || gleich("md_yoda") || gleich("md_yoda_ep2") ||
+        gleich("md_yoda_ot") || gleich("md_yoda_hr") || gleich("Ep7_Snoke") || gleich("Ep8_Snoke") || gleich("Emperor_Palpatine")) {
+        return true;
+    }
+    if (hilfe.npcs != nullptr) {
+        if (const auto it = hilfe.npcs->find(klein(b.npcType)); it != hilfe.npcs->end() && it->second.kraftNutzer) { return true; }
+    }
+    return false;
+}
+bool npcBoss(const Actor& b, bool md) {
+    const auto gleich = [&](const char* n) { return engineNamenGleich(b.npcType, n); };
+    const std::string k = gross(b.klasse);
+    if (gleich("Yoda") || gleich("tavion_scepter") || gleich("alora_dual")) { return true; }
+    if (k == "CLASS_DESANN" || k == "CLASS_TAVION" || k == "CLASS_LUKE" || k == "CLASS_KYLE") { return true; }
+    if (md) {
+        if (k == "CLASS_YODA" || gleich("Ep1_Yoda") || gleich("Ep2_Yoda") || gleich("Ep3_Yoda") || gleich("md_yoda") ||
+            gleich("md_yoda_ep2") || gleich("md_yoda_ot") || gleich("md_yoda_hr")) {
+            return true;
+        }
+    }
+    return false;
+}
+// Schnitt eines Strahls mit einem Kasten (Platten): der Bruchteil des Eintritts in [0, 1), sonst < 0.
+float strahlKasten(const float von[3], const float bis[3], const float lo[3], const float hi[3]) {
+    float t0 = 0.0F;
+    float t1 = 1.0F;
+    for (int i = 0; i < 3; ++i) {
+        const float d = bis[i] - von[i];
+        if (std::fabs(d) < 1.0e-9F) {
+            if (von[i] < lo[i] || von[i] > hi[i]) { return -1.0F; }
+            continue;
+        }
+        float a = (lo[i] - von[i]) / d;
+        float b = (hi[i] - von[i]) / d;
+        if (a > b) { std::swap(a, b); }
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, b);
+        if (t0 > t1) { return -1.0F; }
+    }
+    return t0 < 1.0F ? t0 : -1.0F;
+}
+}  // namespace
+
+void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const NavWelt* welt) {
+    if (!kampfMachtAn()) { return; }
+    // Die Folgen an den Zielen entstehen hier neu (der Aufruf kommt nach jedem Durchgang der Schwerkraft).
+    for (Actor& b : sc.actors) {
+        b.machtFolge.reset();
+        b.machtSchock.clear();
+    }
+    const bool md = regelwerkMovieDuels();
+    std::map<const std::vector<AnimEntry>*, std::shared_ptr<const AnimTafel>> tafeln;
+    struct Folge {
+        double ms = 0.0;
+        KampfZielFolge f;
+    };
+    std::map<int, std::vector<Folge>> proZiel;
+    const auto nummerVon = [&](const Actor& b) { return b.echterSpieler ? 0 : 1 + static_cast<int>(&b - sc.actors.data()); };
+    for (Actor& a : sc.actors) {
+        const std::shared_ptr<const KampfQuelle> q = a.machtQuelle ? a.machtQuelle : a.kampfQuelle;
+        if (!q || !a.kampf) { continue; }
+        const KampfPlan& alt = *a.kampf;
+        if (std::find_if(alt.blitz.begin(), alt.blitz.end(), [](std::uint8_t b) { return b != 0; }) == alt.blitz.end()) { continue; }
+        auto neu = std::make_shared<KampfQuelle>(*q);
+        for (KampfTaktEingabe& e : neu->eingaben) {
+            const double i = (static_cast<double>(e.zeit) - alt.abMs) / static_cast<double>(kKampfDenkMs);
+            const auto bi = static_cast<std::size_t>(std::max(i, 0.0));
+            // ForceShootLightning lief in diesem Denkbild nur, wenn der Blitz danach aktiv ist (WP_ForcePowersUpdate
+            // stoppt eine abgelaufene Kraft VOR WP_ForcePowerRun, wp_saber.cpp:14336-14352 OJ).
+            if (bi >= alt.blitz.size() || alt.blitz[bi] == 0) { continue; }
+            const double t = static_cast<double>(e.zeit);
+            const ActorState st = a.at(t - 0.5);
+            const double tc = std::floor((t - 0.5) / kClientMs) * kClientMs;   // das letzte Clientbild vor dem Serverbild
+            e.lageDa = true;
+            for (int k = 0; k < 3; ++k) {
+                e.ort[k] = st.pos[k];
+                e.winkel[k] = st.angles[k];
+                e.handL[k] = st.pos[k];
+                e.handR[k] = st.pos[k];
+                e.auge[k] = st.pos[k];
+            }
+            e.auge[2] += kStandAugenhoehe;
+            if (hilfe.haende) { (void)hilfe.haende(a, tc, e.handL, e.handR); }
+            if (hilfe.augenPunkt) { (void)hilfe.augenPunkt(a, tc, e.auge); }
+            for (const Actor& b : sc.actors) {
+                if (&b == &a || b.brushModel > 0 || (b.npcType.empty() && !b.echterSpieler) || b.fahrzeug.da) { continue; }
+                if (b.erscheintMs >= 0.0 && t < b.erscheintMs) { continue; }
+                const ActorState sb = b.at(t - 0.5);
+                if (sb.removed) { continue; }
+                KampfZiel z;
+                z.nummer = nummerVon(b);
+                for (int k = 0; k < 3; ++k) {
+                    z.ort[k] = sb.pos[k];
+                    z.winkel[k] = sb.angles[k];
+                }
+                z.mins[0] = z.mins[1] = -b.halbBreite;
+                z.maxs[0] = z.maxs[1] = b.halbBreite;
+                z.mins[2] = -24.0F;   // DEFAULT_MINS_2
+                z.maxs[2] = sb.crouched ? b.hockHoehe : b.hoeheOben;
+                z.gesundheit = (b.getoetetMs >= 0.0 && t >= b.getoetetMs) ? 0 : (b.gesundheitStart > 0 ? b.gesundheitStart : 100);
+                z.klasse = gross(b.klasse);
+                z.rang = klein(b.rang);
+                if (hilfe.npcs != nullptr) {
+                    if (const auto it = hilfe.npcs->find(klein(b.npcType)); it != hilfe.npcs->end()) {
+                        for (const auto& [k, v] : it->second.kraefte) { z.kraefte[gross(k)] = v; }
+                    }
+                }
+                z.team = teamDerFigur(b, &hilfe, t);
+                if (b.echterSpieler && z.team.empty()) { z.team = "TEAM_PLAYER"; }   // ClientSpawn: playerTeam TEAM_PLAYER
+                z.waffe = gross(sb.waffe.empty() ? b.startWaffe : sb.waffe);
+                z.schwertAn = z.waffe == "WP_SABER" && sb.saberActive;
+                z.keineMacht = npcKeineMachtVorgabe(b, hilfe, md);
+                for (const ActorStep& s : b.steps) {
+                    if (s.kind == ActorStep::Kind::KeineMacht && s.startMs < t) { z.keineMacht = s.value > 0.5F; }
+                }
+                z.boss = !b.echterSpieler && npcBoss(b, md);
+                z.unsichtbar = !sb.visible;
+                z.beine = sb.animation;
+                if (sb.beineTimerBisMs > t) { z.beineTimer = static_cast<int>(std::min(sb.beineTimerBisMs - t, 1.0e9)); }
+                z.torso = sb.torsoAnimation.empty() ? sb.animation : sb.torsoAnimation;
+                if (sb.torsoTimerBisMs > t) { z.torsoTimer = static_cast<int>(std::min(sb.torsoTimerBisMs - t, 1.0e9)); }
+                if (hilfe.animSatz) {
+                    if (const std::vector<AnimEntry>* satz = hilfe.animSatz(b.name); satz != nullptr && !satz->empty()) {
+                        std::shared_ptr<const AnimTafel>& tafel = tafeln[satz];
+                        if (!tafel) { tafel = animTafelAus(*satz); }
+                        const std::shared_ptr<const AnimTafel> anims = tafel;
+                        z.anim = [anims](const std::string& n) {
+                            const auto it = anims->find(n);
+                            return it == anims->end() ? KampfAnimMass{0, 50} : it->second;
+                        };
+                    }
+                }
+                // Sicht und Spur, wie ForceShootLightning sie fragt (wp_saber.cpp:11226-11251 OJ): die Mitte des Kastens
+                float lo[3];
+                float hi[3];
+                float mitte[3];
+                for (int k = 0; k < 3; ++k) {
+                    lo[k] = z.ort[k] + z.mins[k];
+                    hi[k] = z.ort[k] + z.maxs[k];
+                    mitte[k] = lo[k] + (hi[k] - lo[k]) * 0.5F;
+                }
+                const NavVec hand{e.handL[0], e.handL[1], e.handL[2]};
+                const NavVec ziel{mitte[0], mitte[1], mitte[2]};
+                z.sichtHand = welt == nullptr || !welt->pvs || welt->pvs(ziel, hand);
+                if (welt != nullptr && welt->spur) {
+                    const NavSpur r = welt->spur(hand, NavVec{0.0F, 0.0F, 0.0F}, NavVec{0.0F, 0.0F, 0.0F}, ziel, kNavKeineEntity, kNavSolid);
+                    if (r.fraction < 1.0F || r.startsolid || r.allsolid) { z.spurHand = kEntityWelt; }
+                }
+                e.ziele.push_back(std::move(z));
+            }
+            if (alt.blitz[bi] == 1) {
+                // die Linie (Stufe 1 und 2): gi.trace( handLPoint, handLPoint + 2048 * vorn ) (wp_saber.cpp:11265-11272 OJ)
+                const float r = e.winkel[0] * 3.14159265358979F / 180.0F;
+                const float y = e.winkel[1] * 3.14159265358979F / 180.0F;
+                const float vorn[3] = {std::cos(r) * std::cos(y), std::cos(r) * std::sin(y), -std::sin(r)};
+                float ende[3];
+                for (int k = 0; k < 3; ++k) { ende[k] = e.handL[k] + 2048.0F * vorn[k]; }
+                float bruch = 1.0F;
+                if (welt != nullptr && welt->spur) {
+                    const NavSpur w2 = welt->spur(NavVec{e.handL[0], e.handL[1], e.handL[2]}, NavVec{0.0F, 0.0F, 0.0F},
+                                                  NavVec{0.0F, 0.0F, 0.0F}, NavVec{ende[0], ende[1], ende[2]}, kNavKeineEntity, kNavSolid);
+                    bruch = w2.fraction;
+                }
+                int wer = bruch < 1.0F ? kEntityWelt : -1;
+                for (const KampfZiel& z : e.ziele) {
+                    float lo[3];
+                    float hi[3];
+                    for (int k = 0; k < 3; ++k) {
+                        lo[k] = z.ort[k] + z.mins[k];
+                        hi[k] = z.ort[k] + z.maxs[k];
+                    }
+                    const float f = strahlKasten(e.handL, ende, lo, hi);
+                    if (f >= 0.0F && f < bruch) {
+                        bruch = f;
+                        wer = z.nummer;
+                    }
+                }
+                e.linieEntity = wer;
+                for (int k = 0; k < 3; ++k) { e.linieEnde[k] = e.handL[k] + (ende[k] - e.handL[k]) * bruch; }
+            }
+        }
+        KampfLauf lauf(neu);
+        while (lauf.schritt()) {}
+        KampfPlan plan = lauf.plan();
+        for (const KampfPlan::ZielFolge& zf : plan.zielFolgen) { proZiel[zf.folge.nummer].push_back({zf.ms, zf.folge}); }
+        a.kampf = std::make_shared<const KampfPlan>(std::move(plan));
+        if (a.machtQuelle) {
+            a.machtQuelle = std::move(neu);
+        } else {
+            a.kampfQuelle = std::move(neu);
+        }
+    }
+    // --- die Folgen an den Zielen: Widerstand, Parade (NPC_SetAnim am Ziel) und der Schock (PW_SHOCKED) ---
+    for (auto& [nr, liste] : proZiel) {
+        Actor* b = nullptr;
+        if (nr == 0) {
+            for (Actor& x : sc.actors) {
+                if (x.echterSpieler) { b = &x; }
+            }
+        } else if (static_cast<std::size_t>(nr - 1) < sc.actors.size()) {
+            b = &sc.actors[static_cast<std::size_t>(nr - 1)];
+        }
+        if (b == nullptr) { continue; }
+        std::stable_sort(liste.begin(), liste.end(), [](const Folge& x, const Folge& y) { return x.ms < y.ms; });
+        KampfPlan folge;
+        folge.abMs = liste.front().ms;
+        for (const Folge& f : liste) {
+            if (f.f.schockBis > 0) {
+                const double bis = static_cast<double>(f.f.schockBis);
+                if (!b->machtSchock.empty() && b->machtSchock.back().second >= f.ms) {
+                    b->machtSchock.back().second = std::max(b->machtSchock.back().second, bis);
+                } else {
+                    b->machtSchock.emplace_back(f.ms, bis);
+                }
+            }
+            for (const KampfAnimStart& s : f.f.starts) {
+                if (s.anim.empty()) { continue; }
+                KampfStueck k;
+                k.abMs = f.ms;
+                k.anim = s.anim;
+                k.tempo = s.tempo;
+                k.blendMs = static_cast<double>(s.blendMs);
+                k.bisMs = f.ms + static_cast<double>(std::max(s.timerMs, 0));
+                k.versatzMs = static_cast<double>(s.versatzMs);
+                k.zug = "Macht";
+                k.schleife = s.schleife;
+                std::vector<KampfStueck>& l = s.torso ? folge.torso : folge.beine;
+                while (!l.empty() && l.back().abMs >= f.ms) { l.pop_back(); }
+                l.push_back(std::move(k));
+            }
+        }
+        // Der Oberkoerper gehoert der Vorschau wieder, wenn der Timer einer Folge ablaeuft (PM_TorsoAnimation) und keine
+        // neue kam.
+        std::vector<KampfStueck> torso;
+        for (std::size_t i = 0; i < folge.torso.size(); ++i) {
+            const KampfStueck& k = folge.torso[i];
+            torso.push_back(k);
+            const double naechste = i + 1 < folge.torso.size() ? folge.torso[i + 1].abMs : 1.0e300;
+            if (k.bisMs > k.abMs && k.bisMs < naechste) {
+                KampfStueck ende;
+                ende.abMs = k.bisMs;
+                ende.blendMs = 100.0;   // SETANIM_BLEND_DEFAULT
+                torso.push_back(std::move(ende));
+            }
+        }
+        folge.torso = std::move(torso);
+        if (!folge.torso.empty() || !folge.beine.empty()) { b->machtFolge = std::make_shared<const KampfPlan>(std::move(folge)); }
+    }
+}
+
+namespace {
+// Den Plan zur Zeit ms ueber den Zustand legen (der Kampfplan der Figur, KAMPF a auch die Folgen fremder Kraefte).
+void planEinrechnen(const KampfPlan& p, ActorState& st, double ms) {
     if (ms < p.abMs) { return; }
-    st.kampfFeuert = kampfFeuertBei(p, ms);
     // --- der Oberkoerper ---
     if (const KampfStueck* s = kampfStueckBei(p.torso, ms)) {
         const KampfStueck* davor = s != p.torso.data() ? s - 1 : nullptr;
@@ -298,8 +637,9 @@ void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
             st.torsoAnimation = s->anim;
             st.torsoTempo = s->tempo > 0.0F ? s->tempo : 1.0F;
             st.torsoStartMs = s->abMs - s->versatzMs / static_cast<double>(st.torsoTempo);
-            st.torsoHold = true;
-            st.kampfZug = s->zug;
+            st.torsoHold = !s->schleife;   // KAMPF a: die Haltung des Blitzes laeuft im Kreis (loopFrames), ein Zug haelt
+            // KAMPF a: eine Animation der Kraefte ist kein Zug des Schwerts (der Kasten der Klingen, app_saber.cpp, bleibt wie bisher)
+            if (s->zug != "Macht") { st.kampfZug = s->zug; }
         } else if (blende && davor != nullptr && !davor->anim.empty()) {
             // Der Zug ist vorbei: zurueck in den Oberkoerper der Vorschau, vom letzten Bild des Zugs.
             if (st.torsoAnimation.empty()) {
@@ -344,7 +684,7 @@ void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
             st.animation = s->anim;
             st.animSpeed = s->tempo > 0.0F ? s->tempo : 1.0F;
             st.animStartMs = s->abMs - s->versatzMs / static_cast<double>(st.animSpeed);
-            st.holdAnim = true;
+            st.holdAnim = !s->schleife;
         } else if (ms < s->bisMs + kFussBlendMs) {
             st.prevAnimation = s->anim;
             st.prevAnimSinceMs = (s->bisMs - s->abMs) * static_cast<double>(s->tempo) + s->versatzMs;
@@ -353,6 +693,16 @@ void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
             st.blendMs = kFussBlendMs;
         }
     }
+}
+}  // namespace
+
+void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
+    if (a.kampf) {
+        st.kampfFeuert = a.kampf->abMs <= ms && kampfFeuertBei(*a.kampf, ms);
+        planEinrechnen(*a.kampf, st, ms);
+    }
+    // KAMPF a: was die Kraefte einer anderen Figur an dieser taten (Widerstand, Parade ...)
+    if (a.machtFolge) { planEinrechnen(*a.machtFolge, st, ms); }
 }
 
 }  // namespace bhed

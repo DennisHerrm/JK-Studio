@@ -225,6 +225,44 @@ const MapEntity* findNamed(const MapData& map, const std::string& name) {
     return nullptr;
 }
 
+// KAMPF a: SET_FORCE_<Kraft> bzw. SET_FORCE_<Kraft>_LEVEL -> die Kraft (forcePowers_t). Die Stufen gehen in der Engine
+// ueber die Reihenfolge der Aufzaehlung (Q3_SetForcePowerLevel( entID, toSet - SET_FORCE_HEAL_LEVEL, ... ),
+// Q3_Interface.cpp:9428-9445 OJ): JUMP ist FP_LEVITATION, MINDTRICK FP_TELEPATHY, SIGHT FP_SEE. Movie Duels nennt die
+// neuen Kraefte gleich (Q3_Interface.cpp:10201-10282 MD).
+bool machtKraftName(const std::string& befehl, std::string& kraft, bool& stufe) {
+    static const std::pair<const char*, const char*> kSchalter[] = {
+        {"SET_FORCE_HEAL", "FP_HEAL"}, {"SET_FORCE_SPEED", "FP_SPEED"}, {"SET_FORCE_PUSH", "FP_PUSH"},
+        {"SET_FORCE_PULL", "FP_PULL"}, {"SET_FORCE_MIND_TRICK", "FP_TELEPATHY"}, {"SET_FORCE_GRIP", "FP_GRIP"},
+        {"SET_FORCE_LIGHTNING", "FP_LIGHTNING"}, {"SET_FORCE_SABERTHROW", "FP_SABERTHROW"}, {"SET_FORCE_RAGE", "FP_RAGE"},
+        {"SET_FORCE_PROTECT", "FP_PROTECT"}, {"SET_FORCE_ABSORB", "FP_ABSORB"}, {"SET_FORCE_DRAIN", "FP_DRAIN"},
+        {"SET_FORCE_DESTRUCTION", "FP_DESTRUCTION"}, {"SET_FORCE_STASIS", "FP_STASIS"}, {"SET_FORCE_GRASP", "FP_GRASP"},
+        {"SET_FORCE_REPULSE", "FP_REPULSE"}, {"SET_FORCE_LIGHTNING_STRIKE", "FP_LIGHTNING_STRIKE"},
+        {"SET_FORCE_FEAR", "FP_FEAR"}, {"SET_FORCE_DEADLYSIGHT", "FP_DEADLYSIGHT"},
+        {"SET_FORCE_PROJECTION", "FP_PROJECTION"}, {"SET_FORCE_BLAST", "FP_BLAST"}};
+    static const std::pair<const char*, const char*> kStufen[] = {
+        {"SET_FORCE_HEAL_LEVEL", "FP_HEAL"}, {"SET_FORCE_JUMP_LEVEL", "FP_LEVITATION"},
+        {"SET_FORCE_SPEED_LEVEL", "FP_SPEED"}, {"SET_FORCE_PUSH_LEVEL", "FP_PUSH"}, {"SET_FORCE_PULL_LEVEL", "FP_PULL"},
+        {"SET_FORCE_MINDTRICK_LEVEL", "FP_TELEPATHY"}, {"SET_FORCE_GRIP_LEVEL", "FP_GRIP"},
+        {"SET_FORCE_LIGHTNING_LEVEL", "FP_LIGHTNING"}, {"SET_FORCE_RAGE_LEVEL", "FP_RAGE"},
+        {"SET_FORCE_PROTECT_LEVEL", "FP_PROTECT"}, {"SET_FORCE_ABSORB_LEVEL", "FP_ABSORB"},
+        {"SET_FORCE_DRAIN_LEVEL", "FP_DRAIN"}, {"SET_FORCE_SIGHT_LEVEL", "FP_SEE"}};
+    for (const auto& [b, k] : kSchalter) {
+        if (befehl == b) {
+            kraft = k;
+            stufe = false;
+            return true;
+        }
+    }
+    for (const auto& [b, k] : kStufen) {
+        if (befehl == b) {
+            kraft = k;
+            stufe = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 // Der Wert eines set-Befehls: set ( "SET_X", wert )
 const std::string* setValue(const Node& n, const char* type) {
     if (n.name != "set" || n.args.size() < 2) {
@@ -1143,6 +1181,11 @@ ActorState Actor::at(double ms) const {
             case ActorStep::Kind::SaberKollision:
                 // rc601 (saber)
                 st.saberKollisionen = step.value > 0.5F;
+                break;
+            case ActorStep::Kind::Macht:
+            case ActorStep::Kind::MachtStufe:
+            case ActorStep::Kind::KeineMacht:
+                // KAMPF a: die Kraefte rechnet kampfPlaeneRechnen (bhed/kampf.h) - am Zustand aendert sich hier nichts.
                 break;
         }
     }
@@ -2172,6 +2215,9 @@ void parseNpcFile(const std::string& text, NpcMap& out, bool jk2) {
         // (NPC_stats.cpp:4059 ff. setzt 1, sobald eine Zahl dasteht).
         if (key == "kotorweapons") {
             cur.kotorWeapons = true;
+        }
+        if (key == "forceuser") {   // KAMPF a
+            cur.kraftNutzer = true;
         }
         if (key == "dualpistols") {
             cur.dualPistols = true;
@@ -5436,6 +5482,49 @@ Scene buildOnce(const Script& s, const MapData& map,
                 step.value = (*v == "true") ? 1.0F : 0.0F;
                 step.path = p;
                 actor->steps.push_back(std::move(step));
+                continue;
+            }
+
+            // --- KAMPF a (21.11.2026): Machtkraefte aus dem Skript ------------------
+            //
+            // SET_FORCE_<Kraft> "true"/"false" setzt oder loescht das Bit der Kraft in ps.forcePowersForced
+            // (Q3_SetForcePower); WP_CheckForcedPowers loest sie im naechsten ClientThink aus. SET_FORCE_PUSH_FAKE ruft
+            // den Stoss sofort (ForceThrow ..., fake). SET_FORCE_<Kraft>_LEVEL n und SET_NO_FORCE gehoeren dazu. Nur fuer
+            // Entities mit client (Q3_SetForcePower: "not a client!").
+            if (child.name == "set" && child.args.size() >= 2 && actor->brushModel <= 0 &&
+                child.args[0].text.compare(0, 10, "SET_FORCE_") == 0) {
+                const std::string& befehl = child.args[0].text;
+                const std::string& wert = child.args[1].text;
+                std::string kraft;
+                bool stufe = false;
+                if (befehl == "SET_FORCE_PUSH_FAKE") {
+                    kraft = "PUSH_FAKE";
+                } else if (machtKraftName(befehl, kraft, stufe)) {
+                } else {
+                    kraft.clear();
+                }
+                if (!kraft.empty()) {
+                    ActorStep step;
+                    step.kind = stufe ? ActorStep::Kind::MachtStufe : ActorStep::Kind::Macht;
+                    step.startMs = t;
+                    step.endMs = t;
+                    step.text = kraft;
+                    step.value = stufe ? static_cast<float>(std::atoi(wert.c_str())) : (sameName(wert, "true") ? 1.0F : 0.0F);
+                    step.path = p;
+                    actor->steps.push_back(std::move(step));
+                    continue;
+                }
+            }
+            if (const std::string* v = setValue(child, "SET_NO_FORCE")) {
+                if (actor->brushModel <= 0) {
+                    ActorStep step;
+                    step.kind = ActorStep::Kind::KeineMacht;
+                    step.startMs = t;
+                    step.endMs = t;
+                    step.value = sameName(*v, "true") ? 1.0F : 0.0F;
+                    step.path = p;
+                    actor->steps.push_back(std::move(step));
+                }
                 continue;
             }
 

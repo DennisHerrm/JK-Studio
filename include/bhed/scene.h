@@ -546,6 +546,16 @@ struct ActorStep {
         // endMs das Ende von TID_ANGLE_FACE (NPC_UpdateAngles meldet es,
         // sobald der Winkel steht). Bei SET_VIEWTARGET traegt text das Ziel.
         Wunschgier,
+        // KAMPF a (21.11.2026): SET_FORCE_<Kraft> - text die Kraft ("FP_LIGHTNING"), value 1 bei "true" (ohne
+        // Gross/klein), sonst 0 (Q3_SetForcePower, Q3_Interface.cpp:6654 MD / :5986 OJ: ps.forcePowersForced). Bei
+        // SET_FORCE_PUSH_FAKE ist text "PUSH_FAKE": das Spiel stoesst bei jedem Befehl, auch bei "false"
+        // (Q3_Interface.cpp:10210 MD, :9502 OJ werten den Wert nicht aus). Die Wirkung rechnet bhed/kampf.h.
+        Macht,
+        // KAMPF a: SET_FORCE_<Kraft>_LEVEL n (Q3_SetForcePowerLevel) - text die Kraft, value die Stufe (atoi).
+        MachtStufe,
+        // KAMPF a: SET_NO_FORCE - value 1 bei "true" (SCF_NO_FORCE: keine Kraft wirkt auf die Figur,
+        // ForceLightningDamage wp_saber.cpp:10985 OJ).
+        KeineMacht,
     };
 
     Kind kind = Kind::Teleport;
@@ -979,6 +989,13 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // Stufe 2: Anfangszustand und Eingaben je Denkbild dieses Kampfs (bhed/kampf.h). Die Vorschau rechnet damit den
     // Kampf mit den Folgen der Klingenkontakte neu und ersetzt `kampf` (gui/app_saber.cpp).
     std::shared_ptr<const KampfQuelle> kampfQuelle;
+    // KAMPF a (21.11.2026): Machtkraefte aus dem Skript (SET_FORCE_LIGHTNING ...). Eine Figur, die nur Kraefte einsetzt
+    // und nicht kaempft, fuehrt ihren Plan in `kampf` und die Quelle hier (nicht in kampfQuelle: die Kopplung der Klingen in
+    // gui/app_saber.cpp rechnet nur Kaempfer). machtFolge: was die Kraefte ANDERER Figuren an dieser taten (Widerstand,
+    // Parade; Schock in machtSchock) - Actor::at legt es nach dem eigenen Plan darueber.
+    std::shared_ptr<const KampfQuelle> machtQuelle;
+    std::shared_ptr<const KampfPlan> machtFolge;
+    std::vector<std::pair<double, double>> machtSchock;   // ps.powerups[PW_SHOCKED]: von ms bis ms (die Huelle, cg_players.cpp:4756 OJ)
     std::vector<std::size_t> laufStuecke;
     LaufZustand laufZustand;
     bool laufZustandDa = false;
@@ -1201,6 +1218,9 @@ struct SzenenHilfe {
     // Zeit ms (G_SetG2PlayerModelInfo legt sie fuer G_StandardHumanoid und den
     // ATST an). false: die Figur hat sie nicht - dann kein Hang.
     std::function<bool(const struct Actor& figur, double ms, float links[3], float rechts[3])> fussPunkte;
+    // KAMPF a: renderInfo.handLPoint und handRPoint - die Bolzen "*l_hand" und "*r_hand" des gezeichneten Skeletts zur
+    // Zeit ms (CG_Player, cg_players.cpp; der Blitz geht von dort aus). false: unbekannt.
+    std::function<bool(const struct Actor& figur, double ms, float links[3], float rechts[3])> haende;
 };
 
 // KAMPF (src/kampfszene.cpp): je Figur, die im Kinomodus mit dem Lichtschwert feuert, den Kampfplan
@@ -1212,6 +1232,13 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe);
 // ps.weapon == WP_SABER: die Waffe aus SET_WEAPON, sonst die der .npc.
 [[nodiscard]] bool kampfHatSchwert(const Actor& a, const ActorState& st);
 void kampfEinrechnen(const Actor& a, ActorState& st, double ms);
+// KAMPF a (21.11.2026): BHED_KAMPF_MACHT=0 schaltet die Machtkraefte aus dem Skript ab (Rot-Lauf, "vorher").
+[[nodiscard]] bool kampfMachtAn() noexcept;
+// KAMPF a: die Ziele der Kraefte (ForceShootLightning: gi.EntitiesInBox, gi.inPVS, gi.trace) - nach der Schwerkraft
+// (die Orte und Hoehen stehen dann fest) mit Haenden und Auge aus dem gezeichneten Skelett (hilfe.haende, augenPunkt) und
+// den Spuren der Welt. Rechnet den Plan jeder Figur mit Kraeften neu (er bleibt derselbe) und legt die Folgen an den
+// Zielen ab (Actor::machtFolge, machtSchock).
+void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const NavWelt* welt);
 [[nodiscard]] Scene buildScene(const Script& s, const MapData& map,
                                const SzenenHilfe* hilfe = nullptr);
 
@@ -1368,6 +1395,9 @@ struct NpcDef {
     std::string snd;
     // kotorWeapons: dann haengt altweaponmodel statt weaponmodel in der
     // Hand (ebenda:4059; NPC_spawn.cpp:679 ff.).
+    // KAMPF a: "forceUser" n (nur Movie Duels, NPC_stats.cpp:4149-4157 MD: client->charForceUser = 1 bei jeder Zahl) -
+    // NPC_SetMiscDefaultData gibt der Figur dann SCF_NO_FORCE (NPC_spawn.cpp:499-503 MD).
+    bool kraftNutzer = false;
     bool kotorWeapons = false;
     // dualPistols: WP_DUAL_PISTOL / WP_DUAL_CLONEPISTOL auch links
     // (Char_Dual_Pistols, AI_Character.cpp:173; NPC_spawn.cpp:740 ff.).

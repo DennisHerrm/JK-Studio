@@ -43,6 +43,8 @@ struct usercmd_t {
 // trajectory_t (q_shared.h) - nur der Typ (TR_STATIONARY: das geworfene Schwert liegt).
 struct trajectory_t {
     int trType = 0;
+    int trTime = 0;
+    vec3_t trBase{};
     vec3_t trDelta{};
 };
 struct entityState_t {
@@ -55,6 +57,10 @@ struct entityState_t {
     int weapon = 0;
     trajectory_t pos;
     int loopSound = 0;
+    // KAMPF a: ET_* der Entity, EF_* und die Powerups, die der Client sieht (PW_SHOCKED, cg_players.cpp:18303)
+    int eType = 0;
+    int eFlags = 0;
+    int powerups = 0;
 };
 
 // --- saberInfo_t (q_shared.h) --------------------------------------------------
@@ -111,6 +117,8 @@ struct saberInfo_t {
     int stylesForbidden = 0;
     int maxChain = 0;
     int holsterPlace = 0;
+    int forceRestrictions = 0;   // KAMPF a: .sab "forceRestrict" (WP_ForcePowerUsable)
+    int soundOn = 0;             // KAMPF a: Klang beim Zuenden (nur im Repulse-Fall, nie erreicht)
     const char* swingSound[3]{nullptr, nullptr, nullptr};
     bladeInfo_t blade[8];
     [[nodiscard]] qboolean Active() const {
@@ -203,6 +211,23 @@ struct playerState_t {
     int lastStationary = 0;
     int legsAnimTimerDummy = 0;
     int saberDamageDebounceTime = 0;
+    // KAMPF a: die Machtkraefte (q_shared.h playerState_t)
+    int forcePowersKnown = 0;
+    int forcePowersForced = 0;   // Q3_SetForcePower (Q3_Interface.cpp:6654): vom Skript gehaltene Kraefte
+    int forcePowerDuration[128]{};
+    int forcePowerRegenRate = 100;
+    int forcePowerRegenAmount = 1;
+    int forcePowerRegenDebounceTime = 0;
+    int forcePowerMax = 100;
+    int forceGripEntityNum = ENTITYNUM_NONE;
+    int forceHealCount = 0;
+    int forceJumpCharge = 0;
+    int forceSpeedRecoveryTime = 0;
+    int repulseChargeStart = 0;
+    int Dash_Count = 0;
+    int jetpackFuel = 0;
+    int leanofs = 0;
+    int viewEntity = 0;
     // q_shared.h:1985 ff., woertlich
     int SaberDisarmBonus(int bladeNum) {
         int disarmBonus = 0;
@@ -256,6 +281,7 @@ struct CGhoul2Info {
 };
 struct CGhoul2Info_v {
     CGhoul2Info info;
+    [[nodiscard]] int size() const { return 1; }
     CGhoul2Info& operator[](int) { return info; }
     const CGhoul2Info& operator[](int) const { return info; }
 };
@@ -277,6 +303,7 @@ struct gNPC_t {
     int rotaryCannonCooldownTime = 0;
     int rotaryCannonShotsFired = 0;
     int jumpState = 0;   // JS_WAITING
+    int nextBStateThink = 0;
 };
 struct gentity_t;
 struct gclient_t {
@@ -284,6 +311,19 @@ struct gclient_t {
     int enemyTeam = 0;
     int NPC_class = CLASS_NONE;
     int animationstyle = CS_DEFAULT;
+    // KAMPF a
+    int charForceUser = 0;          // .npc "forceUser" (NPC_stats.cpp:4149)
+    int buttons = 0;                // die Tasten des letzten Bilds (g_shared.h:744; nur Spieler)
+    usercmd_t usercmd;              // g_shared.h:742
+    qboolean Isprojecting = qfalse;
+    int projectToggleTime = 0;
+    qboolean hookhasbeenfired = qfalse;
+    int pushEffectFadeTime = 0;
+    struct {
+        struct {
+            int forceUsed[128]{};
+        } missionStats;
+    } sess;
     int fireDelay = 0;
     int playerTeam = 0;
     int moveType = 0;
@@ -294,6 +334,10 @@ struct gclient_t {
     qboolean saberCollisions = qfalse;
     struct {
         vec3_t eyePoint{};
+        // KAMPF a: die Haende, wie cgame sie zuletzt aus dem Skelett schrieb (Bolzen *l_hand, *r_hand; cg_players.cpp)
+        vec3_t handLPoint{};
+        vec3_t handRPoint{};
+        vec3_t headPoint{};
         // Stufe 2: die Lage der ersten Klinge, wie der Client sie schrieb (CG_AddSaberBlade), und die des vorigen Serverbilds
         vec3_t muzzlePoint{};
         vec3_t muzzlePointOld{};
@@ -341,6 +385,16 @@ struct gentity_t {
     int e_UseFunc = 0;
     gentity_t* owner = nullptr;
     float random = 0.0F;
+    // KAMPF a
+    qboolean takedamage = qtrue;   // NPC_Begin: takedamage = qtrue (NPC_spawn.cpp)
+    int painDebounceTime = 0;
+    int aimDebounceTime = 0;
+    int chestBolt = -1;
+    int handLBolt = 1;             // die Bolzen *l_hand / *r_hand (G_PlayEffect an der Hand meldet sie mit Namen)
+    int handRBolt = 2;
+    int nextthink = 0;
+    int e_ThinkFunc = 0;
+    qboolean noclip = qfalse;
 };
 
 // --- pmove_t, pml_t (bg_public.h, bg_local.h) -----------------------------------
@@ -374,8 +428,13 @@ struct cg_t {
     int mishapHUDTotalFlashTime = 0;
 };
 
-// Vehicle_t (g_vehicles.h): nur als Zeiger (PM_RidingVehicle gibt nullptr).
-struct Vehicle_t;
+// Vehicle_t (g_vehicles.h): nur als Zeiger (PM_RidingVehicle und G_IsRidingVehicle geben nullptr).
+struct vehicleInfo_t {
+    int numHands = 0;
+};
+struct Vehicle_t {
+    vehicleInfo_t* m_pVehicleInfo = nullptr;
+};
 
 // weaponData[] (weapons.h): fuer den Schluss von PM_WeaponLightsaber, den ein NPC nicht erreicht
 // (bg_pmove.cpp:31126-31132 kehrt vorher zurueck).
@@ -470,9 +529,70 @@ inline float DistanceSquared(const vec3_t a, const vec3_t b) {
     return x * x + y * y + z * z;
 }
 static const vec3_t vec3_origin = {0.0F, 0.0F, 0.0F};
+inline float VectorLength(const vec3_t v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+inline void CrossProduct(const vec3_t v1, const vec3_t v2, vec3_t cross) {
+    cross[0] = v1[1] * v2[2] - v1[2] * v2[1];
+    cross[1] = v1[2] * v2[0] - v1[0] * v2[2];
+    cross[2] = v1[0] * v2[1] - v1[1] * v2[0];
+}
+// KAMPF a: shared/qcommon/q_math.c - MakeNormalVectors (:1296-1307), AngleNormalize360/180, AngleDelta, vectoangles
+// (woertlich bis auf die Schreibweise; InFOV, ForceLightningDamage)
+inline void MakeNormalVectors(const vec3_t forward, vec3_t right, vec3_t up) {
+    right[1] = -forward[0];
+    right[2] = forward[1];
+    right[0] = forward[2];
+    const float d = DotProduct(right, forward);
+    VectorMA(right, -d, forward, right);
+    VectorNormalize(right);
+    CrossProduct(right, forward, up);
+}
+inline float AngleNormalize360(float angle) { return (360.0f / 65536) * ((int)(angle * (65536 / 360.0f)) & 65535); }
+inline float AngleNormalize180(float angle) {
+    angle = AngleNormalize360(angle);
+    if (angle > 180.0) { angle -= 360.0; }
+    return angle;
+}
+inline float AngleDelta(float angle1, float angle2) { return AngleNormalize180(angle1 - angle2); }
+inline void vectoangles(const vec3_t value1, vec3_t angles) {
+    constexpr float kPi = 3.14159265358979323846f;   // M_PI
+    float forward;
+    float yaw, pitch;
+    if (value1[1] == 0 && value1[0] == 0) {
+        yaw = 0;
+        if (value1[2] > 0) {
+            pitch = 90;
+        } else {
+            pitch = 270;
+        }
+    } else {
+        if (value1[0]) {
+            yaw = (atan2f(value1[1], value1[0]) * 180 / kPi);
+        } else if (value1[1] > 0) {
+            yaw = 90;
+        } else {
+            yaw = 270;
+        }
+        if (yaw < 0) { yaw += 360; }
+        forward = sqrtf(value1[0] * value1[0] + value1[1] * value1[1]);
+        pitch = (atan2f(value1[2], forward) * 180 / kPi);
+        if (pitch < 0) { pitch += 360; }
+    }
+    angles[PITCH] = -pitch;
+    angles[YAW] = yaw;
+    angles[ROLL] = 0;
+}
+// q_shared.cpp (Q_stricmp): ohne Gross/klein
+inline int Q_stricmp(const char* s1, const char* s2) {
+    if (s1 == nullptr || s2 == nullptr) { return s1 == s2 ? 0 : (s1 == nullptr ? -1 : 1); }
+    for (;; ++s1, ++s2) {
+        const int a = std::tolower(static_cast<unsigned char>(*s1));
+        const int b = std::tolower(static_cast<unsigned char>(*s2));
+        if (a != b) { return a < b ? -1 : 1; }
+        if (a == 0) { return 0; }
+    }
+}
 
 // --- Spuren (q_shared.h trace_t; die Scheibe spurt nur mit einem Gegner, den ein Kino-NPC nicht hat) ----
-typedef int EG2_Collision;
 struct cplane_t {
     vec3_t normal{};
 };

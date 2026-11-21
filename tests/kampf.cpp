@@ -5,6 +5,7 @@
 // Die Proben halten fest, was die geschnittene Engine-Scheibe daraus macht - und dass keine
 // Stelle erreicht wird, die die Umgebung als unerreichbar beantwortet.
 #include "bhed/kampf.h"
+#include "bhed/scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -468,6 +469,240 @@ void regelwerk(bool md) {
         }
     }
 }
+
+// --- KAMPF a: Machtkraefte aus dem Skript (SET_FORCE_LIGHTNING ...) ------------------------------------------------
+// Eine Figur wie emp1 (md_fas): ohne Waffe, FP_LIGHTNING der .npc, nur Kraefte (kein SET_FIRE_WEAPON). BHED_KAMPF_MACHT=0
+// nimmt ihr die Kraefte wie in der Vorschau (Rot-Lauf).
+KampfFigurWerte werferWerte(int stufe, const std::string& waffe = "WP_NONE", int haltungBilder = 16) {
+    KampfFigurWerte w = figurWerte(5);
+    // die Haltungen des Blitzes laufen im Kreis (loopFrames 0 in der animation.cfg), alle anderen nicht
+    w.anim = [haltungBilder](const std::string& n) {
+        const bool haltung = n.find("LIGHTNING_HOLD") != std::string::npos;
+        KampfAnimMass m{haltung ? haltungBilder : 16, 50};
+        m.schleife = haltung ? 0 : -1;
+        return m;
+    };
+    w.nummer = 3;
+    w.klasse = "CLASS_REBORN";
+    w.waffe = waffe;
+    if (stufe > 0) { w.kraefte["FP_LIGHTNING"] = stufe; }
+    w.macht = kampfMachtAn();
+    w.kaempft = false;
+    w.schwert[0].an = waffe == "WP_SABER";
+    return w;
+}
+KampfTaktEingabe stehend(int zeit) {
+    KampfTaktEingabe e;
+    e.zeit = zeit;
+    e.beine = "BOTH_STAND1";
+    e.klingeAn = false;
+    e.lageDa = true;
+    e.winkel[1] = 0.0F;   // Blick nach +x
+    e.handL[0] = 10.0F;
+    e.handL[2] = 40.0F;
+    e.handR[0] = 10.0F;
+    e.handR[1] = -8.0F;
+    e.handR[2] = 40.0F;
+    e.auge[2] = 36.0F;
+    return e;
+}
+KampfZiel zielVor(int nummer, float x, float y) {
+    KampfZiel z;
+    z.nummer = nummer;
+    z.ort[0] = x;
+    z.ort[1] = y;
+    z.klasse = "CLASS_REBEL";
+    z.team = "TEAM_PLAYER";
+    z.waffe = "WP_BLASTER";
+    z.beine = "BOTH_STAND1";
+    z.torso = "BOTH_STAND1";
+    z.anim = [](const std::string&) { return KampfAnimMass{16, 50}; };
+    return z;
+}
+struct MachtLauf {
+    std::vector<KampfTaktAusgabe> takte;
+    std::vector<std::string> unerwartet;
+};
+// Denkbilder ab 1000 ms; `an` und `aus`: in welchem Denkbild das Skript den Blitz an- bzw. abschaltet; `ziele` je Denkbild.
+MachtLauf machtLauf(bool md, const KampfFigurWerte& w, int denkbilder, int an, int aus, const std::vector<KampfZiel>& ziele = {},
+                    int stufeSetzen = -1) {
+    MachtLauf l;
+    const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+    if (!f) { return l; }
+    for (int i = 0; i < denkbilder; ++i) {
+        KampfTaktEingabe e = stehend(1000 + i * kKampfDenkMs);
+        if (i == an && stufeSetzen >= 0) { e.macht.push_back({"FP_LIGHTNING", true, stufeSetzen}); }
+        if (i == an) { e.macht.push_back({"FP_LIGHTNING", false, 1}); }
+        if (i == aus) { e.macht.push_back({"FP_LIGHTNING", false, 0}); }
+        e.ziele = ziele;
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        for (const std::string& u : a.unerwartet) { l.unerwartet.push_back(u); }
+        l.takte.push_back(std::move(a));
+    }
+    return l;
+}
+std::string startsText(const KampfTaktAusgabe& a) {
+    std::string s;
+    for (const KampfAnimStart& st : a.starts) { s += (st.torso ? "T:" : "B:") + st.anim + (st.macht ? "*" : "") + " "; }
+    return s;
+}
+bool hatStart(const MachtLauf& l, const std::string& anim, int ab = 0) {
+    for (std::size_t i = static_cast<std::size_t>(std::max(ab, 0)); i < l.takte.size(); ++i) {
+        for (const KampfAnimStart& st : l.takte[i].starts) {
+            if (st.anim == anim && st.torso) { return true; }
+        }
+    }
+    return false;
+}
+
+void machtProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // --- der Blitz am Werfer: Stufe 3 ohne Waffe = mit beiden Haenden; die Haltung laenger als der Blitz ---
+    {
+        const MachtLauf l = machtLauf(md, werferWerte(3, "WP_NONE", 200), 60, 0, 30);
+        if (l.takte.empty()) {
+            pruefe(false, r + "keine Figur");
+            return;
+        }
+        const KampfTaktAusgabe& erst = l.takte.front();
+        int an = 0;
+        int letzteAn = -1;
+        std::string folge;
+        for (std::size_t i = 0; i < l.takte.size(); ++i) {
+            if (l.takte[i].blitz != 0) {
+                ++an;
+                letzteAn = static_cast<int>(i);
+            }
+            folge += std::to_string(l.takte[i].blitz);
+            for (const KampfAnimStart& st : l.takte[i].starts) {
+                if (st.torso) { folge += "[" + st.anim + "]"; }
+            }
+        }
+        std::string klaenge;
+        for (const KampfMachtKlang& k : erst.machtKlaenge) { klaenge += k.datei + "@" + std::to_string(k.kanal) + " "; }
+        const std::string klang = md ? "sound/weapons/force/lightning3.mp3" : "sound/weapons/force/lightning.wav";
+        // ForceLightningAnim (wp_saber.cpp:10874 OJ): ist der Oberkoerper nicht schon in der Anfangsanimation, gleich die Haltung
+        pruefe(erst.blitz == 3 && hatStart(l, "BOTH_FORCE_2HANDEDLIGHTNING_HOLD") && erst.machtPhase,
+               r + "SET_FORCE_LIGHTNING true: im naechsten Denkbild ForceLightning - der Blitz mit beiden Haenden (Stufe 3, keine "
+                   "Waffe), Oberkoerper " + startsText(erst));
+        pruefe(klaenge.find(klang + "@7") != std::string::npos,
+               r + "ForceLightning spielt " + klang + " auf CHAN_BODY - gemeldet: " + klaenge);
+        bool schleife = false;
+        for (const KampfTaktAusgabe& a : l.takte) { schleife = schleife || !a.schleife.empty(); }
+        pruefe(schleife, r + "der Blitz haelt eine Schleife auf s.loopSound (" + l.takte[5].schleife + ")");
+        // Das Skript schaltet in Denkbild 30 ab (wirkt in 30): der Blitz laeuft noch bis forcePowerDuration (500 ms nach dem
+        // letzten Halten in Denkbild 29, wp_saber.cpp:13853 OJ / :47686 MD) und endet dann mit der Loslass-Animation. Movie
+        // Duels kostet der Blitz Punkte (WP_LightningDrain, 25 je Sekunde, mit beiden Haenden doppelt, :40916) - nach 1,5 s
+        // reichen sie nicht mehr (WP_ForcePowerAvailable).
+        pruefe(letzteAn >= 38 && letzteAn <= 41 && an == letzteAn + 1,
+               r + "nach SET_FORCE_LIGHTNING false (Denkbild 30) endet der Blitz um Denkbild 40 (bis " + std::to_string(letzteAn) +
+                   ", " + std::to_string(an) + " Denkbilder an; je Denkbild: " + folge + ")");
+        // Ohne "false": OpenJK haelt ihn, solange das Skript ihn haelt (NPCs zahlen keine Punkte, WP_ForcePowerDrain
+        // wp_saber.cpp:12639); Movie Duels zieht je Sekunde 25 Punkte ab, mit beiden Haenden 50 (WP_LightningDrain :40916,
+        // WP_ForcePowerDrain :45709 auch fuer NPCs) - von 99 Punkten nach dem Start reicht es bis Denkbild 40
+        // (WP_ForcePowerAvailable braucht 1, forcePowerNeeded[FP_LIGHTNING]).
+        const MachtLauf ohneAus = machtLauf(md, werferWerte(3, "WP_NONE", 200), 80, 0, -1);
+        int dauer = 0;
+        for (const KampfTaktAusgabe& a : ohneAus.takte) { dauer += a.blitz != 0 ? 1 : 0; }
+        if (md) {
+            pruefe(dauer >= 38 && dauer <= 42,
+                   r + "ohne SET_FORCE_LIGHTNING false: die Punkte reichen fuer " + std::to_string(dauer) + " Denkbilder (WP_LightningDrain)");
+        } else {
+            pruefe(dauer == 80, r + "ohne SET_FORCE_LIGHTNING false: der Blitz haelt alle " + std::to_string(dauer) + " von 80 Denkbildern");
+        }
+        pruefe(hatStart(l, "BOTH_FORCE_2HANDEDLIGHTNING_RELEASE"),
+               r + "WP_ForcePowerStop: die Loslass-Animation BOTH_FORCE_2HANDEDLIGHTNING_RELEASE");
+        const bool spaeterLeer = l.takte.back().schleife.empty() && l.takte.back().blitz == 0;
+        pruefe(spaeterLeer, r + "danach kein Blitz und keine Schleife mehr");
+        pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Blitz" +
+                                         (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    }
+    // --- eine kurze Haltung: nach ihrem Timer setzt PM_TorsoAnimation den Oberkoerper zurueck (bg_panimate.cpp:5724 OJ),
+    //     im naechsten Denkbild startet ForceLightningAnim sie neu ---
+    if (!md) {
+        const MachtLauf l = machtLauf(md, werferWerte(3, "WP_NONE", 8), 30, 0, -1);
+        int neu = 0;
+        int zurueck = 0;
+        for (const KampfTaktAusgabe& a : l.takte) {
+            for (const KampfAnimStart& st : a.starts) {
+                if (!st.torso) { continue; }
+                if (st.anim == "BOTH_FORCE_2HANDEDLIGHTNING_HOLD") { ++neu; }
+                if (st.anim == "BOTH_STAND1") { ++zurueck; }
+            }
+        }
+        pruefe(neu >= 3 && zurueck >= 2,
+               r + "eine kurze Haltung (8 Bilder) beginnt immer wieder neu: " + std::to_string(neu) + " mal die Haltung, " +
+                   std::to_string(zurueck) + " mal dazwischen der Oberkoerper der Beine");
+    }
+    // --- Stufe 2 mit brennendem Schwert: eine Hand, die Linie ---
+    {
+        KampfFigurWerte w = werferWerte(2, "WP_SABER");
+        const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+        KampfTaktEingabe e = stehend(1000);
+        e.klingeAn = true;
+        e.macht.push_back({"FP_LIGHTNING", false, 1});
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        pruefe(a.blitz == 1, r + "Stufe 2 mit Schwert: die Linie an der linken Hand (blitz " + std::to_string(a.blitz) + ", " + startsText(a) + ")");
+    }
+    // --- SET_FORCE_LIGHTNING_LEVEL setzt die Stufe zur Laufzeit (Q3_SetForcePowerLevel) ---
+    {
+        const MachtLauf l = machtLauf(md, werferWerte(0), 4, 0, -1, {}, 3);
+        pruefe(!l.takte.empty() && l.takte.front().blitz == 3,
+               r + "ohne Kraft in der .npc, aber SET_FORCE_LIGHTNING_LEVEL 3 davor: der Blitz kommt (forcePowersKnown)");
+        const MachtLauf ohne = machtLauf(md, werferWerte(0), 4, 0, -1);
+        pruefe(!ohne.takte.empty() && ohne.takte.front().blitz == 0 && ohne.takte.front().starts.empty(),
+               r + "ohne FP_LIGHTNING bleibt SET_FORCE_LIGHTNING wirkungslos (WP_ForcePowerUsable)");
+    }
+    // --- das Ziel: vor dem Werfer geschockt, hinter ihm nicht, SCF_NO_FORCE nie ---
+    {
+        std::vector<KampfZiel> ziele = {zielVor(7, 120.0F, 0.0F), zielVor(8, -120.0F, 0.0F), zielVor(9, 100.0F, 30.0F)};
+        ziele[2].keineMacht = true;
+        const MachtLauf l = machtLauf(md, werferWerte(3), 12, 0, -1, ziele);
+        int vorn = 0;
+        int hinten = 0;
+        int ohne = 0;
+        int schockBis = 0;
+        int klang = 0;
+        for (std::size_t i = 0; i < l.takte.size(); ++i) {
+            for (const KampfZielFolge& z : l.takte[i].ziele) {
+                if (z.nummer == 7 && z.schockBis > 0) {
+                    ++vorn;
+                    schockBis = z.schockBis - (1000 + static_cast<int>(i) * kKampfDenkMs);
+                }
+                if (z.nummer == 8) { ++hinten; }
+                if (z.nummer == 9) { ++ohne; }
+            }
+            for (const KampfMachtKlang& k : l.takte[i].machtKlaenge) {
+                if (k.figur == 7 && k.datei.find("lightninghit") != std::string::npos) { ++klang; }
+            }
+        }
+        pruefe(vorn >= 10 && hinten == 0 && ohne == 0,
+               r + "ForceShootLightning (Bogen, 512 Einheiten, Kegel dot >= 0.5): das Ziel vorn wird geschockt (" +
+                   std::to_string(vorn) + " von 12 Denkbildern), das dahinter nicht (" + std::to_string(hinten) +
+                   "), das mit SET_NO_FORCE nicht (" + std::to_string(ohne) + ")");
+        // PW_SHOCKED: OpenJK 500 ms (wp_saber.cpp:11149), Movie Duels 1500 ms (wp_saber.cpp:39011 MD)
+        const int schockSoll = md ? 1500 : 500;
+        pruefe(schockBis == schockSoll, r + "PW_SHOCKED nach dem Treffer: " + std::to_string(schockSoll) + " ms (gemessen " +
+                                            std::to_string(schockBis) + ")");
+        pruefe(klang >= 1, r + "lightninghit<1-3>.wav am Ziel in etwa jedem dritten Denkbild (" + std::to_string(klang) + ")");
+        pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares mit Zielen" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    }
+    // --- ein Boss widersteht (OpenJK: BOTH_RESISTPUSH, wp_saber.cpp:11033-11048) ---
+    if (!md) {
+        std::vector<KampfZiel> ziele = {zielVor(7, 120.0F, 0.0F)};
+        ziele[0].boss = true;
+        const MachtLauf l = machtLauf(md, werferWerte(3), 6, 0, -1, ziele);
+        bool widersteht = false;
+        for (const KampfTaktAusgabe& a : l.takte) {
+            for (const KampfZielFolge& z : a.ziele) {
+                for (const KampfAnimStart& s : z.starts) { widersteht = widersteht || s.anim == "BOTH_RESISTPUSH"; }
+            }
+        }
+        pruefe(widersteht, r + "ein Boss (NPCAI_BOSS_CHARACTER) widersteht dem Blitz mit BOTH_RESISTPUSH");
+    }
+}
 }  // namespace
 
 int main() {
@@ -499,6 +734,8 @@ int main() {
     }
     regelwerk(true);
     regelwerk(false);
+    machtProbe(true);
+    machtProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

@@ -48,6 +48,9 @@ enum SWING_FAST
 enum TR_STATIONARY
 enum WEAPON_CHARGING
 enum WP_SABER
+namen WP_NONE kWaffenNamen
+enum TEAM_FREE
+namen TEAM_FREE kTeamNamen
 define MAX_GENTITIES
 define SETANIM_FLAG_HOLDLESS
 enum FP_LEVITATION
@@ -135,11 +138,29 @@ define SFL2_TRANSITION_DAMAGE
 define SFL2_TRANSITION_DAMAGE2
 define FL_UNDYING
 define NPCAI_ROSH
+define BUTTON_FORCEGRIP
+define BUTTON_FORCE_DRAIN
+define BUTTON_FORCE_LIGHTNING
+define EF_FORCE_GRIPPED
+define FORCE_POWERS_ROSH_FROM_TWINS
+define FORCE_RAGE_DURATION
+define FORCE_SPEED_DURATION
+define FRAMETIME
+define NPCAI_DIE_ON_IMPACT
+define SCF_NO_FORCE
+enum ET_MISSILE
+enum G2_RETURNONHIT
+enum HL_NONE
+enum MOD_FORCE_LIGHTNING
+enum thinkF_G_RunObject
+define EF_NODRAW
 struct saberMoveData_t
 tabelle parryDebounce
 tabelle saberMoveData
 tabelle transitionMove
 tabelle saberMoveTransitionAngle
+tabelle forcePowerNeeded
+tabelle forceSpeedValue
 # --- der Kern: Zugwahl und Zug setzen
 funktion PM_WeaponLightsaber
 funktion PM_SetSaberMove
@@ -265,7 +286,7 @@ kopf PM_SaberLocked
 kopf PM_FinishWeaponChange
 funktion PM_SaberBlocking
 kopf PM_HasAnimation
-kopf WP_ForcePowerDrain
+funktion WP_ForcePowerDrain
 kopf WP_SaberSwingSound
 kopf G_CheckEnemyPresence
 kopf WP_SaberAddG2SaberModels
@@ -297,7 +318,7 @@ funktion WP_GetSaberDeflectionAngle
 funktion PM_InAnimForSaberMove
 funktion PM_PowerLevelForSaberAnim
 kopf WP_SabersCheckLock
-kopf Jedi_PlayDeflectSound
+funktion Jedi_PlayDeflectSound
 kopf WP_SaberReturn
 kopf WP_SaberDrop
 kopf G_ReflectMissile
@@ -317,3 +338,51 @@ funktion WP_MissileBlockForBlock
 # Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt - zwei Stuecke aus WP_SaberDamageTrace
 abschnitt WP_SaberDamageTrace schaden int entPowerLevel = 0; ||| VectorCopy( mp1, baseOld );
 abschnitt WP_SaberDamageTrace mano sabersCrossed>=0&&sabersCrossed<=32.0f
+# KAMPF a (21.11.): Machtkraefte aus dem Skript (Q3_SetForcePower -> ps.forcePowersForced) - WP_ForcePowersUpdate vor dem Pmove
+namen FP_HEAL kKraftNamen
+funktion WP_ForcePowersUpdate
+funktion WP_CheckForcedPowers
+funktion WP_ForcePowerStart
+funktion WP_ForcePowerStop
+funktion WP_ForcePowerUsable
+funktion WP_ForcePowerAvailable
+funktion ForceLightning
+funktion ForceLightningAnim
+funktion ForceLightningCheck2Handed
+funktion ForceShootLightning
+funktion ForceLightningDamage
+abschnitt WP_ForcePowerRun blitzLauf case FP_LIGHTNING: ||| //new Jedi Academy force powers
+kopf WP_ForcePowerRun
+funktion InFOV
+funktion PM_RollingAnim
+funktion WP_AbsorbConversion
+funktion PM_ForceUsingSaberAnim
+kopf G_SoundIndex
+kopf G_EffectIndex
+kopf G_Sound
+kopf G_Damage
+kopf Jedi_DodgeEvasion
+kopf Jedi_RageStop
+kopf G_AngerAlert
+kopf Boba_StopFlameThrower
+kopf Boba_DoFlameThrower
+kopf Rosh_TwinNearBy
+kopf CG_PlayerLockedWeaponSpeech
+kopf ForceSpeed
+kopf ForceDrain
+kopf ForceDrain2
+kopf WP_StartForceHealEffects
+kopf WP_StopForceHealEffects
+kopf ForceHeal
+kopf ForceProtect
+kopf ForceAbsorb
+kopf ForceRage
+kopf ForceJump
+kopf ForceTelepathy
+kopf ForceGrip
+kopf ForceThrow
+funktion WP_ForcePowerRegenerate
+funktion Q3_SetForcePower
+funktion Q3_SetForcePowerLevel
+kopf G_PlayEffect
+kopf G_AddVoiceEvent

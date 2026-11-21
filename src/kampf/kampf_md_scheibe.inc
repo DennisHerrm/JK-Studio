@@ -1,15 +1,15 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_md_liste.txt (Pruefsumme 243aea67f65e9652)
+// Liste: kampf_md_liste.txt (Pruefsumme d87e511a0e1b7e56)
 // Quelle: Movie Duels (MovieDuels-SJE-SP-MP, Update 9), https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master
 // Stand der Quelle: Commit 03e8c88d137e vom 17.11.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
 // Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
-// Geschnitten aus: AI_AssassinDroid.cpp, AI_Character.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp, G_Timer.cpp, NPC.cpp,
-//   NPC_combat.cpp, NPC_senses.cpp, Q3_Interface.cpp, ai.h, anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp,
-//   bg_public.h, bstate.h, channels.h, g_active.cpp, g_client.cpp, g_functions.h, g_items.cpp, g_local.h,
-//   g_missile.cpp, g_shared.h, g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, q_color.h, q_math.h, q_shared.h,
-//   statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp,
-//   wp_saberblocking.cpp.
+// Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_Character.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp,
+//   G_Timer.cpp, NPC.cpp, NPC_combat.cpp, NPC_senses.cpp, NPC_sounds.cpp, NPC_spawn.cpp, Q3_Interface.cpp, ai.h,
+//   anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h, bstate.h, cg_weapons.cpp, channels.h,
+//   g_active.cpp, g_client.cpp, g_combat.cpp, g_functions.h, g_items.cpp, g_local.h, g_missile.cpp, g_shared.h,
+//   g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, hitlocs.h, q_color.h, q_math.h, q_shared.h, statindex.h,
+//   surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_saberblocking.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -10257,6 +10257,83 @@ using weapon_t = enum weapon_e //# weapon_e
 	//# #eol
 	WP_NUM_WEAPONS
 };
+// --- Namen der Aufzaehlung mit WP_NONE: weapons.h:34-126
+static const struct { const char* name; int wert; } kWaffenNamen[] = {
+	{"WP_NONE", WP_NONE},
+	{"WP_SABER", WP_SABER},
+	{"WP_BLASTER_PISTOL", WP_BLASTER_PISTOL},
+	{"WP_BLASTER", WP_BLASTER},
+	{"WP_DISRUPTOR", WP_DISRUPTOR},
+	{"WP_BOWCASTER", WP_BOWCASTER},
+	{"WP_REPEATER", WP_REPEATER},
+	{"WP_DEMP2", WP_DEMP2},
+	{"WP_FLECHETTE", WP_FLECHETTE},
+	{"WP_ROCKET_LAUNCHER", WP_ROCKET_LAUNCHER},
+	{"WP_THERMAL", WP_THERMAL},
+	{"WP_TRIP_MINE", WP_TRIP_MINE},
+	{"WP_DET_PACK", WP_DET_PACK},
+	{"WP_CONCUSSION", WP_CONCUSSION},
+	{"WP_MELEE", WP_MELEE},
+	{"WP_ATST_MAIN", WP_ATST_MAIN},
+	{"WP_ATST_SIDE", WP_ATST_SIDE},
+	{"WP_STUN_BATON", WP_STUN_BATON},
+	{"WP_BRYAR_PISTOL", WP_BRYAR_PISTOL},
+	{"WP_EMPLACED_GUN", WP_EMPLACED_GUN},
+	{"WP_DROIDEKA", WP_DROIDEKA},
+	{"WP_SBD_BLASTER", WP_SBD_BLASTER},
+	{"WP_WRIST_BLASTER", WP_WRIST_BLASTER},
+	{"WP_DUAL_PISTOL", WP_DUAL_PISTOL},
+	{"WP_DUAL_CLONEPISTOL", WP_DUAL_CLONEPISTOL},
+	{"WP_BOT_LASER", WP_BOT_LASER},
+	{"WP_TURRET", WP_TURRET},
+	{"WP_TIE_FIGHTER", WP_TIE_FIGHTER},
+	{"WP_RAPID_FIRE_CONC", WP_RAPID_FIRE_CONC},
+	{"WP_JAWA", WP_JAWA},
+	{"WP_TUSKEN_RIFLE", WP_TUSKEN_RIFLE},
+	{"WP_TUSKEN_STAFF", WP_TUSKEN_STAFF},
+	{"WP_SCEPTER", WP_SCEPTER},
+	{"WP_NOGHRI_STICK", WP_NOGHRI_STICK},
+	{"WP_BATTLEDROID", WP_BATTLEDROID},
+	{"WP_THEFIRSTORDER", WP_THEFIRSTORDER},
+	{"WP_CLONECARBINE", WP_CLONECARBINE},
+	{"WP_REBELBLASTER", WP_REBELBLASTER},
+	{"WP_CLONERIFLE", WP_CLONERIFLE},
+	{"WP_CLONECOMMANDO", WP_CLONECOMMANDO},
+	{"WP_Z6_ROTARY_CANNON", WP_Z6_ROTARY_CANNON},
+	{"WP_REBELRIFLE", WP_REBELRIFLE},
+	{"WP_REY", WP_REY},
+	{"WP_JANGO", WP_JANGO},
+	{"WP_BOBA", WP_BOBA},
+	{"WP_CLONEPISTOL", WP_CLONEPISTOL},
+	{"WP_NUM_WEAPONS", WP_NUM_WEAPONS},
+};
+// --- enum mit TEAM_FREE: teams.h:27-42
+using team_t = enum team_t //# team_e
+{
+	TEAM_FREE,
+	// caution, some code checks avia "if (!team_t_varname)" so I guess this should stay as entry 0, great or what? -slc
+	TEAM_PLAYER,
+	TEAM_ENEMY,
+	TEAM_NEUTRAL,
+	// most droids are team_neutral, there are some exceptions like Probe,Seeker,Interrogator
+	TEAM_SOLO,
+	// Kill everyone
+	TEAM_PROJECTION,
+	// Kill everyone
+
+	//# #eol
+	TEAM_NUM_TEAMS
+};
+// --- Namen der Aufzaehlung mit TEAM_FREE: teams.h:27-42
+static const struct { const char* name; int wert; } kTeamNamen[] = {
+	{"TEAM_FREE", TEAM_FREE},
+	{"TEAM_PLAYER", TEAM_PLAYER},
+	{"TEAM_ENEMY", TEAM_ENEMY},
+	{"TEAM_NEUTRAL", TEAM_NEUTRAL},
+	{"TEAM_SOLO", TEAM_SOLO},
+	{"TEAM_PROJECTION", TEAM_PROJECTION},
+	{"TEAM_NUM_TEAMS", TEAM_NUM_TEAMS},
+};
 // --- enum mit RANK_CREWMAN: ai.h:60-71
 using rank_t = enum //# rank_e
 {
@@ -10898,6 +10975,354 @@ constexpr auto BLOCKPOINTS_FAIL = 2;
 #define NPCAI_ROSH				0x08000000	//I am Rosh, when I'm hurt, drop to one knee and wait for Vil or Dasariah to heal me
 // --- #define SETANIM_AFLAG_BLOCKPACE: bg_public.h:336
 constexpr auto SETANIM_AFLAG_BLOCKPACE = SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART;
+// --- #define BLOCKPOINTS_FATIGUE: bg_public.h:192
+constexpr auto BLOCKPOINTS_FATIGUE = 20;
+// --- #define BOBA_MISSILE_LASER: wp_saber.h:74
+constexpr auto BOBA_MISSILE_LASER = 1;
+// --- #define BOBA_MISSILE_VIBROBLADE: wp_saber.h:76
+constexpr auto BOBA_MISSILE_VIBROBLADE = 3;
+// --- #define BUTTON_FORCEGRASP: q_shared.h:2887
+constexpr auto BUTTON_FORCEGRASP = 1024; //+button10;
+// --- #define BUTTON_FORCEGRIP: q_shared.h:2881
+constexpr auto BUTTON_FORCEGRIP = 64; //;
+// --- #define BUTTON_FORCE_DRAIN: q_shared.h:2873
+constexpr auto BUTTON_FORCE_DRAIN = 8; // draining;
+// --- #define BUTTON_FORCE_LIGHTNING: q_shared.h:2871
+constexpr auto BUTTON_FORCE_LIGHTNING = 2; // displays talk balloon and disables actions;
+// --- #define BUTTON_LIGHTNING_STRIKE: q_shared.h:2888
+constexpr auto BUTTON_LIGHTNING_STRIKE = 2048; //+button11;
+// --- #define BUTTON_PROJECTION: q_shared.h:2893
+constexpr auto BUTTON_PROJECTION = 65536; //+button16;
+// --- #define BUTTON_REPULSE: q_shared.h:2886
+constexpr auto BUTTON_REPULSE = 512; //+button9;
+// --- #define DAMAGE_DEATH_KNOCKBACK: g_local.h:513
+#define DAMAGE_DEATH_KNOCKBACK	0x00000080	// only does knockback on death of target
+// --- #define DAMAGE_LIGHNING_KNOCKBACK: g_local.h:527
+#define DAMAGE_LIGHNING_KNOCKBACK  0x00100000	// small knockback for lightning death with saber
+// --- #define DAMAGE_NO_PROTECTION: g_local.h:511
+#define DAMAGE_NO_PROTECTION	0x00000020  // armor, shields, invulnerability, and godmode have no effect
+// --- #define EF_FORCE_GRASPED: bg_public.h:424
+constexpr auto EF_FORCE_GRASPED = 0x200000000;
+// --- #define EF_FORCE_GRIPPED: bg_public.h:420
+constexpr auto EF_FORCE_GRIPPED = 0x20000000; // Force gripped effect;
+// --- #define EF_MEDITATING: bg_public.h:426
+constexpr auto EF_MEDITATING = 0x00000008; // draw an excellent sprite;
+// --- #define FLAG_FATIGUED: bg_public.h:124
+constexpr auto FLAG_FATIGUED = 1;
+// --- #define FL_FORCEMODE: g_local.h:84
+#define FL_FORCEMODE            0x02000000	// unlimitedpower
+// --- #define FL_GODMODE: g_local.h:67
+#define	FL_GODMODE				0x00000010
+// --- #define FL_NOTARGET: g_local.h:68
+#define	FL_NOTARGET				0x00000020
+// --- #define FORCE_POWERS_ROSH_FROM_TWINS: wp_saber.h:285
+#define FORCE_POWERS_ROSH_FROM_TWINS ((1<<FP_SPEED)|(1<<FP_GRIP)|(1<<FP_RAGE)|(1<<FP_SABERTHROW))
+// --- #define FORCE_RAGE_DURATION: wp_saber.h:248
+constexpr auto FORCE_RAGE_DURATION = 10000.0f;
+// --- #define FORCE_SPEED_DURATION: wp_saber.h:243
+constexpr auto FORCE_SPEED_DURATION = 10000.0f;
+// --- #define FRAMETIME: g_local.h:48
+#define	FRAMETIME			100					// msec
+// --- #define LIGHTNING_KNOCKOVER_PLAYER: wp_saber.cpp:38220
+constexpr float LIGHTNING_KNOCKOVER_PLAYER = 300.0f;
+// --- #define NPCAI_DIE_ON_IMPACT: b_public.h:55
+#define NPCAI_DIE_ON_IMPACT		0x00100000	//Next time you crashland, die!
+// --- #define PMF_STUCK_TO_WALL: bg_public.h:267
+constexpr auto PMF_STUCK_TO_WALL = 1 << 13; //8192	// grabbing a wall;
+// --- #define Q3_INFINITE: g_local.h:46
+#define Q3_INFINITE			16777216
+// --- #define SCF_NO_FORCE: b_public.h:94
+#define	SCF_NO_FORCE		0x00200000	//Not succeptible to force powers
+// --- #define SETANIM_AFLAG_PACE: bg_public.h:337
+constexpr auto SETANIM_AFLAG_PACE = SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD;
+// --- #define SFL_NOT_THROWABLE: q_shared.h:1070
+constexpr auto SFL_NOT_THROWABLE = 1 << 1;
+// --- #define SFL_SINGLE_BLADE_THROWABLE: q_shared.h:1075
+constexpr auto SFL_SINGLE_BLADE_THROWABLE = 1 << 5; //can throw this saber if only the first blade is on;
+// --- #define S_COLOR_GREEN: q_color.h:33
+#define S_COLOR_GREEN	"^2"
+// --- #define VectorNegate: q_math.h:275
+#define VectorNegate(a,b)				((b)[0]=-(a)[0],(b)[1]=-(a)[1],(b)[2]=-(a)[2])
+// --- enum mit ET_MISSILE: bg_public.h:1024-1047
+using entityType_t = enum
+{
+	ET_GENERAL,
+	ET_PLAYER,
+	ET_ITEM,
+	ET_MISSILE,
+	ET_MOVER,
+	ET_BEAM,
+	ET_PORTAL,
+	ET_SPEAKER,
+	ET_PUSH_TRIGGER,
+	ET_TELEPORT_TRIGGER,
+	ET_INVISIBLE,
+	ET_THINKER,
+	ET_CLOUD,
+	// dumb
+	ET_TERRAIN,
+	ET_GRAPPLE,
+	// grapple hooked on wall
+
+	ET_EVENTS // any of the EV_* events can be added freestanding
+	// by setting eType to ET_EVENTS + eventNum
+	// this avoids having to set eFlags and eventNum
+};
+// --- enum mit G2_RETURNONHIT: ghoul2_shared.h:962-967
+enum EG2_Collision
+{
+	G2_NOCOLLIDE,
+	G2_COLLIDE,
+	G2_RETURNONHIT
+};
+// --- enum mit HL_NONE: hitlocs.h:26-53
+enum //# hitloc_e
+{
+	HL_NONE = 0,
+	HL_FOOT_RT,
+	HL_FOOT_LT,
+	HL_LEG_RT,
+	HL_LEG_LT,
+	HL_WAIST,
+	HL_BACK_RT,
+	HL_BACK_LT,
+	HL_BACK,
+	HL_CHEST_RT,
+	HL_CHEST_LT,
+	HL_CHEST,
+	HL_ARM_RT,
+	HL_ARM_LT,
+	HL_HAND_RT,
+	HL_HAND_LT,
+	HL_HEAD,
+	HL_GENERIC1,
+	HL_GENERIC2,
+	HL_GENERIC3,
+	HL_GENERIC4,
+	HL_GENERIC5,
+	HL_GENERIC6,
+	//# #eol
+	HL_MAX
+};
+// --- enum mit MOD_FORCE_LIGHTNING: bg_public.h:852-936
+using meansOfDeath_t = enum
+{
+	MOD_UNKNOWN,
+
+	// weapons
+	MOD_SABER,
+	MOD_BRYAR,
+	MOD_BRYAR_ALT,
+	MOD_BLASTER,
+	MOD_BLASTER_ALT,
+	MOD_CLONERIFLE,
+	MOD_CLONERIFLE_ALT,
+	MOD_REBELBLASTER,
+	MOD_REBELBLASTER_ALT,
+	MOD_CLONECOMMANDO,
+	MOD_CLONECOMMANDO_ALT,
+	MOD_Z6_ROTARY_CANNON,
+	MOD_REBELRIFLE,
+	MOD_REBELRIFLE_ALT,
+	MOD_REY,
+	MOD_REY_ALT,
+	MOD_CLONEPISTOL,
+	MOD_CLONEPISTOL_ALT,
+	MOD_JANGO,
+	MOD_JANGO_ALT,
+	MOD_BOBA,
+	MOD_BOBA_ALT,
+	MOD_DISRUPTOR,
+	MOD_SNIPER,
+	MOD_BOWCASTER,
+	MOD_BOWCASTER_ALT,
+	MOD_REPEATER,
+	MOD_REPEATER_ALT,
+	MOD_DEMP2,
+	MOD_DEMP2_ALT,
+	MOD_FLECHETTE,
+	MOD_FLECHETTE_ALT,
+	MOD_ROCKET,
+	MOD_ROCKET_ALT,
+	//NEW for JKA weapons:
+	MOD_CONC,
+	MOD_CONC_ALT,
+	//END JKA weapons.
+	MOD_THERMAL,
+	MOD_THERMAL_ALT,
+	MOD_DETPACK,
+	MOD_LASERTRIP,
+	MOD_LASERTRIP_ALT,
+	MOD_MELEE,
+	MOD_SEEKER,
+	MOD_FORCE_GRIP,
+	MOD_FORCE_LIGHTNING,
+	MOD_FORCE_DRAIN,
+	MOD_EMPLACED,
+
+	// world / generic
+	MOD_ELECTROCUTE,
+	MOD_EXPLOSIVE,
+	MOD_EXPLOSIVE_SPLASH,
+	MOD_KNOCKOUT,
+	MOD_ENERGY,
+	MOD_ENERGY_SPLASH,
+	MOD_WATER,
+	MOD_SLIME,
+	MOD_LAVA,
+	MOD_CRUSH,
+	MOD_IMPACT,
+	MOD_FALLING,
+	MOD_SUICIDE,
+	MOD_TRIGGER_HURT,
+	MOD_GAS,
+
+	MOD_DESTRUCTION,
+
+	MOD_HEADSHOT,
+	MOD_BODYSHOT,
+
+	MOD_LIGHTNING_STRIKE,
+
+	MOD_PROJECTION_END,
+
+	MOD_BURNING, // on fire (wp_saber.cpp burning, 2026-10-15) - appended so the other MODs keep their values
+
+	NUM_MODS,
+};
+// --- enum mit thinkF_G_RunObject: g_functions.h:39-164
+using thinkFunc_t = enum
+{
+	thinkF_NULL = 0,
+	//
+	thinkF_teleporter_think,
+	thinkF_funcBBrushDieGo,
+	thinkF_ExplodeDeath,
+	thinkF_RespawnItem,
+	thinkF_G_FreeEntity,
+	thinkF_FinishSpawningItem,
+	thinkF_locateCamera,
+	thinkF_G_RunObject,
+	thinkF_ReturnToPos1,
+	thinkF_Use_BinaryMover_Go,
+	thinkF_Think_MatchTeam,
+	thinkF_Think_BeginMoving,
+	thinkF_Think_SetupTrainTargets,
+	thinkF_Think_SpawnNewDoorTrigger,
+	thinkF_ref_link,
+	thinkF_Think_Target_Delay,
+	thinkF_target_laser_think,
+	thinkF_target_laser_start,
+	thinkF_target_location_linkup,
+	thinkF_scriptrunner_run,
+	thinkF_multi_wait,
+	thinkF_multi_trigger_run,
+	thinkF_trigger_always_think,
+	thinkF_AimAtTarget,
+	thinkF_func_timer_think,
+	thinkF_NPC_RemoveBody,
+	thinkF_Disappear,
+	thinkF_NPC_Think,
+	thinkF_NPC_Spawn_Go,
+	thinkF_NPC_Begin,
+	thinkF_moverCallback,
+	thinkF_anglerCallback,
+	thinkF_RemoveOwner,
+	thinkF_MakeOwnerInvis,
+	thinkF_MakeOwnerEnergy,
+	thinkF_transporter_stream_think,
+	thinkF_func_usable_think,
+	thinkF_misc_dlight_think,
+	thinkF_health_think,
+	thinkF_ammo_think,
+	thinkF_trigger_teleporter_find_closest_portal,
+	thinkF_thermalDetonatorExplode,
+	thinkF_WP_ThermalThink,
+	thinkF_trigger_hurt_reset,
+	thinkF_turret_base_think,
+	thinkF_turret_head_think,
+	thinkF_HS_Think,
+	thinkF_laser_arm_fire,
+	thinkF_laser_arm_start,
+	thinkF_trigger_visible_check_player_visibility,
+	thinkF_target_relay_use_go,
+	thinkF_trigger_cleared_fire,
+	thinkF_MoveOwner,
+	thinkF_SolidifyOwner,
+	thinkF_cycleCamera,
+	thinkF_spawn_ammo_crystal_trigger,
+	thinkF_NPC_ShySpawn,
+	thinkF_func_wait_return_solid,
+	thinkF_InflateOwner,
+	thinkF_mega_ammo_think,
+	thinkF_misc_replicator_item_finish_spawn,
+	thinkF_fx_runner_link,
+	thinkF_fx_runner_think,
+	thinkF_fx_rain_think,
+	// cdr added
+	thinkF_removeBoltSurface,
+	thinkF_set_MiscAnim,
+	thinkF_LimbThink,
+	thinkF_laserTrapThink,
+	thinkF_TieFighterThink,
+	thinkF_TieBomberThink,
+	thinkF_rocketThink,
+	thinkF_prox_mine_think,
+	thinkF_emplaced_blow,
+	thinkF_WP_Explode,
+	thinkF_pas_think,
+	//personal assault sentry
+	thinkF_ion_cannon_think,
+	thinkF_maglock_link,
+	thinkF_WP_flechette_alt_blow,
+	thinkF_WP_prox_mine_think,
+	thinkF_camera_aim,
+	thinkF_fx_explosion_trail_link,
+	thinkF_fx_explosion_trail_think,
+	thinkF_fx_target_beam_link,
+	thinkF_fx_target_beam_think,
+	thinkF_spotlight_think,
+	thinkF_spotlight_link,
+	thinkF_trigger_push_checkclear,
+	thinkF_DEMP2_AltDetonate,
+	thinkF_DEMP2_AltRadiusDamage,
+	thinkF_panel_turret_think,
+	thinkF_welder_think,
+	thinkF_gas_random_jet,
+	thinkF_poll_converter,
+	thinkF_spawn_rack_goods,
+	thinkF_misc_weapon_shooter_aim,
+	thinkF_misc_weapon_shooter_fire,
+	thinkF_beacon_think,
+	thinkF_NoghriGasCloudThink,
+
+	//rww - added for sky portals
+	thinkF_G_PortalifyEntities,
+
+	thinkF_sentry_explode,
+
+	thinkF_shipboundary_think,
+	thinkF_asteroid_field_think,
+
+	thinkF_Weapon_StunFree,
+	thinkF_Weapon_StunThink,
+	thinkF_Weapon_HookThink,
+	thinkF_Weapon_HookFree,
+
+	thinkF_asteroid_move_to_start,
+
+	thinkF_wp_stasis_missile_blow,
+
+	thinkF_WP_SaberBallisticsThink,
+
+	thinkF_G_VehicleSpawn, // an MP map's ship spawner replacing a lost ship after its "delay" (NPC_VehicleSpawnUse)
+};
+// --- #define EF_NODRAW: bg_public.h:392
+constexpr auto EF_NODRAW = 0x00000080; // may have an event, but no model (unspawned items);
+// --- #define FORCE_ARC_EXTRA: wp_saber.cpp:35592
+constexpr int FORCE_ARC_EXTRA = 3;
+// --- #define CVAR_ARCHIVE: q_shared.h:488
+constexpr auto CVAR_ARCHIVE = 1; // set to cause it to be saved to vars.rc;
 // --- struct saber_moveData_t: wp_saber.h:610-622
 using saber_moveData_t = struct saber_moveData_t
 {
@@ -10950,6 +11375,37 @@ struct TorsoMapEntry {
 	qboolean requireNoWeaponBusy;     // only apply when weaponBusy == qfalse
 	qboolean onlyForLightsaber;       // true => apply only when called from lightsaber path
 	int blendMs;                      // 0 = default; >0 passed as extra PM_SetAnim blend/time param
+};
+// --- Namen der Aufzaehlung mit FP_HEAL: q_shared.h:777-835
+static const struct { const char* name; int wert; } kKraftNamen[] = {
+	{"FP_FIRST", FP_FIRST},
+	{"FP_HEAL", FP_HEAL},
+	{"FP_LEVITATION", FP_LEVITATION},
+	{"FP_SPEED", FP_SPEED},
+	{"FP_PUSH", FP_PUSH},
+	{"FP_PULL", FP_PULL},
+	{"FP_TELEPATHY", FP_TELEPATHY},
+	{"FP_GRIP", FP_GRIP},
+	{"FP_LIGHTNING", FP_LIGHTNING},
+	{"FP_SABERTHROW", FP_SABERTHROW},
+	{"FP_SABER_DEFENSE", FP_SABER_DEFENSE},
+	{"FP_SABER_OFFENSE", FP_SABER_OFFENSE},
+	{"FP_RAGE", FP_RAGE},
+	{"FP_PROTECT", FP_PROTECT},
+	{"FP_ABSORB", FP_ABSORB},
+	{"FP_DRAIN", FP_DRAIN},
+	{"FP_SEE", FP_SEE},
+	{"FP_DESTRUCTION", FP_DESTRUCTION},
+	{"FP_STASIS", FP_STASIS},
+	{"FP_GRASP", FP_GRASP},
+	{"FP_REPULSE", FP_REPULSE},
+	{"FP_LIGHTNING_STRIKE", FP_LIGHTNING_STRIKE},
+	{"FP_FEAR", FP_FEAR},
+	{"FP_DEADLYSIGHT", FP_DEADLYSIGHT},
+	{"FP_PROJECTION", FP_PROJECTION},
+	{"FP_BLAST", FP_BLAST},
+	{"FP_DARK_STASIS", FP_DARK_STASIS},
+	{"NUM_FORCE_POWERS", NUM_FORCE_POWERS},
 };
 #endif
 #ifdef KAMPF_SCHEIBE_TEIL_B   // Tabellen und Funktionen - nach der Umgebung
@@ -11296,7 +11752,7 @@ qboolean SaberStaffWeapon(const gentity_t* ent);
 void G_RemoveHolsterModels(gentity_t* ent);
 // wp_saber.cpp:1005 (Rumpf in der Umgebung)
 qboolean DarthMaulHolster(const gentity_t* ent);
-// wp_saber.cpp:45709 (Rumpf in der Umgebung)
+// wp_saber.cpp:45709
 void WP_ForcePowerDrain(const gentity_t* self, const forcePowers_t force_power, const int override_amt);
 // wp_saber.cpp:2008 (Rumpf in der Umgebung)
 void WP_SaberSwingSound(const gentity_t* ent, const int saberNum, const swingType_t swing_type);
@@ -11420,6 +11876,178 @@ qboolean NPC_IsOversized(const gentity_t* self);
 int WP_MissileBlockForBlock(const int saber_block);
 // wp_saber.cpp:323
 static animFlags_t W_Animationstyletable(const gentity_t* self);
+// wp_saber.cpp:48834
+void WP_ForcePowersUpdate(gentity_t* self, usercmd_t* ucmd);
+// wp_saber.cpp:48660
+static void WP_CheckForcedPowers(gentity_t* self, usercmd_t* ucmd);
+// wp_saber.cpp:45796
+void WP_ForcePowerStart(gentity_t* self, const forcePowers_t force_power, int override_amt);
+// wp_saber.cpp:46240
+void WP_ForcePowerStop(gentity_t* self, const forcePowers_t force_power);
+// wp_saber.cpp:46057
+qboolean WP_ForcePowerUsable(const gentity_t* self, const forcePowers_t force_power, const int override_amt);
+// wp_saber.cpp:46035
+qboolean WP_ForcePowerAvailable(const gentity_t* self, const forcePowers_t force_power, const int override_amt);
+// wp_saber.cpp:45633
+void WP_ForcePowerRegenerate(const gentity_t* self, const int override_amt);
+// wp_saber.cpp:38079
+void ForceLightning(gentity_t* self);
+// wp_saber.cpp:36482
+static void ForceLightningAnim(gentity_t* self);
+// wp_saber.cpp:40957
+static void ForceShootLightning(gentity_t* self);
+// wp_saber.cpp:38222
+static void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, const float dist, const float dot, vec3_t impact_point);
+// Q3_Interface.cpp:6654
+static void Q3_SetForcePower(const int entID, const int forcePower, const qboolean powerOn);
+// Q3_Interface.cpp:4222
+static void Q3_SetForcePowerLevel(const int entID, const int forcePower, const int forceLevel);
+// wp_saber.cpp:47020 (Rumpf in der Umgebung)
+static void wp_force_power_run(gentity_t* self, forcePowers_t force_power, usercmd_t* cmd);
+// NPC_senses.cpp:144
+qboolean InFOV(const vec3_t spot, vec3_t from, vec3_t fromAngles, const int hFOV, const int vFOV);
+// bg_pmove.cpp:10825
+qboolean PM_RollingAnim(const int anim);
+// wp_saber.cpp:45575
+int WP_AbsorbConversion(const gentity_t* attacked, const int atd_abs_level, const int at_power, const int at_power_level, const int at_force_spent);
+// bg_panimate.cpp:14688
+qboolean PM_ForceUsingSaberAnim(const int anim);
+// wp_saber.cpp:44392
+static int DarkStasisLevel(const int level);
+// wp_saber.cpp:5405
+static qboolean WP_IsScriptInvisible(const gentity_t* ent);
+// bg_pmove.cpp:10923
+qboolean WalkCheck(const gentity_t* self);
+// bg_pmove.cpp:9968
+qboolean PM_StabAnim(const int anim);
+// bg_pmove.cpp:9785
+qboolean PM_RestAnim(const int anim);
+// wp_saber.cpp:36468
+static qboolean ForceLightningCheck2Handed(const gentity_t* self);
+// AI_Character.cpp:202
+qboolean char_is_force_user_attacker(const gentity_t* self);
+// AI_Character.cpp:261
+qboolean jedi_win_po(const gentity_t* self);
+// wp_saber.cpp:34523
+int IsPressingDashButton(const gentity_t* self);
+// bg_pmove.cpp:1153
+qboolean PM_InLedgeMove(const int anim);
+// wp_saber.cpp:16293
+static qboolean Manual_Hand_Block_Lightning(const gentity_t* defender);
+// wp_saber.cpp:16320
+static qboolean Manual_Hand_Block_Lightning_NPC(const gentity_t* attacker, const gentity_t* defender, int attackPower);
+// bg_panimate.cpp:15323
+qboolean PM_InKataAnim(const int anim);
+// bg_panimate.cpp:15183
+qboolean PM_SaberInKata(const saberMoveName_t saberMove);
+// bg_panimate.cpp:2025
+qboolean PM_SaberInnonblockableAttack(const int anim);
+// wp_saber.cpp:33394
+static void WP_RepulsePending(gentity_t* self);
+// wp_saber.cpp:35712
+static void WP_ForceArcRelease(gentity_t* self);
+// g_utils.cpp:135 (Rumpf in der Umgebung)
+int G_SoundIndex(const char* name);
+// g_utils.cpp:144 (Rumpf in der Umgebung)
+int G_EffectIndex(const char* name);
+// g_utils.cpp:1531 (Rumpf in der Umgebung)
+void G_Sound(const gentity_t* ent, const int sound_index);
+// g_combat.cpp:8845 (Rumpf in der Umgebung)
+void G_Damage(gentity_t* targ, gentity_t* inflictor, gentity_t* attacker, const vec3_t dir, const vec3_t point, int damage, int dflags, int mod, int hit_loc = HL_NONE);
+// g_utils.cpp:172 (Rumpf in der Umgebung)
+void G_PlayEffect(int fx_id, int modelIndex, int bolt_index, int entNum, const vec3_t origin, int i_loop_time = qfalse, qboolean is_relative = qfalse);
+// AI_Jedi.cpp:4570 (Rumpf in der Umgebung)
+qboolean jedi_dodge_evasion(gentity_t* self, gentity_t* shooter, trace_t* tr, int hit_loc);
+// AI_Jedi.cpp:1558 (Rumpf in der Umgebung)
+void jedi_rage_stop(const gentity_t* self);
+// NPC_combat.cpp:108 (Rumpf in der Umgebung)
+void G_AngerAlert(const gentity_t* self);
+// NPC_sounds.cpp:32 (Rumpf in der Umgebung)
+void G_AddVoiceEvent(const gentity_t* self, const int event, const int speak_debounce_time);
+// g_combat.cpp:7483 (Rumpf in der Umgebung)
+void G_KnockOver(gentity_t* self, gentity_t* attacker, const vec3_t push_dir, const float strength, const qboolean breakSaberLock);
+// AI_Jedi.cpp:1201 (Rumpf in der Umgebung)
+void player_Decloak(gentity_t* self);
+// AI_BobaFett.cpp:708 (Rumpf in der Umgebung)
+void Boba_StopFlameThrower(const gentity_t* self);
+// AI_BobaFett.cpp:1058 (Rumpf in der Umgebung)
+void Boba_EndWristMissile(const gentity_t* self, const int which_missile);
+// AI_BobaFett.cpp:917 (Rumpf in der Umgebung)
+void Boba_FireWristMissile(gentity_t* self, const int whichMissile);
+// AI_BobaFett.cpp:819 (Rumpf in der Umgebung)
+void Mando_DoFlameThrower(gentity_t* self);
+// AI_Jedi.cpp:13157 (Rumpf in der Umgebung)
+qboolean rosh_twin_near_by(const gentity_t* self);
+// NPC_spawn.cpp:2436 (Rumpf in der Umgebung)
+void Cmd_UseProjection_f(gentity_t* ent);
+// cg_weapons.cpp:4648 (Rumpf in der Umgebung)
+void CG_PlayerLockedWeaponSpeech(const int jumping);
+// wp_saber.cpp:49759 (Rumpf in der Umgebung)
+void BG_ReduceSaberMishapLevel(playerState_t* ps);
+// wp_saber.cpp:40100 (Rumpf in der Umgebung)
+static void ForceLightningDamage_MD(gentity_t* self, gentity_t* traceEnt, vec3_t dir, const float dist, const float dot, vec3_t impact_point);
+// wp_saber.cpp:39018 (Rumpf in der Umgebung)
+static void ForceLightningDamage_AMD(gentity_t* self, gentity_t* traceEnt, vec3_t dir, const float dist, const float dot, vec3_t impact_point);
+// wp_saber.cpp:34468 (Rumpf in der Umgebung)
+void ForceSpeed(gentity_t* self, int duration = 0);
+// wp_saber.cpp:34658 (Rumpf in der Umgebung)
+static void ForceSpeedDash(gentity_t* self);
+// wp_saber.cpp:34786 (Rumpf in der Umgebung)
+static void ForceSpeedHop(gentity_t* self);
+// wp_saber.cpp:41591 (Rumpf in der Umgebung)
+static void ForceDrain(gentity_t* self, const qboolean tried_drain2);
+// wp_saber.cpp:41286 (Rumpf in der Umgebung)
+qboolean ForceDrain2(gentity_t* self);
+// wp_saber.cpp:35093 (Rumpf in der Umgebung)
+static void WP_StartForceHealEffects(const gentity_t* self);
+// wp_saber.cpp:35105 (Rumpf in der Umgebung)
+void WP_StopForceHealEffects(const gentity_t* self);
+// wp_saber.cpp:35139 (Rumpf in der Umgebung)
+void ForceHeal(gentity_t* self);
+// wp_saber.cpp:42266 (Rumpf in der Umgebung)
+void ForceProtect(gentity_t* self);
+// wp_saber.cpp:42359 (Rumpf in der Umgebung)
+void ForceAbsorb(gentity_t* self);
+// wp_saber.cpp:42448 (Rumpf in der Umgebung)
+void ForceRage(gentity_t* self);
+// wp_saber.cpp:42622 (Rumpf in der Umgebung)
+void ForceJump(gentity_t* self, const usercmd_t* ucmd);
+// wp_saber.cpp:35277 (Rumpf in der Umgebung)
+void ForceTelepathy(gentity_t* self);
+// wp_saber.cpp:35951 (Rumpf in der Umgebung)
+void ForceGrip(gentity_t* self);
+// wp_saber.cpp:44651 (Rumpf in der Umgebung)
+void ForceGrasp(gentity_t* self);
+// wp_saber.cpp:26969 (Rumpf in der Umgebung)
+void ForceThrow_JKA(gentity_t* self, qboolean pull, qboolean fake = qfalse);
+// wp_saber.cpp:28479 (Rumpf in der Umgebung)
+void ForceThrow_MD(gentity_t* self, qboolean pull, qboolean fake = qfalse);
+// wp_saber.cpp:30207 (Rumpf in der Umgebung)
+void ForceRepulse(gentity_t* self, qboolean pull, qboolean fake = qfalse);
+// wp_saber.cpp:45513 (Rumpf in der Umgebung)
+void ForceJediRepulse(gentity_t* self);
+// wp_saber.cpp:34396 (Rumpf in der Umgebung)
+void ForceDeadlySight(gentity_t* self);
+// wp_saber.cpp:37999 (Rumpf in der Umgebung)
+void ForceLightningStrike(gentity_t* self);
+// wp_saber.cpp:36577 (Rumpf in der Umgebung)
+void ForceProjection(gentity_t* self);
+// wp_saber.cpp:44447 (Rumpf in der Umgebung)
+void ForceDarkStasis(gentity_t* self);
+// wp_saber.cpp:43017 (Rumpf in der Umgebung)
+void ForceDestruction(gentity_t* self);
+// wp_saber.cpp:45178 (Rumpf in der Umgebung)
+void ForceBlast(gentity_t* self);
+// wp_saber.cpp:43877 (Rumpf in der Umgebung)
+void ForceStasis(gentity_t* self);
+// wp_saber.cpp:40916 (Rumpf in der Umgebung)
+static void WP_LightningDrain(const gentity_t* self, const forcePowers_t force_power, const int mult);
+// wp_saber.cpp:35669
+static void WP_ForceArcLetGo(gentity_t* self, const int slot);
+// wp_saber.cpp:33508 (Rumpf in der Umgebung)
+static void ForceRepulseThrow(gentity_t* self, int charge_time, const qboolean blast);
+// g_utils.cpp:322 (Rumpf in der Umgebung)
+void G_SoundIndexOnEnt(const gentity_t* ent, const soundChannel_t channel, const int index);
 // --- Tabelle parryDebounce: wp_saber.cpp:615-621
 int parryDebounce[NUM_FORCE_POWER_LEVELS] =
 {
@@ -11922,6 +12550,57 @@ int saberMoveTransitionAngle[Q_NUM_QUADS][Q_NUM_QUADS] =
 		45, //Q_B,Q_BL,
 		0 //Q_B,Q_B,
 	}
+};
+// --- Tabelle forcePowerNeeded: wp_saber.cpp:402-435
+int forcePowerNeeded[NUM_FORCE_POWERS] =
+{
+	0, //FP_HEAL,//instant
+	10, //FP_LEVITATION,//hold/duration
+	50, //FP_SPEED,//duration
+	15, //FP_PUSH,//hold/duration
+	15, //FP_PULL,//hold/duration
+	20, //FP_TELEPATHY,//instant
+	1, //FP_GRIP,//hold/duration - FIXME: 30?
+	1, //FP_LIGHTNING,//hold/duration
+	20, //FP_SABERTHROW,
+	1, //FP_SABER_DEFENSE,
+	0, //FP_SABER_OFFENSE,
+	//new Jedi Academy powers
+	50,
+	//FP_RAGE,//duration - speed, invincibility and extra damage for short period, drains your health and leaves you weak and slow afterwards.
+	30,
+	//FP_PROTECT,//duration - protect against physical/energy (level 1 stops blaster/energy bolts, level 2 stops projectiles, level 3 protects against explosions)
+	30, //FP_ABSORB,//duration - protect against dark force powers (grip, lightning, drain)
+	1, //FP_DRAIN,//hold/duration - drain force power for health
+	20, //FP_SEE,//duration - detect/see hidden enemies
+	60, //FP_DESTRUCTION
+	35, //FP_STASIS
+
+	1, //FP_GRASP,//hold/duration
+	30, //FP_REPULSE
+	30, //FP_LIGHTNING_STRIKE,
+	20, //FP_FEAR,
+	90, //FP_DEADLYSIGHT
+	20, //FP_PROJECTION,
+	30, //FP_BLAST,//Instant
+	50 //FP_DARK_STASIS
+	//NUM_FORCE_POWERS
+};
+// --- Tabelle forceSpeedValue: wp_saber.cpp:501-507
+float forceSpeedValue[NUM_FORCE_POWER_LEVELS] =
+{
+	1.0f, //none
+	0.75f,
+	0.5f,
+	0.25f
+};
+// --- Tabelle darkStasisTime: wp_saber.cpp:44367-44373
+int darkStasisTime[NUM_FORCE_POWER_LEVELS] =
+{
+	0, //none
+	4000,
+	6000,
+	8000
 };
 // --- Tabelle g_torsoMap: bg_panimate.cpp:7579-8166
 static const TorsoMapEntry g_torsoMap[] = {
@@ -31753,6 +32432,35 @@ static qboolean PM_SaberBlocking()
 	}
 	return qfalse;
 }
+// --- Funktion WP_ForcePowerDrain: wp_saber.cpp:45709-45736
+void WP_ForcePowerDrain(const gentity_t* self, const forcePowers_t force_power, const int override_amt)
+{
+	//take away the power
+	int drain = override_amt;
+	if (!drain)
+	{
+		drain = forcePowerNeeded[force_power];
+	}
+	if (!drain)
+	{
+		return;
+	}
+	self->client->ps.forcePower -= drain;
+	if (self->client->ps.forcePower < 0)
+	{
+		self->client->ps.forcePower = 0;
+	}
+
+	if (g_SerenityJediEngineMode->integer)
+	{
+		//check for fatigued state.
+		if (self->client->ps.forcePower <= BLOCKPOINTS_FATIGUE)
+		{
+			//Pop the Fatigued flag
+			self->client->ps.userInt3 |= 1 << FLAG_FATIGUED;
+		}
+	}
+}
 // --- Funktion InSaberDelayAnimation: bg_pmove.cpp:27349-27358
 static qboolean InSaberDelayAnimation(const int move)
 {
@@ -34396,6 +35104,3688 @@ static animFlags_t W_Animationstyletable(const gentity_t* self)
 
 	return flags;
 }
+// --- Funktion WP_ForcePowersUpdate: wp_saber.cpp:48834-49186
+void WP_ForcePowersUpdate(gentity_t* self, usercmd_t* ucmd)
+{
+	qboolean using_force = qfalse;
+	int i = 0;
+
+	if (!self || !self->client)
+		return;
+
+	// a Repulse blast due at its throw frame, the saber back on after the throw
+	WP_RepulsePending(self);
+
+	if (self->health <= 0)
+	{
+		// if dead, deactivate any active force powers
+		for (i = 0; i < NUM_FORCE_POWERS; i++)
+		{
+			if (self->client->ps.forcePowerDuration[i] ||
+				(self->client->ps.forcePowersActive & (1 << i)))
+			{
+				WP_ForcePowerStop(self, (forcePowers_t)i);
+				self->client->ps.forcePowerDuration[i] = 0;
+			}
+		}
+		return;
+	}
+
+	WP_CheckForcedPowers(self, ucmd);
+
+	if (g_SerenityJediEngineMode->integer)
+	{
+		if (self->client->ps.forcePower <= BLOCKPOINTS_FATIGUE)
+		{
+			self->client->ps.userInt3 |= (1 << FLAG_FATIGUED);
+		}
+	}
+
+	// Force jump logic
+	if (!self->s.number)
+	{
+		// player uses different kind of force-jump
+	}
+	else
+	{
+		if (self->client->ps.forceJumpCharge)
+		{
+			if (self->client->ps.groundEntityNum == ENTITYNUM_NONE &&
+				!PM_SwimmingAnim(self->client->ps.legsAnim))
+			{
+				// do nothing
+			}
+			else
+			{
+				ForceJump(self, ucmd);
+				return;
+			}
+		}
+	}
+
+	// Repulse
+	if (!(ucmd->buttons & BUTTON_REPULSE))
+	{
+		repulseHeld[self->s.number] = qfalse;
+	}
+	else if (!repulseHeld[self->s.number] && !repulseBlastTime[self->s.number])
+	{
+		// a new charge only after the button was let go and the last blast has gone off
+		ForceJediRepulse(self);
+		// only while a repulse is really charging: holding the button alone (e.g. without the force points
+		// to start one) made you invincible
+		if (self->client->ps.repulseChargeStart)
+		{
+			self->client->ps.powerups[PW_INVINCIBLE] =
+				level.time + self->client->ps.torsoAnimTimer + 2000;
+		}
+	}
+
+	// Force Grasp
+	if (ucmd->buttons & BUTTON_FORCEGRASP)
+	{
+		ForceGrasp(self);
+	}
+
+	// Boba/Jango special wrist laser logic
+	if (!self->s.number &&
+		(self->client->NPC_class == CLASS_BOBAFETT ||
+			self->client->NPC_class == CLASS_MANDALORIAN ||
+			self->client->NPC_class == CLASS_JANGO ||
+			self->client->NPC_class == CLASS_JANGODUAL))
+	{
+		if (self->client->ps.weapon == WP_MELEE &&
+			(ucmd->buttons & BUTTON_WALKING) &&
+			(ucmd->buttons & BUTTON_BLOCK))
+		{
+			Boba_FireWristMissile(self, BOBA_MISSILE_LASER);
+			return;
+		}
+
+		if (self->client->ps.forcePowerDuration[FP_GRIP])
+		{
+			Boba_EndWristMissile(self, BOBA_MISSILE_LASER);
+			return;
+		}
+	}
+	else if (ucmd->buttons & BUTTON_FORCEGRIP)
+	{
+		ForceGrip(self);
+	}
+
+	// Boba/Jango flamethrower logic
+	if (!self->s.number &&
+		(self->client->NPC_class == CLASS_BOBAFETT ||
+			self->client->NPC_class == CLASS_MANDALORIAN ||
+			self->client->NPC_class == CLASS_JANGO ||
+			self->client->NPC_class == CLASS_JANGODUAL))
+	{
+		if (ucmd->buttons & BUTTON_FORCE_LIGHTNING)
+		{
+			if (self->client->ps.jetpackFuel > 15 &&
+				!self->client->hookhasbeenfired)
+			{
+				Mando_DoFlameThrower(self);
+			}
+			return;
+		}
+
+		if (self->client->ps.forcePowerDuration[FP_LIGHTNING])
+		{
+			self->client->ps.forcePowerDuration[FP_LIGHTNING] = 0;
+			Boba_StopFlameThrower(self);
+			return;
+		}
+	}
+	else if (ucmd->buttons & BUTTON_FORCE_LIGHTNING)
+	{
+		ForceLightning(self);
+	}
+
+	if (ucmd->buttons & BUTTON_LIGHTNING_STRIKE)
+	{
+		ForceLightningStrike(self);
+	}
+
+	if (ucmd->buttons & BUTTON_PROJECTION)
+	{
+		ForceProjection(self);
+	}
+
+	if ((IsPressingDashButton(self) == qtrue))
+	{// Dash is also a power with its own button,so just check if the button is being held and call the function if it is.
+		if (self->client->ps.forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_0 || char_is_force_user_attacker(self))
+		{
+			ForceSpeedDash(self);
+		}
+		else
+		{
+			ForceSpeedHop(self);
+		}
+	}
+
+	// Boba/Jango wrist rocket logic
+	if (!self->s.number &&
+		(self->client->NPC_class == CLASS_BOBAFETT ||
+			self->client->NPC_class == CLASS_JANGO ||
+			self->client->NPC_class == CLASS_JANGODUAL))
+	{
+		if (self->client->ps.weapon == WP_MELEE &&
+			(ucmd->buttons & BUTTON_BLOCK) &&
+			!(ucmd->buttons & BUTTON_WALKING))
+		{
+			Boba_FireWristMissile(self, BOBA_MISSILE_VIBROBLADE);
+			return;
+		}
+
+		if (self->client->ps.forcePowerDuration[FP_DRAIN])
+		{
+			Boba_EndWristMissile(self, BOBA_MISSILE_VIBROBLADE);
+			return;
+		}
+	}
+	else if (ucmd->buttons & BUTTON_FORCE_DRAIN)
+	{
+		if (!ForceDrain2(self))
+		{
+			if (self->client->ps.forcePowerLevel[FP_DRAIN] > FORCE_LEVEL_1)
+			{
+				ForceDrain(self, qtrue);
+			}
+		}
+	}
+
+	// -------------------------------------------------------
+	// Force power durations + running powers
+	// -------------------------------------------------------
+	for (i = 0; i < NUM_FORCE_POWERS; i++)
+	{
+		if (self->client->ps.forcePowerDuration[i] &&
+			self->client->ps.forcePowerDuration[i] < level.time)
+		{
+			if (self->client->ps.forcePowersActive & (1 << i))
+			{
+				WP_ForcePowerStop(self, (forcePowers_t)i);
+			}
+			self->client->ps.forcePowerDuration[i] = 0;
+		}
+
+		if (self->client->ps.forcePowersActive & (1 << i))
+		{
+			using_force = qtrue;
+			wp_force_power_run(self, (forcePowers_t)i, ucmd);
+		}
+	}
+
+	// -------------------------------------------------------
+	// Saber in flight â FIXED (no more C6397)
+	// -------------------------------------------------------
+	if (self->client->ps.saberInFlight)
+	{
+		int entNum = self->client->ps.saberEntityNum;
+
+		if (entNum > 0 && entNum < MAX_GENTITIES)
+		{
+			// Mode 0: a thrown saber counts as using the Force (no regen). Modes 1/2: it doesn't, but it must
+			// not clear the flag either: "? qfalse : qtrue" overwrote an active power (grip, lightning...),
+			// so FP regenerated while it was in use.
+			if (g_entities[entNum].s.pos.trType == TR_LINEAR && g_SerenityJediEngineMode->integer == 0)
+			{
+				using_force = qtrue;
+			}
+		}
+	}
+
+	if (PM_ForceUsingSaberAnim(self->client->ps.torsoAnim) ||
+		PM_SaberInnonblockableAttack(self->client->ps.torsoAnim))
+	{
+		using_force = qtrue;
+	}
+
+	// -------------------------------------------------------
+	// Force regeneration logic
+	// -------------------------------------------------------
+	if (!using_force)
+	{
+		if (self->client->ps.forcePowerRegenDebounceTime < level.time)
+		{
+			WP_ForcePowerRegenerate(self, self->client->ps.forcePowerRegenAmount);
+			self->client->ps.forcePowerRegenDebounceTime =
+				level.time + self->client->ps.forcePowerRegenRate;
+
+			// NPC regen logic
+			if (self->NPC && !G_ControlledByPlayer(self))
+			{
+				// recover from fatigue by the same rule as the player (only the player branch cleared it,
+				// so an NPC fatigued once stayed fatigued: no roll getups, higher block costs)
+				if (g_SerenityJediEngineMode->integer && self->client->ps.forcePower > BLOCKPOINTS_FATIGUE)
+				{
+					self->client->ps.userInt3 &= ~(1 << FLAG_FATIGUED);
+				}
+
+				if (g_SerenityJediEngineMode->integer == 1)
+				{
+					if (self->client->ps.forceRageRecoveryTime >= level.time)
+					{
+						self->client->ps.forcePowerRegenDebounceTime +=
+							self->client->ps.forcePowerRegenRate;
+					}
+					else if (PM_SaberInAttack(self->client->ps.saberMove) ||
+						PM_SaberInSpecialAttack(self->client->ps.torsoAnim) ||
+						PM_SpinningSaberAnim(self->client->ps.torsoAnim) ||
+						PM_SaberInParry(self->client->ps.saberMove) ||
+						PM_SaberInReturn(self->client->ps.saberMove) ||
+						(!WalkCheck(self) && self->s.weapon == WP_SABER) ||
+						self->client->ps.saberInFlight ||
+						PM_SaberInParry(self->client->ps.saberMove))
+					{
+						self->client->ps.forcePowerRegenDebounceTime += 2000;
+					}
+				}
+				else
+				{
+					if (self->client->ps.forceRageRecoveryTime >= level.time)
+					{
+						self->client->ps.forcePowerRegenDebounceTime +=
+							self->client->ps.forcePowerRegenRate;
+					}
+					else if (self->client->ps.saberInFlight)
+					{
+						self->client->ps.forcePowerRegenDebounceTime += 2000;
+					}
+				}
+			}
+			else
+			{
+				// Player regen logic
+				if (g_SerenityJediEngineMode->integer)
+				{
+					if (self->client->ps.forcePower > BLOCKPOINTS_FATIGUE)
+					{
+						self->client->ps.userInt3 &= ~(1 << FLAG_FATIGUED);
+					}
+
+					if (!PM_InKnockDown(&self->client->ps) &&
+						WalkCheck(self) &&
+						self->client->ps.weaponTime <= 0 &&
+						self->client->ps.groundEntityNum != ENTITYNUM_NONE &&
+						!PM_SaberInBounce(self->client->ps.saberMove) &&
+						!PM_SaberInMassiveBounce(self->client->ps.torsoAnim) &&
+						!(PM_StabAnim(self->client->ps.legsAnim) ||
+							PM_StabAnim(self->client->ps.torsoAnim)))
+					{
+						if (PM_RestAnim(self->client->ps.legsAnim))
+						{
+							WP_ForcePowerRegenerate(self, 4);
+							BG_ReduceSaberMishapLevel(&self->client->ps);
+							self->client->ps.powerups[PW_MEDITATE] =
+								level.time + self->client->ps.torsoAnimTimer + 3000;
+							self->client->ps.eFlags |= EF_MEDITATING;
+						}
+						else if (PM_CrouchAnim(self->client->ps.legsAnim))
+						{
+							WP_ForcePowerRegenerate(self, 2);
+							BG_ReduceSaberMishapLevel(&self->client->ps);
+						}
+						else if (self->client->ps.ManualBlockingFlags &
+							(1 << MBF_HOLDINGBLOCK))
+						{
+							if (g_SerenityJediEngineMode->integer == 2)
+								self->client->ps.forcePowerRegenDebounceTime += 2000;
+							else
+								self->client->ps.forcePowerRegenDebounceTime += 4000;
+						}
+						else if (self->client->ps.powerups[PW_CLOAKED])
+						{
+							self->client->ps.forcePowerRegenDebounceTime +=
+								self->client->ps.forcePowerRegenRate;
+						}
+						else
+						{
+							self->client->ps.eFlags &= ~EF_MEDITATING;
+						}
+					}
+				}
+				else
+				{
+					if (self->client->ps.forceRageRecoveryTime >= level.time)
+					{
+						self->client->ps.forcePowerRegenDebounceTime +=
+							self->client->ps.forcePowerRegenRate;
+					}
+				}
+			}
+		}
+	}
+}
+// --- Funktion WP_CheckForcedPowers: wp_saber.cpp:48660-48832
+static void WP_CheckForcedPowers(gentity_t* self, usercmd_t* ucmd)
+{
+	for (int force_power = FP_FIRST; force_power < NUM_FORCE_POWERS; force_power++)
+	{
+		if (self->client->ps.forcePowersForced & 1 << force_power)
+		{
+			switch (force_power)
+			{
+			case FP_HEAL:
+				ForceHeal(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_LEVITATION:
+				//nothing
+				break;
+			case FP_SPEED:
+				ForceSpeed(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_PUSH:
+				if (g_SerenityJediEngineMode->integer)
+				{
+					if (self->client->NPC_class == CLASS_GALEN
+						&& (self->s.weapon == WP_MELEE || self->s.weapon == WP_NONE || self->s.weapon == WP_SABER && !
+							self->client->ps.SaberActive())
+						&& self->client->ps.groundEntityNum == ENTITYNUM_NONE)
+					{
+						ForceRepulse(self, qfalse);
+					}
+					else
+					{
+						ForceThrow_MD(self, qfalse);
+					}
+				}
+				else
+				{
+					ForceThrow_JKA(self, qfalse);
+				}
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_PULL:
+				if (g_SerenityJediEngineMode->integer)
+				{
+					if (self->client->NPC_class == CLASS_GALEN
+						&& (self->s.weapon == WP_MELEE || self->s.weapon == WP_NONE || self->s.weapon == WP_SABER && !
+							self->client->ps.SaberActive())
+						&& self->client->ps.groundEntityNum == ENTITYNUM_NONE)
+					{
+						ForceRepulse(self, qtrue);
+					}
+					else
+					{
+						ForceThrow_MD(self, qtrue);
+					}
+				}
+				else
+				{
+					ForceThrow_JKA(self, qtrue);
+				}
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_TELEPATHY:
+				//FIXME: target at enemy?
+				ForceTelepathy(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_GRIP:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCE_DRAIN |
+					BUTTON_FORCE_LIGHTNING | BUTTON_REPULSE | BUTTON_FORCEGRASP | BUTTON_LIGHTNING_STRIKE);
+				ucmd->buttons |= BUTTON_FORCEGRIP;
+				//holds until cleared
+				break;
+			case FP_LIGHTNING:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP |
+					BUTTON_FORCE_DRAIN | BUTTON_REPULSE | BUTTON_FORCEGRASP | BUTTON_LIGHTNING_STRIKE);
+				ucmd->buttons |= BUTTON_FORCE_LIGHTNING;
+				//holds until cleared
+				break;
+			case FP_SABERTHROW:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP | BUTTON_FORCE_DRAIN |
+					BUTTON_FORCE_LIGHTNING | BUTTON_REPULSE | BUTTON_FORCEGRASP | BUTTON_LIGHTNING_STRIKE);
+				ucmd->buttons |= BUTTON_ALT_ATTACK;
+				//holds until cleared?
+				break;
+			case FP_SABER_DEFENSE:
+				//nothing
+				break;
+			case FP_SABER_OFFENSE:
+				//nothing
+				break;
+			case FP_RAGE:
+				ForceRage(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_PROTECT:
+				ForceProtect(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_ABSORB:
+				ForceAbsorb(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_DRAIN:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP |
+					BUTTON_FORCE_LIGHTNING | BUTTON_FORCEGRASP | BUTTON_REPULSE);
+				ucmd->buttons |= BUTTON_FORCE_DRAIN;
+				//holds until cleared
+				break;
+			case FP_SEE:
+				//nothing
+				break;
+			case FP_DESTRUCTION:
+				ForceDestruction(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_STASIS:
+				ForceStasis(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_GRASP:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCE_DRAIN |
+					BUTTON_FORCE_LIGHTNING | BUTTON_FORCEGRIP | BUTTON_REPULSE);
+				ucmd->buttons |= BUTTON_FORCEGRASP;
+				//holds until cleared
+				break;
+			case FP_REPULSE:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP |
+					BUTTON_FORCE_LIGHTNING | BUTTON_FORCEGRASP | BUTTON_FORCE_DRAIN);
+				ucmd->buttons |= BUTTON_REPULSE;
+				break;
+			case FP_LIGHTNING_STRIKE:
+				ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP |
+					BUTTON_FORCE_DRAIN | BUTTON_FORCEGRASP | BUTTON_FORCE_DRAIN | BUTTON_FORCE_LIGHTNING);
+				ucmd->buttons |= BUTTON_LIGHTNING_STRIKE;
+				//holds until cleared
+				break;
+			case FP_DEADLYSIGHT:
+				ForceDeadlySight(self);
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_PROJECTION:
+				//ucmd->buttons &= ~(BUTTON_ATTACK | BUTTON_ALT_ATTACK | BUTTON_FORCE_FOCUS | BUTTON_FORCEGRIP | BUTTON_FORCE_DRAIN | BUTTON_FORCEGRASP | BUTTON_FORCE_DRAIN | BUTTON_FORCE_LIGHTNING | BUTTON_LIGHTNING_STRIKE);
+				//ucmd->buttons |= BUTTON_PROJECTION;
+				ForceProjection(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_DARK_STASIS:
+				ForceDarkStasis(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			case FP_BLAST:
+				//FIXME: target at enemy?
+				ForceBlast(self);
+				//do only once
+				self->client->ps.forcePowersForced &= ~(1 << force_power);
+				break;
+			default:;
+			}
+		}
+	}
+}
+// --- Funktion WP_ForcePowerStart: wp_saber.cpp:45796-46033
+void WP_ForcePowerStart(gentity_t* self, const forcePowers_t force_power, int override_amt)
+{
+	int duration = 0;
+
+	self->client->ps.forcePowerDebounce[force_power] = 0;
+
+	//and it in
+	//set up duration time
+	switch (static_cast<int>(force_power))
+	{
+	case FP_HEAL:
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		self->client->ps.forceHealCount = 0;
+		WP_StartForceHealEffects(self);
+		break;
+	case FP_LEVITATION:
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_SPEED:
+		//duration is always 5 seconds, player time
+		duration = ceil(FORCE_SPEED_DURATION * forceSpeedValue[FP_TableLevel(self->client->ps.forcePowerLevel[force_power])]);
+
+		self->client->ps.forcePowersActive |= 1 << force_power;
+
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/speedloop.wav");
+
+		if (self->client->ps.forcePowerLevel[force_power] > FORCE_LEVEL_2)
+		{
+			self->client->ps.forcePowerDebounce[force_power] = level.time;
+		}
+		break;
+	case FP_PUSH:
+		break;
+	case FP_PULL:
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_TELEPATHY:
+		break;
+	case FP_GRIP:
+		duration = 1000;
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_LIGHTNING:
+		duration = override_amt;
+		override_amt = 0;
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+		//new Jedi Academy force powers
+	case FP_RAGE:
+		//duration is always 5 seconds, player time
+		duration = ceil(FORCE_RAGE_DURATION * forceSpeedValue[FP_TableLevel(self->client->ps.forcePowerLevel[force_power] - 1)]);
+		//FIXME: because the timescale scales down (not instant), this doesn't end up being exactly right...
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/rage.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/rageloop.wav");
+		if (self->chestBolt != -1)
+		{
+			G_PlayEffect(G_EffectIndex("force/rage2"), self->playerModel, self->chestBolt, self->s.number,
+				self->currentOrigin, duration, qtrue);
+		}
+		break;
+	case FP_DRAIN:
+		if (self->client->ps.forcePowerLevel[force_power] > FORCE_LEVEL_1
+			&& self->client->ps.forceDrainEntityNum >= ENTITYNUM_WORLD)
+		{
+			duration = override_amt;
+			override_amt = 0;
+			//HACK: just using this as a timestamp for when the power started, setting debounce to current time shouldn't adversely affect anything else
+			self->client->ps.forcePowerDebounce[force_power] = level.time;
+		}
+		else
+		{
+			duration = 1000;
+		}
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_PROTECT:
+		switch (self->client->ps.forcePowerLevel[force_power])
+		{
+		case FORCE_LEVEL_5:
+		case FORCE_LEVEL_4:
+		case FORCE_LEVEL_3:
+			duration = 20000;
+			break;
+		case FORCE_LEVEL_2:
+			duration = 15000;
+			break;
+		case FORCE_LEVEL_1:
+		default:
+
+			duration = 10000;
+			break;
+		}
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/protect.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/protectloop.wav");
+		break;
+	case FP_ABSORB:
+		duration = 20000;
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/absorb.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/absorbloop.wav");
+		break;
+	case FP_SEE:
+		if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_1)
+		{
+			duration = 5000;
+		}
+		else if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_2)
+		{
+			duration = 10000;
+		}
+		else
+		{
+			duration = 20000;
+		}
+
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/see.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/seeloop.wav");
+		break;
+	case FP_DESTRUCTION:
+		break;
+	case FP_STASIS:
+		break;
+	case FP_GRASP:
+		if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_1)
+		{
+			duration = 2000;
+		}
+		else if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_2)
+		{
+			duration = 3000;
+		}
+		else
+		{
+			duration = 5000;
+		}
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_REPULSE:
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		self->client->ps.powerups[PW_FORCE_REPULSE] = Q3_INFINITE;
+		self->client->pushEffectFadeTime = 0;
+		break;
+	case FP_LIGHTNING_STRIKE:
+		duration = override_amt;
+		override_amt = 0;
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		break;
+	case FP_DEADLYSIGHT:
+		if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_1)
+		{
+			duration = 600;
+		}
+		else if (self->client->ps.forcePowerLevel[force_power] == FORCE_LEVEL_2)
+		{
+			duration = 900;
+		}
+		else
+		{
+			duration = 1100;
+		}
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/repulsecharge.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/protectloop.mp3");
+		break;
+	case FP_DARK_STASIS:
+		//held as long as its victims are
+		duration = darkStasisTime[DarkStasisLevel(self->client->ps.forcePowerLevel[force_power])];
+		self->client->ps.forcePowersActive |= 1 << force_power;
+
+		if (self->client->ps.forcePowerLevel[FP_DARK_STASIS] == FORCE_LEVEL_1) // level 1 devide by 3
+		{
+			G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/DarkStasis1.mp3");
+		}
+		else if (self->client->ps.forcePowerLevel[FP_DARK_STASIS] == FORCE_LEVEL_2) // level 2 devide by 3
+		{
+			G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/DarkStasis2.mp3");
+		}
+		else
+		{
+			G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/DarkStasis3.mp3");
+		}
+
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/Darkstasisloop.wav");
+		if (self->chestBolt != -1)
+		{
+			G_PlayEffect(G_EffectIndex("force/rage2"), self->playerModel, self->chestBolt, self->s.number,
+				self->currentOrigin, duration, qtrue);
+		}
+		break;
+	case FP_BLAST:
+		break;
+	case FP_PROJECTION:
+		switch (self->client->ps.forcePowerLevel[force_power])
+		{
+		case FORCE_LEVEL_3:
+			duration = 20000;
+			break;
+		case FORCE_LEVEL_2:
+			duration = 15000;
+			break;
+		case FORCE_LEVEL_1:
+		default:
+			duration = 10000;
+			break;
+		}
+		self->client->ps.forcePowersActive |= 1 << force_power;
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/weapons/force/projection.mp3");
+		self->s.loopSound = G_SoundIndex("sound/weapons/force/protectloop.wav");
+
+		Cmd_UseProjection_f(self);
+
+		self->flags |= FL_GODMODE;
+		self->flags |= FL_NOTARGET;
+		self->client->Isprojecting = qtrue;
+
+		break;
+	default:
+		break;
+	}
+	if (duration)
+	{
+		self->client->ps.forcePowerDuration[force_power] = level.time + duration;
+	}
+	else
+	{
+		self->client->ps.forcePowerDuration[force_power] = 0;
+	}
+
+	WP_ForcePowerDrain(self, force_power, override_amt);
+
+	if (!self->s.number)
+	{
+		self->client->sess.missionStats.forceUsed[static_cast<int>(force_power)]++;
+	}
+}
+// --- Funktion WP_ForcePowerStop: wp_saber.cpp:46240-46932
+void WP_ForcePowerStop(gentity_t* self, const forcePowers_t force_power)
+{
+	gentity_t* grip_ent = nullptr;
+	animFlags_t flags = W_Animationstyletable(self);
+
+	if (!(self->client->ps.forcePowersActive & 1 << force_power))
+	{
+		//umm, wasn't doing it, so...
+		return;
+	}
+
+	self->client->ps.forcePowersActive &= ~(1 << force_power);
+
+	switch (static_cast<int>(force_power))
+	{
+	case FP_HEAL:
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			//if in meditation pose, must come out of it
+			//FIXME: BOTH_FORCEHEAL_STOP
+			if (self->client->ps.legsAnim == BOTH_FORCEHEAL_START)
+			{
+				NPC_SetAnim(self, SETANIM_LEGS, BOTH_FORCEHEAL_STOP, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+			if (self->client->ps.torsoAnim == BOTH_FORCEHEAL_START)
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCEHEAL_STOP, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+			self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;
+			//don't finish whatever saber anim you may have been in
+			self->client->ps.saberBlocked = BLOCKED_NONE;
+		}
+		WP_StopForceHealEffects(self);
+		if (self->health >= self->client->ps.stats[STAT_MAX_HEALTH] / 3)
+		{
+			gi.G2API_ClearSkinGore(self->ghoul2);
+		}
+		break;
+	case FP_LEVITATION:
+		self->client->ps.forcePowerDebounce[force_power] = 0;
+		break;
+	case FP_SPEED:
+		if (!self->s.number)
+		{
+			//player using force speed
+			if (g_timescale->value != 1.0)
+			{
+				if (!(self->client->ps.forcePowersActive & 1 << FP_RAGE) || self->client->ps.forcePowerLevel[FP_RAGE] <
+					FORCE_LEVEL_2)
+				{
+					//not slowed down because of force rage
+					gi.cvar_set("timescale", "1");
+				}
+			}
+		}
+
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			self->client->ps.forceSpeedRecoveryTime = level.time + 1500; //recover for 1.5 seconds
+		}
+		else
+		{
+			self->client->ps.forceSpeedRecoveryTime = level.time + 1000; //recover for 1 seconds
+		}
+		self->s.loopSound = 0;
+		break;
+	case FP_PUSH:
+		break;
+	case FP_PULL:
+		break;
+	case FP_TELEPATHY:
+		break;
+	case FP_GRIP:
+		WP_ForceArcRelease(self); // the level 3 arc's others go too
+		if (self->NPC)
+		{
+			TIMER_Set(self, "gripping", -level.time);
+		}
+		if (self->client->ps.forceGripEntityNum < ENTITYNUM_WORLD)
+		{
+			grip_ent = &g_entities[self->client->ps.forceGripEntityNum];
+			if (grip_ent)
+			{
+				grip_ent->s.loopSound = 0;
+				if (grip_ent->client)
+				{
+					grip_ent->client->ps.eFlags &= ~EF_FORCE_GRIPPED;
+					if (self->client->ps.forcePowerLevel[force_power] > FORCE_LEVEL_1)
+					{
+						//sanity-cap the velocity
+						float gripVel = VectorNormalize(grip_ent->client->ps.velocity);
+						if (gripVel > 500.0f)
+						{
+							gripVel = 500.0f;
+						}
+						VectorScale(grip_ent->client->ps.velocity, gripVel, grip_ent->client->ps.velocity);
+					}
+
+					//FIXME: they probably dropped their weapon, should we make them flee?  Or should AI handle no-weapon behavior?
+					//rww - RAGDOLL_BEGIN
+#ifndef JK2_RAGDOLL_GRIPNOHEALTH
+//rww - RAGDOLL_END
+					if (grip_ent->health > 0)
+						//rww - RAGDOLL_BEGIN
+#endif
+					//rww - RAGDOLL_END
+					{
+						int hold_time = 0;
+						if (grip_ent->health > 0)
+						{
+							G_AddEvent(grip_ent, EV_WATER_CLEAR, 0);
+						}
+						if (grip_ent->client->ps.forcePowerDebounce[FP_PUSH] > level.time)
+						{
+							//they probably pushed out of it
+							hold_time = 0;
+						}
+						else if (grip_ent->s.weapon == WP_SABER)
+						{
+							//jedi recover faster
+							hold_time = self->client->ps.forcePowerLevel[force_power] * 200;
+						}
+						else
+						{
+							hold_time = self->client->ps.forcePowerLevel[force_power] * 500;
+						}
+
+						//stop the anims soon, keep them locked in place for a bit
+						if (grip_ent->client->ps.torsoAnim == BOTH_CHOKE1 || grip_ent->client->ps.torsoAnim ==
+							BOTH_CHOKE3
+							|| grip_ent->client->ps.torsoAnim == BOTH_CHOKE4)
+						{
+							//stop choking anim on torso
+							if (grip_ent->client->ps.torsoAnimTimer > hold_time)
+							{
+								grip_ent->client->ps.torsoAnimTimer = hold_time;
+							}
+						}
+						if (grip_ent->client->ps.legsAnim == BOTH_CHOKE1 || grip_ent->client->ps.legsAnim == BOTH_CHOKE3
+							|| grip_ent->client->ps.legsAnim == BOTH_CHOKE4)
+						{
+							//stop choking anim on legs
+							grip_ent->client->ps.legsAnimTimer = 0;
+							if (hold_time)
+							{
+								//lock them in place for a bit
+								grip_ent->client->ps.pm_time = grip_ent->client->ps.torsoAnimTimer;
+								grip_ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+								if (grip_ent->s.number)
+								{
+									//NPC
+									grip_ent->painDebounceTime = level.time + grip_ent->client->ps.torsoAnimTimer;
+								}
+								else
+								{
+									//player
+									grip_ent->aimDebounceTime = level.time + grip_ent->client->ps.torsoAnimTimer;
+								}
+							}
+						}
+						if (grip_ent->NPC)
+						{
+							if (!(grip_ent->NPC->aiFlags & NPCAI_DIE_ON_IMPACT))
+							{
+								//not falling to their death
+								grip_ent->NPC->nextBStateThink = level.time + hold_time;
+							}
+							//if still alive after stopped gripping, let them wake others up
+							if (grip_ent->health > 0)
+							{
+								G_AngerAlert(grip_ent);
+							}
+						}
+					}
+				}
+				else
+				{
+					grip_ent->s.eFlags &= ~EF_FORCE_GRIPPED;
+					if (grip_ent->s.eType == ET_MISSILE)
+					{
+						//continue normal movement
+						if (grip_ent->s.weapon == WP_THERMAL)
+						{
+							grip_ent->s.pos.trType = TR_INTERPOLATE;
+						}
+						else
+						{
+							grip_ent->s.pos.trType = TR_LINEAR; //FIXME: what about gravity-effected projectiles?
+						}
+						VectorCopy(grip_ent->currentOrigin, grip_ent->s.pos.trBase);
+						grip_ent->s.pos.trTime = level.time;
+					}
+					else
+					{
+						//drop it
+						grip_ent->e_ThinkFunc = thinkF_G_RunObject;
+						grip_ent->nextthink = level.time + FRAMETIME;
+						grip_ent->s.pos.trType = TR_GRAVITY;
+						VectorCopy(grip_ent->currentOrigin, grip_ent->s.pos.trBase);
+						grip_ent->s.pos.trTime = level.time;
+					}
+				}
+			}
+			self->s.loopSound = 0;
+			self->client->ps.forceGripEntityNum = ENTITYNUM_NONE;
+		}
+		if (self->client->ps.torsoAnim == BOTH_FORCEGRIP_HOLD)
+		{
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isAnakin == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_ANI, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_GALEN, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isMaul == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_MAUL, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+		}
+		break;
+	case FP_LIGHTNING:
+		if (self->NPC)
+		{
+			TIMER_Set(self, "holdLightning", -level.time);
+		}
+		if ((self->client->ps.torsoAnim == BOTH_FORCELIGHTNING_HOLD || self->client->ps.torsoAnim == BOTH_FORCELIGHTNING_HOLD_GALEN || self->client->ps.torsoAnim == BOTH_FORCELIGHTNING_HOLD_DOOKU) || self->client->ps.torsoAnim == BOTH_FLAMETHROWER
+			|| self->client->ps.torsoAnim == BOTH_FORCELIGHTNING_START)
+		{
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_RELEASE_GALEN, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isCountDooku == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_RELEASE_DOOKU, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+		}
+		else if ((self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL)
+			|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_PAL))
+		{
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_GALEN,
+						SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isPalpatine == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_PAL,
+						SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_RELEASE,
+						SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_RELEASE,
+					SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+		}
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			//don't do it again for 3 seconds, minimum... FIXME: this should be automatic once regeneration is slower (normal)
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 3000; //FIXME: define?
+		}
+		else
+		{
+			//stop the looping sound
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 1000; //FIXME: define?
+			self->s.loopSound = 0;
+		}
+		break;
+	case FP_RAGE:
+		self->client->ps.forceRageRecoveryTime = level.time + 10000; //recover for 10 seconds
+		if (self->client->ps.forcePowerDuration[force_power] > level.time)
+		{
+			//still had time left, we cut it short
+			self->client->ps.forceRageRecoveryTime -= self->client->ps.forcePowerDuration[force_power] - level.time;
+			//minus however much time you had left when you cut it short
+		}
+		if (!self->s.number)
+		{
+			//player using force speed
+			if (g_timescale->value != 1.0)
+			{
+				if (!(self->client->ps.forcePowersActive & 1 << FP_SPEED))
+				{
+					//not slowed down because of force speed
+					gi.cvar_set("timescale", "1");
+				}
+			}
+		}
+		//FIXME: reset my current anim, keeping current frame, but with proper anim speed
+		//		otherwise, the anim will continue playing at high speed
+		self->s.loopSound = 0;
+		if (self->NPC)
+		{
+			jedi_rage_stop(self);
+		}
+		if (self->chestBolt != -1)
+		{
+			G_StopEffect("force/rage2", self->playerModel, self->chestBolt, self->s.number);
+		}
+		break;
+	case FP_DRAIN:
+		if (self->NPC)
+		{
+			TIMER_Set(self, "draining", -level.time);
+		}
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			//don't do it again for 3 seconds, minimum... FIXME: this should be automatic once regeneration is slower (normal)
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 3000; //FIXME: define?
+		}
+		else
+		{
+			//stop the looping sound
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 1000; //FIXME: define?
+			self->s.loopSound = 0;
+		}
+		//drop them
+		if (self->client->ps.forceDrainEntityNum < ENTITYNUM_WORLD)
+		{
+			gentity_t* drain_ent = &g_entities[self->client->ps.forceDrainEntityNum];
+			if (drain_ent)
+			{
+				if (drain_ent->client)
+				{
+					drain_ent->client->ps.eFlags &= ~EF_FORCE_DRAINED;
+					//VectorClear( drainEnt->client->ps.velocity );
+					if (drain_ent->health > 0)
+					{
+						if (drain_ent->client->ps.forcePowerDebounce[FP_PUSH] > level.time)
+						{
+							//they probably pushed out of it
+						}
+						else
+						{
+							if (drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_YODA
+								&& drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_VADER
+								&& drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_GALEN && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_PAL && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_CAL && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_REN && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_OBI3 && drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_DF2
+								&& drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_MAUL
+								&& drain_ent->client->ps.torsoAnim != BOTH_FORCEPUSH_DOOKU)
+							{
+								//don't stop the push
+								drain_ent->client->ps.torsoAnimTimer = 0;
+							}
+							drain_ent->client->ps.legsAnimTimer = 0;
+						}
+						if (drain_ent->NPC)
+						{
+							//if still alive after stopped draining, let them wake others up
+							G_AngerAlert(drain_ent);
+						}
+					}
+					else
+					{
+						//leave the effect playing on them for a few seconds
+						drain_ent->s.powerups |= 1 << PW_DRAINED;
+						drain_ent->client->ps.powerups[PW_DRAINED] = level.time + Q_irand(1000, 4000);
+					}
+				}
+			}
+			self->client->ps.forceDrainEntityNum = ENTITYNUM_NONE;
+		}
+		if (self->client->ps.torsoAnim == BOTH_HUGGER1)
+		{
+			//old anim
+			NPC_SetAnim(self, SETANIM_BOTH, BOTH_HUGGERSTOP1, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		else if (self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_START
+			|| self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_GRAB_HOLD)
+		{
+			//new anim
+			NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCE_DRAIN_GRAB_END, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		else if (self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_HOLD
+			|| self->client->ps.torsoAnim == BOTH_FORCE_DRAIN_START)
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_DRAIN_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		break;
+	case FP_PROTECT:
+		self->s.loopSound = 0;
+		break;
+	case FP_ABSORB:
+		self->s.loopSound = 0;
+		if (self->client->ps.legsAnim == BOTH_FORCE_ABSORB_START)
+		{
+			NPC_SetAnim(self, SETANIM_LEGS, BOTH_FORCE_ABSORB_END, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		if (self->client->ps.torsoAnim == BOTH_FORCE_ABSORB_START)
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCE_ABSORB_END, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			//was stuck, free us in case we interrupted it or something
+			self->client->ps.weaponTime = 0;
+			self->client->ps.pm_flags &= ~PMF_TIME_KNOCKBACK;
+			self->client->ps.pm_time = 0;
+			if (self->s.number)
+			{
+				//NPC
+				self->painDebounceTime = 0;
+			}
+			else
+			{
+				//player
+				self->aimDebounceTime = 0;
+			}
+		}
+		break;
+	case FP_SEE:
+		self->s.loopSound = 0;
+		break;
+	case FP_DESTRUCTION:
+		self->client->ps.forcePowerDebounce[force_power] = level.time + 4000; //FIXME: define?
+		break;
+	case FP_STASIS:
+		break;
+	case FP_GRASP:
+		WP_ForceArcRelease(self); // the level 3 arc's others go too
+		if (self->NPC)
+		{
+			TIMER_Set(self, "grasping", -level.time);
+		}
+		if (self->client->ps.forceGripEntityNum < ENTITYNUM_WORLD)
+		{
+			grip_ent = &g_entities[self->client->ps.forceGripEntityNum];
+			if (grip_ent)
+			{
+				grip_ent->s.loopSound = 0;
+				if (grip_ent->client)
+				{
+					grip_ent->client->ps.eFlags &= ~EF_FORCE_GRASPED;
+					if (self->client->ps.forcePowerLevel[force_power] > FORCE_LEVEL_1)
+					{
+						//sanity-cap the velocity
+						float grip_vel = VectorNormalize(grip_ent->client->ps.velocity);
+						if (grip_vel > 500.0f)
+						{
+							grip_vel = 500.0f;
+						}
+						VectorScale(grip_ent->client->ps.velocity, grip_vel, grip_ent->client->ps.velocity);
+					}
+
+					//FIXME: they probably dropped their weapon, should we make them flee?  Or should AI handle no-weapon behavior?
+					//rww - RAGDOLL_BEGIN
+#ifndef JK2_RAGDOLL_GRIPNOHEALTH
+//rww - RAGDOLL_END
+					if (grip_ent->health > 0)
+						//rww - RAGDOLL_BEGIN
+#endif
+					//rww - RAGDOLL_END
+					{
+						int hold_time = 0;
+						if (grip_ent->health > 0)
+						{
+							G_AddEvent(grip_ent, EV_WATER_CLEAR, 0);
+						}
+						if (grip_ent->client->ps.forcePowerDebounce[FP_PUSH] > level.time)
+						{
+							//they probably pushed out of it
+							hold_time = 0;
+						}
+						else if (grip_ent->s.weapon == WP_SABER)
+						{
+							//jedi recover faster
+							hold_time = self->client->ps.forcePowerLevel[force_power] * 200;
+						}
+						else
+						{
+							hold_time = self->client->ps.forcePowerLevel[force_power] * 500;
+						}
+						//stop the anims soon, keep them locked in place for a bit
+						if (grip_ent->client->ps.torsoAnim == BOTH_CHOKE1 || grip_ent->client->ps.torsoAnim ==
+							BOTH_CHOKE3
+							|| grip_ent->client->ps.torsoAnim == BOTH_CHOKE4)
+						{
+							//stop choking anim on torso
+							if (grip_ent->client->ps.torsoAnimTimer > hold_time)
+							{
+								grip_ent->client->ps.torsoAnimTimer = hold_time;
+							}
+						}
+
+						if (grip_ent->client->ps.legsAnim == BOTH_PULLED_INAIR_F || grip_ent->client->ps.legsAnim ==
+							BOTH_SWIM_IDLE1
+							|| grip_ent->client->ps.legsAnim == BOTH_CHOKE4)
+						{
+							//stop choking anim on legs
+							grip_ent->client->ps.legsAnimTimer = 0;
+							if (hold_time)
+							{
+								//lock them in place for a bit
+								grip_ent->client->ps.pm_time = grip_ent->client->ps.torsoAnimTimer;
+								grip_ent->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+								if (grip_ent->s.number)
+								{
+									//NPC
+									grip_ent->painDebounceTime = level.time + grip_ent->client->ps.torsoAnimTimer;
+								}
+								else
+								{
+									//player
+									grip_ent->aimDebounceTime = level.time + grip_ent->client->ps.torsoAnimTimer;
+								}
+							}
+						}
+						if (grip_ent->NPC)
+						{
+							if (!(grip_ent->NPC->aiFlags & NPCAI_DIE_ON_IMPACT))
+							{
+								//not falling to their death
+								grip_ent->NPC->nextBStateThink = level.time + hold_time;
+							}
+							//if still alive after stopped gripping, let them wake others up
+							if (grip_ent->health > 0)
+							{
+								G_AngerAlert(grip_ent);
+							}
+						}
+					}
+				}
+				else
+				{
+					grip_ent->s.eFlags &= ~EF_FORCE_GRASPED;
+					if (grip_ent->s.eType == ET_MISSILE)
+					{
+						//continue normal movement
+						if (grip_ent->s.weapon == WP_THERMAL)
+						{
+							grip_ent->s.pos.trType = TR_INTERPOLATE;
+						}
+						else
+						{
+							grip_ent->s.pos.trType = TR_LINEAR; //FIXME: what about gravity-effected projectiles?
+						}
+						VectorCopy(grip_ent->currentOrigin, grip_ent->s.pos.trBase);
+						grip_ent->s.pos.trTime = level.time;
+					}
+					else
+					{
+						//drop it
+						grip_ent->e_ThinkFunc = thinkF_G_RunObject;
+						grip_ent->nextthink = level.time + FRAMETIME;
+						grip_ent->s.pos.trType = TR_GRAVITY;
+						VectorCopy(grip_ent->currentOrigin, grip_ent->s.pos.trBase);
+						grip_ent->s.pos.trTime = level.time;
+					}
+				}
+			}
+			self->s.loopSound = 0;
+			self->client->ps.forceGripEntityNum = ENTITYNUM_NONE;
+		}
+		if (self->client->ps.torsoAnim == BOTH_FORCEGRIP_HOLD)
+		{
+			if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+			{
+				if (flags.isAnakin == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_ANI, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isGalenMarek == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_GALEN, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else if (flags.isMaul == qtrue)
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE_MAUL, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+				else
+				{
+					NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+				}
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_BOTH, BOTH_FORCEGRIP_RELEASE, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+		}
+		break;
+	case FP_REPULSE:
+		self->client->ps.powerups[PW_FORCE_REPULSE] = 0;
+
+		if (self->client->ps.repulseChargeStart)
+		{
+			self->s.loopSound = 0;
+			// the throw anim now, the blast at its throw frame (WP_RepulsePending)
+			repulseHeld[self->s.number] = qtrue;
+			repulseBlastTime[self->s.number] = 0;
+			ForceRepulseThrow(self, level.time - self->client->ps.repulseChargeStart, qfalse);
+			self->client->ps.repulseChargeStart = 0;
+			if (!repulseBlastTime[self->s.number])
+			{
+				// no throw (dead, knocked down, no force...): the saber comes back now
+				repulseRelightTime[self->s.number] = level.time;
+			}
+		}
+		break;
+	case FP_LIGHTNING_STRIKE:
+		if (self->NPC)
+		{
+			TIMER_Set(self, "holdLightning", -level.time);
+		}
+		if (self->client->ps.forcePowerLevel[force_power] < FORCE_LEVEL_2)
+		{
+			//don't do it again for 3 seconds, minimum... FIXME: this should be automatic once regeneration is slower (normal)
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 3000; //FIXME: define?
+		}
+		else
+		{
+			//stop the looping sound
+			self->client->ps.forcePowerDebounce[force_power] = level.time + 1000; //FIXME: define?
+			self->s.loopSound = 0;
+		}
+		break;
+	case FP_DEADLYSIGHT:
+		self->s.loopSound = 0;
+		break;
+	case FP_DARK_STASIS:
+		if (!(self->client->ps.forcePowersActive & 1 << FP_RAGE))
+		{
+			//rage keeps its own loop and effect
+			self->s.loopSound = 0;
+			if (self->chestBolt != -1)
+			{
+				G_StopEffect("force/rage2", self->playerModel, self->chestBolt, self->s.number);
+			}
+		}
+		self->client->ps.forcePowerDebounce[force_power] = level.time + 1000;
+		break;
+	case FP_BLAST:
+		break;
+	case FP_PROJECTION:
+		G_SoundOnEnt(self, CHAN_ITEM, "sound/items/respawn1.wav");
+		self->s.loopSound = 0;
+		self->flags &= ~FL_GODMODE;
+		self->flags &= ~FL_NOTARGET;
+		self->client->Isprojecting = qfalse;
+		self->client->projectToggleTime = level.time + Q_irand(5000, 10000);
+
+		// the copy goes with the power, however it ended (time up, turned off, another power stopped it; DH
+		// 2026-11-09): disintegrated as at the end of its life (MOD_PROJECTION_END)
+		if (self->s.number == 0)
+		{
+			for (int i = MAX_CLIENTS; i < globals.num_entities; i++)
+			{
+				gentity_t* copy = &g_entities[i];
+
+				if (copy->inuse && copy->client && copy->NPC && copy->health > 0
+					&& copy->client->NPC_class == CLASS_PROJECTION)
+				{
+					G_Damage(copy, nullptr, nullptr, nullptr, copy->currentOrigin, 100000, DAMAGE_NO_PROTECTION,
+						MOD_PROJECTION_END);
+				}
+			}
+		}
+
+		break;
+	default:
+		break;
+	}
+}
+// --- Funktion WP_ForcePowerUsable: wp_saber.cpp:46057-46238
+qboolean WP_ForcePowerUsable(const gentity_t* self, const forcePowers_t force_power, const int override_amt)
+{
+	if (!(self->client->ps.forcePowersKnown & 1 << force_power))
+	{
+		//don't know this power
+		return qfalse;
+	}
+	if (self->NPC && self->NPC->aiFlags & NPCAI_ROSH)
+	{
+		if (1 << force_power & FORCE_POWERS_ROSH_FROM_TWINS)
+		{
+			//this is a force power we can only use when a twin is near us
+			if (!rosh_twin_near_by(self))
+			{
+				return qfalse;
+			}
+		}
+	}
+
+	if (self->client->ps.forcePowerLevel[force_power] <= 0)
+	{
+		//can't use this power
+		return qfalse;
+	}
+
+	if (self->flags & FL_LOCK_PLAYER_WEAPONS)
+		// yes this locked weapons check also includes force powers, if we need a separate check later I'll make one
+	{
+		if (self->s.number < MAX_CLIENTS)
+		{
+			CG_PlayerLockedWeaponSpeech(qfalse);
+		}
+		return qfalse;
+	}
+
+	if (self->client->ps.pm_flags & PMF_STUCK_TO_WALL)
+	{
+		//no offensive force powers when stuck to wall
+		switch (force_power)
+		{
+		case FP_GRIP:
+		case FP_GRASP:
+		case FP_LIGHTNING:
+		case FP_DRAIN:
+		case FP_SABER_OFFENSE:
+		case FP_SABER_DEFENSE:
+		case FP_SABERTHROW:
+		case FP_LIGHTNING_STRIKE:
+		case FP_BLAST:
+			return qfalse;
+		default:
+			break;
+		}
+	}
+
+	if (in_camera && self->s.number < MAX_CLIENTS)
+	{
+		//player can't turn on force powers during cinematic
+		return qfalse;
+	}
+
+	if (PM_LockedAnim(self->client->ps.torsoAnim) && self->client->ps.torsoAnimTimer)
+	{
+		//no force powers during these special anims
+		return qfalse;
+	}
+	if (PM_SuperBreakLoseAnim(self->client->ps.torsoAnim)
+		|| PM_SuperBreakWinAnim(self->client->ps.torsoAnim))
+	{
+		return qfalse;
+	}
+
+	if (self->client->ps.forcePowersActive & 1 << force_power)
+	{
+		//already using this power
+		return qfalse;
+	}
+	if (self->client->NPC_class == CLASS_ATST || self->client->NPC_class == CLASS_DROIDEKA)
+	{
+		//Doh!  No force powers in an AT-ST!
+		return qfalse;
+	}
+	const Vehicle_t* p_veh = nullptr;
+	if ((p_veh = G_IsRidingVehicle(self)) != nullptr)
+	{
+		//Doh!  No force powers when flying a vehicle!
+		if (p_veh->m_pVehicleInfo->numHands > 1)
+		{
+			//if in a two-handed vehicle
+			return qfalse;
+		}
+	}
+	if (self->client->ps.viewEntity > 0 && self->client->ps.viewEntity < ENTITYNUM_WORLD)
+	{
+		//Doh!  No force powers when controlling an NPC
+		return qfalse;
+	}
+	if (self->client->ps.eFlags & EF_LOCKED_TO_WEAPON)
+	{
+		//Doh!  No force powers when in an emplaced gun!
+		return qfalse;
+	}
+
+	if (self->client->ps.saber[0].saberFlags & SFL_SINGLE_BLADE_THROWABLE //SaberStaff() //using staff
+		&& !self->client->ps.dualSabers //only 1, in right hand
+		&& !self->client->ps.saber[0].blade[1].active) //only first blade is on
+	{
+		//allow power
+		//FIXME: externalize this condition separately?
+	}
+	else
+	{
+		if (force_power == FP_SABERTHROW && self->client->ps.saber[0].saberFlags & SFL_NOT_THROWABLE)
+		{
+			//cannot throw this kind of saber
+			return qfalse;
+		}
+
+		if (self->client->ps.saber[0].Active())
+		{
+			if (self->client->ps.saber[0].saberFlags & SFL_TWO_HANDED)
+			{
+				if (g_saberRestrictForce->integer)
+				{
+					switch (force_power)
+					{
+					case FP_PUSH:
+					case FP_PULL:
+					case FP_TELEPATHY:
+					case FP_GRIP:
+					case FP_GRASP:
+					case FP_LIGHTNING:
+					case FP_DRAIN:
+					case FP_LIGHTNING_STRIKE:
+					case FP_BLAST:
+						return qfalse;
+					default:
+						break;
+					}
+				}
+			}
+			if (self->client->ps.saber[0].saberFlags & SFL_TWO_HANDED
+				|| self->client->ps.dualSabers && self->client->ps.saber[1].Active())
+			{
+				//this saber requires the use of two hands OR our other hand is using an active saber too
+				if (self->client->ps.saber[0].forceRestrictions & 1 << force_power)
+				{
+					//this power is verboten when using this saber
+					return qfalse;
+				}
+			}
+		}
+		if (self->client->ps.dualSabers && self->client->ps.saber[1].Active())
+		{
+			if (g_saberRestrictForce->integer)
+			{
+				switch (force_power)
+				{
+				case FP_PUSH:
+				case FP_PULL:
+				case FP_TELEPATHY:
+				case FP_GRIP:
+				case FP_GRASP:
+				case FP_LIGHTNING:
+				case FP_DRAIN:
+				case FP_LIGHTNING_STRIKE:
+				case FP_BLAST:
+					return qfalse;
+				default:
+					break;
+				}
+			}
+			if (self->client->ps.saber[1].forceRestrictions & 1 << force_power)
+			{
+				//this power is verboten when using this saber
+				return qfalse;
+			}
+		}
+	}
+
+	return WP_ForcePowerAvailable(self, force_power, override_amt);
+}
+// --- Funktion WP_ForcePowerAvailable: wp_saber.cpp:46035-46052
+qboolean WP_ForcePowerAvailable(const gentity_t* self, const forcePowers_t force_power, const int override_amt)
+{
+	if (force_power == FP_LEVITATION)
+	{
+		return qtrue;
+	}
+	const int drain = override_amt ? override_amt : forcePowerNeeded[force_power];
+	if (!drain)
+	{
+		return qtrue;
+	}
+	if (self->client->ps.forcePower < drain)
+	{
+		//G_AddEvent( self, EV_NOAMMO, 0 );
+		return qfalse;
+	}
+	return qtrue;
+}
+// --- Funktion WP_ForcePowerRegenerate: wp_saber.cpp:45633-45662
+void WP_ForcePowerRegenerate(const gentity_t* self, const int override_amt)
+{
+	if (!self->client)
+	{
+		return;
+	}
+
+	if (self->client->ps.forcePower < self->client->ps.forcePowerMax)
+	{
+		if (self->flags & FL_FORCEMODE)
+		{
+			self->client->ps.forcePower = self->client->ps.forcePowerMax;
+		}
+		else
+		{
+			if (override_amt)
+			{
+				self->client->ps.forcePower += override_amt;
+			}
+			else
+			{
+				self->client->ps.forcePower++;
+			}
+		}
+		if (self->client->ps.forcePower > self->client->ps.forcePowerMax)
+		{
+			self->client->ps.forcePower = self->client->ps.forcePowerMax;
+		}
+	}
+}
+// --- Funktion ForceLightning: wp_saber.cpp:38079-38214
+void ForceLightning(gentity_t* self)
+{
+	if (self->health <= 0)
+	{
+		return;
+	}
+
+	if (BG_InKnockDown(self->client->ps.legsAnim) || self->client->ps.leanofs || PM_InKnockDown(&self->client->ps))
+	{
+		return;
+	}
+
+	if (PM_InLedgeMove(self->client->ps.legsAnim) == qtrue)
+	{
+		return;
+	}
+
+	if (!self->s.number && (cg.zoomMode || in_camera))
+	{
+		//can't force lightning when zoomed in or in cinematic
+		return;
+	}
+
+	if (self->s.number < MAX_CLIENTS || G_ControlledByPlayer(self))
+	{
+		if (self->client->ps.userInt3 & 1 << FLAG_PREBLOCK)
+		{
+			return;
+		}
+
+		if (self->client->ps.weaponTime > 0 &&
+			(!PM_SaberInParry(self->client->ps.saberMove) ||
+				!(self->client->ps.userInt3 & 1 << FLAG_PREBLOCK)))
+		{
+			return;
+		}
+	}
+
+	if (self->client->ps.forcePower < 25 || !WP_ForcePowerUsable(self, FP_LIGHTNING, 0))
+	{
+		return;
+	}
+
+	if (self->client->ps.forcePowerDebounce[FP_LIGHTNING] > level.time)
+	{
+		//stops it while using it and also after using it, up to 3 second delay
+		return;
+	}
+	if (self->client->ps.saberLockTime > level.time)
+	{
+		//FIXME: can this be a way to break out?
+		return;
+	}
+	// Make sure to turn off Force Protection and Force Absorb.
+	if (self->client->ps.forcePowersActive & 1 << FP_PROTECT)
+	{
+		WP_ForcePowerStop(self, FP_PROTECT);
+	}
+	if (self->client->ps.forcePowersActive & 1 << FP_ABSORB)
+	{
+		WP_ForcePowerStop(self, FP_ABSORB);
+	}
+	if (self->client->ps.forcePowersActive & 1 << FP_PROJECTION)
+	{
+		WP_ForcePowerStop(self, FP_PROJECTION);
+	}
+	if (self->client->ps.forcePowersActive & 1 << FP_SEE)
+	{
+		WP_ForcePowerStop(self, FP_SEE);
+	}
+
+	if (self->s.number >= MAX_CLIENTS && !G_ControlledByPlayer(self) && self->client->ps.weapon == WP_SABER)
+	{// non-player NPCs should stop grip and grasp when using lightning, but players can still use them if they want to
+		if (self->client->ps.forcePowersActive & 1 << FP_GRIP)
+		{
+			WP_ForcePowerStop(self, FP_GRIP);
+		}
+		if (self->client->ps.forcePowersActive & 1 << FP_GRASP)
+		{
+			WP_ForcePowerStop(self, FP_GRASP);
+		}
+		if (self->client->ps.forcePowersActive & 1 << FP_LIGHTNING && PM_SaberInAttack(self->client->ps.saberMove))
+		{
+			WP_ForcePowerStop(self, FP_LIGHTNING);
+		}
+	}
+	//Shoot lightning from hand
+	//make sure this plays and that you cannot press fire for about 1 second after this
+	if (self->client->ps.forcePowerLevel[FP_LIGHTNING] < FORCE_LEVEL_2)
+	{
+		if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+		{
+			if (W_Animationstyletable(self).isGalenMarek == qtrue)
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_GALEN, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+			else if (W_Animationstyletable(self).isPalpatine == qtrue)
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_PAL, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+			else if (W_Animationstyletable(self).isCountDooku == qtrue)
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING_DOOKU, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+			}
+		}
+		else
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, BOTH_FORCELIGHTNING, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+	}
+	else
+	{
+		ForceLightningAnim(self);
+	}
+	self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;
+	//don't finish whatever saber anim you may have been in
+	self->client->ps.saberBlocked = BLOCKED_NONE;
+
+	if (self->client->ps.forcePowerLevel[FP_LIGHTNING] < FORCE_LEVEL_2)
+	{
+		//short burst
+		G_SoundOnEnt(self, CHAN_BODY, "sound/weapons/force/lightning2.wav");
+	}
+	else
+	{
+		//holding it
+		G_SoundOnEnt(self, CHAN_BODY, "sound/weapons/force/lightning3.mp3");
+	}
+
+	self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
+	WP_ForcePowerStart(self, FP_LIGHTNING, self->client->ps.torsoAnimTimer);
+}
+// --- Funktion ForceLightningAnim: wp_saber.cpp:36482-36573
+static void ForceLightningAnim(gentity_t* self)
+{
+	if (!self || !self->client)
+	{
+		return;
+	}
+
+	//one-handed lightning 2 and above
+	int start_anim = BOTH_FORCELIGHTNING_START;
+	int hold_anim = (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1 && W_Animationstyletable(self).isGalenMarek == qtrue) ? (BOTH_FORCELIGHTNING_HOLD_GALEN) : (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1 && W_Animationstyletable(self).isCountDooku == qtrue) ? (BOTH_FORCELIGHTNING_HOLD_DOOKU) : (BOTH_FORCELIGHTNING_HOLD);
+	const int bobahold_anim = (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1 && W_Animationstyletable(self).isGalenMarek == qtrue) ? (BOTH_FLAMETHROWER_GALEN) : (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1 && W_Animationstyletable(self).isJango == qtrue) ? (BOTH_FLAMETHROWER_JANGO) : (BOTH_FLAMETHROWER);
+
+	if (self->client->ps.forcePowerLevel[FP_LIGHTNING] >= FORCE_LEVEL_3
+		&& ForceLightningCheck2Handed(self))
+	{
+		//empty handed lightning 3
+		if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+		{
+			if (W_Animationstyletable(self).isGalenMarek == qtrue)
+			{
+				start_anim = BOTH_FORCE_2HANDEDLIGHTNING_START_GALEN;
+			}
+			else if (W_Animationstyletable(self).isPalpatine == qtrue)
+			{
+				start_anim = BOTH_FORCE_2HANDEDLIGHTNING_START_PAL;
+			}
+			else
+			{
+				start_anim = BOTH_FORCE_2HANDEDLIGHTNING_START;
+			}
+		}
+		else
+		{
+			start_anim = BOTH_FORCE_2HANDEDLIGHTNING_START;
+		}
+		if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+		{
+			if (W_Animationstyletable(self).isGalenMarek == qtrue)
+			{
+				hold_anim = BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN;
+			}
+			else if (W_Animationstyletable(self).isPalpatine == qtrue)
+			{
+				hold_anim = BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL;
+			}
+			else
+			{
+				hold_anim = BOTH_FORCE_2HANDEDLIGHTNING_HOLD;
+			}
+		}
+		else
+		{
+			hold_anim = BOTH_FORCE_2HANDEDLIGHTNING_HOLD;
+		}
+	}
+
+	//FIXME: if standing still, play on whole body?  Especially 2-handed version
+	if (self->client->ps.torsoAnim == start_anim)
+	{
+		if (!self->client->ps.torsoAnimTimer)
+		{
+			if (self->client->NPC_class == CLASS_BOBAFETT || self->client->NPC_class == CLASS_MANDALORIAN || self->
+				client->NPC_class == CLASS_JANGO || self->client->NPC_class == CLASS_JANGODUAL)
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, bobahold_anim,
+					SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART);
+			}
+			else
+			{
+				NPC_SetAnim(self, SETANIM_TORSO, hold_anim,
+					SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART);
+			}
+		}
+		else
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, start_anim,
+				SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD | SETANIM_FLAG_RESTART);
+		}
+	}
+	else
+	{
+		if (self->client->NPC_class == CLASS_BOBAFETT || self->client->NPC_class == CLASS_MANDALORIAN || self->client->
+			NPC_class == CLASS_JANGO || self->client->NPC_class == CLASS_JANGODUAL)
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, bobahold_anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+		else
+		{
+			NPC_SetAnim(self, SETANIM_TORSO, hold_anim, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD);
+		}
+	}
+}
+// --- Funktion ForceShootLightning: wp_saber.cpp:40957-41199
+static void ForceShootLightning(gentity_t* self)
+{
+	trace_t tr;
+	vec3_t forward;
+	gentity_t* traceEnt = NULL;
+
+	// --- Early outs ---
+	if (self->health <= 0)
+	{
+		return;
+	}
+
+	// Player cannot lightning while zoomed
+	if (self->s.number == 0 && cg.zoomMode == qtrue)
+	{
+		return;
+	}
+
+	// Cannot lightning while in ledge movement
+	if (PM_InLedgeMove(self->client->ps.legsAnim) == qtrue)
+	{
+		return;
+	}
+
+	// Compute forward direction
+	AngleVectors(self->client->ps.viewangles, forward, NULL, NULL);
+	VectorNormalize(forward);
+
+	// ============================================================
+	//  LEVEL 3+ LIGHTNING (ARC MODE)
+	// ============================================================
+	if (self->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2)
+	{
+		constexpr float radius = 512.0f;
+		vec3_t center;
+		vec3_t mins{};
+		vec3_t maxs{};
+		vec3_t v{};
+		static gentity_t* entityList[MAX_GENTITIES];
+
+		VectorCopy(self->currentOrigin, center);
+
+		// Build bounding box for entity search
+		for (int i = 0; i < 3; i++)
+		{
+			mins[i] = center[i] - radius;
+			maxs[i] = center[i] + radius;
+		}
+
+		const int numListed = gi.EntitiesInBox(mins, maxs, entityList, MAX_GENTITIES);
+
+		// Loop through all entities in radius
+		for (int e = 0; e < numListed; e++)
+		{
+			traceEnt = entityList[e];
+
+			if (traceEnt == NULL)
+			{
+				continue;
+			}
+			if (traceEnt == self)
+			{
+				continue;
+			}
+			if (traceEnt->owner == self && traceEnt->s.weapon != WP_THERMAL)
+			{
+				// Can push own thermals only
+				continue;
+			}
+			if (traceEnt->inuse == qfalse)
+			{
+				continue;
+			}
+			if (traceEnt->takedamage == qfalse)
+			{
+				continue;
+			}
+			if (traceEnt->health <= 0)
+			{
+				// No torturing corpses
+				continue;
+			}
+
+			// Distance from bounding box edge
+			for (int i = 0; i < 3; i++)
+			{
+				if (center[i] < traceEnt->absmin[i])
+				{
+					v[i] = traceEnt->absmin[i] - center[i];
+				}
+				else if (center[i] > traceEnt->absmax[i])
+				{
+					v[i] = center[i] - traceEnt->absmax[i];
+				}
+				else
+				{
+					v[i] = 0.0f;
+				}
+			}
+
+			// Compute entity center
+			vec3_t size;
+			vec3_t entOrg;
+			VectorSubtract(traceEnt->absmax, traceEnt->absmin, size);
+			VectorMA(traceEnt->absmin, 0.5f, size, entOrg);
+
+			// Check forward cone
+			vec3_t dir;
+			VectorSubtract(entOrg, center, dir);
+			VectorNormalize(dir);
+
+			const float dot = DotProduct(dir, forward);
+			if (dot < 0.5f)
+			{
+				continue;
+			}
+
+			// Check radius
+			const float dist = VectorLength(v);
+			if (dist >= radius)
+			{
+				continue;
+			}
+
+			// Check PVS
+			if (traceEnt->bmodel == qfalse &&
+				gi.inPVS(entOrg, self->client->renderInfo.handLPoint) == qfalse)
+			{
+				continue;
+			}
+
+			// Check line of sight
+			gi.trace(&tr,
+				self->client->renderInfo.handLPoint,
+				vec3_origin,
+				vec3_origin,
+				entOrg,
+				self->s.number,
+				MASK_SHOT,
+				static_cast<EG2_Collision>(0),
+				0);
+
+			if (tr.fraction < 1.0f && tr.entityNum != traceEnt->s.number)
+			{
+				continue;
+			}
+
+			// Apply damage depending on SJE mode
+			if (g_SerenityJediEngineMode->integer != 0)
+			{
+				if (g_SerenityJediEngineMode->integer == 2)
+				{
+					ForceLightningDamage_AMD(self, traceEnt, dir, dist, dot, entOrg);
+				}
+				else
+				{
+					ForceLightningDamage_MD(self, traceEnt, dir, dist, dot, entOrg);
+				}
+			}
+			else
+			{
+				ForceLightningDamage(self, traceEnt, dir, dist, dot, entOrg);
+			}
+		}
+
+		return;
+	}
+
+	// ============================================================
+	//  LEVEL 1â2 LIGHTNING (STRAIGHT BEAM)
+	// ============================================================
+	vec3_t start;
+	vec3_t end;
+	int ignore = self->s.number;
+	int traces = 0;
+
+	VectorCopy(self->client->renderInfo.handLPoint, start);
+	VectorMA(start, 2048.0f, forward, end);
+
+	// Trace up to 10 times (Jedi dodge logic)
+	while (traces < 10)
+	{
+		gi.trace(&tr,
+			start,
+			vec3_origin,
+			vec3_origin,
+			end,
+			ignore,
+			MASK_SHOT,
+			G2_RETURNONHIT,
+			10);
+
+		if (tr.entityNum == ENTITYNUM_NONE ||
+			tr.fraction == 1.0f ||
+			tr.allsolid == qtrue ||
+			tr.startsolid == qtrue)
+		{
+			return;
+		}
+
+		traceEnt = &g_entities[tr.entityNum];
+
+		// NPC Jedi dodge logic
+		if (in_camera == qfalse &&
+			traceEnt != NULL &&
+			traceEnt->s.weapon != WP_SABER &&
+			traceEnt->s.number >= MAX_CLIENTS &&
+			traceEnt->client != NULL &&
+			traceEnt->client->ps.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0)
+		{
+			if (jedi_dodge_evasion(traceEnt, self, &tr, HL_NONE) == qfalse)
+			{
+				// Continue trace past dodging Jedi
+				VectorCopy(tr.endpos, start);
+				ignore = tr.entityNum;
+				traces++;
+				continue;
+			}
+		}
+
+		// Hit something valid
+		break;
+	}
+
+	traceEnt = &g_entities[tr.entityNum];
+
+	// Apply damage depending on SJE mode
+	if (g_SerenityJediEngineMode->integer != 0)
+	{
+		if (g_SerenityJediEngineMode->integer == 2)
+		{
+			ForceLightningDamage_AMD(self, traceEnt, forward, 0.0f, 0.0f, tr.endpos);
+		}
+		else
+		{
+			ForceLightningDamage_MD(self, traceEnt, forward, 0.0f, 0.0f, tr.endpos);
+		}
+	}
+	else
+	{
+		ForceLightningDamage(self, traceEnt, forward, 0.0f, 0.0f, tr.endpos);
+	}
+}
+// --- Funktion ForceLightningDamage: wp_saber.cpp:38222-39016
+static void ForceLightningDamage(gentity_t* self, gentity_t* traceEnt, vec3_t dir, const float dist, const float dot,
+	vec3_t impact_point)
+{
+	qboolean lightning_blocked = qfalse;
+	qboolean is_class_guard = qfalse;
+
+	if (WP_IsScriptInvisible(traceEnt))
+	{// a script-invisible NPC (set_invisible) is not there: no force reaction
+		return;
+	}
+	if (traceEnt->NPC && traceEnt->NPC->scriptFlags & SCF_NO_FORCE)
+	{
+		if (!in_camera
+			&& traceEnt->health > 0)
+		{
+			if ((!Q_stricmp("Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep1_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep2_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep3_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_ep2", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_ot", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_hr", traceEnt->NPC_type) ||
+				char_is_force_user_attacker(traceEnt))
+				&& traceEnt->s.weapon == WP_SABER
+				&& traceEnt->client->ps.SaberActive()
+				&& !traceEnt->client->ps.saberInFlight
+				&& (traceEnt->client->ps.saberMove == LS_READY || PM_SaberInParry(traceEnt->client->ps.saberMove) || PM_SaberInReturn(traceEnt->client->ps.saberMove))
+				&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35)
+				&& !PM_InKnockDown(&traceEnt->client->ps)
+				&& !PM_SuperBreakLoseAnim(traceEnt->client->ps.torsoAnim)
+				&& !PM_SuperBreakWinAnim(traceEnt->client->ps.torsoAnim)
+				&& !PM_SaberInSpecialAttack(traceEnt->client->ps.torsoAnim)
+				&& !PM_InSpecialJump(traceEnt->client->ps.torsoAnim))
+			{
+				//saber can block lightning
+				//make them do a parry
+				const float chance_of_fizz = Q_flrand(0.0f, 1.0f);
+				vec3_t fwd{}, right, up;
+				lightning_blocked = qtrue;
+				VectorNegate(dir, fwd);
+
+				//randomize direction a bit
+				MakeNormalVectors(fwd, right, up);
+				VectorMA(fwd, Q_irand(0, 360), right, fwd);
+				VectorMA(fwd, Q_irand(0, 360), up, fwd);
+				VectorNormalize(fwd);
+
+				if (chance_of_fizz > 0)
+				{
+					vec3_t end;
+					constexpr int npc_blade_num = 0;
+					constexpr int npc_saber_num = 0;
+					VectorMA(traceEnt->client->ps.saber[npc_saber_num].blade[npc_blade_num].muzzlePoint,
+						traceEnt->client->ps.saber[npc_saber_num].blade[npc_blade_num].length * Q_flrand(0, 1),
+						traceEnt->client->ps.saber[npc_saber_num].blade[npc_blade_num].muzzleDir, end);
+					G_PlayEffect(G_EffectIndex("saber/fizz.efx"), end, fwd);
+				}
+
+				switch (traceEnt->client->ps.saberAnimLevel)
+				{
+				case SS_DUAL:
+					NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_PACE);
+					break;
+				case SS_STAFF:
+					NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_PACE);
+					break;
+				case SS_FAST:
+				case SS_TAVION:
+				case SS_STRONG:
+				case SS_DESANN:
+				case SS_BLASTER: // SS_BLASTER
+				case SS_MEDIUM:
+				case SS_NONE:
+				default:
+					NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_PACE);
+					break;
+				}
+				traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+				if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+				{
+					Com_Printf(S_COLOR_RED"JKA Mode NPC Saber Lightning Block No Force Correct\n");
+				}
+			}
+			else if ((!Q_stricmp("Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep1_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep2_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("Ep3_Yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_ep2", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_ot", traceEnt->NPC_type) ||
+				!Q_stricmp("md_yoda_hr", traceEnt->NPC_type) ||
+				char_is_force_user_attacker(traceEnt))
+				&& traceEnt->s.weapon == WP_MELEE ||
+				traceEnt->s.weapon == WP_NONE ||
+				traceEnt->client->ps.weapon == WP_SABER && !traceEnt->client->ps.SaberActive()
+				&& !PM_InKnockDown(&traceEnt->client->ps)
+				&& !PM_InRoll(&traceEnt->client->ps)
+				&& traceEnt->client->ps.groundEntityNum != ENTITYNUM_NONE
+				&& !PM_RunningAnim(traceEnt->client->ps.legsAnim)
+				&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35))
+			{
+				if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+				{
+					if (W_Animationstyletable(traceEnt).isGalenMarek == qtrue)
+					{
+						NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN, SETANIM_AFLAG_PACE);
+					}
+					else if (W_Animationstyletable(traceEnt).isPalpatine == qtrue)
+					{
+						NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL, SETANIM_AFLAG_PACE);
+					}
+					else
+					{
+						NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+					}
+				}
+				else
+				{
+					NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+				}
+				traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+				lightning_blocked = qtrue;
+
+				if (traceEnt->enemy
+					&& traceEnt->ghoul2.size())
+				{
+					if (traceEnt->handRBolt != -1)
+					{
+						G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+							traceEnt->handRBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000, qtrue);
+					}
+					if (traceEnt->handLBolt != -1)
+					{
+						G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+							traceEnt->handLBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000, qtrue);
+					}
+					traceEnt->client->ps.powerups[PW_MEDITATE] = level.time + traceEnt->client->ps.torsoAnimTimer + 5000;
+					if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+					{
+						Com_Printf(S_COLOR_RED"JKA Mode NPC hand Lightning Block No Force Correct\n");
+					}
+				}
+			}
+			else
+			{
+				NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_WIND, SETANIM_AFLAG_PACE);
+				traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+				lightning_blocked = qtrue;
+				traceEnt->client->ps.powerups[PW_MEDITATE] = level.time + traceEnt->client->ps.torsoAnimTimer + 5000;
+				if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+				{
+					Com_Printf(S_COLOR_RED"JKA Mode NPC NO Force Lightning Block Correct\n");
+				}
+			}
+		}
+		return;
+	}
+
+	if (traceEnt->flags & FL_NOTARGET || traceEnt->noclip)
+	{
+		return;
+	}
+
+	if (traceEnt && traceEnt->takedamage)
+	{
+		if (traceEnt && traceEnt->client && traceEnt->client->NPC_class == CLASS_GUARD)
+		{
+			is_class_guard = qtrue;
+		}
+		if (!traceEnt->client || traceEnt->client->playerTeam != self->client->playerTeam || self->enemy == traceEnt
+			||
+			traceEnt->enemy == self || traceEnt->client->playerTeam == TEAM_SOLO || self->client->playerTeam ==
+			TEAM_SOLO || is_class_guard)
+		{
+			int npc_lfp_block_cost = 0;
+			//an enemy or object
+			int dmg = 0;
+
+			if (self->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2)
+			{
+				//more damage if closer and more in front
+				dmg = 1;
+
+				if (self->client->NPC_class == CLASS_REBORN && self->client->ps.weapon == WP_NONE)
+				{
+					//Cultist: looks fancy, but does less damage
+				}
+				else
+				{
+					if (dist < 100)
+					{
+						dmg += 2;
+					}
+					else if (dist < 200)
+					{
+						dmg += 1;
+					}
+					if (dot > 0.9f)
+					{
+						dmg += 2;
+					}
+					else if (dot > 0.7f)
+					{
+						dmg += 1;
+					}
+				}
+				if ((self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_PAL)
+					|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_OLD
+					|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_NEW
+					|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_PAL)
+					|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL)
+					|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_PAL))
+				{
+					//jackin' 'em up, Palpatine-style
+					dmg *= 2;
+				}
+			}
+			else
+			{
+				dmg = Q_irand(1, 3);
+			}
+
+			if (traceEnt->client && traceEnt->NPC)
+			{
+				if (jedi_win_po(traceEnt))
+				{
+					npc_lfp_block_cost = Q_irand(0, 1);
+				}
+				else
+				{
+					npc_lfp_block_cost = Q_irand(1, 2);
+				}
+			}
+			else
+			{
+				npc_lfp_block_cost = 1;
+			}
+
+			const int fp_block_cost = Q_irand(3, 6);
+			const int np_cfp_block_cost = Q_irand(2, 4);
+
+			if (traceEnt->client && traceEnt->health > 0)
+			{
+				if (traceEnt->client
+					&& traceEnt->health > 0
+					&& traceEnt->NPC
+					&& !in_camera && !is_class_guard)
+				{
+					if (traceEnt->s.weapon == WP_SABER
+						&& traceEnt->client->ps.SaberActive()
+						&& !traceEnt->client->ps.saberInFlight
+						&& (traceEnt->client->ps.saberMove == LS_READY || PM_SaberInParry(traceEnt->client->ps.saberMove) || PM_SaberInReturn(traceEnt->client->ps.saberMove))
+						&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35)
+						&& !PM_InKnockDown(&traceEnt->client->ps)
+						&& !PM_SuperBreakLoseAnim(traceEnt->client->ps.torsoAnim)
+						&& !PM_SuperBreakWinAnim(traceEnt->client->ps.torsoAnim)
+						&& !PM_SaberInSpecialAttack(traceEnt->client->ps.torsoAnim)
+						&& !PM_InSpecialJump(traceEnt->client->ps.torsoAnim)
+						&& !PM_SaberInKata(static_cast<saberMoveName_t>(traceEnt->client->ps.saberMove))
+						&& traceEnt->client->ps.forcePower > 5)
+					{
+						//saber can block lightning
+						//make them do a parry
+						const float chance_of_fizz = Q_flrand(0.0f, 1.0f);
+						vec3_t fwd{}, right, up;
+						lightning_blocked = qtrue;
+						VectorNegate(dir, fwd);
+
+						//randomize direction a bit
+						MakeNormalVectors(fwd, right, up);
+						VectorMA(fwd, Q_irand(0, 360), right, fwd);
+						VectorMA(fwd, Q_irand(0, 360), up, fwd);
+						VectorNormalize(fwd);
+
+						if (chance_of_fizz > 0)
+						{
+							vec3_t end;
+							constexpr int npcblade_num = 0;
+							constexpr int npcsaber_num = 0;
+							VectorMA(traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzlePoint,
+								traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].length * Q_flrand(
+									0, 1),
+								traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzleDir, end);
+							G_PlayEffect(G_EffectIndex("saber/fizz.efx"), end, fwd);
+						}
+
+						switch (traceEnt->client->ps.saberAnimLevel)
+						{
+						case SS_DUAL:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_PACE);
+							break;
+						case SS_STAFF:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_PACE);
+							break;
+						case SS_FAST:
+						case SS_TAVION:
+						case SS_STRONG:
+						case SS_DESANN:
+						case SS_BLASTER: // SS_BLASTER
+						case SS_MEDIUM:
+						case SS_NONE:
+						default:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_PACE);
+							break;
+						}
+						traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+						WP_ForcePowerDrain(traceEnt, FP_ABSORB, npc_lfp_block_cost);
+						dmg = Q_irand(0, 1);
+						if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+						{
+							Com_Printf(S_COLOR_GREEN"JKA Mode NPC Saber Lightning Block Correct\n");
+						}
+					}
+					else if ((traceEnt->NPC && traceEnt->NPC->rank >= RANK_LT_COMM)
+						&& (traceEnt->s.weapon == WP_MELEE || traceEnt->s.weapon == WP_NONE
+							|| (traceEnt->client->ps.weapon == WP_SABER && !traceEnt->client->ps.SaberActive()))
+						&& !PM_InKnockDown(&traceEnt->client->ps)
+						&& !PM_InRoll(&traceEnt->client->ps)
+						&& traceEnt->client->ps.groundEntityNum != ENTITYNUM_NONE
+						&& !PM_RunningAnim(traceEnt->client->ps.legsAnim)
+						&& !PM_InSpecialJump(traceEnt->client->ps.torsoAnim)
+						&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35)
+						&& traceEnt->client->ps.forcePower > 20)
+					{
+						if (Manual_Hand_Block_Lightning_NPC(self, traceEnt, FP_LIGHTNING))
+						{
+							if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+							{
+								if (W_Animationstyletable(traceEnt).isGalenMarek == qtrue)
+								{
+									NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN, SETANIM_AFLAG_PACE);
+								}
+								else if (W_Animationstyletable(traceEnt).isPalpatine == qtrue)
+								{
+									NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL, SETANIM_AFLAG_PACE);
+								}
+								else
+								{
+									NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+								}
+							}
+							else
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+							}
+							traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+							lightning_blocked = qtrue;
+
+							if (traceEnt->ghoul2.size())
+							{
+								if (traceEnt->handRBolt != -1)
+								{
+									G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+										traceEnt->handRBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000,
+										qtrue);
+								}
+								if (traceEnt->handLBolt != -1)
+								{
+									G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+										traceEnt->handLBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000,
+										qtrue);
+								}
+							}
+							traceEnt->client->ps.powerups[PW_MEDITATE] = level.time + traceEnt->client->ps.torsoAnimTimer + 5000;
+
+							WP_ForcePowerDrain(traceEnt, FP_ABSORB, np_cfp_block_cost);
+
+							dmg = Q_irand(0, 1);
+							if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+							{
+								Com_Printf(S_COLOR_RED"JKA Mode NPC Hand Lightning Block Correct\n");
+							}
+						}
+					}
+				}
+				else if (traceEnt->s.weapon == WP_SABER && traceEnt->client->ps.SaberActive())
+				{
+					//saber can block lightning
+					if (!in_camera && !is_class_guard
+						&& !traceEnt->client->ps.saberInFlight
+						&& (traceEnt->client->ps.saberMove == LS_READY || PM_SaberInParry(traceEnt->client->ps.saberMove) || PM_SaberInReturn(traceEnt->client->ps.saberMove))
+						&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35)
+						&& !PM_InKnockDown(&traceEnt->client->ps)
+						&& !PM_SuperBreakLoseAnim(traceEnt->client->ps.torsoAnim)
+						&& !PM_SuperBreakWinAnim(traceEnt->client->ps.torsoAnim)
+						&& !PM_SaberInSpecialAttack(traceEnt->client->ps.torsoAnim)
+						&& !PM_InSpecialJump(traceEnt->client->ps.torsoAnim)
+						&& !PM_SaberInKata(static_cast<saberMoveName_t>(traceEnt->client->ps.saberMove))
+						&& traceEnt->client->ps.forcePower > 20)
+					{
+						if (traceEnt->client->ps.forcePowersActive & 1 << FP_ABSORB && traceEnt->client->ps.
+							forcePowerLevel[FP_ABSORB] > FORCE_LEVEL_2)
+						{
+							//make them do a parry
+							const float chance_of_fizz = Q_flrand(0.0f, 1.0f);
+							vec3_t fwd{}, right, up;
+							lightning_blocked = qtrue;
+							VectorNegate(dir, fwd);
+
+							//randomize direction a bit
+							MakeNormalVectors(fwd, right, up);
+							VectorMA(fwd, Q_irand(0, 360), right, fwd);
+							VectorMA(fwd, Q_irand(0, 360), up, fwd);
+							VectorNormalize(fwd);
+
+							if (chance_of_fizz > 0)
+							{
+								vec3_t end;
+								constexpr int npcblade_num = 0;
+								constexpr int npcsaber_num = 0;
+								VectorMA(traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzlePoint,
+									traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].length *
+									Q_flrand(0, 1),
+									traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzleDir, end);
+								G_PlayEffect(G_EffectIndex("saber/fizz.efx"), end, fwd);
+							}
+
+							switch (traceEnt->client->ps.saberAnimLevel)
+							{
+							case SS_DUAL:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_PACE);
+								break;
+							case SS_STAFF:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_PACE);
+								break;
+							case SS_FAST:
+							case SS_TAVION:
+							case SS_STRONG:
+							case SS_DESANN:
+							case SS_BLASTER: // SS_BLASTER
+							case SS_MEDIUM:
+							case SS_NONE:
+							default:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_PACE);
+								break;
+							}
+							traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+							dmg = 0;
+							WP_ForcePowerDrain(traceEnt, FP_ABSORB, fp_block_cost);
+							if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+							{
+								Com_Printf(S_COLOR_RED"JKA Mode Player Saber Absorb Lightning Block Correct\n");
+							}
+						}
+						else
+						{
+							//make them do a parry
+							const float chance_of_fizz = Q_flrand(0.0f, 1.0f);
+							vec3_t fwd{}, right, up;
+							lightning_blocked = qtrue;
+							VectorNegate(dir, fwd);
+
+							//randomize direction a bit
+							MakeNormalVectors(fwd, right, up);
+							VectorMA(fwd, Q_irand(0, 360), right, fwd);
+							VectorMA(fwd, Q_irand(0, 360), up, fwd);
+							VectorNormalize(fwd);
+
+							if (chance_of_fizz > 0)
+							{
+								vec3_t end;
+								constexpr int npcblade_num = 0;
+								constexpr int npcsaber_num = 0;
+								VectorMA(traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzlePoint,
+									traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].length *
+									Q_flrand(0, 1),
+									traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzleDir, end);
+								G_PlayEffect(G_EffectIndex("saber/fizz.efx"), end, fwd);
+							}
+
+							switch (traceEnt->client->ps.saberAnimLevel)
+							{
+							case SS_DUAL:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P6_S6_T_, SETANIM_AFLAG_PACE);
+								break;
+							case SS_STAFF:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P7_S7_T_, SETANIM_AFLAG_PACE);
+								break;
+							case SS_FAST:
+							case SS_TAVION:
+							case SS_STRONG:
+							case SS_DESANN:
+							case SS_BLASTER: // SS_BLASTER
+							case SS_MEDIUM:
+							case SS_NONE:
+							default:
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_T_, SETANIM_AFLAG_PACE);
+								break;
+							}
+							traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+							dmg = 0;
+							WP_ForcePowerDrain(traceEnt, FP_ABSORB, fp_block_cost);
+							if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+							{
+								Com_Printf(S_COLOR_RED"JKA Mode player Saber Lightning Block Correct\n");
+							}
+						}
+					}
+					else if (in_camera && !is_class_guard
+						&& traceEnt->NPC
+						&& traceEnt->client->ps.SaberActive()
+						&& !traceEnt->client->ps.saberInFlight
+						&& !PM_InKnockDown(&traceEnt->client->ps)
+						&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35))
+					{
+						//make them do a parry
+						const float chance_of_fizz = Q_flrand(0.0f, 1.0f);
+						vec3_t fwd{}, right, up;
+						lightning_blocked = qtrue;
+						VectorNegate(dir, fwd);
+
+						//randomize direction a bit
+						MakeNormalVectors(fwd, right, up);
+						VectorMA(fwd, Q_irand(0, 360), right, fwd);
+						VectorMA(fwd, Q_irand(0, 360), up, fwd);
+						VectorNormalize(fwd);
+
+						if (chance_of_fizz > 0)
+						{
+							vec3_t end;
+							constexpr int npcblade_num = 0;
+							constexpr int npcsaber_num = 0;
+							VectorMA(traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzlePoint,
+								traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].length * Q_flrand(
+									0, 1),
+								traceEnt->client->ps.saber[npcsaber_num].blade[npcblade_num].muzzleDir, end);
+							G_PlayEffect(G_EffectIndex("saber/fizz.efx"), end, fwd);
+						}
+
+						switch (traceEnt->client->ps.saberAnimLevel)
+						{
+						case SS_DUAL:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P6_S6_TL, SETANIM_AFLAG_PACE);
+							break;
+						case SS_STAFF:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P7_S7_TL, SETANIM_AFLAG_PACE);
+							break;
+						case SS_FAST:
+						case SS_TAVION:
+						case SS_STRONG:
+						case SS_DESANN:
+						case SS_BLASTER: // SS_BLASTER
+						case SS_MEDIUM:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_TL, SETANIM_AFLAG_PACE);
+							break;
+						case SS_NONE:
+						default:
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_P1_S1_TL, SETANIM_AFLAG_PACE);
+							break;
+						}
+						traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+						dmg = 0;
+						if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+						{
+							Com_Printf(S_COLOR_RED"JKA Mode NPC Saber Lightning Block CIN Correct\n");
+						}
+					}
+					else
+					{
+						dmg = 1;
+					}
+				}
+				else if (traceEnt->s.weapon == WP_MELEE
+					|| traceEnt->s.weapon == WP_NONE
+					|| (traceEnt->client->ps.weapon == WP_SABER && !traceEnt->client->ps.SaberActive()))
+				{
+					if (!in_camera && !is_class_guard
+						&& (Manual_Hand_Block_Lightning(traceEnt) && traceEnt->client->ps.forcePowerLevel[FP_ABSORB] > FORCE_LEVEL_2)
+						&& !PM_InKnockDown(&traceEnt->client->ps)
+						&& !PM_InRoll(&traceEnt->client->ps)
+						&& traceEnt->client->ps.groundEntityNum != ENTITYNUM_NONE
+						&& !PM_RunningAnim(traceEnt->client->ps.legsAnim)
+						&& InFOV(self->currentOrigin, traceEnt->currentOrigin, traceEnt->client->ps.viewangles, 20, 35)
+						&& traceEnt->client->ps.forcePower > 20)
+					{
+						if (g_ActivateAnimationStyle && g_ActivateAnimationStyle->integer == 1)
+						{
+							if (W_Animationstyletable(traceEnt).isGalenMarek == qtrue)
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN, SETANIM_AFLAG_PACE);
+							}
+							else if (W_Animationstyletable(traceEnt).isPalpatine == qtrue)
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL, SETANIM_AFLAG_PACE);
+							}
+							else
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+							}
+						}
+						else
+						{
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_FORCE_2HANDEDLIGHTNING_HOLD, SETANIM_AFLAG_PACE);
+						}
+						traceEnt->client->ps.weaponTime = Q_irand(300, 600);
+						lightning_blocked = qtrue;
+
+						if (traceEnt->ghoul2.size())
+						{
+							if (traceEnt->handRBolt != -1)
+							{
+								G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+									traceEnt->handRBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000,
+									qtrue);
+							}
+							if (traceEnt->handLBolt != -1)
+							{
+								G_PlayEffect(G_EffectIndex("force/HBlockLightning.efx"), traceEnt->playerModel,
+									traceEnt->handLBolt, traceEnt->s.number, traceEnt->currentOrigin, 1000,
+									qtrue);
+							}
+						}
+						traceEnt->client->ps.powerups[PW_MEDITATE] = level.time + traceEnt->client->ps.torsoAnimTimer + 5000;
+						WP_ForcePowerDrain(traceEnt, FP_ABSORB, fp_block_cost);
+						if (d_combatinfo->integer || g_DebugSaberCombat->integer || g_lightningdamage->integer)
+						{
+							Com_Printf(S_COLOR_RED"JKA Mode Player Hand Lightning Block Correct\n");
+						}
+					}
+					else
+					{
+						dmg = 1;
+					}
+				}
+			}
+
+			if (traceEnt && traceEnt->client && traceEnt->client->ps.powerups[PW_GALAK_SHIELD])
+			{
+				//has shield up
+				dmg = 0;
+				lightning_blocked = qtrue;
+			}
+
+			if (traceEnt && traceEnt->client && traceEnt->client->NPC_class == CLASS_OBJECT)
+			{
+				dmg = 0;
+				lightning_blocked = qtrue;
+			}
+
+			if (is_class_guard)
+			{
+				dmg = 1;
+				lightning_blocked = qfalse;
+			}
+
+			int modPowerLevel = -1;
+
+			if (traceEnt->client)
+			{
+				modPowerLevel = WP_AbsorbConversion(traceEnt, traceEnt->client->ps.forcePowerLevel[FP_ABSORB],
+					FP_LIGHTNING,
+					self->client->ps.forcePowerLevel[FP_LIGHTNING], 1);
+			}
+
+			if (modPowerLevel != -1)
+			{
+				if (!modPowerLevel)
+				{
+					dmg = 0;
+				}
+				else if (modPowerLevel == 1)
+				{
+					dmg = floor(static_cast<float>(dmg) / 4.0f);
+				}
+				else if (modPowerLevel == 2)
+				{
+					dmg = floor(static_cast<float>(dmg) / 2.0f);
+				}
+			}
+
+			if (dmg && !lightning_blocked || is_class_guard) //jka
+			{
+				if (jedi_win_po(traceEnt))
+				{
+					G_Damage(traceEnt, self, self, dir, impact_point, dmg, DAMAGE_LIGHNING_KNOCKBACK,
+						MOD_FORCE_LIGHTNING);
+					if (g_lightningdamage->integer)
+					{
+						gi.Printf(S_COLOR_RED"WINDU JKA LIGHTNING KNOCKBACK TEST\n");
+					}
+				}
+				else
+				{
+					G_Damage(traceEnt, self, self, dir, impact_point, dmg, DAMAGE_DEATH_KNOCKBACK,
+						MOD_FORCE_LIGHTNING);
+					if (g_lightningdamage->integer)
+					{
+						gi.Printf(S_COLOR_RED"NORMAL JKA LIGHTNING KNOCKBACK TEST\n");
+					}
+				}
+
+				if (in_camera == qfalse &&
+					traceEnt->s.weapon != WP_EMPLACED_GUN &&
+					traceEnt->client != NULL &&
+					(traceEnt->NPC != NULL ||
+						traceEnt->s.eType == ET_PLAYER ||
+						traceEnt->s.number < MAX_CLIENTS ||
+						G_ControlledByPlayer(traceEnt) == qtrue))
+				{
+					if (traceEnt->client->ps.stats[STAT_HEALTH] > 1 &&
+						PM_InKnockDown(&traceEnt->client->ps) == qfalse &&
+						traceEnt->client->ps.groundEntityNum != ENTITYNUM_NONE &&
+						lightning_blocked == qfalse)
+					{
+						if (PM_RunningAnim(traceEnt->client->ps.legsAnim) == qtrue ||
+							PM_SaberInKata((saberMoveName_t)traceEnt->client->ps.saberMove) == qtrue ||
+							PM_InKataAnim(traceEnt->client->ps.torsoAnim) == qtrue ||
+							is_class_guard == qtrue)
+						{
+							G_KnockOver(traceEnt, self, dir, traceEnt->s.number ? 25.0f : LIGHTNING_KNOCKOVER_PLAYER, qtrue);
+						}
+						else
+						{
+							if (traceEnt->client->ps.stats[STAT_HEALTH] < 75)
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_COWER1, SETANIM_AFLAG_PACE);
+							}
+							else if (traceEnt->client->ps.stats[STAT_HEALTH] < 50)
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_SONICPAIN_HOLD, SETANIM_AFLAG_PACE);
+							}
+							else
+							{
+								NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_WIND, SETANIM_AFLAG_PACE);
+							}
+						}
+					}
+					else if (traceEnt->client->ps.groundEntityNum == ENTITYNUM_NONE &&
+						traceEnt->client->ps.stats[STAT_HEALTH] > 1)
+					{
+						if (traceEnt->client->ps.stats[STAT_HEALTH] < 75)
+						{
+							NPC_SetAnim(traceEnt, SETANIM_BOTH,
+								Q_irand(BOTH_SLAPDOWNRIGHT, BOTH_SLAPDOWNLEFT),
+								SETANIM_AFLAG_PACE);
+						}
+						else
+						{
+							NPC_SetAnim(traceEnt, SETANIM_TORSO, BOTH_WIND, SETANIM_AFLAG_PACE);
+						}
+					}
+				}
+			}
+
+			if (traceEnt->client)
+			{
+				if (!Q_irand(0, 2))
+				{
+					G_Sound(traceEnt, G_SoundIndex(va("sound/weapons/force/lightninghit%d.mp3", Q_irand(1, 3))));
+				}
+
+				if (traceEnt->client && traceEnt->client->ps.powerups[PW_CLOAKED])
+				{
+					//disable cloak temporarily
+					player_Decloak(traceEnt);
+					G_AddVoiceEvent(traceEnt, Q_irand(EV_ANGER1, EV_ANGER3), 10000);
+				}
+				traceEnt->s.powerups |= 1 << PW_SHOCKED;
+
+				if (traceEnt && traceEnt->client &&
+					(traceEnt->health <= 0 || traceEnt->client->NPC_class == CLASS_ATST
+						|| traceEnt->client->NPC_class == CLASS_GONK
+						|| traceEnt->client->NPC_class == CLASS_INTERROGATOR
+						|| traceEnt->client->NPC_class == CLASS_MARK1
+						|| traceEnt->client->NPC_class == CLASS_MARK2
+						|| traceEnt->client->NPC_class == CLASS_MOUSE
+						|| traceEnt->client->NPC_class == CLASS_PROBE
+						|| traceEnt->client->NPC_class == CLASS_PROTOCOL
+						|| traceEnt->client->NPC_class == CLASS_R2D2
+						|| traceEnt->client->NPC_class == CLASS_R5D2
+						|| traceEnt->client->NPC_class == CLASS_SEEKER
+						|| traceEnt->client->NPC_class == CLASS_SENTRY
+						|| traceEnt->client->NPC_class == CLASS_SBD
+						|| traceEnt->client->NPC_class == CLASS_BATTLEDROID
+						|| traceEnt->client->NPC_class == CLASS_DROIDEKA
+						|| traceEnt->client->NPC_class == CLASS_OBJECT
+						|| traceEnt->client->NPC_class == CLASS_ASSASSIN_DROID
+						|| traceEnt->client->NPC_class == CLASS_SABER_DROID))
+				{
+					// special droid only behaviors
+					traceEnt->client->ps.powerups[PW_SHOCKED] = level.time + 4000;
+				}
+				else if (lightning_blocked)
+				{
+					traceEnt->client->ps.powerups[PW_SHOCKED] = 0;
+				}
+				else
+				{
+					traceEnt->client->ps.powerups[PW_SHOCKED] = level.time + 1500;
+				}
+			}
+		}
+	}
+}
+// --- Funktion Q3_SetForcePower: Q3_Interface.cpp:6654-6675
+static void Q3_SetForcePower(const int entID, const int forcePower, const qboolean powerOn)
+{
+	const gentity_t* ent = &g_entities[entID];
+	if (!ent)
+	{
+		Quake3Game()->DebugPrint(IGameInterface::WL_WARNING, "Q3_SetForcePower: invalid entID %d\n", entID);
+		return;
+	}
+	if (!ent->client)
+	{
+		Quake3Game()->DebugPrint(IGameInterface::WL_WARNING, "Q3_SetForcePower: ent # %d not a client!\n", entID);
+		return;
+	}
+	if (powerOn)
+	{
+		ent->client->ps.forcePowersForced |= 1 << forcePower;
+	}
+	else
+	{
+		ent->client->ps.forcePowersForced &= ~(1 << forcePower);
+	}
+}
+// --- Funktion Q3_SetForcePowerLevel: Q3_Interface.cpp:4222-4270
+static void Q3_SetForcePowerLevel(const int entID, const int forcePower, const int forceLevel)
+{
+	if (forcePower < FP_FIRST || forceLevel >= NUM_FORCE_POWERS)
+	{
+		Quake3Game()->DebugPrint(IGameInterface::WL_ERROR,
+			"Q3_SetForcePowerLevel: Force Power index %d out of range (%d-%d)\n", forcePower,
+			FP_FIRST, NUM_FORCE_POWERS - 1);
+		return;
+	}
+
+	if (forceLevel < 0 || forceLevel >= NUM_FORCE_POWER_LEVELS)
+	{
+		if (forcePower != FP_SABER_OFFENSE || forceLevel > SS_STAFF) // SS_BLASTER: keep the old bound
+		{
+			Quake3Game()->DebugPrint(IGameInterface::WL_ERROR,
+				"Q3_SetForcePowerLevel: Force power setting %d out of range (0-3)\n", forceLevel);
+			return;
+		}
+	}
+
+	const gentity_t* self = &g_entities[entID];
+
+	if (!self)
+	{
+		Quake3Game()->DebugPrint(IGameInterface::WL_ERROR, "Q3_SetForcePowerLevel: invalid entID %d\n", entID);
+		return;
+	}
+
+	if (!self->client)
+	{
+		Quake3Game()->DebugPrint(IGameInterface::WL_ERROR, "Q3_SetForcePowerLevel: ent %s is not a player or NPC\n",
+			self->targetname);
+		return;
+	}
+
+	if (forceLevel > self->client->ps.forcePowerLevel[forcePower] && entID == 0 && forceLevel > 0)
+	{
+	}
+
+	self->client->ps.forcePowerLevel[forcePower] = forceLevel;
+	if (forceLevel)
+	{
+		self->client->ps.forcePowersKnown |= 1 << forcePower;
+	}
+	else
+	{
+		self->client->ps.forcePowersKnown &= ~(1 << forcePower);
+	}
+}
+// --- Funktion InFOV: NPC_senses.cpp:144-160
+qboolean InFOV(const vec3_t spot, vec3_t from, vec3_t fromAngles, const int hFOV, const int vFOV)
+{
+	vec3_t deltaVector, angles, deltaAngles{};
+
+	VectorSubtract(spot, from, deltaVector);
+	vectoangles(deltaVector, angles);
+
+	deltaAngles[PITCH] = AngleDelta(fromAngles[PITCH], angles[PITCH]);
+	deltaAngles[YAW] = AngleDelta(fromAngles[YAW], angles[YAW]);
+
+	if (fabs(deltaAngles[PITCH]) <= vFOV && fabs(deltaAngles[YAW]) <= hFOV)
+	{
+		return qtrue;
+	}
+
+	return qfalse;
+}
+// --- Funktion PM_RollingAnim: bg_pmove.cpp:10825-10847
+qboolean PM_RollingAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_ROLL_F: //# Roll forward
+	case BOTH_ROLL_F1: //# Roll forward (alternative)
+	case BOTH_ROLL_F2: //# Roll forward (alternative 2)
+	case BOTH_ROLL_B: //# Roll backward
+	case BOTH_ROLL_L: //# Roll left
+	case BOTH_ROLL_R: //# Roll right
+	case BOTH_GETUP_BROLL_B:
+	case BOTH_GETUP_BROLL_F:
+	case BOTH_GETUP_BROLL_L:
+	case BOTH_GETUP_BROLL_R:
+	case BOTH_GETUP_FROLL_B:
+	case BOTH_GETUP_FROLL_F:
+	case BOTH_GETUP_FROLL_L:
+	case BOTH_GETUP_FROLL_R:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion WP_AbsorbConversion: wp_saber.cpp:45575-45631
+int WP_AbsorbConversion(const gentity_t* attacked, const int atd_abs_level, const int at_power,
+	const int at_power_level,
+	const int at_force_spent)
+{
+	if (at_power != FP_LIGHTNING &&
+		at_power != FP_DRAIN &&
+		at_power != FP_GRIP &&
+		at_power != FP_PUSH &&
+		at_power != FP_PULL &&
+		at_power != FP_REPULSE &&
+		at_power != FP_GRASP &&
+		at_power != FP_LIGHTNING_STRIKE &&
+		at_power != FP_STASIS &&
+		at_power != FP_DARK_STASIS)
+	{
+		//Only these powers can be absorbed
+		return -1;
+	}
+
+	if (!atd_abs_level)
+	{
+		//looks like attacker doesn't have any absorb power
+		return -1;
+	}
+
+	if (!(attacked->client->ps.forcePowersActive & 1 << FP_ABSORB))
+	{
+		//absorb is not active
+		return -1;
+	}
+
+	//Subtract absorb power level from the offensive force power
+	int get_level = at_power_level;
+	get_level -= atd_abs_level;
+
+	if (get_level < 0)
+	{
+		get_level = 0;
+	}
+
+	//let the attacker absorb an amount of force used in this attack based on his level of absorb
+	int add_tot = at_force_spent / 3 * attacked->client->ps.forcePowerLevel[FP_ABSORB];
+
+	if (add_tot < 1 && at_force_spent >= 1)
+	{
+		add_tot = 1;
+	}
+	attacked->client->ps.forcePower += add_tot;
+	if (attacked->client->ps.forcePower > attacked->client->ps.forcePowerMax)
+	{
+		attacked->client->ps.forcePower = attacked->client->ps.forcePowerMax;
+	}
+
+	G_SoundOnEnt(attacked, CHAN_ITEM, "sound/weapons/force/absorbhit.wav");
+
+	return get_level;
+}
+// --- Funktion PM_ForceUsingSaberAnim: bg_panimate.cpp:14688-14832
+qboolean PM_ForceUsingSaberAnim(const int anim)
+{
+	//saber/acrobatic anims that should prevent you from recharging force power while you're in them...
+	switch (anim)
+	{
+	case BOTH_JUMPFLIPSLASHDOWN1:
+	case BOTH_JUMPFLIPSTABDOWN:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_FORCELEAP2_T__B__PAL:
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK6_GRIEV:
+	case BOTH_JUMPATTACK7:
+	case BOTH_FORCELONGLEAP_START:
+	case BOTH_FORCEJUMPDASH_START:
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_FORCEJUMPDASH_ATTACK:
+	case BOTH_FORCEWALLRUNFLIP_START:
+	case BOTH_FORCEWALLRUNFLIP_END:
+	case BOTH_FORCEWALLRUNFLIP_ALT:
+	case BOTH_FORCEWALLREBOUND_FORWARD:
+	case BOTH_FORCEWALLREBOUND_LEFT:
+	case BOTH_FORCEWALLREBOUND_BACK:
+	case BOTH_FORCEWALLREBOUND_RIGHT:
+	case BOTH_FLIP_ATTACK7:
+	case BOTH_FLIP_HOLD7:
+	case BOTH_FLIP_LAND:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+
+	case BOTH_A1_SPECIAL:
+	case BOTH_A2_SPECIAL:
+	case BOTH_A3_SPECIAL:
+
+		//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+		///////////////////////////////////////
+	case BOTH_A1_SPECIAL_YODA:
+	case BOTH_A2_SPECIAL_ANI:
+	case BOTH_A6_SABERPROTECT_GRIEV:
+	case BOTH_STABDOWN_WINDU:
+		///////////////////////////////////////////
+	case BOTH_SMASHDOWN_DUAL:
+	case BOTH_SMASHDOWN_SINGLE:
+	case BOTH_SMASHDOWN_STAFF:
+		//////////////////////////////////////////
+
+	case BOTH_ARIAL_LEFT:
+	case BOTH_ARIAL_RIGHT:
+	case BOTH_CARTWHEEL_LEFT:
+	case BOTH_CARTWHEEL_RIGHT:
+	case BOTH_FLIP_LEFT:
+	case BOTH_FLIP_BACK1:
+	case BOTH_FLIP_BACK2:
+	case BOTH_FLIP_BACK3:
+	case BOTH_ALORA_FLIP_B:
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+	case BOTH_WALL_RUN_RIGHT:
+	case BOTH_WALL_RUN_RIGHT_FLIP:
+	case BOTH_WALL_RUN_RIGHT_STOP:
+	case BOTH_WALL_RUN_LEFT:
+	case BOTH_WALL_RUN_LEFT_FLIP:
+	case BOTH_WALL_RUN_LEFT_STOP:
+	case BOTH_WALL_FLIP_RIGHT:
+	case BOTH_WALL_FLIP_LEFT:
+	case BOTH_FORCEJUMP1:
+	case BOTH_FORCEJUMP1_VADER:
+	case BOTH_FORCEJUMP1_PAL:
+	case BOTH_FORCEINAIR1:
+	case BOTH_FORCELAND1:
+	case BOTH_FORCELAND1_VADER:
+	case BOTH_FORCELAND1_PAL:
+	case BOTH_FORCEJUMPBACK1:
+	case BOTH_FORCEINAIRBACK1:
+	case BOTH_FORCELANDBACK1:
+	case BOTH_FORCEJUMPLEFT1:
+	case BOTH_FORCEINAIRLEFT1:
+	case BOTH_FORCELANDLEFT1:
+	case BOTH_FORCEJUMPRIGHT1:
+	case BOTH_FORCEINAIRRIGHT1:
+	case BOTH_FORCELANDRIGHT1:
+	case BOTH_FLIP_F:
+	case BOTH_FLIP_F_ANI:
+	case BOTH_FLIP_F_GALEN:
+	case BOTH_FLIP_B:
+	case BOTH_FLIP_L:
+	case BOTH_FLIP_L_ANI:
+	case BOTH_FLIP_L_GALEN:
+	case BOTH_FLIP_R:
+	case BOTH_FLIP_R_ANI:
+	case BOTH_FLIP_R_GALEN:
+	case BOTH_ALORA_FLIP_1:
+	case BOTH_ALORA_FLIP_2:
+	case BOTH_ALORA_FLIP_3:
+	case BOTH_DODGE_FL:
+	case BOTH_DODGE_FR:
+	case BOTH_DODGE_BL:
+	case BOTH_DODGE_BR:
+	case BOTH_DODGE_L:
+	case BOTH_DODGE_R:
+	case BOTH_DODGE_HOLD_FL:
+	case BOTH_DODGE_HOLD_FR:
+	case BOTH_DODGE_HOLD_BL:
+	case BOTH_DODGE_HOLD_BR:
+	case BOTH_DODGE_HOLD_L:
+	case BOTH_DODGE_HOLD_R:
+	case BOTH_FORCE_GETUP_F1:
+	case BOTH_FORCE_GETUP_F2:
+	case BOTH_FORCE_GETUP_B1:
+	case BOTH_FORCE_GETUP_B2:
+	case BOTH_FORCE_GETUP_B3:
+	case BOTH_FORCE_GETUP_B4:
+	case BOTH_FORCE_GETUP_B5:
+	case BOTH_FORCE_GETUP_B6:
+	case BOTH_GETUP_BROLL_B:
+	case BOTH_GETUP_BROLL_F:
+	case BOTH_GETUP_BROLL_L:
+	case BOTH_GETUP_BROLL_R:
+	case BOTH_GETUP_FROLL_B:
+	case BOTH_GETUP_FROLL_F:
+	case BOTH_GETUP_FROLL_L:
+	case BOTH_GETUP_FROLL_R:
+	case BOTH_WALL_FLIP_BACK1:
+	case BOTH_WALL_FLIP_BACK2:
+	case BOTH_SPIN1:
+	case BOTH_FJSS_TR_BL:
+	case BOTH_FJSS_TL_BR:
+	case BOTH_DEFLECTSLASH__R__L_FIN:
+	case BOTH_ARIAL_F1:
+	case BOTH_DASH_L:
+	case BOTH_DASH_L_GALEN:
+	case BOTH_DASH_R:
+	case BOTH_DASH_R_GALEN:
+	case BOTH_GRAPPLE_PULL:
+	case BOTH_GRAPPLE_PULL_GALEN:
+	case BOTH_GRAPPLE_FIRE:
+	case BOTH_GRAPPLE_FIRE_GALEN:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion DarkStasisLevel: wp_saber.cpp:44392-44395
+static int DarkStasisLevel(const int level)
+{
+	return level < FORCE_LEVEL_0 ? FORCE_LEVEL_0 : level > FORCE_LEVEL_3 ? FORCE_LEVEL_3 : level;
+}
+// --- Funktion WP_IsScriptInvisible: wp_saber.cpp:5405-5408
+static qboolean WP_IsScriptInvisible(const gentity_t* ent)
+{
+	return ent && ent->client && ent->s.eFlags & EF_NODRAW ? qtrue : qfalse;
+}
+// --- Funktion WalkCheck: bg_pmove.cpp:10923-10931
+qboolean WalkCheck(const gentity_t* self)
+{
+	if (PM_RunningAnim(self->client->ps.legsAnim))
+	{
+		return qfalse;
+	}
+
+	return qtrue;
+}
+// --- Funktion PM_StabAnim: bg_pmove.cpp:9968-9977
+qboolean PM_StabAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_ROLL_STAB:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion PM_RestAnim: bg_pmove.cpp:9785-9795
+qboolean PM_RestAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_MEDITATE: // default taunt
+	case BOTH_MEDITATE_SABER:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion ForceLightningCheck2Handed: wp_saber.cpp:36468-36480
+static qboolean ForceLightningCheck2Handed(const gentity_t* self)
+{
+	if (self && self->client)
+	{
+		if (self->s.weapon == WP_NONE
+			|| self->s.weapon == WP_MELEE
+			|| self->s.weapon == WP_SABER && !self->client->ps.SaberActive())
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+// --- Funktion char_is_force_user_attacker: AI_Character.cpp:202-214
+qboolean char_is_force_user_attacker(const gentity_t* self)
+{
+	if (!self || !self->client)
+	{
+		return qfalse;
+	}
+
+	if (self->client->charForceUser == 1)
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion jedi_win_po: AI_Character.cpp:261-273
+qboolean jedi_win_po(const gentity_t* self)
+{
+	if (!self)
+	{
+		return qfalse;
+	}
+
+	if (Q_stricmp("md_win_po", self->NPC_type) == 0)
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion IsPressingDashButton: wp_saber.cpp:34523-34542
+int IsPressingDashButton(const gentity_t* self)
+{
+	// usercmd, not pers.cmd (never filled in SP): the "not jumping/crouching" check never worked.
+	if (PM_RunningAnim(self->client->ps.legsAnim)
+		&& !PM_SaberInAttack(self->client->ps.saberMove)
+		&& !PM_KickMove(self->client->ps.saberMove)
+		&& self->client->usercmd.upmove == 0
+		&& !self->client->hookhasbeenfired
+		&& self->client->ps.Dash_Count < 3
+		&& (!(self->client->buttons & BUTTON_KICK))
+		&& (!(self->client->buttons & BUTTON_USE))
+		/*&& (self->client->ps.forcePowerLevel[FP_SABER_OFFENSE] > FORCE_LEVEL_0 || char_is_force_user_attacker(self))*/ // ground dash: any saber user (Saber Offense 1+); gunners with no saber skill cannot
+		&& (self->client->buttons & BUTTON_DASH)
+		// item 371: an AI Kyle's walk + dash is his SS_BLASTER pistol, never a dash
+		&& !(self->s.number >= MAX_CLIENTS && self->client->ps.saberAnimLevel == SS_BLASTER && (self->client->buttons & BUTTON_WALKING)))
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion PM_InLedgeMove: bg_pmove.cpp:1153-1174
+qboolean PM_InLedgeMove(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_LEDGE_GRAB:
+	case BOTH_LEDGE_GRAB_GALEN:
+	case BOTH_LEDGE_HOLD:
+	case BOTH_LEDGE_HOLD_GALEN:
+	case BOTH_LEDGE_HOLD_IDLE_GALEN:
+	case BOTH_LEDGE_LEFT:
+	case BOTH_LEDGE_LEFT_GALEN:
+	case BOTH_LEDGE_RIGHT:
+	case BOTH_LEDGE_RIGHT_GALEN:
+	case BOTH_LEDGE_MERCPULL:
+	case BOTH_LEDGE_MERCPULL_GALEN:
+	case BOTH_LEDGE_JEDIPULL:
+	case BOTH_LEDGE_JEDIPULL_GALEN:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion Manual_Hand_Block_Lightning: wp_saber.cpp:16293-16318
+static qboolean Manual_Hand_Block_Lightning(const gentity_t* defender)
+{
+	if (defender->health <= 1
+		|| defender->client->ps.forcePower <= BLOCKPOINTS_FATIGUE
+		|| defender->client->ps.blockPoints <= BLOCKPOINTS_FATIGUE
+		|| PM_InKnockDown(&defender->client->ps)
+		|| PM_InRoll(&defender->client->ps)
+		|| PM_InSpecialJump(defender->client->ps.torsoAnim)
+		|| !WalkCheck(defender)
+		|| defender->client->ps.groundEntityNum == ENTITYNUM_NONE
+		|| defender->client->ps.forcePowerLevel[FP_ABSORB] < FORCE_LEVEL_1
+		|| in_camera)
+	{
+		return qfalse;
+	}
+
+	if (!(defender->client->buttons & BUTTON_BLOCK))
+	{
+		if (defender->s.number >= MAX_CLIENTS && !G_ControlledByPlayer(defender))
+		{
+			return qtrue;
+		}
+		return qfalse;
+	}
+	return qtrue;
+}
+// --- Funktion Manual_Hand_Block_Lightning_NPC: wp_saber.cpp:16320-16361
+static qboolean Manual_Hand_Block_Lightning_NPC(const gentity_t* attacker, const gentity_t* defender, int attackPower)
+{
+	int Ability_difference = 0;		//the difference in skill between the defender's defend power and the attacker's attack power.
+
+	if (defender->health <= 1
+		|| defender->client->ps.forcePower <= BLOCKPOINTS_FATIGUE
+		|| defender->client->ps.blockPoints <= BLOCKPOINTS_FATIGUE
+		|| PM_InKnockDown(&defender->client->ps)
+		|| PM_InRoll(&defender->client->ps)
+		|| PM_InSpecialJump(defender->client->ps.torsoAnim)
+		|| !WalkCheck(defender)
+		|| defender->client->ps.groundEntityNum == ENTITYNUM_NONE
+		|| defender->client->ps.forcePowerLevel[FP_ABSORB] < FORCE_LEVEL_1
+		|| in_camera)
+	{
+		return qfalse;
+	}
+
+	Ability_difference = attacker->client->ps.forcePowerLevel[attackPower] - defender->client->ps.forcePowerLevel[attackPower];
+
+	if (Ability_difference > attacker->client->ps.forcePowerLevel[attackPower] - defender->client->ps.forcePowerLevel[FP_ABSORB])
+	{//defender's absorb ability is stronger than their attackPower ability, use that instead.
+		Ability_difference = attacker->client->ps.forcePowerLevel[attackPower] - defender->client->ps.forcePowerLevel[FP_ABSORB];
+	}
+
+	if (Ability_difference >= 2)
+	{//defender is largely weaker than the attacker (2 levels)
+		if (!WalkCheck(defender) || defender->client->ps.groundEntityNum == ENTITYNUM_NONE)
+		{//can't block much stronger Force power while running or in mid-air
+			return qfalse;
+		}
+	}
+	else if (Ability_difference >= 1)
+	{//defender is slightly weaker than their attacker
+		if (defender->client->ps.groundEntityNum == ENTITYNUM_NONE)
+		{
+			return qfalse;
+		}
+	}
+
+	return qtrue;
+}
+// --- Funktion PM_InKataAnim: bg_panimate.cpp:15323-15349
+qboolean PM_InKataAnim(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+
+	case BOTH_A1_SPECIAL:
+	case BOTH_A2_SPECIAL:
+	case BOTH_A3_SPECIAL:
+
+		//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+		///////////////////////////////////////
+	case BOTH_A1_SPECIAL_YODA:
+	case BOTH_A2_SPECIAL_ANI:
+	case BOTH_A6_SABERPROTECT_GRIEV:
+	case BOTH_STABDOWN_WINDU:
+		///////////////////////////////////////////
+	case BOTH_SMASHDOWN_DUAL:
+	case BOTH_SMASHDOWN_SINGLE:
+	case BOTH_SMASHDOWN_STAFF:
+		//////////////////////////////////////////
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion PM_SaberInKata: bg_panimate.cpp:15183-15210
+qboolean PM_SaberInKata(const saberMoveName_t saberMove)
+{
+	switch (saberMove)
+	{
+	case LS_A1_SPECIAL:
+	case LS_A2_SPECIAL:
+	case LS_A3_SPECIAL:
+
+		//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+		///////////////////////////////////////
+	case LS_A1_SPECIAL_YODA:
+	case LS_A2_SPECIAL_ANAKIN:
+	case LS_DUAL_SPIN_PROTECT_GRIEVOUS:
+	case LS_STABDOWN_WINDU:
+		///////////////////////////////////////////
+	case LS_SMASHDOWN_DUAL:
+	case LS_SMASHDOWN_SINGLE:
+	case LS_SMASHDOWN_STAFF:
+		//////////////////////////////////////////
+
+	case LS_DUAL_SPIN_PROTECT:
+	case LS_STAFF_SOULCAL:
+		return qtrue;
+	default:
+		break;
+	}
+	return qfalse;
+}
+// --- Funktion PM_SaberInnonblockableAttack: bg_panimate.cpp:2025-2084
+qboolean PM_SaberInnonblockableAttack(const int anim)
+{
+	switch (anim)
+	{
+	case BOTH_ATTACK_BACK:
+	case BOTH_A2_STABBACK1:
+	case BOTH_CROUCHATTACKBACK1:
+	case BOTH_BUTTERFLY_LEFT:
+	case BOTH_BUTTERFLY_RIGHT:
+	case BOTH_BUTTERFLY_FL1:
+	case BOTH_BUTTERFLY_FR1:
+	case BOTH_FJSS_TR_BL:
+	case BOTH_FJSS_TL_BR:
+	case BOTH_FORCELEAP2_T__B_:
+	case BOTH_FORCELEAP2_T__B__PAL:
+	case BOTH_JUMPFLIPSLASHDOWN1: //#
+	case BOTH_JUMPFLIPSTABDOWN: //#
+	case BOTH_JUMPATTACK6:
+	case BOTH_JUMPATTACK6_GRIEV:
+	case BOTH_JUMPATTACK7:
+	case BOTH_SPINATTACK6:
+	case BOTH_SPINATTACK6_GRIEV:
+	case BOTH_SPINATTACK7:
+	case BOTH_FORCELONGLEAP_ATTACK:
+	case BOTH_FORCEJUMPDASH_ATTACK:
+	case BOTH_STABDOWN:
+	case BOTH_STABDOWN_STAFF:
+	case BOTH_STABDOWN_DUAL:
+	case BOTH_A6_SABERPROTECT:
+	case BOTH_A7_SOULCAL:
+
+	case BOTH_A1_SPECIAL:
+	case BOTH_A2_SPECIAL:
+	case BOTH_A3_SPECIAL:
+
+		//  NEW KATA ANIMS FOR ANIMATION SYSTEM
+		///////////////////////////////////////
+	case BOTH_A1_SPECIAL_YODA:
+	case BOTH_A2_SPECIAL_ANI:
+	case BOTH_A6_SABERPROTECT_GRIEV:
+	case BOTH_STABDOWN_WINDU:
+		///////////////////////////////////////////
+	case BOTH_SMASHDOWN_DUAL:
+	case BOTH_SMASHDOWN_SINGLE:
+	case BOTH_SMASHDOWN_STAFF:
+		//////////////////////////////////////////
+
+	case BOTH_FLIP_ATTACK7:
+	case BOTH_PULL_IMPALE_STAB:
+	case BOTH_PULL_IMPALE_SWING:
+	case BOTH_ALORA_SPIN_SLASH:
+	case BOTH_A6_FB:
+	case BOTH_A6_LR:
+	case BOTH_GRAPPLE_FIRE:
+	case BOTH_GRAPPLE_FIRE_GALEN:
+		return qtrue;
+	default:;
+	}
+	return qfalse;
+}
+// --- Funktion WP_RepulsePending: wp_saber.cpp:33394-33420
+static void WP_RepulsePending(gentity_t* self)
+{
+	const int n = self->s.number;
+	if (repulseHoverEnd[n] && (level.time >= repulseHoverEnd[n] || self->health <= 0 || PM_InKnockDown(&self->client->ps)))
+	{
+		repulseHoverEnd[n] = 0;
+	}
+	if (repulseBlastTime[n] && level.time >= repulseBlastTime[n])
+	{
+		repulseBlastTime[n] = 0;
+		if (self->health > 0)
+		{
+			ForceRepulseThrow(self, repulseBlastCharge[n], qtrue);
+		}
+	}
+	if (repulseRelightTime[n] && level.time >= repulseRelightTime[n])
+	{
+		repulseRelightTime[n] = 0;
+		if (repulseSaberWasOn[n] && self->health > 0 && self->client->ps.weapon == WP_SABER
+			&& !self->client->ps.SaberActive() && !self->client->ps.repulseChargeStart)
+		{
+			self->client->ps.SaberActivate();
+			G_SoundIndexOnEnt(self, CHAN_WEAPON, self->client->ps.saber[0].soundOn);
+		}
+		repulseSaberWasOn[n] = qfalse;
+	}
+}
+// --- Funktion WP_ForceArcRelease: wp_saber.cpp:35712-35722
+static void WP_ForceArcRelease(gentity_t* self)
+{
+	if (!self || self->s.number < 0 || self->s.number >= MAX_GENTITIES)
+	{
+		return;
+	}
+	for (int k = 0; k < FORCE_ARC_EXTRA; k++)
+	{
+		WP_ForceArcLetGo(self, k);
+	}
+}
+// --- Funktion WP_ForceArcLetGo: wp_saber.cpp:35669-35709
+static void WP_ForceArcLetGo(gentity_t* self, const int slot)
+{
+	const int num = forceArcVictim[self->s.number][slot] - 1;
+	forceArcVictim[self->s.number][slot] = 0;
+	if (num < 0 || num >= ENTITYNUM_WORLD)
+	{
+		return;
+	}
+	gentity_t* ent = &g_entities[num];
+	if (!ent->inuse || !ent->client)
+	{
+		return;
+	}
+	ent->client->ps.eFlags &= ~(EF_FORCE_GRIPPED | EF_FORCE_GRASPED);
+	// sanity-cap the velocity (as the grip's own release)
+	float vel = VectorNormalize(ent->client->ps.velocity);
+	if (vel > 500.0f)
+	{
+		vel = 500.0f;
+	}
+	VectorScale(ent->client->ps.velocity, vel, ent->client->ps.velocity);
+	if (ent->health > 0)
+	{
+		G_AddEvent(ent, EV_WATER_CLEAR, 0);
+		const int hold_time = ent->s.weapon == WP_SABER ? 600 : 1500;
+		if (ent->client->ps.torsoAnimTimer > hold_time && (ent->client->ps.torsoAnim == BOTH_CHOKE1
+			|| ent->client->ps.torsoAnim == BOTH_CHOKE3 || ent->client->ps.torsoAnim == BOTH_CHOKE4))
+		{
+			ent->client->ps.torsoAnimTimer = hold_time;
+		}
+		if (ent->client->ps.legsAnim == BOTH_CHOKE1 || ent->client->ps.legsAnim == BOTH_CHOKE3
+			|| ent->client->ps.legsAnim == BOTH_CHOKE4)
+		{
+			ent->client->ps.legsAnimTimer = 0;
+		}
+		if (ent->NPC && !(ent->NPC->aiFlags & NPCAI_DIE_ON_IMPACT))
+		{
+			ent->NPC->nextBStateThink = level.time + hold_time;
+		}
+	}
+}
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
 // --- Abschnitt schaden aus WP_SaberDamageTrace: wp_saber.cpp:8394-8778
@@ -35460,5 +39850,47 @@ static animFlags_t W_Animationstyletable(const gentity_t* self)
 			}
 		}
 	}
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_blitzLauf   // Stueck aus wp_force_power_run - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt blitzLauf aus wp_force_power_run: wp_saber.cpp:47679-47717
+	case FP_LIGHTNING:
+		if (self->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1)
+		{
+			//higher than level 1
+			if (cmd->buttons & BUTTON_FORCE_LIGHTNING)
+			{
+				//holding it keeps it going
+				self->client->ps.forcePowerDuration[FP_LIGHTNING] = level.time + 500;
+				ForceLightningAnim(self);
+			}
+		}
+		if (!WP_ForcePowerAvailable(self, force_power, 0))
+		{
+			WP_ForcePowerStop(self, force_power);
+		}
+		else
+		{
+			ForceShootLightning(self);
+			int lightning_drain_mult = 1;
+			if ((self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_PAL)
+				|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_OLD
+				|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_NEW
+				|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START_PAL)
+				|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD_PAL)
+				|| (self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_GALEN || self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE_PAL))
+			{
+				//jackin' 'em up, Palpatine-style
+				//extra cost
+				lightning_drain_mult = 2;
+			}
+			WP_LightningDrain(self, force_power, lightning_drain_mult);
+
+			if (self->client->ps.forcePowersActive & 1 << FP_LIGHTNING
+				&& self->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1) // level 1 never stopped the loop (DH 2026-11-03)
+			{
+				self->s.loopSound = G_SoundIndex("sound/weapons/force/lightningloop.mp3");
+			}
+		}
+		break;
 #endif
 // clang-format on

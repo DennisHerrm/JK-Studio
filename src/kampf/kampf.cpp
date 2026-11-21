@@ -58,6 +58,8 @@ struct PlanStand {
     bool zugVorher = false;
     bool schlagVorher = false;
     std::string zugName;
+    bool machtVorher = false;    // KAMPF a: die Machtphase im Denkbild davor
+    std::string schleife;        // KAMPF a: s.loopSound im Denkbild davor
 };
 // Ein Stueck aus einem Animationsstart zur Zeit t.
 KampfStueck stueckAus(const KampfAnimStart& s, int t, bool angriff, bool schlag, const std::string& zug) {
@@ -71,7 +73,21 @@ KampfStueck stueckAus(const KampfAnimStart& s, int t, bool angriff, bool schlag,
     k.angriff = angriff;
     k.schlag = schlag;
     k.zug = zug;
+    // KAMPF a: nur eine Animation der Kraefte laeuft im Kreis (die Zuege der Stufe 1 halten wie bisher)
+    k.schleife = zug == "Macht" && s.schleife;
     return k;
+}
+// KAMPF a: was die Kraefte in diesem Denkbild meldeten.
+void planMacht(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
+    p.blitz.push_back(static_cast<std::uint8_t>(a.blitz));
+    for (KampfMachtKlang& k : a.machtKlaenge) { p.machtKlaenge.push_back({static_cast<double>(t), std::move(k)}); }
+    if (a.schleife != z.schleife) {
+        p.schleife.emplace_back(static_cast<double>(t), a.schleife);
+        z.schleife = a.schleife;
+    }
+    for (KampfZielFolge& f : a.ziele) { p.zielFolgen.push_back({static_cast<double>(t), std::move(f)}); }
+    for (const KampfMachtSchaden& d : a.schaden) { p.schaden.push_back(d); }
+    for (KampfMachtEffekt& f : a.machtEffekte) { p.machtEffekte.push_back({static_cast<double>(t), std::move(f)}); }
 }
 // Das Ergebnis eines Denkbilds (takt zur Zeit t) in den Plan schreiben.
 void planBild(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
@@ -86,6 +102,26 @@ void planBild(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
     const KampfAnimStart* torso = nullptr;
     const KampfAnimStart* beine = nullptr;
     for (const KampfAnimStart& s : a.starts) { (s.torso ? torso : beine) = &s; }
+    planMacht(p, z, t, a);
+    if (a.machtPhase || z.machtVorher) {
+        // KAMPF a: die Machtphase - Oberkoerper (und Beine) gehoeren dem Plan, solange eine Kraft laeuft oder ihre
+        // Animation (PM_TorsoAnimation haelt sie, bg_panimate.cpp:5724 OJ); danach wieder der Vorschau.
+        const bool letzteDa = !p.torso.empty() && !p.torso.back().anim.empty();
+        if (a.machtPhase && torso != nullptr && !torso->anim.empty() && torso->anim == a.torso) {
+            p.torso.push_back(stueckAus(*torso, t, false, false, "Macht"));
+        } else if (letzteDa && (!a.machtPhase || a.torso != p.torso.back().anim)) {
+            KampfStueck k;
+            k.abMs = static_cast<double>(t);
+            k.blendMs = torso != nullptr ? static_cast<double>(torso->blendMs) : 100.0;
+            p.torso.push_back(std::move(k));
+        }
+        if (a.machtPhase && beine != nullptr && !beine->anim.empty()) { p.beine.push_back(stueckAus(*beine, t, false, false, "Macht")); }
+        z.machtVorher = a.machtPhase;
+        z.schlagVorher = a.schlag;
+        z.zugName = a.zug;
+        z.zugVorher = a.zugLaeuft;
+        return;
+    }
     const bool torsoIstZug = a.zugLaeuft && torso != nullptr && torso->anim == a.torso && !torso->anim.empty();
     if (torsoIstZug) {
         p.torso.push_back(stueckAus(*torso, t, a.angriff, a.schlag, a.zug));
@@ -130,8 +166,9 @@ KampfPlan kampfPlanRechnen(KampfFigur& f, int abZeit, const std::function<bool(i
         if (!eingabeDa) {
             // Auslauf: das Skript hat das Feuern beendet (oder die Figur ist weg) - der laufende Zug spielt zu Ende.
             e.feuer = false;
+            e.macht.clear();
             ohneEingabeSeit += kKampfDenkMs;
-            if (!z.zugVorher || ohneEingabeSeit > nachlaufMs) { break; }
+            if ((!z.zugVorher && !z.machtVorher) || ohneEingabeSeit > nachlaufMs) { break; }
         }
         e.zeit = t;
         letzte = e;
@@ -177,8 +214,9 @@ bool KampfLauf::schritt() {
         e.torsoSkript.clear();
         e.torsoSkriptTimer = 0;
         e.feuer = false;
+        e.macht.clear();
         z_->ohneEingabeSeit += kKampfDenkMs;
-        if (!z_->plan.zugVorher || z_->ohneEingabeSeit > q_->nachlaufMs) {
+        if ((!z_->plan.zugVorher && !z_->plan.machtVorher) || z_->ohneEingabeSeit > q_->nachlaufMs) {
             z_->zuEnde = true;
             return false;
         }
