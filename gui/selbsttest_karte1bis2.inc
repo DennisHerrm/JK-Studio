@@ -4841,6 +4841,30 @@ std::vector<Schritt> auswahlDatei() {
         (void)karte::karteLesen(karte::textmodusLesen(dateiText(laufDatei("stufe2_auswahl.map"))), k);
         return k.entitaeten().size() == 1 && k.entitaeten().front()->klassenname() == "light";
     }));
+    // PRUEF2111: Save selected, Save region und Autosave schreiben ueber dateiSchreibenMitMeldung - scheitert das Schliessen (volles
+    // Laufwerk), steht "for write...failure" in der Konsole und die Datei bleibt die alte. Bis 21.11. schnitt es die Datei ab und gab den
+    // Zustand des Stroms VOR dem Schliessen zurueck: "success", die Datei halb.
+    {
+        auto vorher = std::make_shared<std::string>();
+        add(tu("PRUEF2111: Save selected mit dem Pinsel und einem Fehler beim Schliessen", [vorher] {
+            ke::Editor& e = ke::editor();
+            *vorher = dateiText(laufDatei("stufe2_auswahl.map"));
+            ke::konsoleLeeren();
+            e.karte.auswahl.leeren();
+            if (const auto p = pinsel()) { e.karte.auswahl.waehlen(e.karte.welt(), p); }
+            bhed::sicherSchreibenFehlerEinbauen(2);
+            (void)ke::auswahlSpeichernUnter(laufDatei("stufe2_auswahl.map"));
+            bhed::sicherSchreibenFehlerEinbauen(0);
+            e.karte.auswahl.leeren();
+            e.karte.auswahl.waehlen(lichtEntitaet());
+        }));
+        add(pruefe("PRUEF2111 Save selected mit Fehler beim Schliessen: \"for write...failure\", die Datei bleibt die alte", [vorher] {
+            const bool gleich = dateiText(laufDatei("stufe2_auswahl.map")) == *vorher;
+            diag::detail(std::string("Knopftest: PRUEF2111 Save selected mit Fehler - Datei ") + (gleich ? "die alte" : "veraendert") +
+                         ", Konsole " + (konsoleHat("for write...failure") ? "failure" : konsoleHat("for write...success") ? "success" : "-"));
+            return gleich && konsoleHat("for write...failure") && !konsoleHat("for write...success");
+        }));
+    }
     add(tu("File > Import...", [] { (void)ke::karteImportierenAus(laufDatei("stufe2_auswahl.map")); }));
     add(pruefe("Import: ein zweites Licht, gewaehlt mit dem ersten, \"mapImport\"", [] {
         const ke::Editor& e = ke::editor();

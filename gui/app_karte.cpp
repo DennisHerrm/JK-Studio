@@ -29,6 +29,7 @@
 #include "karte_gpu.h"
 #include "bhed/karte/wiederherstellen.h"
 #include "bhed/karte/texdef.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <chrono>
@@ -302,15 +303,12 @@ bool karteSchreibenMitMeldungen(const std::string& pfad) {
 }
 
 // MapResource_saveFile (referencecache.cpp:98-111)
+// PRUEF2111 (Abweichung von NRC, keinen NRC-Fehler uebernehmen): ueber sicherSchreiben (Temp-Datei, Schreiben UND Schliessen geprueft,
+// atomar ersetzt). Bis 21.11. wie NRC direkt in die Datei, mit dem Zustand des Stroms VOR dem Schliessen als Ergebnis: ein Fehler beim
+// Leeren des Puffers (volles Laufwerk) hiess "success", die Datei (Save selected, Save region, Autosave) war halb.
 bool dateiSchreibenMitMeldung(const std::string& pfad, const std::string& text) {
     konsoleSchreiben(KonsolenZeile::Art::Ausgabe, "Open file " + nrcPfad(pfad) + " for write...");
-    const std::string roh = karte::textmodusSchreiben(text);
-    std::ofstream f(utf8Pfad(pfad), std::ios::binary | std::ios::trunc);
-    bool ok = static_cast<bool>(f);
-    if (ok) {
-        f.write(roh.data(), static_cast<std::streamsize>(roh.size()));
-        ok = static_cast<bool>(f);
-    }
+    const bool ok = ::bhed::sicherSchreiben(pfad, karte::textmodusSchreiben(text));
     konsoleSchreiben(ok ? KonsolenZeile::Art::Ausgabe : KonsolenZeile::Art::Fehler, ok ? "success\n" : "failure\n");
     return ok;
 }
