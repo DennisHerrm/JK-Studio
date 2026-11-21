@@ -338,6 +338,45 @@ std::vector<EffektVorrat> echtEffekteVorrat(double ms) {
     return aus;
 }
 
+// EFXGRENZE Teil 4: Effects as in game im Karten-Editor - die Buchhaltung des Vorrats fuer alle Laeufer, ohne PVS (der Editor hat
+// keine Sichttabelle; im Spielbild gilt sie), cullrange vom Auge der Kamera. Das Bild bleibt, wie es ist; streicht das Spiel, steht
+// oben rechts, wie viele Teilchen gleichzeitig gewollt sind, wie viele es behielte und wer am meisten will.
+WanduhrVorrat g_vorratHinweis;
+void effektVorratHinweis(Editor& ed, double jetzt, const karte::Vektor3f& auge) {
+    ed.echtLicht.effektVorratHinweis.clear();
+    ed.echtLicht.effektVorratGewollt = -1;
+    ed.echtLicht.effektVorratAktiv = -1;
+    static const std::vector<EffectInstance> keine;
+    const float a[3] = {auge[0], auge[1], auge[2]};
+    const ::bhed::EffektVorrat* v = wanduhrVorratBis(g_vorratHinweis, g_fx.laeufer, keine, nullptr, nullptr, a, jetzt);
+    if (v == nullptr) { return; }
+    const ::bhed::VorratZahlen& z = v->zahlen();
+    ed.echtLicht.effektVorratGewollt = static_cast<long long>(z.gewollt);
+    ed.echtLicht.effektVorratAktiv = z.aktiv;
+    if (z.gewollt <= static_cast<std::size_t>(::bhed::kEffektVorratSp)) { return; }
+    std::map<const efx::Effect*, std::pair<long long, int>> je;   // gewollt, Laeufer
+    for (int q = 0; q < static_cast<int>(v->quellen()); ++q) {
+        auto& x = je[v->quelleBei(q).inst.effect];
+        x.first += v->gewolltVon(q);
+        ++x.second;
+    }
+    const efx::Effect* meist = nullptr;
+    for (const auto& [eff, x] : je) {
+        if (meist == nullptr || x.first > je[meist].first) { meist = eff; }
+    }
+    std::string name = "?";
+    for (const auto& [pfad, eff] : g_fx.effekte) {
+        if (eff.get() != meist) { continue; }
+        name = pfad;
+        if (name.rfind("effects/", 0) == 0) { name = name.substr(8); }
+        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".efx") == 0) { name.resize(name.size() - 4); }
+    }
+    const int bleiben = static_cast<int>(std::lround(100.0 * static_cast<double>(z.aktiv) / static_cast<double>(z.gewollt)));
+    char t[400];
+    std::snprintf(t, sizeof(t), trK(Str::KeEffekteVorrat), static_cast<int>(z.gewollt), bleiben, name.c_str(), meist != nullptr ? je[meist].second : 0);
+    ed.echtLicht.effektVorratHinweis = t;
+}
+
 // Die Effekte dieses Bilds zeichnen (nach dem Deckenden, im durchscheinenden Teil)
 void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t geoStand, const kartegpu::Zustand3& basis) {
     Editor& ed = e();
@@ -361,7 +400,10 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
     ed.echtLicht.effektMarkenMs = ed.echtLicht.effektZeichnenMs = ed.echtLicht.effektDreieckeMs = 0;
     ed.echtLicht.effektInstanzen = ed.echtLicht.effektFolgen = ed.echtLicht.effektDurchgaenge = 0;
     ed.echtLicht.effektGezogen = ed.echtLicht.effektTeilchen = ed.echtLicht.effektStapel = ed.echtLicht.effektAufrufe = 0;
-    if (g_fx.laeufer.empty()) { return; }
+    if (g_fx.laeufer.empty()) {
+        effektVorratHinweis(ed, 0.0, k.ursprung);
+        return;
+    }
     const double jetzt = g_effektZeitFest >= 0.0 ? g_effektZeitFest
                                                  : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_fx.start).count();
     // die Achsen der Kamera (RB_SurfaceSprite: viewParms.ori.axis[1], [2])
@@ -383,6 +425,7 @@ void echtEffekteZeichnen(const karte::Kamera& k, const float* vp, std::size_t ge
         alle.back().effect = eff;
     }
     ed.echtLicht.effektInstanzen = alle.size();
+    effektVorratHinweis(ed, jetzt, k.ursprung);   // EFXGRENZE Teil 4
     ed.echtLicht.effektVorMs = msBis(uhr);
     const std::vector<EffectInstance> folge = effectFollowUpsAt(alle, jetzt, nullptr, [](const std::string& n) { return fxLaden(n); });
     alle.insert(alle.end(), folge.begin(), folge.end());

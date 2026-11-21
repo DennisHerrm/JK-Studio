@@ -30,6 +30,7 @@
 #include "karteneditor.h"
 
 #include "app_internal.h"
+#include "bhed/efxvorrat.h"   // EFXGRENZE Teil 4 (app_karte_echtfx.inc)
 #include "bhed/grasflaechen.h"
 #include "bhed/himmelbox.h"
 #include "bhed/karte/bewegung.h"
@@ -2792,6 +2793,12 @@ void kameraZeichnen() {
         const std::string hinweis = echtLichtHinweis();
         const float breiteText = ImGui::CalcTextSize(hinweis.c_str()).x;
         dl->AddText(ImVec2{o.x + groesse.x - breiteText - 6, o.y + 4}, IM_COL32(255, 220, 120, 255), hinweis.c_str());
+        // EFXGRENZE Teil 4: darunter, wenn das Spiel Effekt-Teilchen streichen wuerde (Effects as in game, ohne PVS)
+        if (!ed.echtLicht.effektVorratHinweis.empty()) {
+            const std::string& h2 = ed.echtLicht.effektVorratHinweis;
+            const float b2 = ImGui::CalcTextSize(h2.c_str()).x;
+            dl->AddText(ImVec2{o.x + groesse.x - b2 - 6, o.y + 4 + schriftHoehe}, IM_COL32(255, 160, 90, 255), h2.c_str());
+        }
     }
     ansichtsmodiAnzeige(dl, o.x + 6, o.y + 6);   // Stufe 8b Punkt 5
     // ShowStats: unten links

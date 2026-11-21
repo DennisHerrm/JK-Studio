@@ -853,6 +853,8 @@ const std::vector<Ort>& orte() {
         // ECHTGLOW: View > Glow (der Schein des Echtzeit-Lichts, r_DynamicGlow - derselbe Schalter wie Glow im Mission-Tab) steht ebenso
         // nicht in menues() (app_karte_bau.cpp echtAnsichtSchalter)
         o.push_back(Ort{"karte", "menue:KeLView>MapGlow", "KeLView>MapGlow", "MapGlowHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        // EFXGRENZE: View > Effects as in game (derselbe Schalter wie in der Mission-Vorschau) steht ebenso nicht in menues()
+        o.push_back(Ort{"karte", "menue:KeLView>MapEffectsAsGame", "KeLView>MapEffectsAsGame", "MapEffectsAsGameHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
         return o;
     }();
     return v;

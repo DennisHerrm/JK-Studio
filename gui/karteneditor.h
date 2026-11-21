@@ -1271,6 +1271,11 @@ struct Editor {
         std::size_t effektDurchgaenge = 0; // lebende Durchgaenge aller Effekte im Netz
         std::size_t effektGezogen = 0;     // Teilchen gewuerfelt
         std::size_t effektTeilchen = 0;    // Teilchen im Netz
+        // EFXGRENZE Teil 4: Effects as in game - im Spiel gleichzeitig (ohne PVS, mit cullrange vom Auge), im Vorrat, der Hinweis
+        // oben rechts (leer, solange das Spiel nichts streicht oder der Schalter aus ist)
+        long long effektVorratGewollt = -1;
+        int effektVorratAktiv = -1;
+        std::string effektVorratHinweis;
         std::size_t effektStapel = 0;      // Stapel des Netzes
         std::size_t effektAufrufe = 0;     // Zeichenaufrufe (kartegpu::dreiecke)
         std::uint64_t effektPruefsumme = 0;   // die Teilchen des letzten Netzes (Ecken: Ort, st, Farbe; Indizes; Stapel)

@@ -3721,6 +3721,19 @@ void echtAnsichtSchalter(const char* kennung) {
         g_app->mapDirty = true;   // die Vorschau im Mission-Tab zeichnet neu wie mit ihrem Schalter
         neuZeichnen();
     }
+    // EFXGRENZE: "Effects as in game" - derselbe Wert wie in den Ansichtseinstellungen der Mission-Vorschau und im Spielbild
+    // (g_app->effekteWieImSpiel, gespeichert); in der Echtzeit-Ansicht der Hinweis, wie viele Effekt-Teilchen das Spiel streichen wuerde
+    const std::string ew = std::string(trK(Str::MapEffectsAsGame)) + "###echtefxspiel" + kennung;
+    QtPunkt ev;
+    ev.id = ew.c_str();
+    ev.art = QtArt::Pruefbar;
+    ev.haken = g_app->effekteWieImSpiel;
+    ev.tooltip = trK(Str::MapEffectsAsGameHint);
+    if (qtPunkt(ev)) {
+        g_app->effekteWieImSpiel = !g_app->effekteWieImSpiel;
+        g_app->mapDirty = true;
+        neuZeichnen();
+    }
 }
 
 }  // namespace bhed::gui::karteneditor
