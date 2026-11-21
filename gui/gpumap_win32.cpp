@@ -2326,6 +2326,7 @@ ID3D11ShaderResourceView* holeTexBild(const TextureSet::Tex* t) {
 // Nachbarn, ungerade Kanten abgerundet, am Rand geklemmt), nur fuer die Zielpunkte im Rechteck. Das Rechteck wird zu dem
 // der Zielstufe (eingeschlossen).
 void stufeBereich(const std::uint8_t* src, int sw, int sh, TextureSet::Tex::Mip& m, int& x0, int& y0, int& x1, int& y1) {
+    std::vector<std::uint8_t>& ziel = m.rgba.schreiben();   // TEMPO Teil 2
     x0 = std::min(x0 / 2, m.width - 1);
     y0 = std::min(y0 / 2, m.height - 1);
     x1 = std::min(x1 / 2, m.width - 1);
@@ -2344,7 +2345,7 @@ void stufeBereich(const std::uint8_t* src, int sw, int sh, TextureSet::Tex::Mip&
                 }
             }
             const std::size_t dst = (static_cast<std::size_t>(y) * static_cast<std::size_t>(m.width) + static_cast<std::size_t>(x)) * 4U;
-            for (std::size_t k = 0; k < 4U; ++k) { m.rgba[dst + k] = static_cast<std::uint8_t>(sum[k] / n); }
+            for (std::size_t k = 0; k < 4U; ++k) { ziel[dst + k] = static_cast<std::uint8_t>(sum[k] / n); }
         }
     }
 }
@@ -7812,7 +7813,7 @@ BilderDxt himmelProbe(bool keinTc) {
         TextureSet::Tex t;
         t.width = 8;
         t.height = 8;
-        t.rgba.assign(8U * 8U * 4U, static_cast<std::uint8_t>(32 + i));
+        t.rgba.schreiben().assign(8U * 8U * 4U, static_cast<std::uint8_t>(32 + i));
         t.keinTc = keinTc;
         satz.byShader.push_back(std::move(t));
         seiten.push_back(i);

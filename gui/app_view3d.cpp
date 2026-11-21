@@ -2016,7 +2016,7 @@ TextureSet::Tex shrink(const image::Image& im, int maxSize) {
     // Die Rechnung selbst steht im Bildmodul - sie wird an drei Stellen
     // gebraucht und muss ueberall dieselbe sein.
     TextureSet::Tex t;
-    image::shrinkTo(im, maxSize, t.width, t.height, t.rgba);
+    image::shrinkTo(im, maxSize, t.width, t.height, t.rgba.schreiben());
     return t;
 }
 
@@ -2164,7 +2164,7 @@ std::shared_ptr<const TextureSet::Tex> ladeStufenBild(const std::string& bildNam
             auto w = std::make_shared<TextureSet::Tex>();
             w->width = 8;
             w->height = 8;
-            w->rgba.assign(8U * 8U * 4U, 255U);
+            w->rgba.schreiben().assign(8U * 8U * 4U, 255U);
             return std::shared_ptr<const TextureSet::Tex>(std::move(w));
         }();
         return kWeiss;
@@ -2297,7 +2297,7 @@ TextureSet::Tex figurOhneStufe() {
     z.srcFactor = BlendFactor::Zero;
     z.dstFactor = BlendFactor::One;
     z.depthWrite = false;
-    z.rgba.assign(4U, 0U);
+    z.rgba.schreiben().assign(4U, 0U);
     z.ohneStufe = true;
     return z;
 }
@@ -2771,11 +2771,11 @@ ModelTextures texturesFor(const GlmModel& model) {
             const std::vector<FigurStufenArt> arten = figurStufen(it->second);
             if (!arten.empty()) { fs.art = arten.front(); }
             auto leer = std::make_shared<TextureSet::Tex>(z);
-            leer->rgba.assign(4U, 0U);
+            leer->rgba.schreiben().assign(4U, 0U);
             fs.bilder.push_back(z);
             fs.pixel.push_back(leer);
             TextureSet::Tex basis = z;
-            basis.rgba.assign(4U, 0U);
+            basis.rgba.schreiben().assign(4U, 0U);
             out.bySurface[i] = std::move(basis);
             out.gluehStufen[i].clear();
             out.stufen[i].clear();

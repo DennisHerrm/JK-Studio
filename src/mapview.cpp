@@ -418,8 +418,9 @@ void TextureSet::Tex::stufenWieUpload32(bool dxt, bool mitMannschaft) {
     buildMips();
     if (!dxt || rgba.empty()) { return; }
     // MR5 Punkt 2: alle Stufen in einem Auftrag, Blockzeilen auf die Arbeitsfaeden (gleiche Bytes, ctest dxt)
-    std::vector<dxt::Ebene> ebenen{{rgba.data(), width, height}};
-    for (Mip& m : mips) { ebenen.push_back({m.rgba.data(), m.width, m.height}); }
+    // TEMPO Teil 2: die Rundreise schreibt in die Bildpunkte - eigene Puffer (getrennt von geteilten Kopien)
+    std::vector<dxt::Ebene> ebenen{{rgba.schreiben().data(), width, height}};
+    for (Mip& m : mips) { ebenen.push_back({m.rgba.schreiben().data(), m.width, m.height}); }
     dxt::dxt5Rundlauf(ebenen.data(), ebenen.size(), mitMannschaft);
 }
 
@@ -442,8 +443,7 @@ void TextureSet::Tex::buildMips() {
         Mip m;
         m.width = dw;
         m.height = dh;
-        m.rgba.assign(static_cast<std::size_t>(dw) *
-                          static_cast<std::size_t>(dh) * 4U, 0);
+        std::vector<std::uint8_t> ziel(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4U, 0);   // TEMPO Teil 2
         for (int y = 0; y < dh; ++y) {
             for (int x = 0; x < dw; ++x) {
                 unsigned sum[4] = {0, 0, 0, 0};
@@ -467,11 +467,12 @@ void TextureSet::Tex::buildMips() {
                          static_cast<std::size_t>(dw) +
                      static_cast<std::size_t>(x)) * 4U;
                 for (int k = 0; k < 4; ++k) {
-                    m.rgba[dst + static_cast<std::size_t>(k)] =
+                    ziel[dst + static_cast<std::size_t>(k)] =
                         static_cast<std::uint8_t>(sum[k] / n);
                 }
             }
         }
+        m.rgba = std::move(ziel);
         mips.push_back(std::move(m));
         src = mips.back().rgba.data();
         sw = dw;

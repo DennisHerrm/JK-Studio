@@ -35,7 +35,7 @@ TextureSet baueTexturen() {
         // Ein Eintrag gilt nur als brauchbar, wenn er Bildpunkte hat.
         t.width = 2;
         t.height = 2;
-        t.rgba.assign(16, 255);
+        t.rgba.schreiben().assign(16, 255);
         t.buildMips();
     }
     // 0: deckend

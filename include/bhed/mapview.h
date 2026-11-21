@@ -186,13 +186,80 @@ struct MapImage {
 inline void (*texWegMelden)(const void* wache) = nullptr;
 using TexWache = AdressWache<&texWegMelden>;
 
+// TEMPO Teil 2 (21.11.): die Bildpunkte eines Bildes (TextureSet::Tex und seine Stufen), von Kopien GETEILT - Kopieren beim Schreiben.
+//
+// Gemessen (md_ga_jedi mit intro_jedi): texturesFor kopiert jedes Bild aus App::texCache in jede Flaeche jedes Figurenmodells -
+// 2526 Bilder mit 2502 MB neben 1009 MB in texCache, dazu die Stufenbilder (527 MB). Dieselben Bytes; jetzt teilt eine Kopie den
+// Puffer, bis jemand schreibt.
+//   - Lesen (const): data(), size(), operator[], begin()/end(), feld() und die Umwandlung in const std::vector& - wie bisher.
+//   - Schreiben NUR ueber schreiben(): trennt den Puffer von allen anderen Kopien (eine eigene Kopie, wenn er geteilt ist) und gibt
+//     den eigenen std::vector zum Beschreiben. Es gibt bewusst keinen schreibenden operator[] und kein data() ohne const: jede
+//     schreibende Stelle muss schreiben() rufen (sonst uebersetzt sie nicht) - ein vergessener Schreiber kann so kein fremdes Bild
+//     veraendern.
+//   - Faeden: der Zaehler von std::shared_ptr ist atomar. Geteilt ist ein Puffer, solange ihn ein zweiter Besitzer haelt - dessen
+//     Kopie kann nur von einem lebenden Besitzer kommen, use_count() faellt also nie auf 1, solange ein anderer ihn sieht.
+class Bildpunkte {
+public:
+    using Feld = std::vector<std::uint8_t>;
+    using const_iterator = Feld::const_iterator;
+
+    Bildpunkte() = default;
+    explicit Bildpunkte(Feld v) : m_feld(v.empty() ? nullptr : std::make_shared<Feld>(std::move(v))) {}
+    Bildpunkte& operator=(Feld v) {
+        m_feld = v.empty() ? nullptr : std::make_shared<Feld>(std::move(v));
+        return *this;
+    }
+
+    [[nodiscard]] const std::uint8_t* data() const noexcept { return m_feld ? m_feld->data() : nullptr; }
+    [[nodiscard]] std::size_t size() const noexcept { return m_feld ? m_feld->size() : 0U; }
+    [[nodiscard]] bool empty() const noexcept { return !m_feld || m_feld->empty(); }
+    [[nodiscard]] std::size_t capacity() const noexcept { return m_feld ? m_feld->capacity() : 0U; }
+    [[nodiscard]] const std::uint8_t& operator[](std::size_t i) const { return (*m_feld)[i]; }
+    [[nodiscard]] const_iterator begin() const noexcept { return feld().begin(); }
+    [[nodiscard]] const_iterator end() const noexcept { return feld().end(); }
+    [[nodiscard]] const Feld& feld() const noexcept { return m_feld ? *m_feld : leer(); }
+    operator const Feld&() const noexcept { return feld(); }   // NOLINT: Leser, die const std::vector& nehmen
+    [[nodiscard]] bool operator==(const Bildpunkte& o) const { return m_feld == o.m_feld || feld() == o.feld(); }
+    [[nodiscard]] bool operator!=(const Bildpunkte& o) const { return !(*this == o); }
+
+    // Zum Beschreiben: der eigene Puffer (getrennt von allen Kopien)
+    [[nodiscard]] Feld& schreiben() {
+        if (!m_feld) {
+            m_feld = std::make_shared<Feld>();
+        } else if (m_feld.use_count() != 1) {
+            m_feld = std::make_shared<Feld>(*m_feld);
+        }
+        return *m_feld;
+    }
+    // Die Bildpunkte herausnehmen (danach leer): ohne Kopie, wenn niemand sonst sie haelt
+    [[nodiscard]] Feld abgeben() {
+        Feld v;
+        if (m_feld) { v = m_feld.use_count() == 1 ? std::move(*m_feld) : *m_feld; }
+        m_feld.reset();
+        return v;
+    }
+    void clear() noexcept { m_feld.reset(); }
+    // Selbsttest: teilen sich zwei Bilder ihre Bildpunkte?
+    [[nodiscard]] bool geteiltMit(const Bildpunkte& o) const noexcept { return m_feld != nullptr && m_feld == o.m_feld; }
+    [[nodiscard]] long besitzer() const noexcept { return m_feld.use_count(); }
+
+private:
+    static const Feld& leer() noexcept {
+        static const Feld l;
+        return l;
+    }
+    std::shared_ptr<Feld> m_feld;
+};
+// Vergleich mit einem std::vector (Selbsttest, Gegenproben): nach dem Inhalt
+[[nodiscard]] inline bool operator==(const Bildpunkte& a, const std::vector<std::uint8_t>& b) { return a.feld() == b; }
+
 struct TextureSet {
     struct Tex {
         // reste2 Punkt 2: meldet Ende und neuen Inhalt (siehe TexWache)
         TexWache wache;
         int width = 0;
         int height = 0;
-        std::vector<std::uint8_t> rgba;
+        Bildpunkte rgba;   // TEMPO Teil 2: geteilt zwischen Kopien, schreiben() trennt
         // MR4 Punkt 7: Shader mit noTC (tr_shader.cpp:2324) - beim Hochladen nicht wie das Spiel komprimieren (bhed/dxt.h)
         bool keinTc = false;
         // MR8 Punkt 1: das Bild wurde ohne Mipmaps geladen (nomipmaps des Ersten, der es lud - bhed/bildregister.h): Upload32 laedt
@@ -216,7 +283,7 @@ struct TextureSet {
         struct Mip {
             int width = 0;
             int height = 0;
-            std::vector<std::uint8_t> rgba;
+            Bildpunkte rgba;   // TEMPO Teil 2: wie Tex::rgba
         };
         std::vector<Mip> mips;
         // Die Pyramide erzeugen. Mehrfaches Rufen ist harmlos.

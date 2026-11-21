@@ -1685,12 +1685,12 @@ const GlmModel& gewichtsModell() {
     TextureSet::Tex rampe;
     rampe.width = 512;
     rampe.height = 1;
-    stufe(rampe.width, rampe.rgba);
+    stufe(rampe.width, rampe.rgba.schreiben());
     for (int b = rampe.width / 2; b >= 1; b /= 2) {
         TextureSet::Tex::Mip m;
         m.width = b;
         m.height = 1;
-        stufe(b, m.rgba);
+        stufe(b, m.rgba.schreiben());
         rampe.mips.push_back(std::move(m));
     }
     GlmModel m = modellStapelZeichnung();   // AP13S: mit den Eintraegen des Modifier-Stapels, die rechnen (ohne: t.anzeige)

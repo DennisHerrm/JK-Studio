@@ -483,10 +483,13 @@ MalBild* jetzt(bool laden) {
 // die Grafikkarte (jede Stufe der Pyramide entsteht aus den fertigen Bildpunkten darunter).
 void bildNachfuehren(TextureSet::Tex& x, const MalBild& m, const std::vector<mm::Rechteck>& teile) {
     if (x.width == m.l.b && x.height == m.l.h && x.rgba.size() == m.l.bild.size()) {
+        // TEMPO Teil 2: das bemalte Bild bekommt eigene Bildpunkte (teilte es sie mit texCache oder einer anderen Figur, bleiben die
+        // unveraendert)
+        std::vector<std::uint8_t>& ziel = x.rgba.schreiben();
         for (const mm::Rechteck& r : teile) {
             for (int y = r.y0; y <= r.y1 && r.x0 <= r.x1; ++y) {
                 const std::size_t i = m.l.texel(r.x0, y) * 4U;
-                std::memcpy(&x.rgba[i], &m.l.bild[i], uz(r.x1 - r.x0 + 1) * 4U);
+                std::memcpy(&ziel[i], &m.l.bild[i], uz(r.x1 - r.x0 + 1) * 4U);
             }
         }
         bool hochgeladen = x.mips.empty();

@@ -3344,7 +3344,7 @@ void* bildAnlegen(const unsigned char* rgba, int breite, int hoehe, int mipStufe
         TextureSet::Tex t;
         t.width = breite;
         t.height = hoehe;
-        t.rgba.assign(rgba, rgba + static_cast<std::size_t>(breite) * static_cast<std::size_t>(hoehe) * 4U);
+        t.rgba.schreiben().assign(rgba, rgba + static_cast<std::size_t>(breite) * static_cast<std::size_t>(hoehe) * 4U);
         t.buildMips();
         std::vector<D3D11_SUBRESOURCE_DATA> daten(t.mips.size() + 1U);
         daten[0].pSysMem = t.rgba.data();

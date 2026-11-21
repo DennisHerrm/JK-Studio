@@ -216,10 +216,10 @@ bool vorschauStufen(const std::string& pfad, std::vector<std::vector<unsigned ch
     std::vector<unsigned char> rgba;
     TextureSet::Tex t;
     if (!ke::kartenBildRgba(pfad, rgba, t.width, t.height)) { return false; }
-    t.rgba.assign(rgba.begin(), rgba.end());
+    t.rgba.schreiben().assign(rgba.begin(), rgba.end());
     t.buildMips();
-    std::vector<dxt::Ebene> ebenen{{t.rgba.data(), t.width, t.height}};
-    for (TextureSet::Tex::Mip& m : t.mips) { ebenen.push_back({m.rgba.data(), m.width, m.height}); }
+    std::vector<dxt::Ebene> ebenen{{t.rgba.schreiben().data(), t.width, t.height}};
+    for (TextureSet::Tex::Mip& m : t.mips) { ebenen.push_back({m.rgba.schreiben().data(), m.width, m.height}); }
     if (dxt) { dxt::dxt5Rundlauf(ebenen.data(), ebenen.size()); }
     stufen.clear();
     groessen.clear();

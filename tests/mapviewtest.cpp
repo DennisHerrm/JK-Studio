@@ -697,18 +697,19 @@ int main() {
         bhed::TextureSet::Tex vorn;
         vorn.width = 2;
         vorn.height = 2;
-        vorn.rgba.assign(2 * 2 * 4, 0);      // auch Alpha 0
+        vorn.rgba.schreiben().assign(2 * 2 * 4, 0);      // auch Alpha 0
         vorn.alphaTest = bhed::AlphaTest::Gt0;
         // Hinten: voll deckend und deutlich erkennbar.
         bhed::TextureSet::Tex hinten;
         hinten.width = 2;
         hinten.height = 2;
-        hinten.rgba.assign(2 * 2 * 4, 255);
+        std::vector<std::uint8_t>& hp = hinten.rgba.schreiben();
+        hp.assign(2 * 2 * 4, 255);
         for (std::size_t i = 0; i < 4; ++i) {
-            hinten.rgba[i * 4 + 0] = 255;    // rot
-            hinten.rgba[i * 4 + 1] = 0;
-            hinten.rgba[i * 4 + 2] = 0;
-            hinten.rgba[i * 4 + 3] = 255;
+            hp[i * 4 + 0] = 255;    // rot
+            hp[i * 4 + 1] = 0;
+            hp[i * 4 + 2] = 0;
+            hp[i * 4 + 3] = 255;
         }
         ts.byShader.push_back(vorn);
         ts.byShader.push_back(hinten);
@@ -743,7 +744,8 @@ int main() {
         bhed::TextureSet::Tex t;
         t.width = 8;
         t.height = 4;
-        t.rgba.assign(8 * 4 * 4, 0);
+        std::vector<std::uint8_t>& tp = t.rgba.schreiben();
+        tp.assign(8 * 4 * 4, 0);
         // Ein Schachbrett, damit sich das Mitteln zeigt.
         for (int y = 0; y < 4; ++y) {
             for (int x = 0; x < 8; ++x) {
@@ -751,8 +753,8 @@ int main() {
                     (static_cast<std::size_t>(y) * 8U +
                      static_cast<std::size_t>(x)) * 4U;
                 const std::uint8_t w = ((x + y) % 2 == 0) ? 255U : 0U;
-                for (int k = 0; k < 3; ++k) { t.rgba[at + static_cast<std::size_t>(k)] = w; }
-                t.rgba[at + 3] = 255U;
+                for (int k = 0; k < 3; ++k) { tp[at + static_cast<std::size_t>(k)] = w; }
+                tp[at + 3] = 255U;
             }
         }
         t.buildMips();

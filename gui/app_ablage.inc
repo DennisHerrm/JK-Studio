@@ -2618,7 +2618,7 @@ bool texturLaden(const std::string& shaderName, TextureSet::Tex& out, bool nurBi
                 TextureSet::Tex w;
                 w.width = 8;
                 w.height = 8;
-                w.rgba.assign(8U * 8U * 4U, 255);
+                w.rgba.schreiben().assign(8U * 8U * 4U, 255);
                 g_app->texCache[key] = w;
             }
             tries.push_back(weiss);
@@ -2955,8 +2955,9 @@ bool farbeAusStufe(const ShaderInfo::Stage& st, const std::string& grundBild, Te
     if (!loadImageFile(st.image, farbe) || farbe.width != t.width || farbe.height != t.height || farbe.rgba.size() != t.rgba.size()) {
         return false;
     }
-    for (std::size_t k = 0; k + 3 < t.rgba.size(); k += 4) {
-        for (std::size_t c = 0; c < 3; ++c) { t.rgba[k + c] = farbe.rgba[k + c]; }
+    std::vector<std::uint8_t>& ziel = t.rgba.schreiben();   // TEMPO Teil 2: eigene Bildpunkte (getrennt von geteilten Kopien)
+    for (std::size_t k = 0; k + 3 < ziel.size(); k += 4) {
+        for (std::size_t c = 0; c < 3; ++c) { ziel[k + c] = farbe.rgba[k + c]; }
     }
     t.buildMips();
     return true;
@@ -2967,7 +2968,7 @@ void lightmapFilterLaden(TextureSet::Tex& t) {
     TextureSet::Tex filter;
     filter.width = 8;
     filter.height = 8;
-    filter.rgba.assign(8U * 8U * 4U, 255U);
+    filter.rgba.schreiben().assign(8U * 8U * 4U, 255U);
     filter.buildMips();
     filter.ausSkript = true;
     filter.lightmapStufe = true;
@@ -3009,7 +3010,7 @@ void zusatzstufeLaden(const ShaderInfo& info, const ShaderInfo::Stage& st, const
         // hier nur ein weisses Ersatzbild wie tr.whiteImage (R_CreateBuiltinImages: 8 x 8), das ohne Lightmap gilt.
         zusatz.width = 8;
         zusatz.height = 8;
-        zusatz.rgba.assign(8U * 8U * 4U, 255);
+        zusatz.rgba.schreiben().assign(8U * 8U * 4U, 255);
         zusatz.lightmapBild = true;
     } else if (!loadImageFile(st.image, zusatz)) {
         diag::detail("Stufe \"" + st.image +
@@ -3257,10 +3258,11 @@ TextureSet::Tex standardShaderTextur() {
     TextureSet::Tex t;
     t.width = kGroesse;
     t.height = kGroesse;
-    t.rgba.assign(static_cast<std::size_t>(kGroesse * kGroesse * 4), 32);
+    std::vector<std::uint8_t>& px = t.rgba.schreiben();   // TEMPO Teil 2
+    px.assign(static_cast<std::size_t>(kGroesse * kGroesse * 4), 32);
     for (int x = 0; x < kGroesse; ++x) {
         for (const int p : {x, x * kGroesse, (kGroesse - 1) * kGroesse + x, x * kGroesse + kGroesse - 1}) {
-            for (int k = 0; k < 4; ++k) { t.rgba[static_cast<std::size_t>(p * 4 + k)] = 255; }
+            for (int k = 0; k < 4; ++k) { px[static_cast<std::size_t>(p * 4 + k)] = 255; }
         }
     }
     t.buildMips();
@@ -3477,7 +3479,7 @@ void loadMapTextures() {
                 } else {
                     z.width = 8;
                     z.height = 8;
-                    z.rgba.assign(8U * 8U * 4U, 255);   // tr.whiteImage-Ersatz: die Lightmap mal Weiss
+                    z.rgba.schreiben().assign(8U * 8U * 4U, 255);   // tr.whiteImage-Ersatz: die Lightmap mal Weiss
                     z.lightmapStufe = true;
                     diag::detail("Shader " + sh.name + ": Skript nur mit $lightmap - die Lightmap allein, wie im Spiel");
                 }

@@ -4286,7 +4286,7 @@ void loadActorModels() {
                         continue;
                     }
                     TextureSet::Tex t;
-                    image::shrinkTo(im, bildGrenzeFuer(im, texNamen[k]), t.width, t.height, t.rgba);
+                    image::shrinkTo(im, bildGrenzeFuer(im, texNamen[k]), t.width, t.height, t.rgba.schreiben());
                     texErgebnis[k] = {key, std::move(t)};
                     texOk[k] = 1;
                     return;
