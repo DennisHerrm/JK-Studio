@@ -73,14 +73,21 @@ public:
     void anmelden(Rueckgaengig* undo);
     void abmelden();
     [[nodiscard]] Rueckgaengig* undoSystem() const { return m_undo; }
+    // TEMPO Teil 3 (21.11.): der Aenderungsstand dieses Objekts - ein Wert aus einem Zaehler fuer alle Objekte (nie zweimal derselbe),
+    // neu bei jedem sichern() (vor jeder Aenderung, auch fuer Objekte ohne Undo) und bei aenderungZaehlen(). Wer sich etwas merkt, das
+    // aus dem Objekt berechnet ist (die Kamera des Karten-Editors je Pinsel), erkennt so, ob es sich seitdem geaendert haben kann.
+    [[nodiscard]] std::uint64_t aenderungsStand() const { return m_aenderung; }
 
 protected:
     // Face::undoSave / Brush::undoSave: vor jeder Aenderung aufrufen.
     void sichern();
+    // TEMPO Teil 3: eine Aenderung ohne sichern() melden (abgeleitete Daten neu: Pinsel::geaendert, Patch::punkteGeaendert)
+    void aenderungZaehlen();
 
 private:
     friend class Rueckgaengig;
     Rueckgaengig* m_undo = nullptr;
+    std::uint64_t m_aenderung = 0;
 };
 
 // RadiantUndoSystem

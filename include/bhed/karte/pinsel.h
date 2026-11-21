@@ -329,7 +329,10 @@ public:
     // B-Rep (buildBRep). Wird nach jeder Aenderung beim naechsten Zugriff
     // neu gebaut (evaluateBRep); bRep() erzwingt es.
     void bRep(const Kontext& k) const;
-    void geaendert() { m_ebeneGeaendert = true; }   // planeChanged
+    void geaendert() {   // planeChanged
+        m_ebeneGeaendert = true;
+        aenderungZaehlen();   // TEMPO Teil 3
+    }
     [[nodiscard]] bool entartet(const Kontext& k) const { bRep(k); return m_entartet; }
     [[nodiscard]] const Kasten& grenzen(const Kontext& k) const { bRep(k); return m_grenzen; }   // localAABB
     [[nodiscard]] bool hatBeitragendeFlaechen(const Kontext& k) const;   // hasContributingFaces

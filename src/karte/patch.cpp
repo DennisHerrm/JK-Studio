@@ -395,6 +395,7 @@ int patchUnterteilungSchwelle() { return g_patchSchwelle; }
 void setzePatchUnterteilungSchwelle(int s) { g_patchSchwelle = s; }
 
 void Patch::punkteGeaendert(int schwellwert) {
+    aenderungZaehlen();   // TEMPO Teil 3: Tessellierung und Grenzen neu (auch nach punkteRoh)
     if (schwellwert < 0) { schwellwert = g_patchSchwelle; }
     if (!gueltig()) {
         m_tess = PatchTesselierung();

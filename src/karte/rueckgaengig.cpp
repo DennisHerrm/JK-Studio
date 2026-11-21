@@ -45,9 +45,16 @@ void Rueckgaengigbar::abmelden() {
     }
 }
 
+namespace {
+std::atomic<std::uint64_t> g_aenderung{0};   // TEMPO Teil 3: Aenderungsstaende (aenderungsStand)
+}  // namespace
+
 void Rueckgaengigbar::sichern() {
+    m_aenderung = g_aenderung.fetch_add(1, std::memory_order_relaxed) + 1;
     if (m_undo) { m_undo->sichernVon(this); }
 }
+
+void Rueckgaengigbar::aenderungZaehlen() { m_aenderung = g_aenderung.fetch_add(1, std::memory_order_relaxed) + 1; }
 
 // UndoStack::start (undo.cpp:160-165)
 void Rueckgaengig::Stapel::beginnen(const std::string& befehl) {
