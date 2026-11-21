@@ -5722,7 +5722,12 @@ std::vector<Schritt> karteneditorFotoSchritte() {
         // TESTER1811 (Abweichung): + "Show motion" und "Show weather" 2 * 24 (eigene Schalter der Echtzeit-Ansicht; kuerzer als 292)
         // ECHTGLOW (Abweichung): + "Glow" 24 (r_DynamicGlow der Echtzeit-Ansicht, derselbe Schalter wie im Mission-Tab; kuerzer als 292)
         // EFXGRENZE (Abweichung): + "Effects as in game" 24 (derselbe Schalter wie in der Mission-Vorschau; kuerzer als 292)
-        {"View", {"View"}, 292, 333 + 7 + 5 * 24 + 7 + 6 * 24 + 24 + 24 + 2 * 24 + 24 + 24},   // Stufe 9 Punkte 4-9: ein Untermenue "Map tools"
+        // PRUEF2111 (Entscheidung main 21.11.): Show motion, Show weather, Glow, Effects as in game im Untermenue "Real-time view" 24
+        // PRUEF2 (Auftrag main 21.11.: View passt ganz auf 1920 x 1080 bei 125 %): die fuenf Programm-Einstellungen im Untermenue
+        // "Program settings" 24, "Test figure" am Ende von "Map tools". Jetzt: NRC 333 + Trenner 7 + Play in editor, Play: start at
+        // info_player_start, Map tools, Camera view modes, Logic view..., Mirror mode, Undo history..., Real-time view 8 * 24
+        // + Trenner 7 + Program settings 24
+        {"View", {"View"}, 292, 333 + 7 + 8 * 24 + 7 + 24},   // Stufe 9 Punkte 4-9: ein Untermenue "Map tools"
         {"View__Camera", {"View", "Camera"}, 255, 216},
         {"View__Orthographic", {"View", "Orthographic"}, 307, 240},
         {"View__Show", {"View", "Show"}, 253, 401},

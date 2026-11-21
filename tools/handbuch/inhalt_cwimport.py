@@ -56,34 +56,34 @@ S = {
         "místností s poznámkou v mapě, hladká kolize pro schody a stěny. Vše je ve výchozím stavu vypnuté nebo působí jen při vyvolání."),
     "h_figur": ("Test figure", "Testfigur", "测试人物", "テストフィギュア", "Figura de prueba", "Testovací postava"),
     "figur": (
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7, or the button at the end of the toolbar) shows the player in original "
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7, or the button at the end of the toolbar) shows the player in original "
         "size in the 2D views and the camera: the box the engine moves (32 x 32 x 64 in single player and Movie Duels, 30 wide in "
         "multiplayer; the origin at hip height, the feet 24 below; crouched the top is at 16 instead of 40 - OpenJK g_client.cpp and "
         "bg_public.h), the STEPSIZE mark 18 above the feet, the other height, and frames for the minimum door and corridor of the "
         "optimizer. In the camera the game's player model stands in it, posed like the game when the player stands still (crouched the "
         "held last frame of the crouch animation).",
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 oder der Knopf am Ende der Werkzeugleiste) zeigt die Spielfigur in "
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 oder der Knopf am Ende der Werkzeugleiste) zeigt die Spielfigur in "
         "Originalgröße in den 2D-Ansichten und in der Kamera: den Kasten, den die Engine bewegt (32 x 32 x 64 im Einzelspieler und in "
         "Movie Duels, 30 breit im Mehrspieler; der Ursprung in Hüfthöhe, die Füße 24 darunter; geduckt liegt die Oberkante bei 16 statt 40 - "
         "OpenJK g_client.cpp und bg_public.h), die Marke STEPSIZE 18 über den Füßen, die andere Höhe und Rahmen für die Mindestmaße von Tür "
         "und Gang aus dem Optimierer. In der Kamera steht das Spielermodell des Spiels darin, in der Pose, die das Spiel im Stillstand zeigt "
         "(geduckt das gehaltene letzte Bild der Duck-Animation).",
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}**(F7,或工具栏末尾的按钮)在 2D 视图和相机中以原始尺寸显示玩家:引擎移动的盒子(单人和 "
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}**(F7,或工具栏末尾的按钮)在 2D 视图和相机中以原始尺寸显示玩家:引擎移动的盒子(单人和 "
         "Movie Duels 为 32 x 32 x 64,多人模式宽 30;原点在髋部高度,脚在其下 24;蹲下时顶部在 16 而不是 40——OpenJK g_client.cpp 和 "
         "bg_public.h)、脚上方 18 的 STEPSIZE 标记、另一种高度,以及优化器中门和走廊最小尺寸的框。在相机中,游戏的玩家模型站在其中,姿势与玩家静止时"
         "游戏中的姿势相同(蹲下时为蹲下动画保持的最后一帧)。",
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}**(F7、またはツールバー末尾のボタン)で、2D ビューとカメラに実物大のプレイヤーを"
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}**(F7、またはツールバー末尾のボタン)で、2D ビューとカメラに実物大のプレイヤーを"
         "表示します: エンジンが動かす箱(シングルプレイと Movie Duels は 32 x 32 x 64、マルチプレイは幅 30。原点は腰の高さで足はその 24 下。"
         "しゃがむと上端は 40 ではなく 16 - OpenJK g_client.cpp と bg_public.h)、足の 18 上の STEPSIZE の印、もう一方の高さ、最適化ツールの"
         "ドアと廊下の最小寸法の枠です。カメラではゲームのプレイヤーモデルが、立ち止まったときのゲームと同じポーズで立ちます(しゃがみはしゃがむ"
         "アニメーションの保持された最後のフレーム)。",
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 o el botón al final de la barra de herramientas) muestra al jugador a "
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 o el botón al final de la barra de herramientas) muestra al jugador a "
         "tamaño original en las vistas 2D y en la cámara: la caja que mueve el motor (32 x 32 x 64 en un jugador y en Movie Duels, 30 de "
         "ancho en multijugador; el origen a la altura de la cadera, los pies 24 por debajo; agachado la parte superior está a 16 en lugar de "
         "40; OpenJK g_client.cpp y bg_public.h), la marca STEPSIZE 18 sobre los pies, la otra altura y marcos para las medidas mínimas de "
         "puerta y pasillo del optimizador. En la cámara, el modelo del jugador del juego está dentro, en la pose que muestra el juego cuando "
         "el jugador está quieto (agachado, el último fotograma mantenido de la animación de agacharse).",
-        "**{{KeLView}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 nebo tlačítko na konci panelu nástrojů) zobrazí hráče ve skutečné velikosti "
+        "**{{KeLView}} > {{KeWzMenue}} > {{KeCwFigurMenue}} > {{KeCwFigur}}** (F7 nebo tlačítko na konci panelu nástrojů) zobrazí hráče ve skutečné velikosti "
         "ve 2D pohledech a v kameře: kvádr, kterým engine pohybuje (32 x 32 x 64 v single playeru a Movie Duels, 30 široký v multiplayeru; "
         "počátek ve výšce boků, chodidla 24 pod ním; přikrčená postava má horní hranu ve 16 místo 40 - OpenJK g_client.cpp a bg_public.h), "
         "značku STEPSIZE 18 nad chodidly, druhou výšku a rámy minimálních rozměrů dveří a chodby z optimalizátoru. V kameře v něm stojí model "

@@ -852,9 +852,15 @@ const std::vector<Ort>& orte() {
         o.push_back(Ort{"karte", "menue:KeLBuild>KeStrahlenMenue", "KeLBuild>KeStrahlenMenue", "KeStrahlenTip", "modus:3 < knopf:ViewMapEditor@modebar", ""});
         // ECHTGLOW: View > Glow (der Schein des Echtzeit-Lichts, r_DynamicGlow - derselbe Schalter wie Glow im Mission-Tab) steht ebenso
         // nicht in menues() (app_karte_bau.cpp echtAnsichtSchalter)
-        o.push_back(Ort{"karte", "menue:KeLView>MapGlow", "KeLView>MapGlow", "MapGlowHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        // PRUEF2111: seit 21.11. im Untermenue View > Real-time view, mit Show motion und Show weather (TESTER1811)
+        o.push_back(Ort{"karte", "menue:KeLView>KeEchtMenue>MapGlow", "KeLView>KeEchtMenue>MapGlow", "MapGlowHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
         // EFXGRENZE: View > Effects as in game (derselbe Schalter wie in der Mission-Vorschau) steht ebenso nicht in menues()
-        o.push_back(Ort{"karte", "menue:KeLView>MapEffectsAsGame", "KeLView>MapEffectsAsGame", "MapEffectsAsGameHint", "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        o.push_back(Ort{"karte", "menue:KeLView>KeEchtMenue>MapEffectsAsGame", "KeLView>KeEchtMenue>MapEffectsAsGame", "MapEffectsAsGameHint",
+                        "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        o.push_back(Ort{"karte", "menue:KeLView>KeEchtMenue>KeEchtBewegung", "KeLView>KeEchtMenue>KeEchtBewegung", "KeEchtBewegungTip",
+                        "modus:3 < knopf:ViewMapEditor@modebar", ""});
+        o.push_back(Ort{"karte", "menue:KeLView>KeEchtMenue>KeEchtWetter", "KeLView>KeEchtMenue>KeEchtWetter", "KeEchtWetterTip",
+                        "modus:3 < knopf:ViewMapEditor@modebar", ""});
         return o;
     }();
     return v;

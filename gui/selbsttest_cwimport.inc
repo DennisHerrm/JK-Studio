@@ -71,14 +71,16 @@ std::vector<Schritt> testfigur() {
         ke::editor().karte.auswahl.leeren();
     }));
     add(pause(0.3));
-    // View > Testfigur
+    // View > Testfigur (PRUEF2 21.11.: View > Map tools > Testfigur)
     add(klick(ke::trK(Str::KeLView), "###main"));
     add(pause(0.25));
-    add(tu("Maus auf View > Testfigur", [] {
+    add(klick(std::string(ke::trK(Str::KeWzMenue)) + "###werkzeuge9"));
+    add(pause(0.25));
+    add(tu("Maus auf View > Map tools > Testfigur", [] {
         if (const Element* el = finde(std::string(ke::trK(Str::KeCwFigurMenue)) + "###cwfigurmenue", "", 0, true)) { setzeMaus(el->rect.GetCenter()); }
     }));
     add(pause(0.4));
-    add(pruefe("CW-IMPORT P1: View > Testfigur mit Zeigen (F7), Geduckt, Marken, Spielermodell, Rahmen quer, Hierher (Shift+F7)", [] {
+    add(pruefe("CW-IMPORT P1: View > Map tools > Testfigur mit Zeigen (F7), Geduckt, Marken, Spielermodell, Rahmen quer, Hierher (Shift+F7)", [] {
         return finde(std::string(ke::trK(Str::KeCwFigur)) + "###cwfigur", "", 0, true) != nullptr &&
                finde(std::string(ke::trK(Str::KeCwFigurGeduckt)) + "###cwfigurgeduckt", "", 0, true) != nullptr &&
                finde(std::string(ke::trK(Str::KeCwFigurHier)) + "###cwfigurhier", "", 0, true) != nullptr;

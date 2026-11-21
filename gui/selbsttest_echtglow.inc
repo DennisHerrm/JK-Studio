@@ -399,6 +399,8 @@ std::vector<Schritt> glowSchalter(const std::string& name, const std::shared_ptr
     for (int k = 0; k < 2; ++k) {
         add(klick(ke::trK(Str::KeLView), "###main"));
         add(pause(0.3));
+        add(klick(std::string(ke::trK(Str::KeEchtMenue)) + "###echtansicht", "##Menu_", 0, true));   // PRUEF2111: im Untermenue
+        add(pause(0.3));
         add(klick(std::string(ke::trK(Str::MapGlow)) + "###echtglowview", "", 0, true));
         add(bilder(name + ", Glow-Schalter", 12));
         add(stufe9c::langeWarten("ECHTGLOW " + name + ": Glow-Schalter, Bild", [] { return ke::kameraBilderFertig(); }, 20000));

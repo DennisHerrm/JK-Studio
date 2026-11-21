@@ -57,6 +57,10 @@ ZEILEN = [
      "Se zapnutým světlem v reálném čase kamera ukazuje počasí mapy jako hra: sníh, déšť, kyselý déšť, oblaka mlhy, vesmírný prach a vítr z "
      "fx_snow, fx_rain, fx_wind a fx_spacedust (v Movie Duels také fx_lava a soubor Weather mapy) - přímo z entit otevřené mapy, bez sestavení. "
      "Změníte-li entitu, obraz ji následuje. Texturovaný pohled bez světla v reálném čase zůstává, jak je."),
+    # PRUEF2111 (Entscheidung main 21.11.): die vier Schalter der Echtzeit-Ansicht stehen im View-Menue in einem Untermenue
+    ("KeEchtMenue", "Real-time view", "Echtzeit-Ansicht", "实时视图", "リアルタイムビュー", "Vista en tiempo real", "Pohled v reálném čase"),
+    # PRUEF2 (Auftrag main 21.11.): die Programm-Einstellungen am Ende des View-Menues des Karten-Editors in einem Untermenue
+    ("KeProgMenue", "Program settings", "Programm-Einstellungen", "程序设置", "プログラム設定", "Ajustes del programa", "Nastavení programu"),
 ]
 
 

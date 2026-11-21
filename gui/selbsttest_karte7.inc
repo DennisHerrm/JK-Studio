@@ -1276,10 +1276,15 @@ std::vector<Schritt> menue() {
         diag::detail("Knopftest: Stufe 7/6b - Menueleiste " + std::to_string(leisteH) + " hoch (Programm " + std::to_string(soll) + ")");
         return w != nullptr && std::fabs(leisteH - soll) < 0.5F && std::fabs(e.editorOben - e.leisteUnten) < 0.5F;
     }));
-    // View: am Ende Zielspiel, Farbgebung, Sprache, Skalierung, Knopfgroesse
+    // View: am Ende Zielspiel, Farbgebung, Sprache, Skalierung, Knopfgroesse - seit PRUEF2 (21.11.) im Untermenue "Program settings"
     add(klick(en(Str::KeLView), "###main"));
     add(pause(0.3));
-    add(pruefe("Stufe 7/6b: View endet mit Target game, Theme, Language, Interface Scale, Toolbar Button Size", [] {
+    add(pruefe("Stufe 7/6b: View endet mit dem Untermenue Program settings", [] {
+        return finde(ke::trK(Str::KeProgMenue), "##Menu_", 0, false) != nullptr && finde(ke::trK(Str::ViewTheme), "##Menu_", 0, false) == nullptr;
+    }));
+    add(klick(en(Str::KeProgMenue), "##Menu_", 0, false));   // PRUEF2: im Untermenue Program settings
+    add(pause(0.3));
+    add(pruefe("Stufe 7/6b: View > Program settings: Target game, Theme, Language, Interface Scale, Toolbar Button Size", [] {
         return finde(ke::trK(Str::ViewTarget), "##Menu_", 0, false) != nullptr && finde(ke::trK(Str::ViewTheme), "##Menu_", 0, false) != nullptr &&
                finde(ke::trK(Str::ViewLanguage), "##Menu_", 0, false) != nullptr && finde(ke::trK(Str::ViewDpiScale), "##Menu_", 0, false) != nullptr &&
                finde(ke::trK(Str::KeKnopfGroesse), "##Menu_", 0, false) != nullptr &&
@@ -1303,6 +1308,8 @@ std::vector<Schritt> menue() {
     // Sprache
     add(klick(en(Str::KeLView), "###main"));
     add(pause(0.3));
+    add(klick(en(Str::KeProgMenue), "##Menu_", 0, false));   // PRUEF2: im Untermenue Program settings
+    add(pause(0.3));
     add(klick(en(Str::ViewLanguage), "##Menu_", 0, false));
     add(pause(0.3));
     add(klick("Deutsch", "##Menu_", 0, false));
@@ -1322,6 +1329,12 @@ std::vector<Schritt> menue() {
         const i18n::Language soll = sprache;
         add(klick(en(Str::KeLView), "###main"));
         add(pause(0.3));
+        add({"View > Program settings", [](int b) {   // PRUEF2: im Untermenue
+                 static Schritt k;
+                 if (b == 0) { k = klick(ke::trK(Str::KeProgMenue), "##Menu_", 0, false); }
+                 return k.tun(b);
+             }});
+        add(pause(0.3));
         add({"View > Language", [](int b) {
                  static Schritt k;
                  if (b == 0) { k = klick(ke::trK(Str::ViewLanguage), "##Menu_", 0, false); }
@@ -1340,6 +1353,8 @@ std::vector<Schritt> menue() {
     // Skalierung
     add(klick(en(Str::KeLView), "###main"));
     add(pause(0.3));
+    add(klick(en(Str::KeProgMenue), "##Menu_", 0, false));   // PRUEF2: im Untermenue Program settings
+    add(pause(0.3));
     add(klick(en(Str::ViewDpiScale), "##Menu_", 0, false));
     add(pause(0.3));
     add(klick("125 %", "##Menu_", 0, false));
@@ -1352,6 +1367,8 @@ std::vector<Schritt> menue() {
     add(pause(0.4));
     // Zielspiel
     add(klick(en(Str::KeLView), "###main"));
+    add(pause(0.3));
+    add(klick(en(Str::KeProgMenue), "##Menu_", 0, false));   // PRUEF2: im Untermenue Program settings
     add(pause(0.3));
     add(klick(en(Str::ViewTarget), "##Menu_", 0, false));
     add(pause(0.3));
@@ -1372,6 +1389,8 @@ std::vector<Schritt> menue() {
     };
     for (const Stufe st : {Stufe{0, Str::KeKnopfKlein, 23}, Stufe{2, Str::KeKnopfGross, 39}, Stufe{1, Str::KeKnopfNormal, 31}}) {
         add(klick(en(Str::KeLView), "###main"));
+        add(pause(0.3));
+        add(klick(en(Str::KeProgMenue), "##Menu_", 0, false));   // PRUEF2: im Untermenue Program settings
         add(pause(0.3));
         add(klick(en(Str::KeKnopfGroesse), "##Menu_", 0, false));
         add(pause(0.3));

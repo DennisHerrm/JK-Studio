@@ -370,8 +370,6 @@ void listeZeichnen(const std::string& name) {
                 einstellungenSpeichern();
             }
         }
-        // CW-IMPORT Punkt 1 (eigene Funktion): die Testfigur - ein Untermenue (Zeigen F7, Geduckt, Marken, Modell, quer, Hierher)
-        testfigurMenue();
         // Stufe 9 (eigene Funktionen, nicht in NRC): ein Untermenue fuer die Werkzeuge der Stufe 9 -
         // sechs eigene Untermenues direkt in View machten es hoeher als das Fenster
         {
@@ -554,6 +552,10 @@ void listeZeichnen(const std::string& name) {
                     qtMenueEnde();
                 }
             }
+                // CW-IMPORT Punkt 1 (eigene Funktion): die Testfigur - ein Untermenue (Zeigen F7, Geduckt, Marken, Modell, quer, Hierher).
+                // PRUEF2 (Auftrag main 21.11.: das View-Menue passt ganz auf 1920 x 1080 bei 125 %): hier neben der Sprung- und
+                // Platzpruefung, bis 21.11. direkt in View
+                testfigurMenue();
                 qtMenueEnde();
             }
         }
@@ -604,76 +606,87 @@ void listeZeichnen(const std::string& name) {
             p.tooltip = trK(Str::KeUlMenueTip);
             if (qtPunkt(p)) { undoListeZeigen(); }
         }
-        echtAnsichtSchalter("view");   // TESTER1811: Show motion / Show weather (Echtzeit-Ansicht der Kamera)
+        // TESTER1811, ECHTGLOW, EFXGRENZE: Show motion, Show weather, Glow, Effects as in game (Echtzeit-Ansicht der Kamera).
+        // PRUEF2111 (Entscheidung main 21.11.): in einem Untermenue wie NRC - das View-Menue war mit den vier Eintraegen bei
+        // Massstab 2 hoeher als die Arbeitsflaeche eines 1600 Punkte hohen Schirms (das Popup lag ueber der Menueleiste)
+        if (qtMenueAnfang((std::string(trK(Str::KeEchtMenue)) + "###echtansicht").c_str())) {
+            echtAnsichtSchalter("view");
+            qtMenueEnde();
+        }
         qtTrenner();
-        if (qtMenueAnfang((std::string(trK(Str::ViewTarget)) + "###progziel").c_str())) {
-            QtPunkt sp;
-            const std::string spId = std::string(trK(Str::TargetSp)) + "###progzielsp";
-            sp.id = spId.c_str();
-            sp.art = QtArt::Exklusiv;
-            sp.haken = !g_app->settings.mpZiel;
-            if (qtPunkt(sp)) {
-                g_app->settings.mpZiel = false;
-                rebuildTree();
-            }
-            QtPunkt mp;
-            const std::string mpId = std::string(trK(Str::TargetMp)) + "###progzielmp";
-            mp.id = mpId.c_str();
-            mp.art = QtArt::Exklusiv;
-            mp.haken = g_app->settings.mpZiel;
-            mp.tooltip = trK(Str::TargetMpHint);
-            if (qtPunkt(mp)) {
-                g_app->settings.mpZiel = true;
-                rebuildTree();
-            }
-            qtMenueEnde();
-        }
-        if (qtMenueAnfang((std::string(trK(Str::ViewTheme)) + "###progviewfarben").c_str())) {
-            for (const theme::Theme& th : theme::themes()) {
-                const std::string id = std::string(th.name()) + "###progviewfarben" + th.id;
-                QtPunkt p;
-                p.id = id.c_str();
-                p.art = QtArt::Exklusiv;
-                p.haken = g_app->activeTheme != nullptr && g_app->activeTheme->id == th.id;
-                if (qtPunkt(p)) {
-                    g_app->activeTheme = &th;
-                    g_app->themePending = true;
+        // PRUEF2 (Auftrag main 21.11.: das View-Menue passt ganz auf 1920 x 1080 bei 125 %): die Programm-Einstellungen in einem
+        // Untermenue wie die Echtzeit-Ansicht - bis 21.11. fuenf Untermenues direkt in View
+        if (qtMenueAnfang((std::string(trK(Str::KeProgMenue)) + "###progeinst").c_str())) {
+            if (qtMenueAnfang((std::string(trK(Str::ViewTarget)) + "###progziel").c_str())) {
+                QtPunkt sp;
+                const std::string spId = std::string(trK(Str::TargetSp)) + "###progzielsp";
+                sp.id = spId.c_str();
+                sp.art = QtArt::Exklusiv;
+                sp.haken = !g_app->settings.mpZiel;
+                if (qtPunkt(sp)) {
+                    g_app->settings.mpZiel = false;
+                    rebuildTree();
                 }
+                QtPunkt mp;
+                const std::string mpId = std::string(trK(Str::TargetMp)) + "###progzielmp";
+                mp.id = mpId.c_str();
+                mp.art = QtArt::Exklusiv;
+                mp.haken = g_app->settings.mpZiel;
+                mp.tooltip = trK(Str::TargetMpHint);
+                if (qtPunkt(mp)) {
+                    g_app->settings.mpZiel = true;
+                    rebuildTree();
+                }
+                qtMenueEnde();
             }
-            qtMenueEnde();
-        }
-        if (qtMenueAnfang((std::string(trK(Str::ViewLanguage)) + "###progviewsprache").c_str())) {
-            for (const i18n::LanguageInfo& l : i18n::languages()) {
-                const std::string id = std::string(l.nativeName) + "###progviewsprache" + std::to_string(static_cast<int>(l.language));
-                QtPunkt p;
-                p.id = id.c_str();
-                p.art = QtArt::Exklusiv;
-                p.haken = i18n::currentLanguage() == l.language;
-                if (qtPunkt(p)) { i18n::setLanguage(l.language); }
+            if (qtMenueAnfang((std::string(trK(Str::ViewTheme)) + "###progviewfarben").c_str())) {
+                for (const theme::Theme& th : theme::themes()) {
+                    const std::string id = std::string(th.name()) + "###progviewfarben" + th.id;
+                    QtPunkt p;
+                    p.id = id.c_str();
+                    p.art = QtArt::Exklusiv;
+                    p.haken = g_app->activeTheme != nullptr && g_app->activeTheme->id == th.id;
+                    if (qtPunkt(p)) {
+                        g_app->activeTheme = &th;
+                        g_app->themePending = true;
+                    }
+                }
+                qtMenueEnde();
             }
-            qtMenueEnde();
-        }
-        if (qtMenueAnfang((std::string(trK(Str::ViewDpiScale)) + "###progviewskala").c_str())) {
-            for (const int stufe : {75, 100, 125, 150, 175, 200, 250, 300}) {
-                const float soll = static_cast<float>(stufe) / 100.0F;
-                const std::string id = std::to_string(stufe) + " %###progviewskala" + std::to_string(stufe);
-                QtPunkt p;
-                p.id = id.c_str();
-                p.art = QtArt::Exklusiv;
-                p.haken = std::fabs(g_app->uiScale - soll) < 0.005F;
-                if (qtPunkt(p)) { g_app->uiScale = soll; }
+            if (qtMenueAnfang((std::string(trK(Str::ViewLanguage)) + "###progviewsprache").c_str())) {
+                for (const i18n::LanguageInfo& l : i18n::languages()) {
+                    const std::string id = std::string(l.nativeName) + "###progviewsprache" + std::to_string(static_cast<int>(l.language));
+                    QtPunkt p;
+                    p.id = id.c_str();
+                    p.art = QtArt::Exklusiv;
+                    p.haken = i18n::currentLanguage() == l.language;
+                    if (qtPunkt(p)) { i18n::setLanguage(l.language); }
+                }
+                qtMenueEnde();
             }
-            qtMenueEnde();
-        }
-        if (qtMenueAnfang((std::string(trK(Str::KeKnopfGroesse)) + "###progviewknopf").c_str())) {
-            const Str namen[3] = {Str::KeKnopfKlein, Str::KeKnopfNormal, Str::KeKnopfGross};
-            for (int stufe = 0; stufe < 3; ++stufe) {
-                const std::string id = std::string(trK(namen[stufe])) + "###progviewknopf" + std::to_string(stufe);
-                QtPunkt p;
-                p.id = id.c_str();
-                p.art = QtArt::Exklusiv;
-                p.haken = mass::knopfStufe == stufe;
-                if (qtPunkt(p)) { knopfGroesseSetzen(stufe); }
+            if (qtMenueAnfang((std::string(trK(Str::ViewDpiScale)) + "###progviewskala").c_str())) {
+                for (const int stufe : {75, 100, 125, 150, 175, 200, 250, 300}) {
+                    const float soll = static_cast<float>(stufe) / 100.0F;
+                    const std::string id = std::to_string(stufe) + " %###progviewskala" + std::to_string(stufe);
+                    QtPunkt p;
+                    p.id = id.c_str();
+                    p.art = QtArt::Exklusiv;
+                    p.haken = std::fabs(g_app->uiScale - soll) < 0.005F;
+                    if (qtPunkt(p)) { g_app->uiScale = soll; }
+                }
+                qtMenueEnde();
+            }
+            if (qtMenueAnfang((std::string(trK(Str::KeKnopfGroesse)) + "###progviewknopf").c_str())) {
+                const Str namen[3] = {Str::KeKnopfKlein, Str::KeKnopfNormal, Str::KeKnopfGross};
+                for (int stufe = 0; stufe < 3; ++stufe) {
+                    const std::string id = std::string(trK(namen[stufe])) + "###progviewknopf" + std::to_string(stufe);
+                    QtPunkt p;
+                    p.id = id.c_str();
+                    p.art = QtArt::Exklusiv;
+                    p.haken = mass::knopfStufe == stufe;
+                    if (qtPunkt(p)) { knopfGroesseSetzen(stufe); }
+                }
+                qtMenueEnde();
             }
             qtMenueEnde();
         }
