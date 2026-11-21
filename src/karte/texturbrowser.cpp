@@ -228,6 +228,7 @@ bool TexturBrowser::gezeigt(const AktiverShader& s) const {
 }
 
 std::vector<TexturLage> TexturBrowser::anordnen(const AktiveShader& aktiv) const {
+    ++const_cast<TexturBrowser*>(this)->anordnungen;   // TEMPO5: Zaehler
     std::vector<TexturLage> v;
     TexturAnordnung lage;
     for (const auto& [n, s] : aktiv.alle()) {
@@ -246,13 +247,40 @@ std::vector<TexturLage> TexturBrowser::anordnen(const AktiveShader& aktiv) const
     return v;
 }
 
+// TEMPO5: die Anordnung nur neu, wenn sich etwas geaendert hat, das sie liest (sonst dieselbe Liste wie anordnen())
+const std::vector<TexturLage>& TexturBrowser::anordnungFuer(const AktiveShader& aktiv) {
+    static const bool vorher = [] {
+        const char* v = std::getenv("BHED_TEMPO5_VORHER");
+        return v != nullptr && std::strchr(v, 't') != nullptr;
+    }();
+    AnordnungsStand& a = m_anordnungsStand;
+    const bool gleich = !vorher && a.stand == aktiv.stand() && a.aktiv == &aktiv && a.breite == breite && a.schriftHoehe == schriftHoehe && a.e == e &&
+                        a.verzeichnis == verzeichnis && a.filter == filter && a.commonVerzeichnis == commonVerzeichnis &&
+                        a.unbenutzteVerstecken == unbenutzteVerstecken && a.tagSuche == tagSuche && (!tagSuche || a.gefundeneShader == gefundeneShader);
+    if (!gleich) {
+        m_anordnung = anordnen(aktiv);
+        a.stand = aktiv.stand();
+        a.aktiv = &aktiv;
+        a.breite = breite;
+        a.schriftHoehe = schriftHoehe;
+        a.e = e;
+        a.verzeichnis = verzeichnis;
+        a.filter = filter;
+        a.commonVerzeichnis = commonVerzeichnis;
+        a.unbenutzteVerstecken = unbenutzteVerstecken;
+        a.tagSuche = tagSuche;
+        a.gefundeneShader = tagSuche ? gefundeneShader : std::set<std::string>();
+    }
+    return m_anordnung;
+}
+
 // TextureBrowser::draw (texwindow.cpp:919-1067): "Is this texture visible?"
 // und die Rahmen (gewaehlt rot, benutzt hellgruen, Shader weiss + Strichel).
 std::vector<TexturLage> TexturBrowser::sichtbare(const AktiveShader& aktiv) {
     (void)gesamtHoehe(aktiv);   // evaluateHeight
     const int o = ursprungY(aktiv);
     std::vector<TexturLage> v;
-    for (TexturLage l : anordnen(aktiv)) {
+    for (TexturLage l : anordnungFuer(aktiv)) {
         if (!(l.y - l.h - schriftHoehe < o && l.y > o - hoehe)) { continue; }
         if (gleichOhneFall(shader, l.shader->name)) {
             l.rand = TexturLage::Rand::Gewaehlt;

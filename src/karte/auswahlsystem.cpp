@@ -24,6 +24,8 @@
 #include "bhed/karte/pinsel.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <iterator>
 
@@ -107,6 +109,57 @@ void patchTesten(const Patch& p, AuswahlVolumen& test, Treffer& bester) {
     }
 }
 
+// TEMPO5: Scene_forEachVisible (NRC selection.cpp:1941-1951, 1957: Scene_TestSelect_Primitive, _Component, _Component_Selected,
+// testselect_entity_visible ueber Scene_forEachVisible( graph, volume, ... )) prueft vor dem Test den Kasten jeder Instanz gegen das
+// Auswahlvolumen (VolumeTest::TestAABB = frustum_test_aabb mit aabb_classify_plane) und laesst aus, was ganz ausserhalb liegt. Bis
+// TEMPO5 testete jeder Klick alle Flaechen aller Pinsel und alle Dreiecke aller Kartenmodelle (BHED_TEMPO5_VORHER=a). Was ganz ausserhalb
+// des Volumens liegt, kann testPolygon/testDreiecke nicht treffen (sie schneiden am Volumen ab) - die Auswahl bleibt dieselbe; die
+// Probe (BHED_TEMPO5_PROBE=1) testet das Ausgelassene trotzdem und zaehlt Treffer.
+bool kullingAus() {
+    static const bool aus = [] {
+        const char* v = std::getenv("BHED_TEMPO5_VORHER");
+        return v != nullptr && std::strchr(v, 'a') != nullptr;
+    }();
+    return aus;
+}
+
+bool kullingProbe() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_TEMPO5_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+
+// aabb_classify_plane == 2 fuer eine der sechs Ebenen (frustum_test_aabb: c_volumeOutside)
+bool kastenAusserhalb(const Blick& b, const Kasten& k) {
+    const Frustum& f = b.frustum();
+    for (const Ebene3d* e : {&f.rechts, &f.links, &f.unten, &f.oben, &f.hinten, &f.vorn}) {
+        const double abstand = (e->a * k.origin[0]) + (e->b * k.origin[1]) + (e->c * k.origin[2]) + e->d;
+        const double weite = std::fabs(e->a * k.extents[0]) + std::fabs(e->b * k.extents[1]) + std::fabs(e->c * k.extents[2]);
+        if (!(std::fabs(abstand) < weite) && abstand < 0) { return true; }
+    }
+    return false;
+}
+
+// Liegt die Instanz ganz ausserhalb des Volumens? (sonst zaehlt sie als getestet). In der Probe wird das Ausgelassene mit `testen`
+// trotzdem getestet; ein Treffer waere eine Abweichung.
+template<typename Testen>
+bool auslassen(const AuswahlVolumen& test, const Kasten& kasten, Testen testen) {
+    SzenenTestZahlen& z = szenenTestZahlen();
+    if (kullingAus() || !kastenAusserhalb(test.blick(), kasten)) {
+        ++z.getestet;
+        return false;
+    }
+    ++z.uebersprungen;
+    if (kullingProbe()) {
+        Treffer t;
+        testen(t);
+        if (t.gueltig()) { ++z.probeTreffer; }
+    }
+    return true;
+}
+
 void hinzu(Waehler& w, const Waehlbar& b, const Treffer& t) {   // Selector_add
     w.schieben(b);
     w.trefferDazu(t);
@@ -126,6 +179,11 @@ void poolWaehlen(Karte& k, AuswahlPool& pool, bool an, float abstandEps) {   // 
 }
 
 }  // namespace
+
+SzenenTestZahlen& szenenTestZahlen() {
+    static SzenenTestZahlen z;
+    return z;
+}
 
 // --- Waehlbar ---------------------------------------------------------------------
 
@@ -208,6 +266,10 @@ void szeneTestenPrimitive(const Karte& k, Waehler& w, AuswahlVolumen& test) {
     for (const auto& ent : k.entitaeten()) {
         if (!ent->sichtbar()) { continue; }
         if (!ent->istBehaelter()) {
+            if (istMiscModell(*ent, k.kontext) &&
+                auslassen(test, instanzGrenzen(*ent, k.kontext), [&](Treffer& t) { entitaetTesten(*ent, k.kontext, test, t); })) {
+                continue;
+            }
             Treffer t;
             entitaetTesten(*ent, k.kontext, test, t);
             Waehlbar b{Waehlbar::Art::Entitaet, ent, nullptr, nullptr};
@@ -217,6 +279,15 @@ void szeneTestenPrimitive(const Karte& k, Waehler& w, AuswahlVolumen& test) {
         // Gruppen und worldspawn haben keine eigene Form; ihre Kinder sind waehlbar.
         for (const auto& p : ent->kinder()) {
             if (!p->sichtbar()) { continue; }
+            if (auslassen(test, instanzGrenzen(*p, k.kontext), [&](Treffer& t) {
+                    if (p->art() == Primitiv::Art::Pinsel) {
+                        pinselTesten(static_cast<const Pinsel&>(*p), k.kontext, test, t);
+                    } else {
+                        patchTesten(static_cast<const Patch&>(*p), test, t);
+                    }
+                })) {
+                continue;
+            }
             Treffer t;
             if (p->art() == Primitiv::Art::Pinsel) {
                 pinselTesten(static_cast<const Pinsel&>(*p), k.kontext, test, t);
@@ -295,6 +366,10 @@ void szeneTesten(const Karte& k, Waehler& w, AuswahlVolumen& test, AuswahlModus 
     case AuswahlModus::Entitaet:   // testselect_entity_visible: ohne worldspawn und Gruppen
         for (const auto& ent : k.entitaeten()) {
             if (!ent->sichtbar() || ent->istBehaelter()) { continue; }
+            if (istMiscModell(*ent, k.kontext) &&
+                auslassen(test, instanzGrenzen(*ent, k.kontext), [&](Treffer& t) { entitaetTesten(*ent, k.kontext, test, t); })) {
+                continue;
+            }
             Treffer t;
             entitaetTesten(*ent, k.kontext, test, t);
             hinzu(w, Waehlbar{Waehlbar::Art::Entitaet, ent, nullptr, nullptr}, t);

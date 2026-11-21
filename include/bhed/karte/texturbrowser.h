@@ -126,6 +126,7 @@ struct TexturBrowserEinstellungen {
     // Feld hier ueberschrieb beim Speichern den Wert von TagsToggleGui).
     bool vonAnfang = false;          // SearchFromStart (g_TextureBrowser_filter_searchFromStart)
     bool commonOhneTexturen = true;  // HideNonShadersInCommon (m_hideNonShadersInCommon)
+    bool operator==(const TexturBrowserEinstellungen&) const = default;   // TEMPO5: Stand der Anordnung
 };
 
 // TextureScaleImport / TextureScaleExport: Klappfeld-Index <-> Prozent.
@@ -163,6 +164,8 @@ public:
     [[nodiscard]] std::vector<TexturLage> anordnen(const AktiveShader& aktiv) const;
     // TextureBrowser::draw: nur die sichtbaren, mit Rahmen und Strichel.
     [[nodiscard]] std::vector<TexturLage> sichtbare(const AktiveShader& aktiv);
+    // TEMPO5: wie oft anordnen() alle aktiven Shader durchging (fuer sichtbare: nur, wenn sich etwas geaendert hat)
+    std::size_t anordnungen = 0;
 
     // evaluateHeight (mit m_heightChanged) und totalHeight
     [[nodiscard]] int gesamtHoehe(const AktiveShader& aktiv);
@@ -216,6 +219,25 @@ private:
     int m_gesamtHoehe = 0;           // m_nTotalHeight
     int m_ursprungY = 0;             // m_originy
     std::size_t m_stand = static_cast<std::size_t>(-1);   // Stand der aktiven Shader beim letzten Rechnen
+    // TEMPO5: die Anordnung (anordnen) fuer sichtbare() und wofuer sie galt - sie haengt nur an den aktiven Shadern (ihr Stand zaehlt
+    // jede Aenderung, auch Gebrauch) und an dem, was gezeigt(), texturMass() und TexturAnordnung lesen. Bis TEMPO5 lief sie jedes Bild ueber
+    // alle aktiven Shader (BHED_TEMPO5_VORHER=t).
+    struct AnordnungsStand {
+        std::size_t stand = static_cast<std::size_t>(-1);
+        const AktiveShader* aktiv = nullptr;
+        int breite = 0;
+        int schriftHoehe = 0;
+        TexturBrowserEinstellungen e;
+        std::string verzeichnis;
+        std::string filter;
+        std::string commonVerzeichnis;
+        bool unbenutzteVerstecken = false;
+        bool tagSuche = false;
+        std::set<std::string> gefundeneShader;
+    };
+    AnordnungsStand m_anordnungsStand;
+    std::vector<TexturLage> m_anordnung;
+    [[nodiscard]] const std::vector<TexturLage>& anordnungFuer(const AktiveShader& aktiv);
     void standPruefen(const AktiveShader& aktiv);
     void klemmen(const AktiveShader& aktiv);   // clampOriginY
 };

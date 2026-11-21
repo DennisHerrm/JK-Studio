@@ -144,6 +144,15 @@ enum class KomponentenModus { Standard, Ecke, Kante, Flaeche };
 
 // Scene_TestSelect (Entitaet: nur Punktentitaeten; Primitiv: alles;
 // Komponente: Komponenten ausgewaehlter Objekte).
+// TEMPO5: Zaehler der Szenentests (Selbsttest ke_tempo5): Primitive und Kartenmodelle, deren Kasten im Auswahlvolumen lag und die
+// getestet wurden, die ganz ausserhalb lagen (uebersprungen, Scene_forEachVisible), und mit BHED_TEMPO5_PROBE=1 die Treffer unter den
+// uebersprungenen (muss 0 bleiben)
+struct SzenenTestZahlen {
+    std::size_t getestet = 0;
+    std::size_t uebersprungen = 0;
+    std::size_t probeTreffer = 0;
+};
+[[nodiscard]] SzenenTestZahlen& szenenTestZahlen();
 void szeneTesten(const Karte& k, Waehler& w, AuswahlVolumen& test, AuswahlModus modus, KomponentenModus komponente);
 void szeneTestenPrimitive(const Karte& k, Waehler& w, AuswahlVolumen& test);   // Scene_TestSelect_Primitive
 // Scene_TestSelect_Component (alle sichtbaren) / _Selected (nur ausgewaehlte)
