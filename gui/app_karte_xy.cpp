@@ -28,6 +28,7 @@
 #include "bhed/karte/pinsel.h"
 #include "karte_gpu.h"
 #include "karte_echtlicht.h"   // TEMPO3: aenderungsLauf
+#include "karte_tempo5.h"
 
 #include <imgui_internal.h>
 
@@ -37,7 +38,10 @@
 #include <filesystem>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
+#include <map>
+#include <set>
 
 namespace bhed::gui::karteneditor {
 
@@ -98,6 +102,28 @@ struct Szene {
     kartegpu::Puffer gpuWelt;
     kartegpu::Puffer gpuWahl;
     bool gpuAktuell = false;
+    // TEMPO5: der Grund des Rests (alle sichtbaren Entities, als waere nichts ausgewaehlt) mit dem Bereich jeder Entity, und je Auswahl die
+    // Linien der betroffenen Entities (extra), die ihren Bereich beim Zeichnen ersetzen. weltAmStueck: s.welt gilt (viele Betroffene,
+    // BHED_TEMPO5_VORHER=z, Zeichnen ohne Grafikkarte).
+    struct GrundBereich {
+        const karte::Entitaet* ent = nullptr;
+        std::uint32_t von = 0;
+        std::uint32_t bis = 0;
+    };
+    struct Extra {
+        std::size_t index = 0;   // in grundBereich
+        std::vector<Linie> linien;
+    };
+    std::vector<Linie> grund;
+    std::vector<GrundBereich> grundBereich;
+    std::size_t grundStand = static_cast<std::size_t>(-1);
+    Sicht grundSicht = Sicht::XY;
+    std::map<std::string, Vektor3f> ziele;   // targetname -> Mitte (Verbindungen), mit dem Grund
+    kartegpu::Puffer gpuGrund;
+    bool grundGpuAktuell = false;
+    std::vector<Extra> extra;
+    bool weltAmStueck = true;
+    std::size_t weltAnzahl = 0;   // Linien in s.welt bzw. Grund mit den Ersetzungen
     unsigned geraet = ~0U;   // Geraetestand der Puffer: nach einem Geraeteverlust neu fuellen (Codepruefung seit rc611, R1)
 };
 std::array<Szene, 3> g_szene;
@@ -112,7 +138,7 @@ std::string xySzeneMass() {
         const Szene& s = g_szene[i];
         char z[160];
         std::snprintf(z, sizeof(z), "%s2D %zu: Geometrie %zu Linien (%zu MB), Rest %zu, Auswahl %zu, %zu Namen", i == 0 ? "" : "; ", i,
-                      s.geo.size(), s.geo.capacity() * sizeof(Linie) / (1024 * 1024), s.welt.size(), s.wahl.size(), s.namen.size());
+                      s.geo.size(), s.geo.capacity() * sizeof(Linie) / (1024 * 1024), s.weltAnzahl, s.wahl.size(), s.namen.size());
         t += z;
     }
     return t;
@@ -155,7 +181,26 @@ std::size_t szeneStand() {
     return h;
 }
 
+// TEMPO5: der Stand des Grunds im Rest der 2D-Szene - szeneStand ohne die Auswahl
+std::size_t xyGrundStand() {
+    const Editor& ed = e();
+    std::size_t h = ed.karte.undo.aenderungen() * 1315423911U;
+    h ^= ed.karte.undo.undoAnzahl() * 2654435761U + (h << 6) + (h >> 2);
+    h ^= ed.karte.undo.redoAnzahl() * 40503U + (h << 6) + (h >> 2);
+    h ^= ed.ladeZaehler * 97U + (h << 6) + (h >> 2);
+    const Anzeige& a = ed.anzeige;
+    h ^= (a.winkel ? 1U : 0U) | (a.verbindungen ? 2U : 0U) | (a.namen ? 4U : 0U) | (ed.ent.zielnamen ? 16U : 0U);
+    h ^= ed.karte.undo.aenderungen() * 2654435789U + (h << 6) + (h >> 2);   // jede Aenderung (auch bei vollem Undo-Stapel)
+    h ^= static_cast<std::size_t>(farbe3(ed.farben.pinsel)) * 7U + static_cast<std::size_t>(farbe3(ed.farben.auswahl)) * 13U;
+    h ^= static_cast<std::size_t>(farbe3(ed.farben.rasterHinten));
+    h ^= (a.lichtRadien ? 8U : 0U) + (h << 6) + (h >> 2);
+    h ^= ed.sichtStand * 2246822519U + (h << 6) + (h >> 2);   // Verstecken/Zeigen
+    return h;
+}
+
 namespace {
+
+constexpr std::size_t kExtraHoechstens = 64;   // TEMPO5: mehr Betroffene - s.welt am Stueck statt Bereiche
 
 // Die Grenzen der Kinder einer Entitaet (Gruppen: Name in der Mitte).
 Kasten kinderGrenzen(const karte::Entitaet& ent, const karte::Kontext& k) {
@@ -370,145 +415,341 @@ void geoBauen(Szene& s, Sicht sicht) {
     s.geoGpuAktuell = false;
 }
 
-// Scene_Render mit dem XYRenderer (xywindow.cpp:1647-1704): Drahtgitter in
-// der Klassenfarbe, Ausgewaehltes (auch Kinder ausgewaehlter Entities) in der
-// Auswahlfarbe und Breite 2 - hier der Rest ohne die Geometrie (geoBauen):
-// ausgewaehlte Pinsel und Patches, Punktentitaeten, Gruppen, Namen, Verbindungen.
-void szeneBauen(Szene& s, Sicht sicht) {
-    Editor& ed = e();
+// TEMPO5: s.welt aus dem Grund und den Ersetzungen (dieselben Linien in derselben Folge wie das Zeichnen in Bereichen)
+void weltZusammensetzen(Szene& s) {
     s.welt.clear();
-    s.wahl.clear();
-    s.namen.clear();
-    s.sicht = sicht;
+    s.welt.reserve(s.weltAnzahl);
+    std::size_t ab = 0;
+    for (const Szene::Extra& x : s.extra) {
+        const Szene::GrundBereich& b = s.grundBereich[x.index];
+        s.welt.insert(s.welt.end(), s.grund.begin() + static_cast<std::ptrdiff_t>(ab), s.grund.begin() + b.von);
+        s.welt.insert(s.welt.end(), x.linien.begin(), x.linien.end());
+        ab = b.bis;
+    }
+    s.welt.insert(s.welt.end(), s.grund.begin() + static_cast<std::ptrdiff_t>(ab), s.grund.end());
+    s.weltAmStueck = true;
+}
+
+// TEMPO5: die Linien der Breite 1 zeichnen - am Stueck (s.welt) oder der Grund in Bereichen mit den Ersetzungen dazwischen
+void weltZeichnen(const Szene& s, const float* mvp) {
+    if (s.weltAmStueck) {
+        kartegpu::zeichnen(s.gpuWelt, mvp, 1.0F);
+        return;
+    }
+    std::size_t ab = 0;
+    for (const Szene::Extra& x : s.extra) {
+        const Szene::GrundBereich& b = s.grundBereich[x.index];
+        if (b.von > ab) { kartegpu::zeichnenBereich(s.gpuGrund, ab, b.von - ab, mvp, 1.0F); }
+        kartegpu::zeichnen(x.linien, mvp, 1.0F);
+        ab = b.bis;
+    }
+    if (s.grund.size() > ab) { kartegpu::zeichnenBereich(s.gpuGrund, ab, s.grund.size() - ab, mvp, 1.0F); }
+}
+
+// TEMPO5: die Drahtgitter der Kartenmodelle je Entity gemerkt (die Ecken je Dreieck in der Welt), solange Modell, sichtbare Flaechen
+// und Matrix dieselben sind - bis TEMPO5 rechnete jeder Neubau des Rests jede Ecke jedes Modells neu (Testerkarte mit Ersatzmodellen:
+// 294 000 Dreiecke je Neubau und Ansicht).
+struct ModellLinien {
+    const karte::Modell* modell = nullptr;
+    std::vector<bool> flaechen;   // sichtbare Flaechen (Shader nicht leer)
+    std::array<float, 16> matrix{};
+    std::vector<Vektor3f> ecken;  // je Dreieck p0, p1, p2
+    bool gesehen = false;
+};
+std::map<const karte::Entitaet*, ModellLinien> g_modellLinien;
+
+// Die Linien und der Name einer Entity im Rest der Szene (ein Schritt von szeneBauen, Scene_Render mit dem XYRenderer). mitAuswahl = false:
+// als waere nichts ausgewaehlt (der Grund); linien = false: nur der Name (die Linien liegen im Grund). welt: Breite 1, wahl: Auswahl.
+struct RestZiel {
+    std::vector<Linie>* welt = nullptr;
+    std::vector<Linie>* wahl = nullptr;
+    std::vector<Name>* namen = nullptr;
+};
+void entitaetRest(const karte::Entitaet& ent, Sicht sicht, bool mitAuswahl, bool linien, const RestZiel& z, const std::map<std::string, Vektor3f>& ziele) {
+    Editor& ed = e();
     const karte::Kontext& k = ed.karte.kontext;
     const Farbe auswahl = farbe3(ed.farben.auswahl);
     // XY_Draw: setLightColorize( vector3_min_component( color_gridback ) < .9f )
     const auto& hg = ed.farben.rasterHinten;
     const bool lichtFarbe = std::min({hg[0], hg[1], hg[2]}) < .9F;
-    // Ziele der Verbindungen: targetname -> Mitte
-    std::map<std::string, Vektor3f> ziele;
-    const auto mitte = [&](const karte::Entitaet& ent) {
-        const karte::EntitaetsKlasse* kl = ent.klasse();
-        if (kl != nullptr && kl->fixedsize) { return ursprungVon(ent) + (kl->mins + kl->maxs) * 0.5F; }
-        return kinderGrenzen(ent, k).origin;
+    const auto mitte = [&](const karte::Entitaet& x) {
+        const karte::EntitaetsKlasse* kx = x.klasse();
+        if (kx != nullptr && kx->fixedsize) { return ursprungVon(x) + (kx->mins + kx->maxs) * 0.5F; }
+        return kinderGrenzen(x, k).origin;
     };
-    for (const auto& ent : ed.karte.entitaeten()) {
-        const std::string tn = ent->wert("targetname");
-        if (!tn.empty()) { ziele.emplace(tn, mitte(*ent)); }
-    }
-    for (const auto& ent : ed.karte.entitaeten()) {
-        if (!ent->sichtbar()) { continue; }   // Node::visible: nicht sichtbar (auch die Kinder)
-        const karte::EntitaetsKlasse* kl = ent->klasse();
-        const bool welt = ent->klassenname() == "worldspawn";
-        // SetWorldspawnColour: worldspawn in color_brushes
-        Farbe farbe = welt ? farbe3(ed.farben.pinsel)
-                           : (kl != nullptr ? karte::farbeAus(kl->farbe[0], kl->farbe[1], kl->farbe[2]) : karte::farbeAus(0, 0.5F, 0));
-        const bool entGewaehlt = ed.karte.auswahl.gewaehlt(ent.get());
-        for (const auto& p : ent->kinder()) {
+    std::vector<Linie> leer;
+    std::vector<Linie>& welt = z.welt != nullptr ? *z.welt : leer;
+    std::vector<Linie>& wahlZiel = z.wahl != nullptr ? *z.wahl : leer;
+    const karte::EntitaetsKlasse* kl = ent.klasse();
+    const bool weltEnt = ent.klassenname() == "worldspawn";
+    // SetWorldspawnColour: worldspawn in color_brushes
+    Farbe farbe = weltEnt ? farbe3(ed.farben.pinsel)
+                          : (kl != nullptr ? karte::farbeAus(kl->farbe[0], kl->farbe[1], kl->farbe[2]) : karte::farbeAus(0, 0.5F, 0));
+    const bool entGewaehlt = mitAuswahl && ed.karte.auswahl.gewaehlt(&ent);
+    if (linien && mitAuswahl) {
+        for (const auto& p : ent.kinder()) {
             if (!p->sichtbar()) { continue; }
-            const bool gew = entGewaehlt || ed.karte.auswahl.gewaehlt(ent.get(), p.get());
+            const bool gew = entGewaehlt || ed.karte.auswahl.gewaehlt(&ent, p.get());
             if (!gew) { continue; }   // in geo (geoBauen)
             if (p->art() == karte::Primitiv::Art::Pinsel) {
-                karte::pinselKanten(static_cast<const karte::Pinsel&>(*p), k, sicht, auswahl, s.wahl);
+                karte::pinselKanten(static_cast<const karte::Pinsel&>(*p), k, sicht, auswahl, wahlZiel);
             } else {
-                karte::patchGitter(static_cast<const karte::Patch&>(*p), auswahl, s.wahl);
-            }
-        }
-        std::vector<Linie>& ziel = entGewaehlt ? s.wahl : s.welt;
-        const Farbe f = entGewaehlt ? auswahl : farbe;
-        const bool punkt = kl != nullptr && kl->fixedsize;
-        const bool licht = ent->klassenname() == "light" || ent->klassenname() == "lightJunior";
-        Kasten box;
-        if (!ent->istBehaelter() && k.modelle != nullptr && kl != nullptr && kl->miscmodelIs) {
-            // MiscModel: das Modell als Drahtgitter (die Dreiecke), der Name am
-            // Ursprung mit aabb_fits_view( AABB( 0, 32 ) ) (miscmodel.cpp:293-303)
-            const karte::ModellAnsicht a = k.modelle->ansicht(*ent);
-            const karte::Matrix4 m = karte::miscModellMatrix(*ent);
-            if (a.modell) {
-                for (std::size_t fi = 0; fi < a.modell->flaechen.size(); ++fi) {
-                    if (fi < a.shader.size() && a.shader[fi].empty()) { continue; }
-                    const karte::ModellFlaeche& fl = a.modell->flaechen[fi];
-                    for (std::size_t i = 0; i + 2 < fl.indizes.size(); i += 3) {
-                        const Vektor3f p0 = karte::transformierterPunkt(m, fl.punkte[fl.indizes[i]].ort);
-                        const Vektor3f p1 = karte::transformierterPunkt(m, fl.punkte[fl.indizes[i + 1]].ort);
-                        const Vektor3f p2 = karte::transformierterPunkt(m, fl.punkte[fl.indizes[i + 2]].ort);
-                        ziel.push_back(Linie{p0, p1, f});
-                        ziel.push_back(Linie{p1, p2, f});
-                        ziel.push_back(Linie{p2, p0, f});
-                    }
-                }
-            }
-            const Vektor3f o = ursprungVon(*ent);
-            const std::string tn = ed.ent.zielnamen ? ent->wert("targetname") : std::string();
-            s.namen.push_back({o, Kasten(o, Vektor3f(32, 32, 32)), tn.empty() ? ent->klassenname() : tn, farbe, entGewaehlt});
-        } else if (punkt) {
-            const Vektor3f o = ursprungVon(*ent);
-            box = karte::kastenAusMinMax(o + kl->mins, o + kl->maxs);
-            if (licht) {
-                // renderSolid: g_lightColorize ? Lichtfarbe : Klassenfarbe
-                Farbe lf = farbe;
-                if (lichtFarbe) {
-                    karte::Vektor3f c(1, 1, 1);
-                    if (std::sscanf(ent->wert("_color").c_str(), "%f %f %f", &c[0], &c[1], &c[2]) == 3) {
-                        const float m = std::max({c[0], c[1], c[2]});
-                        c = m == 0 ? Vektor3f(1, 1, 1) : c * (1.0F / m);
-                    } else {
-                        c = Vektor3f(1, 1, 1);
-                    }
-                    lf = karte::farbeAus(c[0], c[1], c[2]);
-                }
-                karte::lichtOktaeder(box, entGewaehlt ? auswahl : lf, ziel);
-                // Light::renderSolid, ausgewaehlt und g_lightRadii ohne "target":
-                // zwei Radien als Drahtkugeln (renderWireframe, Highlight
-                // ePrimitive aus - in der Farbe des Lichts).
-                if (entGewaehlt && ed.anzeige.lichtRadien && !ent->hat("target")) {
-                    const karte::LichtRadien r = karte::lichtRadien(ent->wert("_light"), ent->wert("light"), ent->wert("scale"),
-                                                                    ent->wert("fade"), ent->wert("spawnflags"));
-                    for (const float radius : r.gezeichnet()) { karte::kugelDraht(box.origin, radius, lf, s.welt); }
-                }
-            } else {
-                karte::kastenDraht(box, f, ziel);
-                if (ed.anzeige.winkel) {
-                    const Vektor3f w = karte::entitaetsWinkel(ent->wert("angle"), ent->wert("angles"), ent->hat("angles"), false);
-                    karte::pfeil(box.origin, w, f, ziel);
-                }
-            }
-            if (!welt) {
-                // NamedEntity::name(): der Wert von KeyIsName::m_nameKey - "classname",
-                // mit "Entity Names = Targetnames" "targetname" (leer: der Klassenname)
-                const std::string tn = ed.ent.zielnamen ? ent->wert("targetname") : std::string();
-                s.namen.push_back({o, box, tn.empty() ? ent->klassenname() : tn, farbe, entGewaehlt});
-            }
-        } else if (!welt) {
-            box = kinderGrenzen(*ent, k);
-            const std::string tn = ed.ent.zielnamen ? ent->wert("targetname") : std::string();
-            // Name in der Mitte der Kinder, sonst am Ursprung (group.cpp:198-201)
-            const Vektor3f nameMitte = karte::kastenGueltig(box) ? box.origin : ursprungVon(*ent);
-            s.namen.push_back({nameMitte, box, tn.empty() ? ent->klassenname() : tn, farbe, entGewaehlt});
-            // Pfeil der Gruppe (group.cpp:204-214: m_anglesDraw), ausgewaehlt
-            // oder mit ausgewaehltem Kind hervorgehoben.
-            const bool winkelZeigen = (kl != nullptr && kl->hasAngles) || ent->hat("angle") || ent->hat("angles");
-            if (winkelZeigen && ed.anzeige.winkel) {
-                bool kindGewaehlt = false;
-                for (const auto& p : ent->kinder()) { kindGewaehlt = kindGewaehlt || ed.karte.auswahl.gewaehlt(ent.get(), p.get()); }
-                const Vektor3f w = karte::entitaetsWinkel(ent->wert("angle"), ent->wert("angles"), ent->hat("angles"), true);
-                const bool hell = entGewaehlt || kindGewaehlt;
-                karte::pfeil(nameMitte, w, hell ? auswahl : farbe, hell ? s.wahl : s.welt);
-            }
-        }
-        // Verbindungen (targetable.h): Linie zur Mitte jedes Ziels, in der
-        // Klassenfarbe der Quelle.
-        if (ed.anzeige.verbindungen) {
-            for (const auto& [schl, wert] : ent->schluessel()) {
-                if (schl.rfind("target", 0) != 0 || schl == "targetname") { continue; }
-                const std::string rest = schl.substr(6);
-                if (!rest.empty() && rest.find_first_not_of("0123456789") != std::string::npos) { continue; }
-                const auto it = ziele.find(wert);
-                if (it != ziele.end()) { karte::verbindung(mitte(*ent), it->second, farbe, s.welt); }
+                karte::patchGitter(static_cast<const karte::Patch&>(*p), auswahl, wahlZiel);
             }
         }
     }
+    std::vector<Linie>& ziel = entGewaehlt ? wahlZiel : welt;
+    const Farbe f = entGewaehlt ? auswahl : farbe;
+    const bool punkt = kl != nullptr && kl->fixedsize;
+    const bool licht = ent.klassenname() == "light" || ent.klassenname() == "lightJunior";
+    Kasten box;
+    if (!ent.istBehaelter() && k.modelle != nullptr && kl != nullptr && kl->miscmodelIs) {
+        // MiscModel: das Modell als Drahtgitter (die Dreiecke), der Name am
+        // Ursprung mit aabb_fits_view( AABB( 0, 32 ) ) (miscmodel.cpp:293-303)
+        if (linien) {
+            const karte::ModellAnsicht a = k.modelle->ansicht(ent);
+            const karte::Matrix4 m = karte::miscModellMatrix(ent);
+            if (a.modell) {
+                ModellLinien& ml = g_modellLinien[&ent];
+                ml.gesehen = true;
+                std::vector<bool> sichtbar(a.modell->flaechen.size());
+                for (std::size_t fi = 0; fi < sichtbar.size(); ++fi) { sichtbar[fi] = !(fi < a.shader.size() && a.shader[fi].empty()); }
+                std::array<float, 16> mf{};
+                for (std::size_t i = 0; i < 16; ++i) { mf[i] = m[i]; }
+                if (tempo5::vorher('z') || ml.modell != a.modell.get() || ml.flaechen != sichtbar || ml.matrix != mf) {
+                    ml.modell = a.modell.get();
+                    ml.flaechen = sichtbar;
+                    ml.matrix = mf;
+                    ml.ecken.clear();
+                    for (std::size_t fi = 0; fi < a.modell->flaechen.size(); ++fi) {
+                        if (!sichtbar[fi]) { continue; }
+                        const karte::ModellFlaeche& fl = a.modell->flaechen[fi];
+                        for (std::size_t i = 0; i + 2 < fl.indizes.size(); i += 3) {
+                            ml.ecken.push_back(karte::transformierterPunkt(m, fl.punkte[fl.indizes[i]].ort));
+                            ml.ecken.push_back(karte::transformierterPunkt(m, fl.punkte[fl.indizes[i + 1]].ort));
+                            ml.ecken.push_back(karte::transformierterPunkt(m, fl.punkte[fl.indizes[i + 2]].ort));
+                            ++tempo5::zahlen().xyModellDreieckeGerechnet;
+                        }
+                    }
+                } else {
+                    tempo5::zahlen().xyModellDreieckeGemerkt += ml.ecken.size() / 3;
+                }
+                ziel.reserve(ziel.size() + ml.ecken.size());
+                for (std::size_t i = 0; i + 2 < ml.ecken.size(); i += 3) {
+                    ziel.push_back(Linie{ml.ecken[i], ml.ecken[i + 1], f});
+                    ziel.push_back(Linie{ml.ecken[i + 1], ml.ecken[i + 2], f});
+                    ziel.push_back(Linie{ml.ecken[i + 2], ml.ecken[i], f});
+                }
+            }
+        }
+        if (z.namen != nullptr) {
+            const Vektor3f o = ursprungVon(ent);
+            const std::string tn = ed.ent.zielnamen ? ent.wert("targetname") : std::string();
+            z.namen->push_back({o, Kasten(o, Vektor3f(32, 32, 32)), tn.empty() ? ent.klassenname() : tn, farbe, entGewaehlt});
+        }
+    } else if (punkt) {
+        const Vektor3f o = ursprungVon(ent);
+        box = karte::kastenAusMinMax(o + kl->mins, o + kl->maxs);
+        if (linien && licht) {
+            // renderSolid: g_lightColorize ? Lichtfarbe : Klassenfarbe
+            Farbe lf = farbe;
+            if (lichtFarbe) {
+                karte::Vektor3f c(1, 1, 1);
+                if (std::sscanf(ent.wert("_color").c_str(), "%f %f %f", &c[0], &c[1], &c[2]) == 3) {
+                    const float m = std::max({c[0], c[1], c[2]});
+                    c = m == 0 ? Vektor3f(1, 1, 1) : c * (1.0F / m);
+                } else {
+                    c = Vektor3f(1, 1, 1);
+                }
+                lf = karte::farbeAus(c[0], c[1], c[2]);
+            }
+            karte::lichtOktaeder(box, entGewaehlt ? auswahl : lf, ziel);
+            // Light::renderSolid, ausgewaehlt und g_lightRadii ohne "target":
+            // zwei Radien als Drahtkugeln (renderWireframe, Highlight
+            // ePrimitive aus - in der Farbe des Lichts).
+            if (entGewaehlt && ed.anzeige.lichtRadien && !ent.hat("target")) {
+                const karte::LichtRadien r = karte::lichtRadien(ent.wert("_light"), ent.wert("light"), ent.wert("scale"), ent.wert("fade"),
+                                                                ent.wert("spawnflags"));
+                for (const float radius : r.gezeichnet()) { karte::kugelDraht(box.origin, radius, lf, welt); }
+            }
+        } else if (linien) {
+            karte::kastenDraht(box, f, ziel);
+            if (ed.anzeige.winkel) {
+                const Vektor3f w = karte::entitaetsWinkel(ent.wert("angle"), ent.wert("angles"), ent.hat("angles"), false);
+                karte::pfeil(box.origin, w, f, ziel);
+            }
+        }
+        if (!weltEnt && z.namen != nullptr) {
+            // NamedEntity::name(): der Wert von KeyIsName::m_nameKey - "classname",
+            // mit "Entity Names = Targetnames" "targetname" (leer: der Klassenname)
+            const std::string tn = ed.ent.zielnamen ? ent.wert("targetname") : std::string();
+            z.namen->push_back({o, box, tn.empty() ? ent.klassenname() : tn, farbe, entGewaehlt});
+        }
+    } else if (!weltEnt) {
+        box = kinderGrenzen(ent, k);
+        // Name in der Mitte der Kinder, sonst am Ursprung (group.cpp:198-201)
+        const Vektor3f nameMitte = karte::kastenGueltig(box) ? box.origin : ursprungVon(ent);
+        if (z.namen != nullptr) {
+            const std::string tn = ed.ent.zielnamen ? ent.wert("targetname") : std::string();
+            z.namen->push_back({nameMitte, box, tn.empty() ? ent.klassenname() : tn, farbe, entGewaehlt});
+        }
+        // Pfeil der Gruppe (group.cpp:204-214: m_anglesDraw), ausgewaehlt
+        // oder mit ausgewaehltem Kind hervorgehoben.
+        const bool winkelZeigen = (kl != nullptr && kl->hasAngles) || ent.hat("angle") || ent.hat("angles");
+        if (linien && winkelZeigen && ed.anzeige.winkel) {
+            bool kindGewaehlt = false;
+            for (const auto& p : ent.kinder()) { kindGewaehlt = kindGewaehlt || (mitAuswahl && ed.karte.auswahl.gewaehlt(&ent, p.get())); }
+            const Vektor3f w = karte::entitaetsWinkel(ent.wert("angle"), ent.wert("angles"), ent.hat("angles"), true);
+            const bool hell = entGewaehlt || kindGewaehlt;
+            karte::pfeil(nameMitte, w, hell ? auswahl : farbe, hell ? wahlZiel : welt);
+        }
+    }
+    // Verbindungen (targetable.h): Linie zur Mitte jedes Ziels, in der
+    // Klassenfarbe der Quelle.
+    if (linien && ed.anzeige.verbindungen) {
+        for (const auto& [schl, wert] : ent.schluessel()) {
+            if (schl.rfind("target", 0) != 0 || schl == "targetname") { continue; }
+            const std::string rest = schl.substr(6);
+            if (!rest.empty() && rest.find_first_not_of("0123456789") != std::string::npos) { continue; }
+            const auto it = ziele.find(wert);
+            if (it != ziele.end()) { karte::verbindung(mitte(ent), it->second, farbe, welt); }
+        }
+    }
+}
+
+// Ziele der Verbindungen: targetname -> Mitte
+std::map<std::string, Vektor3f> verbindungsZiele() {
+    const Editor& ed = e();
+    const karte::Kontext& k = ed.karte.kontext;
+    std::map<std::string, Vektor3f> ziele;
+    for (const auto& ent : ed.karte.entitaeten()) {
+        const std::string tn = ent->wert("targetname");
+        if (tn.empty()) { continue; }
+        const karte::EntitaetsKlasse* kl = ent->klasse();
+        ziele.emplace(tn, kl != nullptr && kl->fixedsize ? ursprungVon(*ent) + (kl->mins + kl->maxs) * 0.5F : kinderGrenzen(*ent, k).origin);
+    }
+    return ziele;
+}
+
+// Scene_Render mit dem XYRenderer (xywindow.cpp:1647-1704): Drahtgitter in
+// der Klassenfarbe, Ausgewaehltes (auch Kinder ausgewaehlter Entities) in der
+// Auswahlfarbe und Breite 2 - hier der Rest ohne die Geometrie (geoBauen):
+// ausgewaehlte Pinsel und Patches, Punktentitaeten, Gruppen, Namen, Verbindungen.
+// TEMPO5: der Rest in zwei Teilen - der Grund (alle Entities, als waere nichts ausgewaehlt; neu nur, wenn sich ausser der Auswahl etwas
+// aendert, szeneStand ohne Auswahl) mit dem Bereich jeder Entity, und je Auswahl nur die betroffenen Entities (selbst oder ein Kind
+// ausgewaehlt): ihre Linien der Breite 1 (s.extra) ersetzen beim Zeichnen ihren Bereich im Grund - dieselben Linien in derselben Folge
+// wie bis TEMPO5 in s.welt, ohne alle Modelle neu zu rechnen und hochzuladen (BHED_TEMPO5_VORHER=z: alles je Auswahl neu, s.welt).
+void szeneBauen(Szene& s, Sicht sicht, std::size_t grundStand) {
+    Editor& ed = e();
+    s.welt.clear();
+    s.wahl.clear();
+    s.namen.clear();
+    s.extra.clear();
+    s.weltAmStueck = false;
+    s.sicht = sicht;
+    const bool vorher = tempo5::vorher('z');
+    if (vorher || s.grundStand != grundStand || s.grundSicht != sicht) {
+        s.ziele = verbindungsZiele();
+        s.grund.clear();
+        s.grundBereich.clear();
+        for (auto& [p, ml] : g_modellLinien) {
+            (void)p;
+            ml.gesehen = false;
+        }
+        if (!vorher) {
+            for (const auto& ent : ed.karte.entitaeten()) {
+                if (!ent->sichtbar()) { continue; }   // Node::visible: nicht sichtbar (auch die Kinder)
+                const auto von = static_cast<std::uint32_t>(s.grund.size());
+                entitaetRest(*ent, sicht, false, true, RestZiel{&s.grund, nullptr, nullptr}, s.ziele);
+                s.grundBereich.push_back({ent.get(), von, static_cast<std::uint32_t>(s.grund.size())});
+            }
+            ++tempo5::zahlen().xyGrundNeu;
+        }
+        // Gemerkte Modelle, die es nicht mehr gibt, vergessen (im Grund nicht mehr gesehen)
+        if (!vorher) {
+            for (auto it = g_modellLinien.begin(); it != g_modellLinien.end();) { it = it->second.gesehen ? std::next(it) : g_modellLinien.erase(it); }
+        }
+        s.grundStand = vorher ? static_cast<std::size_t>(-1) : grundStand;
+        s.grundSicht = sicht;
+        s.grundGpuAktuell = false;
+    }
+    if (vorher) {
+        for (const auto& ent : ed.karte.entitaeten()) {
+            if (!ent->sichtbar()) { continue; }
+            entitaetRest(*ent, sicht, true, true, RestZiel{&s.welt, &s.wahl, &s.namen}, s.ziele);
+        }
+        s.weltAnzahl = s.welt.size();
+        s.weltAmStueck = true;
+        s.gpuAktuell = false;
+        return;
+    }
+    // Die betroffenen Entities: selbst ausgewaehlt oder ein Kind ausgewaehlt
+    std::set<const karte::Entitaet*> betroffen;
+    for (const auto& w : ed.karte.auswahl.elemente()) {
+        if (const auto ent = w.entitaet.lock()) { betroffen.insert(ent.get()); }
+    }
+    std::size_t bi = 0;
+    s.weltAnzahl = s.grund.size();
+    for (const auto& ent : ed.karte.entitaeten()) {
+        if (!ent->sichtbar()) { continue; }
+        const std::size_t index = bi++;
+        if (betroffen.count(ent.get()) == 0U) {
+            entitaetRest(*ent, sicht, true, false, RestZiel{nullptr, nullptr, &s.namen}, s.ziele);
+            continue;
+        }
+        Szene::Extra x;
+        x.index = index;
+        entitaetRest(*ent, sicht, true, true, RestZiel{&x.linien, &s.wahl, &s.namen}, s.ziele);
+        if (index < s.grundBereich.size()) { s.weltAnzahl = s.weltAnzahl - (s.grundBereich[index].bis - s.grundBereich[index].von) + x.linien.size(); }
+        s.extra.push_back(std::move(x));
+    }
+    ++tempo5::zahlen().xyAuswahlGaenge;
+    // Viele Betroffene: s.welt am Stueck (ein Zeichenaufruf statt je Bereich zwei)
+    if (s.extra.size() > kExtraHoechstens) { weltZusammensetzen(s); }
     s.gpuAktuell = false;
+    // Probe (BHED_TEMPO5_PROBE=1): derselbe Rest voll wie bis TEMPO5 (alle Entities mit Auswahl am Stueck) - Linien der Breite 1, Auswahl
+    // und Namen muessen gleich sein
+    static const bool probe = [] {
+        const char* v = std::getenv("BHED_TEMPO5_PROBE");
+        return v != nullptr && v[0] == '1';
+    }();
+    if (probe) {
+        std::vector<Linie> welt;
+        std::vector<Linie> wahl;
+        std::vector<Name> namen;
+        for (const auto& ent : ed.karte.entitaeten()) {
+            if (!ent->sichtbar()) { continue; }
+            entitaetRest(*ent, sicht, true, true, RestZiel{&welt, &wahl, &namen}, verbindungsZiele());
+        }
+        std::vector<Linie> logisch;
+        if (s.weltAmStueck) {
+            logisch = s.welt;
+        } else {
+            Szene kopie;
+            kopie.grund = s.grund;
+            kopie.grundBereich = s.grundBereich;
+            kopie.extra = s.extra;
+            kopie.weltAnzahl = s.weltAnzahl;
+            weltZusammensetzen(kopie);
+            logisch = std::move(kopie.welt);
+        }
+        const auto gleich = [](const std::vector<Linie>& x, const std::vector<Linie>& y) {
+            if (x.size() != y.size()) { return false; }
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                if (x[i].farbe != y[i].farbe || std::memcmp(&x[i].a, &y[i].a, sizeof(Vektor3f)) != 0 || std::memcmp(&x[i].b, &y[i].b, sizeof(Vektor3f)) != 0) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        bool namenGleich = namen.size() == s.namen.size();
+        for (std::size_t i = 0; namenGleich && i < namen.size(); ++i) {
+            namenGleich = namen[i].text == s.namen[i].text && namen[i].farbe == s.namen[i].farbe && namen[i].gewaehlt == s.namen[i].gewaehlt &&
+                          std::memcmp(&namen[i].anker, &s.namen[i].anker, sizeof(Vektor3f)) == 0;
+        }
+        ++tempo5::zahlen().xyProbeVergleiche;
+        if (!gleich(welt, logisch) || !gleich(wahl, s.wahl) || !namenGleich || logisch.size() != s.weltAnzahl) { ++tempo5::zahlen().xyProbeAbweichungen; }
+    }
 }
 
 // Die Einstellungen fuer XY_DrawGrid aus Editor und Farbschema.
@@ -727,7 +968,7 @@ void xyZeichnen(int index) {
         neu = true;
     }
     if (s.stand != stand || s.sicht != v.typ) {
-        szeneBauen(s, v.typ);
+        szeneBauen(s, v.typ, xyGrundStand());
         s.stand = stand;
         ++ed.restNeubauten;
         neu = true;
@@ -840,6 +1081,7 @@ void xyZeichnen(int index) {
         if (s.geraet != kartegpu::geraetStand()) {   // neues Geraet: die Puffer des alten sind leer
             s.geoGpuAktuell = false;
             s.gpuAktuell = false;
+            s.grundGpuAktuell = false;
             s.geraet = kartegpu::geraetStand();
         }
         if (!s.geoGpuAktuell) {
@@ -847,9 +1089,13 @@ void xyZeichnen(int index) {
             s.geoGpuAktuell = true;
         }
         if (!s.gpuAktuell) {
-            s.gpuWelt.setzen(s.welt);
+            if (s.weltAmStueck) { s.gpuWelt.setzen(s.welt); }
             s.gpuWahl.setzen(s.wahl);
             s.gpuAktuell = true;
+        }
+        if (!s.weltAmStueck && !s.grundGpuAktuell) {   // TEMPO5: der Grund nur, wenn er neu ist
+            s.gpuGrund.setzen(s.grund);
+            s.grundGpuAktuell = true;
         }
         if (f.hintergrund.bild != nullptr && f.hintergrund.sicht == v.typ) {   // m_backgroundImage.render( m_viewType )
             // GL_QUADS mit glColor4f( 1, 1, 1, _alpha ), GL_MODULATE, Mischen, ohne Tiefe
@@ -895,7 +1141,7 @@ void xyZeichnen(int index) {
             if (vorlageAktiv()) { kartegpu::zeichnen(vorlagePuffer, &mvp[0], 1.0F); }
         }
         kartegpu::zeichnen(s.gpuGeo, &mvp[0], 1.0F);
-        kartegpu::zeichnen(s.gpuWelt, &mvp[0], 1.0F);
+        weltZeichnen(s, &mvp[0]);
         kartegpu::zeichnen(leckLinien, &mvp[0], 4.0F);
         kartegpu::zeichnen(figurLinien, &mvp[0], 2.0F);   // CW-IMPORT Punkt 1
         kartegpu::zeichnen(portalLinien, &mvp[0], portalBreite);
@@ -950,6 +1196,7 @@ void xyZeichnen(int index) {
         imguiLinien(dl, v, o, raster.linien, 1.0F);
         imguiLinien(dl, v, o, raster.linien2, 2.0F);
         imguiLinien(dl, v, o, s.geo, 1.0F);
+        if (!s.weltAmStueck) { weltZusammensetzen(s); }   // TEMPO5: ohne Grafikkarte die Linien am Stueck
         imguiLinien(dl, v, o, s.welt, 1.0F);
         imguiLinien(dl, v, o, leckLinien, 4.0F);
         imguiLinien(dl, v, o, figurLinien, 2.0F);   // CW-IMPORT Punkt 1

@@ -37,6 +37,7 @@ public:
 private:
     friend void zeichnen(const Puffer& p, const float* matrix, float breite);
     friend void zeichnen(const Puffer& p, const float* matrix, float breite, unsigned muster, int faktor);
+    friend void zeichnenBereich(const Puffer& p, std::size_t erste, std::size_t anzahl, const float* matrix, float breite);
     void* m_vb = nullptr;      // ID3D11Buffer*
     std::size_t m_platz = 0;   // Linien, fuer die der Puffer Platz hat
     std::size_t m_anzahl = 0;
@@ -48,6 +49,9 @@ private:
 bool beginnen(int kennung, int breite, int hoehe, int msaa, const float* hinten, bool tiefe = false);
 // matrix: 4x4 spaltenweise (wie OpenGL: Clip = M * Welt).
 void zeichnen(const Puffer& p, const float* matrix, float breite);
+// TEMPO5: nur die Linien erste .. erste + anzahl - 1 (derselbe Zustand wie zeichnen; mehrere Bereiche nacheinander zeichnen dieselben
+// Linien in derselben Folge wie ein Aufruf)
+void zeichnenBereich(const Puffer& p, std::size_t erste, std::size_t anzahl, const float* matrix, float breite);
 // Dasselbe mit glLineStipple( faktor, muster ) (RENDER_LINESTIPPLE, z. B.
 // $XY_OVERLAY: Faktor 3, Muster 0xaaaa).
 void zeichnen(const Puffer& p, const float* matrix, float breite, unsigned muster, int faktor);

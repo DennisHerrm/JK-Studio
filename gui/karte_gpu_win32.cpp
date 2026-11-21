@@ -745,6 +745,11 @@ void zeichnen(const Puffer& p, const float* matrix, float breite) {
     ziehen(static_cast<ID3D11Buffer*>(p.m_vb), p.m_anzahl, matrix, breite);
 }
 
+void zeichnenBereich(const Puffer& p, std::size_t erste, std::size_t anzahl, const float* matrix, float breite) {
+    if (p.m_stand != render::texturStand() || erste >= p.m_anzahl) { return; }
+    ziehen(static_cast<ID3D11Buffer*>(p.m_vb), std::min(anzahl, p.m_anzahl - erste), matrix, breite, false, nullptr, 0, 1, erste * 2);
+}
+
 void zeichnen(const Puffer& p, const float* matrix, float breite, unsigned muster, int faktor) {
     if (p.m_stand != render::texturStand()) { return; }
     ziehen(static_cast<ID3D11Buffer*>(p.m_vb), p.m_anzahl, matrix, breite, false, nullptr, muster, faktor);
