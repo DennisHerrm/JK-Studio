@@ -123,6 +123,12 @@ void aenderungMelden(const Aenderung& a, bool echt) {
                   static_cast<unsigned long long>(z.szeneUmzugBytes), static_cast<unsigned long long>(z.szeneSumme), z.nebelAbfragen, z.nebelNachgeschlagen,
                   z.grasNachgeschlagen);
     diag::detail(t);
+    std::snprintf(t, sizeof(t),
+                  "TEMPO kante %s Teil-Neubau: %zu bisher, zuletzt %zu Primitive mit %zu Ecken neu, %zu abgelehnt; Probe %zu Vergleiche, %zu Abweichungen; "
+                  "Portale %zu nachgeschlagen, Schattengeometrie %zu Skript-Fragen",
+                  a.name.c_str(), z.szeneTeilNeubauten, z.szeneTeilPrimitive, z.szeneTeilEcken, z.szeneTeilAbgelehnt, z.probeVergleiche, z.probeAbweichungen,
+                  z.portalNachgeschlagen, z.schattenSkriptFragen);
+    diag::detail(t);
     int n = 0;
     for (const ez::ZiehBild& b : a.bilder) {
         if (n < 6) {
@@ -165,6 +171,8 @@ std::vector<Schritt> kante() {
         *anker = ez::entitaetOrt(ez::entitaetMit("info_player_deathmatch", "", ""));
         e.kameraE.modus = karte::KameraModus::Textur;
         if (msaa1()) { e.kameraE.msaa = 1; }
+        // BHED_TEMPO_VORHER=1: wie bis TEMPO Teil 3 (die Kamera-Geometrie nach jeder Aenderung voll neu)
+        if (const char* v = std::getenv("BHED_TEMPO_VORHER"); v != nullptr && v[0] == '1') { ke::kameraGeometrieTeilAus(true); }
         (void)ke::ausfuehren("MouseDrag");
         ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F);
         ke::spielbildZeitFest(10.0);
@@ -221,6 +229,7 @@ std::vector<Schritt> kante() {
         e.kameraE.msaa = karte::KameraEinstellungen().msaa;
         e.echtLicht.an = false;
         ke::kameraSzeneSumme(false);
+        ke::kameraGeometrieTeilAus(false);
         e.karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
     }));
@@ -418,6 +427,13 @@ std::vector<Schritt> schritte() {
     };
     if (teilGewaehlt("kante")) { innenDazu(kante()); }
     for (Schritt& x : mitEditorZeichner("TEMPO", std::move(innen))) { s.push_back(std::move(x)); }
+    if (const char* v = std::getenv("BHED_TEMPO_PROBE"); v != nullptr && v[0] == '1') {
+        s.push_back(pruefe("TEMPO: Probe - jeder Teil-Neubau der Kamera-Geometrie gleich dem vollen Neubau", [] {
+            const ke::Editor::TempoZahlen& z = ke::editor().tempo;
+            diag::detail("TEMPO Probe gesamt: " + std::to_string(z.probeVergleiche) + " Vergleiche, " + std::to_string(z.probeAbweichungen) + " Abweichungen");
+            return z.probeVergleiche > 0 && z.probeAbweichungen == 0;
+        }));
+    }
     s.push_back(tu("TEMPO: neue Karte, zurueck zu Events", [] {
         ke::editor().karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
