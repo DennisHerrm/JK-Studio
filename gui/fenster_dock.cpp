@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace bhed::gui::dock {
@@ -126,6 +127,9 @@ void ausEinstellungenLaden() {
 // oder nicht seine Titelleiste auf einem Bildschirm, kommt es ganz auf den
 // Bildschirm des Hauptfensters; ist es groesser als sein Bildschirm, wird es
 // passend verkleinert.
+// PRUEF2111: die letzte gemeldete Korrektur je Fenster (siehe unten)
+std::unordered_map<ImGuiID, std::string> korrekturen;
+
 void einsammeln() {
     ImGuiContext& g = *GImGui;
     if ((g.IO.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) == 0 || g.PlatformIO.Monitors.empty()) { return; }
@@ -175,8 +179,15 @@ void einsammeln() {
                       verloren ? "zurueckgeholt - Bildschirm fehlt" : "verkleinert - Bildschirm zu klein", static_cast<double>(r.Min.x),
                       static_cast<double>(r.Min.y), static_cast<double>(r.GetWidth()), static_cast<double>(r.GetHeight()),
                       static_cast<double>(pos.x), static_cast<double>(pos.y), static_cast<double>(gr.x), static_cast<double>(gr.y));
-        diag::detail(t);
-        z().merken = true;
+        // PRUEF2111: ein Fenster, das seine Groesse in jedem Bild selbst setzt (ein abgerissenes Menue, hoeher als der Schirm), kam in
+        // jedem Bild wieder - je Bild eine geflushte Zeile und das Zwischensichern der Anordnung (ke_grund 21.11.: 24 859 von 28 385
+        // Zeilen). Gemeldet und gemerkt wird nur eine NEUE Korrektur, nicht dieselbe noch einmal.
+        std::string& letzte = korrekturen[w->ID];
+        if (letzte != t) {
+            letzte = t;
+            diag::detail(t);
+            z().merken = true;
+        }
     }
 }
 
