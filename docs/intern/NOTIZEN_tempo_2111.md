@@ -1,0 +1,197 @@
+# TEMPO (21.11.): Rundgang ueber die Hauptansichten - so schnell wie moeglich bei gleichem Bild
+
+Auftrag `JKStudio_Uebergabe\auftraege\auftrag_tempo.md` (21.11.2026), Worktree `Y:\p_ap7`, Zweig `p_tempo2111`, Basis karte1 a31779d56
+(EFXGRENZE Teile 2-4). Werkzeuge `Y:\werkzeuge\tempo` (`UEBERGABE.md` dort; Laufordner `laeufe\`, Programme `exe_*`, Stichproben-Profiler
+`prof.py`, Messlauf mit Profil `mess.sh`). Ein Agent (Opus 5.5).
+
+## 1. Messung zuerst (Basis a31779d56 + nur Testcode, D3D12 ohne Debugschicht, allein)
+
+Messteile (nur Selbsttest, `gui/selbsttest_tempo.inc`):
+- `ke_tempo` (Modus karteneditor, `BHED_KARTE_NUR=tempo`): duel_mos_espa (31 671 Pinsel, 6 820 Patches, 577 670 Dreiecke in 277 Stapeln
+  der Kamera), der Pinsel am ersten info_player_deathmatch gewaehlt; sechs Befehle wie Klicks (SelectNudgeRight/Left, TexRotateClock/
+  Counter, SelectNudgeUp/Down), je Befehl Bild fuer Bild bis ruhig (Echtzeit-Licht zweimal gelaufen, kein Wuerfel aus, zwei Bilder
+  Ruhe), mit und ohne Echtzeit-Licht. Fotos der Kamera 1920 x 1080 nach jedem Paar (die Karte ist dann wieder wie am Anfang). Mit
+  `BHED_TEMPO_SUMME=1` Pruefsummen der Kamera-Geometrie je Neubau, mit `BHED_TEMPO_MSAA1=1` ohne Mehrfachabtastung (Byte-Vergleich).
+  Zaehler ohne Uhr: `Editor::TempoZahlen` (gui/karteneditor.h).
+- `tempospeicher` (Modus teil13c, `BHED_TEIL13C_NUR=tempospeicher`): md_ga_jedi, dann scripts/md_ga/intro_jedi; Speicher und Inventur der
+  Zwischenspeicher je Station, Bildzeit beim Abspielen (20 s und 49 s, Gefecht) wie der Selbsttest leistung.
+- Model-Tab: der vorhandene Lauf `modellleistung` (vier Figuren, ruhig/Animation/Drehteller/Knochen/NPC-Browser).
+- Profil: `Y:\werkzeuge\tempo\prof.py` (Stichproben des Hauptfadens, Gewicht nur rechnende Stichproben, Namen inline-genau aus der PDB,
+  Pfade der eigenen Rahmen) zwischen den Zeilen `TEMPO-PROFIL an/aus` bzw. je Schritt.
+
+| Ansicht | gemessen | groesste Kosten |
+|---|---|---|
+| Karteneditor, je Klick auf duel_mos_espa | mit Echtzeit-Licht 296-342 ms bis ruhig (4 Bilder), ohne 173-190 ms | texturenAktualisieren ~50 ms, Umkopieren der Kamera-Szene ohne Reserve ~25-40 ms, kameraSzeneBauen ~40 ms, Nebel ~20 ms, Halme ~22 ms, Lichter der Karte ~19 ms, Schattengeometrie ~42 ms, 2D-Ansichten ~10-15 ms; das Echtzeit-Licht setzt je Klick 1 Bild aus |
+| Mission-Vorschau md_ga_jedi + intro_jedi, Speicher | privat 6783 MB, Arbeitssatz 5423 MB, Heaps 5039 MB | Bilder der 25 Figurenmodelle 2502 MB (2526 Kopien aus texCache je Flaeche), texCache 1009 MB (366 Bilder), Stufenpixel 527 MB, Skelette 256 MB, Netze 26 MB |
+| Mission-Vorschau, Bildzeit | 20 s: Prozessor 3,2 ms / GPU 1,0 ms; 49 s (Gefecht): 5,7 / 1,0 ms | Effektnetz (Flugbahnen, Spuren) 23 % des Hauptfadens |
+| Model-Tab | Prozessor 0,9-2,4 ms je Bild, GPU < 0,1 ms | im Stillstand pruefeModell (Befunde) je Bild zweimal, ~0,5 ms |
+
+Reihenfolge nach Nutzen (an main 21.11. ~10:20, angenommen): Teil 1 Karteneditor je Klick (klein, kein Verfahrenswechsel), Teil 2 Speicher
+der Vorschau (Bildpunkte geteilt, freigegeben mit Bedingungen), Teil 3 nur Geaendertes neu bauen (Plan an main vorher), Teil 4 Model-Tab.
+
+## 2. Teil 1: Karteneditor, jeder Klick auf grossen Karten
+
+### Ursachen (Datei:Zeile im Stand a31779d56)
+- F1 `gui/app_karte_texturen.cpp:845-856` texturenAktualisieren: nach jedem Befehl jeder Shadername jeder Flaeche in eine
+  `std::set<std::string, karte::ShaderKleiner>` (Vergleich ohne Gross/Klein mit tolower je Zeichen) - 173 455 Einfuegungen fuer 280 Namen.
+- F2 `gui/app_karte_cam.cpp:847-848` szeneBauen: die Ecken der Geometrie (1,7 Mio. Punkt3) ohne Reserve umkopiert - 36 Umzuege, 170 MB
+  kopiert je Neubau.
+- F3 `src/karte/echtlicht.cpp:1052-1070` echtNebelSammeln: die deckenden Pinsel fuer jede Karte (auch ohne Nebel) - je Flaeche zwei
+  Fragen nach dem Shader, jede ueber den Hash des Namens (`gui/app_karte_echtlicht.cpp:1936`): 330 669 Fragen je Neubau.
+- F4 `gui/app_karte_echtgras.inc:94-97` grasStufen: je Flaeche Kleinschreiben (Kopie des Namens) und Suche in einer std::map - 173 437 je
+  Neubau.
+- F5 `gui/app_karte_cam.cpp:1598/1619`: die Bedingung `g_geo.gpuAktuell` aus Stufe 7 (die Wuerfel wurden damals aus g_geo gezeichnet; seit
+  9c hat die Schattengeometrie einen eigenen Puffer) liess das Echtzeit-Licht im Bild mit neuer Geometrie aus - Editor-Schattierung fuer
+  ein Bild, Lichter und Schatten erst im Bild danach (ECHTZIEHEN hatte es nur fuers Ziehen umgangen).
+
+### Behebung
+- F1: jeden genauen Namen nur einmal einfuegen (erst der Name davor, dann eine Menge der schon gesehenen genauen Namen). Dieselbe Menge:
+  ein schon enthaltener Name aendert eine std::set nicht, und der erste eines Vergleichs ohne Gross/Klein bleibt derselbe.
+- F2: Ziel der Ecken und Linien vorab in voller Groesse (reserve).
+- F3: die letzte Antwort vorweg (Flaechen eines Pinsels haben meist denselben Shader); die deckenden Pinsel erst, wenn ein Nebelpinsel
+  da ist (dieselbe Liste: sie haengt nur an Karte und Shadern).
+- F4: grasStufen kennt jeden schon gefragten genauen Namen (Zeiger auf den Eintrag der std::map, geleert mit ihr) und den letzten vorweg.
+- F5: das Echtzeit-Licht laeuft auch im Bild mit neuer Geometrie, wenn es eine Aenderung derselben geladenen Karte ist und alle
+  angeforderten Bilder fertig sind (`echtMitNeuerGeometrie`, gui/app_karte_cam.cpp). Nicht im ersten Bild einer neu geladenen Karte und
+  nicht, solange Bilder laden: die Farbe eines Flaechenlichts kommt aus dem geladenen Bild (`kameraLichtFarbe`) und gilt bis zur
+  naechsten Aenderung. Erster Versuch ohne diese Bedingung: ke_tester1811 rot (4 Flaechenlichter weiss statt orange - die Lichter wurden
+  im ersten Bild nach dem Laden gerechnet, bevor die Bilder da waren); mit ihr dieselben Werte wie ECHTZIEHEN (0,71 / 2,45 / 7,10 / 3,12 /
+  9,92 / 8,78).
+
+### Rot/Gruen (Zaehler ohne Uhr, derselbe Lauf ke_tempo; rot = `exe_rot1` = Basis + Zaehler und Test, gruen = `exe_gruen1`)
+| Zaehler je Klick | rot | gruen |
+|---|---|---|
+| Einfuegungen in die Shader-Menge | 173 455 | 280 |
+| Umzuege beim Umkopieren der Szene | 36 (170 079 300 Bytes) | 0 |
+| Fragen nach dem Nebel-Shader (davon nachgeschlagen) | 330 669 (330 669) | 166 635 (16 427) |
+| Halme: nachgeschlagen | 173 437 | 0 |
+| Bilder ohne Echtzeit-Licht je Klick | 1 | 0 |
+
+### Gleiches Bild
+Lauf mit `BHED_TEMPO_SUMME=1 BHED_TEMPO_MSAA1=1` (s_rot1 / s_gruen1): je Klick dieselbe Pruefsumme der Kamera-Geometrie (12 von 12), dieselbe
+Pruefsumme der Shader-Menge, die 7 Fotos der Kamera Byte fuer Byte gleich (kante_start ba144f90112b343e, nach jedem Paar mit Echtzeit-Licht
+e129ddc8c3811832, ohne d3bab1daf69c4042).
+
+### Messung (D3D12, Debugschicht aus, allein, im Wechsel rot gruen rot gruen; ms je Klick bis ruhig)
+| Klick | rot z1 | gruen z1 | rot z2 | gruen z2 |
+|---|---|---|---|---|
+| mit Echtzeit-Licht 1-6 | 304,8 312,5 312,6 312,2 316,9 302,6 | 208,1 208,4 208,5 192,6 209,1 191,9 | 312,9 308,4 296,3 311,2 341,9 317,1 | 222,9 196,0 204,4 200,2 216,7 197,2 |
+| ohne Echtzeit-Licht 1-6 | 178,9 174,5 180,1 173,0 178,9 183,2 | 90,7 106,2 100,2 92,9 93,2 93,3 | 179,3 184,1 189,6 180,5 183,2 178,0 | 91,1 97,0 95,4 93,5 96,0 93,3 |
+
+Endstand (exe_gruen4 mit der Bedingung in F5, Laeufe zk1/zk2, allein im Wechsel), ms je Klick bis ruhig:
+| Klick | rot zk1 | gruen zk1 | rot zk2 | gruen zk2 |
+|---|---|---|---|---|
+| mit Echtzeit-Licht 1-6 | 364,3 341,4 341,5 325,7 329,7 362,9 | 228,1 220,3 229,8 223,2 247,7 221,5 | 386,9 358,3 342,1 350,1 358,7 350,5 | 220,8 212,9 217,0 220,2 216,7 220,6 |
+| ohne Echtzeit-Licht 1-6 | 184,3 190,3 221,4 195,7 189,4 200,3 | 101,2 112,3 100,4 101,1 108,4 105,3 | 195,4 195,4 200,5 206,1 195,5 198,6 | 119,0 101,0 112,5 106,5 104,2 105,8 |
+
+Mit Echtzeit-Licht 4 -> 3 Bilder bis ruhig, ~310-350 -> ~205-225 ms je Klick (-35 %); ohne ~180-200 -> ~95-105 ms (-47 %). Teile des ersten Bilds (gruen):
+Szene 65-73 ms (Nebel 5-6 statt 18-22, Geometrie 57-61 statt 78-87), Halme 5-7 statt 21-24 ms.
+
+### Gegenprobe Teil 1
+- exe_gruen1 (D3D12, Debugschicht an): ke_stufe8 46, ke_befehle 1667, ke_licht 159, ke_bau 622, ke_karte 351, ke_echtziehen 21, ke_echtglow 36,
+  ke_fix612 7 - je 0 FEHLER; ke_tester1811 67 OK / 4 FEHLER (vor der Bedingung "gleiche Ladung, Bilder fertig" in F5, siehe oben) ->
+  exe_gruen2: ke_tester1811 71 / 0 mit denselben Werten wie ECHTZIEHEN.
+- ke_grund: an diesem Tag auf JEDEM Stand rot, auch mit exe_rot1 (Basis + Zaehler): "Klick Modify kam nicht an", danach Absturz
+  0xC0000005 im Selbsttest selbst - `gui/selbsttest_karte1bis2.inc:4318` (patchNr: `c->art()` auf einem Kind, nachdem der Schritt davor
+  nicht ankam); vermutlich gesperrte Sitzung/Bildschirm aus (Fenster "verkleinert - Bildschirm zu klein"). Fund fuer den Hauptchat, fuer
+  die Gegenproben ausgelassen.
+- Direct3D 11 (exe_gruen4): ke_tempo mit Summen und msaa1 - alle Pruefsummen und Fotos gleich exe_rot1; ke_licht 158 / 0.
+
+## 3. Teil 2: Bildpunkte geteilt zwischen Kopien (Speicher der Mission-Vorschau)
+
+### Ursache
+- `gui/app_view3d.cpp:2517` (texturesFor, `out.bySurface[i] = imCache->second`, ebenso :2577): jedes Bild einer Figur ist eine KOPIE des
+  Eintrags in App::texCache samt Pyramide - je Flaeche, je Modell. md_ga_jedi + intro_jedi: 2526 Kopien mit 2502 MB neben 1009 MB in texCache;
+  die Stufenbilder (ModelTextures::FigurStufe::pixel, App::figurStufenBilder) noch einmal 527 MB. Dieselben Bytes.
+
+### Behebung
+- `include/bhed/mapview.h` Klasse `Bildpunkte` fuer TextureSet::Tex::rgba und Tex::Mip::rgba: Kopien teilen den Puffer (std::shared_ptr,
+  Zaehler atomar), Lesen wie ein const std::vector (data, size, [], begin/end, Umwandlung in const std::vector&), Schreiben NUR ueber
+  `schreiben()` - trennt den Puffer von allen anderen Kopien. Es gibt keinen schreibenden operator[] und kein data() ohne const: jede
+  schreibende Stelle muss schreiben() rufen, sonst uebersetzt sie nicht. So gefunden und umgestellt (Uebersetzer, alle Ziele samt Tests):
+  src/mapview.cpp (buildMips, stufenWieUpload32: die DXT-Rundreise schreibt in die Bildpunkte), gui/app_ablage.inc (7 Stellen),
+  gui/app_modelltab_malen.cpp (Malen: bildNachfuehren), gui/app_modelltab_ansicht.cpp (Gewichts-Rampe), gui/gpumap_win32.cpp (Pyramide
+  eines bemalten Bilds, Himmelsprobe), gui/karte_gpu_win32.cpp, gui/app_view3d.cpp (shrink, Ersatzbilder), gui/app_view3d_spiel.inc,
+  Tests (gui/selbsttest_rd.inc, tests/mapviewtest.cpp, tests/gpudraw.cpp). Kein const_cast auf Bildpunkte (git grep).
+- Faeden: Bilder werden in Arbeitsfaeden gelesen (bildVorratFuellen) und im Hauptfaden kopiert; geteilt ist ein Puffer, solange ein zweiter
+  Besitzer ihn haelt (dessen Kopie kann nur von einem lebenden Besitzer kommen) - use_count() faellt nicht auf 1, solange ein anderer ihn sieht.
+
+### Rot/Gruen und Messung (tempospeicher, md_ga_jedi + scripts/md_ga/intro_jedi, D3D12, allein)
+| Lauf (allein, im Wechsel) | nach dem Skript: Arbeitssatz / privat / Heaps belegt | bei 52 s: Arbeitssatz / privat |
+|---|---|---|
+| sp1 rot (exe_rot1) | 5427 / 6781 / 5067 MB | 5444 / 6866 MB |
+| sp1 gruen (exe_gruen4) | 2019 / 3364 / 1659 MB | 2028 / 3451 MB |
+| sp2 rot | 5425 / 6773 / 5067 MB | 5441 / 6864 MB |
+| sp2 gruen | 2013 / 3362 / 1658 MB | 2035 / 3456 MB |
+
+Zaehler ohne Uhr (Inventur der Zwischenspeicher, Bytes in Bildpunkten, die nicht schon texCache haelt): Bilder der Figurenmodelle
+rot 2526 Puffer / 2502 MB, gruen 0 MB (alle mit texCache geteilt); Stufenpixel rot 180 / 527 MB, gruen 0 MB. Nach der Karte allein
+(ohne Skript) privat 2026 -> 1647 MB. Grafikspeicher unveraendert (1327 / 1493 MB). Bildzeit beim Abspielen gleich (20 s: 3,2 / 2,8 ms
+Prozessor, 49 s: 5,7 / 5,7 ms; GPU ~1,0 / 1,1 ms).
+
+### Gleiches Bild, gleiche Dateien
+- Vorschau: leistung (Abschnitte k und s) mit Fotos aus dem Ziel der Vorschau (mission, toaj, szene40, mustafar): D3D12 4 von 4 Byte fuer
+  Byte gleich (exe_rot1 gegen exe_gruen4). D3D11: toaj, szene40, mustafar gleich; mission ist unter D3D11 schon zwischen zwei Laeufen von exe_rot1 verschieden (Wackeln der Vorschau mit Mehrfachabtastung), daher nicht entscheidend.
+- Model-Tab, Dateien aus Bildern (Fotos, gespeicherte/ausgegebene Bilder) der Laeufe mb_ap5, mb_modelltab, mb_test1411, mb_pt, mb_ptfix,
+  mb_ptfix3, mb_ptstufen, mb_uv, mb_ap3, mb_zustand: 88 von 90 Dateien gleich; anders nur zwei Fensterbilder von mb_test1411
+  (t1411_a_missionen_gruppen.bmp, t1411_a_nichts_eingerichtet.bmp) in einem Feld von 27 x 20 Bildpunkten unten rechts im Fenster
+  (x 3730-3756, y 2060-2079) - die Statuszeile, nicht ein Bild.
+- Pruefschritt `mb_tempomal` (gui/selbsttest_tempo_mal.inc): alora (Reiter 1) und alora2 (Reiter 2) tragen dasselbe Gesichtsbild
+  (models/players/alora2/alora2_face), beide teilen es mit texCache; ein Strich in alora2 malt nur dort (eigene Bildpunkte), texCache und
+  alora bleiben Byte fuer Byte (Pruefsumme a0777ec7c4bc04d8), Strg+Z stellt alora2 wieder her: 5 OK / 0 FEHLER (D3D12), 4 / 0 (D3D11).
+
+### Gegenprobe Teil 2
+- exe_gruen3 (D3D12): mb_modelltab 82, mb_ap3 108, mb_ap5 121, mb_test1411 101, mb_zustand 17, mb_pt 43, mb_ptfix 7, mb_ptfix3 14,
+  mb_ptstufen 6, mb_uv 52, missionsbau 97, spulen 16, teil13c 8, efxvorrat 7, mission 10, karte 235, teil13 3, teil13b 7, teil13d 7,
+  figurlicht 10, gegenstaende 56, figurstufen 10 - je 0 FEHLER.
+- Direct3D 11 (exe_gruen4): efxvorrat 6, teil13c 7, missionsbau 96, mb_tempomal 4 - je 0 FEHLER; ke_echtziehen 18 / 2 (nach dem Loslassen auf der grossen Karte 1 bzw. 4 Bildpunkte um 1 Stufe, mit 8 Proben) - exe_rot1 unter D3D11 ebenso rot (19 / 1, gross Pinsel): das bekannte Wackeln mit Mehrfachabtastung (BILDSPEICHER), nicht diese Arbeit.
+- ctest (alle 295, -j16): 295 bestanden.
+
+## 4. Teil 4: Model-Tab - die Pruefung des Modells einmal je Bild
+- Ursache: `gui/app_modelltab.cpp:468` modellBefunde (pruefeModell) lief je Bild zweimal (rolloutPruefen und modellPrPruefZeilen im
+  Befehlsfeld; Profil m6_modellleistung: ~0,25 ms je Aufruf mit clonetrooper_p2).
+- Behebung: im selben Bild mit denselben Eingaben (Inhalt und Stand des Dokuments, Zielspiel, Abschnitte, Bilder der GLA, hatBild,
+  gezeichnete Flaechen) dasselbe Ergebnis wie eben.
+- Rot/Gruen (Zaehler, modellleistung, je 120 Bilder): rot (BHED_TEMPO_VORHER=1) 240 gerechnet, gruen 120 gerechnet + 120 gemerkt; das
+  Ergebnis (Befunde) ist dasselbe Objekt. modellleistung 12 OK / 0 FEHLER.
+
+## 9. Changelog (nur, was Nutzer merken)
+
+### English
+- Map editor: edits on large maps are much faster - on duel_mos_espa a click (move, texture) settles in about two thirds of the time with real-time light and in about half without; after each edit the real-time light now stays on instead of showing one frame of editor shading. The picture is the same.
+- Mission preview: scenes with many figures need far less memory (md_ga_jedi with intro_jedi: about 3.4 GB instead of 6.8 GB) - figures no longer keep their own copy of every image. The picture is the same.
+- Model tab: a little less work per frame (the model checks run once per frame instead of twice).
+
+### Deutsch
+- Karten-Editor: Aenderungen auf grossen Karten gehen viel schneller - auf duel_mos_espa ist ein Klick (Verschieben, Textur) mit Echtzeit-Licht in etwa zwei Dritteln der Zeit fertig, ohne in etwa der Haelfte; nach jeder Aenderung bleibt das Echtzeit-Licht jetzt an, statt ein Bild lang die Editor-Schattierung zu zeigen. Das Bild bleibt dasselbe.
+- Mission-Vorschau: Szenen mit vielen Figuren brauchen weit weniger Speicher (md_ga_jedi mit intro_jedi: rund 3,4 GB statt 6,8 GB) - Figuren halten keine eigene Kopie jedes Bilds mehr. Das Bild bleibt dasselbe.
+- Model-Tab: etwas weniger Arbeit je Bild (die Pruefung des Modells laeuft einmal statt zweimal je Bild).
+
+### 中文
+- 地图编辑器：大地图上的编辑快了很多——在 duel_mos_espa 上，一次点击（移动、纹理）开启实时光照时约用原来三分之二的时间完成，不开启时约一半；每次编辑后实时光照现在保持开启，不再闪现一帧编辑器着色。画面不变。
+- 任务预览：人物众多的场景所需内存大大减少（md_ga_jedi 配合 intro_jedi：约 3.4 GB 而不是 6.8 GB）——人物不再为每张图像保留自己的副本。画面不变。
+- 模型选项卡：每帧工作量略少（模型检查每帧只运行一次而不是两次）。
+
+### 日本語
+- マップエディター：大きなマップでの編集が大幅に速くなりました。duel_mos_espa では 1 回のクリック（移動、テクスチャ）がリアルタイムライトありで約 3 分の 2、なしで約半分の時間で落ち着きます。編集のたびにリアルタイムライトは有効のままとなり、エディターのシェーディングが 1 フレーム表示されることはなくなりました。画像は同じです。
+- ミッションプレビュー：人物の多いシーンで必要なメモリが大幅に減りました（md_ga_jedi と intro_jedi：6.8 GB ではなく約 3.4 GB）。人物がすべての画像の自分用コピーを持たなくなりました。画像は同じです。
+- Model タブ：フレームごとの処理が少し減りました（モデルのチェックが 1 フレームに 2 回ではなく 1 回）。
+
+### Español
+- Editor de mapas: las ediciones en mapas grandes son mucho más rápidas; en duel_mos_espa un clic (mover, textura) termina en unos dos tercios del tiempo con luz en tiempo real y en aproximadamente la mitad sin ella; tras cada edición la luz en tiempo real sigue activa en lugar de mostrar un fotograma con el sombreado del editor. La imagen es la misma.
+- Vista previa de misión: las escenas con muchos personajes necesitan mucha menos memoria (md_ga_jedi con intro_jedi: unos 3,4 GB en lugar de 6,8 GB); los personajes ya no guardan su propia copia de cada imagen. La imagen es la misma.
+- Pestaña Model: algo menos de trabajo por fotograma (la comprobación del modelo se ejecuta una vez por fotograma en lugar de dos).
+
+### Čeština
+- Editor map: úpravy na velkých mapách jsou mnohem rychlejší – na duel_mos_espa se kliknutí (posun, textura) se světlem v reálném čase dokončí zhruba za dvě třetiny času a bez něj zhruba za polovinu; po každé úpravě teď světlo v reálném čase zůstává zapnuté, místo aby na jeden snímek ukázalo stínování editoru. Obraz zůstává stejný.
+- Náhled mise: scény s mnoha postavami potřebují mnohem méně paměti (md_ga_jedi s intro_jedi: asi 3,4 GB místo 6,8 GB) – postavy už nedrží vlastní kopii každého obrázku. Obraz zůstává stejný.
+- Karta Model: o něco méně práce za snímek (kontrola modelu běží jednou za snímek místo dvakrát).
+
+## 5. Am Rand (gefunden, nicht gebaut)
+- ke_grund: am 21.11. auf jedem Stand rot (auch exe_rot1 = Basis + Zaehler), vermutlich gesperrte Sitzung/Bildschirm aus. Danach stuerzt der
+  Selbsttest selbst ab statt FEHLER zu melden: `gui/selbsttest_karte1bis2.inc:4318` (patchNr, `c->art()` nach "Klick Modify kam nicht an")
+  - Fund fuer den Hauptchat.
+- Model-Tab im Stillstand: ausser den Befunden sortiert die Sequenzliste des Explorers je Bild stabil (std::stable_sort in sequenzListe,
+  ~0,2 ms) - nicht gebaut (unter 1 ms je Bild, der Nutzer merkt es nicht).
+- Mission-Vorschau im Gefecht (md_ga 49 s): das Effektnetz mit Flugbahnen und Spuren (buildEffectMesh, efx::sim::flugbahnWeiter,
+  kollisionsSpur) ist ein Viertel des Hauptfadens (~1,3 ms je Bild) - nicht gebaut (Bildzeit 5,7 ms, unkritisch).
