@@ -1082,6 +1082,7 @@ struct Editor {
         std::size_t lichtTeilAbgelehnt = 0;
         std::size_t lichtProbeVergleiche = 0;
         std::size_t lichtProbeAbweichungen = 0;
+        std::size_t lichtBildNachgeholt = 0;  // 3b-Fix: neu gesammelt, weil das Bild einer beim Sammeln fehlenden Lichtfarbe ankam
     };
     TempoZahlen tempo;
     std::size_t geoNeubauten = 0;  // Neubauten der Geometrie (Kamera und 2D)
@@ -1711,6 +1712,9 @@ bool kartenBildRgba(const std::string& name, std::vector<unsigned char>& rgba, i
 [[nodiscard]] int xyAbtastungen(int index);                      // Selbsttest: MSAA des Renderziels
 bool kameraTexturFarbe(const std::string& shader, float rgb[3]);
 bool kameraLichtFarbe(const std::string& shader, float rgb[3]);   // Stufe 9c: wie q3map2 si.color (fehlendes Bild: weiss)
+// 3b-Fix (21.11.): wie viele Bilder der Kamera bisher fertig wurden (abgeholt) - das Echtzeit-Licht sammelt neu, wenn das Bild eines
+// Shaders ankam, dessen Lichtfarbe beim Sammeln noch fehlte
+[[nodiscard]] std::size_t kameraBildAnkuenfte();
 void* kameraTexturBild(const std::string& shader);   // Stufe 7: SRV des Shaderbilds (nullptr: noch nicht da)
 
 // Ein QSplitter im aktuellen Kindfenster (Lagen ab dessen Ecke): ordnet an,

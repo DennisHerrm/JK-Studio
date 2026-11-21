@@ -380,6 +380,19 @@ public:
             std::lock_guard<std::mutex> l(m_sperre);
             fertig.swap(m_ergebnisse);
         }
+        static const int verzugMs = [] {
+            const char* v = std::getenv("BHED_TEMPO_BILDVERZUG");
+            return v != nullptr ? std::atoi(v) : 0;
+        }();
+        if (verzugMs > 0) {
+            const auto jetzt = std::chrono::steady_clock::now();
+            for (Ergebnis& r : fertig) { m_verzug.emplace_back(jetzt, std::move(r)); }
+            fertig.clear();
+            std::size_t n = 0;
+            while (n < m_verzug.size() && jetzt - m_verzug[n].first >= std::chrono::milliseconds(verzugMs)) { ++n; }
+            for (std::size_t i = 0; i < n; ++i) { fertig.push_back(std::move(m_verzug[i].second)); }
+            m_verzug.erase(m_verzug.begin(), m_verzug.begin() + static_cast<std::ptrdiff_t>(n));
+        }
         for (Ergebnis& r : fertig) {
             if (r.generation != m_generation) { continue; }
             const auto it = m_bilder.find(r.schluessel);
@@ -416,6 +429,7 @@ public:
                 b.himmel = kartegpu::wuerfelAnlegen(s, r.himmelGroesse);
             }
             b.fertig = true;
+            ++m_ankuenfte;   // 3b-Fix
             std::lock_guard<std::mutex> l(m_sperre);
             if (m_offen > 0) { --m_offen; }
         }
@@ -573,6 +587,12 @@ private:
     std::condition_variable m_cv;
     std::deque<Auftrag> m_auftraege;
     std::vector<Ergebnis> m_ergebnisse;
+    // TEMPO3 (Selbsttest BHED_TEMPO_BILDVERZUG=<ms>): fertige Bilder erst so viel spaeter abholen - das Rennen "Licht vor den Bildern"
+    // haengt so nicht vom Zufall ab
+    std::vector<std::pair<std::chrono::steady_clock::time_point, Ergebnis>> m_verzug;
+public:
+    std::size_t m_ankuenfte = 0;   // 3b-Fix: fertig gewordene Bilder (kameraBildAnkuenfte)
+private:
     std::size_t m_offen = 0;
     unsigned m_generation = 0;
     std::vector<std::thread> m_faeden;
@@ -1536,6 +1556,8 @@ bool kameraTexturFarbe(const std::string& shader, float rgb[3]) {
 
 // Stufe 9c: die Farbe, die q3map2 einem Flaechenlicht gibt (si.color aus dem Shaderbild);
 // fehlt das Bild (notex/shadernotex), nimmt q3map2 "*default" - weiss (image.cpp:255).
+std::size_t kameraBildAnkuenfte() { return lager().m_ankuenfte; }
+
 bool kameraLichtFarbe(const std::string& shader, float rgb[3]) {
     const Bild* b = lager().holen(shader);
     if (b == nullptr || !b->fertig) { return false; }

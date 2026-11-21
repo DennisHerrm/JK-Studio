@@ -136,6 +136,9 @@ const karte::ShaderSkript& skript(const std::string& shader) {
 // LoadShaderImages (shaders.cpp): lightImage = q3map_lightImage, sonst das Shaderbild;
 // si.color = ColorNormalize(averageColor) (die Normierung macht echtlicht.cpp).
 std::map<std::string, Vektor3f> g_lichtBildFarben;
+// 3b-Fix (21.11.): Shader, deren Farbe beim Sammeln der Lichter noch aus keinem fertigen Bild kam (kameraLichtFarbe: Weiss). Die Lichter
+// galten bisher bis zur naechsten Aenderung der Karte mit Weiss (TEMPO2 Schritt 3b: ein Teil-Neubau behielt es fuer unveraenderte Pinsel)
+std::set<std::string> g_farbeWartet;
 Vektor3f shaderFarbe(const std::string& sh) {
     const karte::ShaderSkript& s = skript(sh);
     if (!s.lichtBild.empty()) {
@@ -158,6 +161,7 @@ Vektor3f shaderFarbe(const std::string& sh) {
     }
     float rgb[3] = {1, 1, 1};
     if (kameraLichtFarbe(sh, rgb)) { return Vektor3f(rgb[0], rgb[1], rgb[2]); }
+    g_farbeWartet.insert(sh);   // 3b-Fix: noch kein fertiges Bild - Weiss, bis es ankommt (dann sammelt weltAktualisieren neu)
     return Vektor3f(1, 1, 1);
 }
 
@@ -504,7 +508,11 @@ std::string lichterVergleich(const std::vector<EchtLicht>& fa, const karte::Kast
 bool lichterTeil(LichtWelt& w) {
     LichtPlan& pl = g_lichtPlan;
     Editor& e = ed();
-    if (!pl.gueltig || g_lichtTeilAus || pl.global != lichtGlobal()) { return false; }
+    static const bool vollAus = [] {   // TEMPO3 (Selbsttest): BHED_TEMPO_LICHTVOLL=1 - immer voll sammeln wie bis TEMPO2 (in jedem Selbsttest)
+        const char* v = std::getenv("BHED_TEMPO_LICHTVOLL");
+        return v != nullptr && v[0] == '1';
+    }();
+    if (!pl.gueltig || g_lichtTeilAus || vollAus || pl.global != lichtGlobal()) { return false; }
     pl.gueltig = false;   // erst am Ende wieder: ein Abbruch verlangt das volle Sammeln
     // 1. dieselben Entities (unveraendert) und Primitive in derselben Folge - welche sich geaendert haben
     std::vector<std::uint32_t> neu;
@@ -657,13 +665,45 @@ void weltAktualisieren(std::size_t geoStand, bool halten) {
         w.geoStand = static_cast<std::size_t>(-1);
         w.entStand = static_cast<std::size_t>(-1);
     }
+    // 3b-Fix: kam das Bild eines Shaders an, dessen Lichtfarbe beim Sammeln noch fehlte (Weiss), alles neu sammeln - wie im Spiel, das die
+    // Farbe aus dem Bild kennt (q3map2 si.color). Nicht waehrend eines Ziehens (danach).
+    static std::size_t bildAnkuenfte = 0;
+    if (!halten && !g_farbeWartet.empty() && kameraBildAnkuenfte() != bildAnkuenfte) {
+        bildAnkuenfte = kameraBildAnkuenfte();
+        bool da = false;
+        for (auto it = g_farbeWartet.begin(); it != g_farbeWartet.end();) {
+            float rgb[3] = {1, 1, 1};
+            if (kameraLichtFarbe(*it, rgb)) {
+                da = true;
+                it = g_farbeWartet.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (da) {
+            w.geoStand = static_cast<std::size_t>(-1);
+            g_lichtPlan.gueltig = false;
+            ++ed().tempo.lichtBildNachgeholt;
+        }
+    }
     const auto tFlaechen = std::chrono::steady_clock::now();
     if (w.geoStand != geoStand && !(halten && w.geoStand != static_cast<std::size_t>(-1))) {
         w.geoStand = geoStand;
         // TEMPO2: nach einer Aenderung nur die Lichter der geaenderten Pinsel und Patches (wo das Ergebnis dasselbe ist), sonst voll
-        if (!lichterTeil(w)) {
+        const bool teil = lichterTeil(w);
+        if (!teil) {
             ++ed().tempo.lichtTeilAbgelehnt;
             lichterVoll(w.flaechen, w.grenzen, g_lichtPlan);
+        }
+        static const bool log = [] {   // TEMPO3 (Selbsttest): BHED_TEMPO_LICHTLOG=1 - jedes Sammeln der Lichter aus der Geometrie ins Protokoll
+            const char* v = std::getenv("BHED_TEMPO_LICHTLOG");
+            return v != nullptr && v[0] == '1';
+        }();
+        if (log) {
+            karte::EchtLichtWelt lw;
+            lw.lichter = w.flaechen;
+            diag::detail(std::string("TEMPO Lichter gesammelt: ") + (teil ? "Teil" : "voll") + ", " + std::to_string(w.flaechen.size()) + " Lichter, Summe " +
+                         std::to_string(lichterSumme(lw)));
         }
         w.entStand = static_cast<std::size_t>(-1);
     }
