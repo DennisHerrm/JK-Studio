@@ -175,6 +175,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         a.machtQuelle.reset();
         a.machtFolge.reset();
         a.machtSchock.clear();
+        a.machtSchliere.clear();
         a.machtWurf.clear();
     }
     if (hilfe == nullptr || !hilfe->animSatz || !kampfAn()) { return; }
@@ -429,6 +430,7 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
     for (Actor& b : sc.actors) {
         b.machtFolge.reset();
         b.machtSchock.clear();
+        b.machtSchliere.clear();
         b.machtWurf.clear();
     }
     const bool md = regelwerkMovieDuels();
@@ -628,6 +630,14 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
                 for (std::size_t k = 0; k < 3; ++k) { ls.tempo[k] = f.f.wurf[k]; }
                 ls.pmZeit = f.f.wurfZeit;
                 b->machtWurf.push_back(ls);
+            }
+            if (static_cast<double>(f.f.schliereBis) > f.ms) {   // KAMPF a3b
+                const double bis = static_cast<double>(f.f.schliereBis);
+                if (!b->machtSchliere.empty() && b->machtSchliere.back().second >= f.ms) {
+                    b->machtSchliere.back().second = std::max(b->machtSchliere.back().second, bis);
+                } else {
+                    b->machtSchliere.emplace_back(f.ms, bis);
+                }
             }
             if (f.f.schockBis > 0) {
                 const double bis = static_cast<double>(f.f.schockBis);

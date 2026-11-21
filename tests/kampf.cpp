@@ -747,6 +747,7 @@ std::string zielText(const MachtLauf& l, int nummer) {
             if (f.nummer != nummer) { continue; }
             s += std::to_string(i) + ":";
             for (const KampfAnimStart& st : f.starts) { s += (st.torso ? "T:" : "B:") + st.anim + " "; }
+            if (f.schliereBis > 0) { s += "Schliere(" + std::to_string(f.schliereBis) + ") "; }   // KAMPF a3b
             if (f.geworfen) {
                 s += "Wurf(" + std::to_string(static_cast<int>(f.wurf[0])) + "," + std::to_string(static_cast<int>(f.wurf[1])) + "," +
                      std::to_string(static_cast<int>(f.wurf[2])) + ";" + std::to_string(f.wurfZeit) + ") ";
@@ -783,6 +784,9 @@ void stossProbe(bool md) {
         const std::string hinten = zielText(l, 8);
         pruefe(vorn.find("BOTH_RESISTPUSH") != std::string::npos && vorn.find("Wurf") == std::string::npos && hinten.empty(),
                r + "fake: das Ziel vor dem Werfer widersteht (" + vorn + "), das dahinter nicht (" + hinten + ")");
+        // KAMPF a3b: wer widersteht, bekommt forcePushTime = level.time + 600 (WP_ResistForcePush, wp_saber.cpp:8469 OJ, :26088 MD)
+        pruefe(vorn.find("Schliere(" + std::to_string(1000 + 2 * kKampfDenkMs + 600) + ")") != std::string::npos,
+               r + "fake: das widerstehende Ziel zeigt 600 ms die Schlieren am Koerper (forcePushTime): " + vorn);
         int stoesse = 0;
         for (const KampfTaktAusgabe& a : l.takte) { stoesse += a.stossBis > 0 ? 1 : 0; }
         pruefe(stoesse == 1, r + "ein Befehl, ein Stoss (" + std::to_string(stoesse) + ")");
@@ -827,6 +831,9 @@ void stossProbe(bool md) {
                                                 ", in " + std::to_string(erster) + ")");
         const std::string vorn = zielText(l, 7);
         pruefe(vorn.find("Wurf(") != std::string::npos, r + "das Ziel wird geworfen (G_Throw): " + vorn);
+        // KAMPF a3b: ForceThrow setzt dem gestossenen Ziel forcePushTime = level.time + 600 (wp_saber.cpp OJ/MD) - die Schlieren
+        pruefe(vorn.find("Schliere(" + std::to_string(1000 + erster * kKampfDenkMs + 600) + ")") != std::string::npos,
+               r + "das geworfene Ziel zeigt 600 ms die Schlieren am Koerper (forcePushTime): " + vorn);
         pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim echten Stoss" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
     }
 }

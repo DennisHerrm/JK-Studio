@@ -995,6 +995,8 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // Parade; Schock in machtSchock) - Actor::at legt es nach dem eigenen Plan darueber.
     std::shared_ptr<const KampfQuelle> machtQuelle;
     std::shared_ptr<const KampfPlan> machtFolge;
+    // KAMPF a3b: forcePushTime > cg.time - die Schlieren am Koerper (CG_ForcePushBodyBlur): von ms bis ms
+    std::vector<std::pair<double, double>> machtSchliere;
     std::vector<std::pair<double, double>> machtSchock;   // ps.powerups[PW_SHOCKED]: von ms bis ms (die Huelle, cg_players.cpp:4756 OJ)
     // KAMPF a3: G_Throw eines Stosses an dieser Figur (Zeit, was zu ps.velocity kam, pm_time) - die App reicht es wie den
     // Rueckstoss aus G_Damage an die Wege (stossWege): die Figur verlaesst den Skriptweg, ihr naechster Weg beginnt am neuen Ort.

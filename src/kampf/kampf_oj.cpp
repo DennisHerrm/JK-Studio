@@ -1401,6 +1401,7 @@ private:
             KampfZielFolge f;
             f.nummer = z.gent.s.number;
             f.schockBis = z.client.ps.powerups[PW_SHOCKED];
+            f.schliereBis = z.gent.forcePushTime;   // KAMPF a3b
             const animation_t* tafel = t_animSatz[z.client.clientInfo.animFileIndex].animations;
             for (const KnochenStart& s : starts) {
                 if (s.knochen > 1 || s.info != &z.gent.ghoul2.info || tafel == nullptr) { continue; }
@@ -1428,7 +1429,9 @@ private:
                 VectorSubtract(z.client.ps.velocity, z.ziel->geschw, f.wurf);
                 f.wurfZeit = z.client.ps.pm_time;
             }
-            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty() || f.geworfen) { a.ziele.push_back(std::move(f)); }
+            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty() || f.geworfen || f.schliereBis > 0) {
+                a.ziele.push_back(std::move(f));
+            }
         }
     }
     // Was fuer DIESE Figur an Animationen begann (im Kontakt stehen die Starts beider Figuren in einer Liste).

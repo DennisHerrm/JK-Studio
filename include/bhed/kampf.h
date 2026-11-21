@@ -280,6 +280,9 @@ struct KampfZielFolge {
     bool geworfen = false;
     float wurf[3]{};
     int wurfZeit = 0;
+    // KAMPF a3b: forcePushTime des Ziels danach (level.time-Zeit; ForceThrow und WP_ResistForcePush setzen level.time + 600,
+    // wp_saber.cpp:8469 OJ) - solange zeichnet cgame die Schlieren am Koerper (CG_ForcePushBodyBlur, cg_players.cpp:7796 OJ).
+    int schliereBis = 0;
 };
 
 struct KampfTaktAusgabe {
