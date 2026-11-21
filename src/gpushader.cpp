@@ -488,6 +488,22 @@ float4 main(VSOut ein) : SV_TARGET {
 )";
 }
 
+std::string brechungPixelShaderHlsl() {
+    return R"(
+Texture2D    gBild    : register(t0);
+SamplerState gSampler : register(s0);
+struct VSOut {
+    float4 pos   : SV_POSITION;
+    float2 uv    : TEXCOORD0;
+    float4 farbe : COLOR0;
+};
+float4 main(VSOut ein) : SV_TARGET {
+    float3 t = gBild.Sample(gSampler, ein.uv).rgb;
+    return float4(t * ein.farbe.rgb, ein.farbe.a);
+}
+)";
+}
+
 // --- Dynamisches Licht und Blobschatten ------------------------------------
 //
 // Beides legt die Engine NACH den Stufen einer Flaeche obendrauf, und beides

@@ -241,6 +241,22 @@ struct KlingenQuad {
 };
 int zeichneKlingen(const std::vector<KlingenQuad>& quads, const float* viewProj,
                    std::string* fehler);
+// KAMPF a3b: die Brechung des Machtstosses (CG_ForcePushRefraction, OpenJK cg_renderToTextureFX "1"). Je Kugel kopiert der
+// Renderer zuerst einen rad x rad grossen Ausschnitt des bisherigen Bildes (qglCopyTexImage2D nach tr.screenImage,
+// tr_backend.cpp:891-925 OJ) und zeichnet dann die Dreiecke der Halbkugel testboom.md3 damit: beidseitig, Tiefe testen ohne zu
+// schreiben, GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA (RF_ALPHA_FADE). NACH den Klingen und vor dem Gluehen, in der Reihenfolge der
+// Liste. Ecken, Texturkoordinaten (schon mit tcMod) und Ausschnitt rechnet der Aufrufer (gui/app_macht.cpp).
+struct BrechungsKugel {
+    std::vector<float> ecken;    // je Ecke x, y, z (Welt), s, t (Direct3D) - eine Dreiecksliste
+    bool kopieren = false;       // R_WorldCoordToScreenCoord fand den Ort: Ausschnitt kopieren
+    int x = 0;                   // linke obere Ecke des Ausschnitts im Ziel (von oben), schon an den Raendern begrenzt
+    int y = 0;
+    int rad = 32;                // Seitenlaenge: 256, 128, 64 oder 32
+    float farbe[4]{1.0F, 1.0F, 1.0F, 1.0F};   // shaderRGBA / 255
+};
+int zeichneBrechung(const std::vector<BrechungsKugel>& kugeln, const float* viewProj, std::string* fehler);
+// Selbsttest: Kopien und Zeichenaufrufe des letzten zeichneBrechung.
+void brechungZahlen(int& kopien, int& aufrufe);
 
 // --- Das Modellfenster ----------------------------------------------------
 //

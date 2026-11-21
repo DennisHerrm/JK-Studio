@@ -109,6 +109,9 @@ inline constexpr float kSpielLightmapFaktor = 1.0F;
 // Die Klingen der Lichtschwerter: fertige Weltecken, Textur oder Farbe.
 [[nodiscard]] std::string klingeVertexShaderHlsl();
 [[nodiscard]] std::string klingePixelShaderHlsl();
+// KAMPF a3b: die Brechung des Machtstosses (effects/refraction mit tr.screenImage, RF_ALPHA_FADE) - das Bild der Kopie mal der
+// Farbe der Entity, Alpha allein aus der Entity (der Bildpuffer des Spiels hat kein Alpha). Eckenformat wie die Klingen.
+[[nodiscard]] std::string brechungPixelShaderHlsl();
 // Dynamisches Licht und Blobschatten auf der Karte: ein zweiter Durchgang
 // ueber die deckenden Kartenstapel (ProjectDlightTexture2 und die
 // markShadow-Abziehbilder aus CG_PlayerShadow). Konstanten in JeLicht (b4),

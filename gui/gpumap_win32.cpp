@@ -82,6 +82,7 @@ void gibUmrissFrei();  // Umriss der Auswahl, weiter unten
 void gibGeistFrei();   // Stufe 3: Ghosts im Model-Tab, weiter unten
 void gibRasterFrei();  // MBRASTER: Bodenraster im Model-Tab, weiter unten
 void gibFormenFrei();  // AP13K: Formen (Knochen, Griffe) und Durchsicht im Model-Tab, weiter unten
+void gibBrechungFrei();  // KAMPF a3b: die Brechung des Machtstosses, weiter unten
 bool umrissAnlegen();
 
 // Ein uebersetztes Shaderpaar, nach Merkmalsbits abgelegt.
@@ -6908,6 +6909,8 @@ int zeichneKlingenIn(const std::vector<KlingenQuad>& quads, const float* viewPro
     return n;
 }
 
+#include "gpumap_brechung.inc"   // KAMPF a3b: die Brechung des Machtstosses
+
 // --- Das Modellfenster ---------------------------------------------------
 namespace {
 // modell1: fertige Zeitmarken des Modellfensters abholen (g_modellMess).
@@ -7916,6 +7919,7 @@ void shutdown() {
     gibGeistFrei();
     gibRasterFrei();
     gibFormenFrei();   // AP13K
+    gibBrechungFrei();   // KAMPF a3b
     if (g_ctx1 != nullptr) { g_ctx1->Release(); g_ctx1 = nullptr; }
     g_ringGeht = -1;
     g_ringStand = kRingGroesse;
@@ -9989,6 +9993,14 @@ int zeichneFigur(const GlmModel&, const ModelTextures*,
 int zeichneKlingen(const std::vector<KlingenQuad>&, const float*, std::string* fehler) {
     if (fehler != nullptr) { *fehler = "ohne Direct3D gebaut"; }
     return 0;
+}
+int zeichneBrechung(const std::vector<BrechungsKugel>&, const float*, std::string* fehler) {
+    if (fehler != nullptr) { *fehler = "ohne Direct3D gebaut"; }
+    return 0;
+}
+void brechungZahlen(int& kopien, int& aufrufe) {
+    kopien = 0;
+    aufrufe = 0;
 }
 bool bereiteModellZiel(int, int) { return false; }
 bool bereiteMenueZiel(int, int, int) { return false; }
