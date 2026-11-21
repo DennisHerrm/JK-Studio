@@ -1795,6 +1795,31 @@ void einstellungenLaden() {
         ed.echtLicht.schattenStrahlen = zahl("BhedRaytracedShadows", 0) != 0.0F;   // DXR (rc612)
         ed.echtLicht.spielbild = zahl("BhedBuiltAsInGame", 1) != 0.0F;   // rc608 Teil 11
     }
+    // TESTER2111 Teil 3 ("when i click on something like texture lock and vertex lock when i quit and come back it should be the same"):
+    // die Schalter, die NRC mit GlobalPreferenceSystem().registerPreference dauerhaft speichert und die bis hier nur fuer die Sitzung
+    // galten. Vorgaben wie in NRC (brush.cpp:38-39 false; die Felder von Anzeige und schwebendSichtbar tragen sie) - auch nach
+    // "Reset Registry" (settings.karte leer)
+    {
+        const auto schalter = [&](const char* name, bool& wert, bool vorgabe) { wert = zahl(name, vorgabe ? 1.0F : 0.0F) != 0.0F; };
+        const Anzeige v{};
+        schalter("TextureLock", ed.karte.kontext.texturLock, false);              // brushmodule.cpp:179
+        schalter("TextureVertexLock", ed.bearbeitung.texturEckenSperre, false);   // brushmodule.cpp:180
+        Anzeige& a = ed.anzeige;                                                    // XYWindow_Construct (xywindow.cpp)
+        schalter("ShowSize2d", a.groesse2d, v.groesse2d);
+        schalter("ShowCrosshair", a.fadenkreuz, v.fadenkreuz);
+        schalter("SI_ShowCoords", a.koordinaten, v.koordinaten);
+        schalter("SI_ShowOutlines", a.umriss, v.umriss);
+        schalter("SI_ShowAxis", a.achsen, v.achsen);
+        schalter("ShowWorkzone2d", a.workzone2d, v.workzone2d);
+        schalter("SI_ShowAngles", a.winkel, v.winkel);                              // Entity_Construct (plugins/entity/entity.cpp)
+        schalter("SI_ShowNames", a.namen, v.namen);
+        schalter("SI_ShowBboxes", a.kaesten, v.kaesten);
+        schalter("SI_ShowConnections", a.verbindungen, v.verbindungen);
+        schalter("LightRadiuses", a.lichtRadien, v.lichtRadien);
+        schalter("XYVIS", ed.schwebendSichtbar[2], true);                           // xywindow.cpp:2306-2308 (CamVIS nicht: camwindow.cpp:2565)
+        schalter("XZVIS", ed.schwebendSichtbar[1], true);
+        schalter("YZVIS", ed.schwebendSichtbar[0], true);
+    }
     // ToolbarHiddenButtons: "%Name%%Name%..." (gtkmisc.cpp:147)
     ed.versteckteKnoepfe.clear();
     const auto it = k.find("ToolbarHiddenButtons");
@@ -2058,6 +2083,26 @@ void einstellungenSpeichern() {
     k["BhedRealtimeWeather"] = ed.echtLicht.wetter ? "1" : "0";    // TESTER1811
     k["BhedRaytracedShadows"] = ed.echtLicht.schattenStrahlen ? "1" : "0";   // DXR (rc612)
     k["BhedBuiltAsInGame"] = ed.echtLicht.spielbild ? "1" : "0";   // rc608 Teil 11
+    {   // TESTER2111 Teil 3: die Schalter, die NRC dauerhaft speichert (siehe einstellungenLaden)
+        const auto schalter = [&k](const char* name, bool wert) { k[name] = wert ? "1" : "0"; };
+        schalter("TextureLock", ed.karte.kontext.texturLock);
+        schalter("TextureVertexLock", ed.bearbeitung.texturEckenSperre);
+        const Anzeige& a = ed.anzeige;
+        schalter("ShowSize2d", a.groesse2d);
+        schalter("ShowCrosshair", a.fadenkreuz);
+        schalter("SI_ShowCoords", a.koordinaten);
+        schalter("SI_ShowOutlines", a.umriss);
+        schalter("SI_ShowAxis", a.achsen);
+        schalter("ShowWorkzone2d", a.workzone2d);
+        schalter("SI_ShowAngles", a.winkel);
+        schalter("SI_ShowNames", a.namen);
+        schalter("SI_ShowBboxes", a.kaesten);
+        schalter("SI_ShowConnections", a.verbindungen);
+        schalter("LightRadiuses", a.lichtRadien);
+        schalter("XYVIS", ed.schwebendSichtbar[2]);
+        schalter("XZVIS", ed.schwebendSichtbar[1]);
+        schalter("YZVIS", ed.schwebendSichtbar[0]);
+    }
     g_app->settings.karteTasten.clear();
     for (const auto& [name, taste] : ed.belegung.abweichende()) { g_app->settings.karteTasten[name] = taste; }
 }

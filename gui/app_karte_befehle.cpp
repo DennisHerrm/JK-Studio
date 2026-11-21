@@ -106,11 +106,21 @@ std::map<std::string, Umsetzung>& umsetzungen() {
     // xywindow.cpp:2267-2269).
     m["ToggleCamera"] = {[] { e().schwebendSichtbar[3] = !e().schwebendSichtbar[3]; },
                          [] { return e().schwebendSichtbar[3]; }};
-    m["ToggleView"] = {[] { e().schwebendSichtbar[2] = !e().schwebendSichtbar[2]; },
+    // TESTER2111 Teil 3: XYVIS, XZVIS, YZVIS speichert NRC dauerhaft (xywindow.cpp:2306-2308) - gleich in die Einstellungen
+    m["ToggleView"] = {[] {
+                           e().schwebendSichtbar[2] = !e().schwebendSichtbar[2];
+                           einstellungenSpeichern();
+                       },
                        [] { return e().schwebendSichtbar[2]; }};
-    m["ToggleFrontView"] = {[] { e().schwebendSichtbar[1] = !e().schwebendSichtbar[1]; },
+    m["ToggleFrontView"] = {[] {
+                                e().schwebendSichtbar[1] = !e().schwebendSichtbar[1];
+                                einstellungenSpeichern();
+                            },
                             [] { return e().schwebendSichtbar[1]; }};
-    m["ToggleSideView"] = {[] { e().schwebendSichtbar[0] = !e().schwebendSichtbar[0]; },
+    m["ToggleSideView"] = {[] {
+                               e().schwebendSichtbar[0] = !e().schwebendSichtbar[0];
+                               einstellungenSpeichern();
+                           },
                            [] { return e().schwebendSichtbar[0]; }};
     // MaximizeView (mainframe.cpp:1550-1600): das Feld unter der Maus.
     m["MaximizeView"] = {[] { maximierenUmschalten(); }, nullptr};
@@ -258,8 +268,14 @@ std::map<std::string, Umsetzung>& umsetzungen() {
         m[name] = {[name] { xyBefehl(name); }, nullptr};
     }
     // View > Show (xywindow.cpp:2213-2232, 2096-2177; entity.cpp): Schalter
+    // TESTER2111 Teil 3: die Schalter, die NRC dauerhaft speichert (ShowSize2d, ShowCrosshair, SI_ShowCoords ...), gehen gleich in die
+    // Einstellungen (einstellungenSpeichern schreibt alle Felder von Anzeige, die NRC speichert; ToggleGrid und ShowBlocks nicht)
     const auto schalter = [](const char* name, bool Anzeige::*feld) {
-        m[name] = {[feld] { e().anzeige.*feld = !(e().anzeige.*feld); }, [feld] { return e().anzeige.*feld; }};
+        m[name] = {[feld] {
+                       e().anzeige.*feld = !(e().anzeige.*feld);
+                       einstellungenSpeichern();
+                   },
+                   [feld] { return e().anzeige.*feld; }};
     };
     schalter("ShowSize2d", &Anzeige::groesse2d);
     schalter("ToggleCrosshairs", &Anzeige::fadenkreuz);

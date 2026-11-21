@@ -736,8 +736,10 @@ void auswahlBefehl(const std::string& name) {
         komponentenModus(karte::KomponentenModus::Flaeche);
     } else if (name == "TogTexLock") {   // Texdef_ToggleMoveLock (brushmanip.cpp:1460-1464)
         k.kontext.texturLock = !k.kontext.texturLock;
+        einstellungenSpeichern();   // TESTER2111 Teil 3: "TextureLock" (brushmodule.cpp:179) - gleich in die Einstellungen
     } else if (name == "TogTexVertexLock") {   // Texdef_ToggleMoveVLock (brushmanip.cpp:1467-1470)
         ed.bearbeitung.texturEckenSperre = !ed.bearbeitung.texturEckenSperre;
+        einstellungenSpeichern();   // TESTER2111 Teil 3: "TextureVertexLock" (brushmodule.cpp:180)
     } else if (name == "MouseRotateOrScale") {   // ToggleRotateScaleModes
         werkzeug(ed.werkzeug == ManipModus::Drehen ? ManipModus::Skalieren : ManipModus::Drehen);
     } else if (name == "MouseDragOrTransform") {   // ToggleDragSkewModes

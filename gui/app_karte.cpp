@@ -1461,6 +1461,13 @@ void anordnungZeichnen(int x, int y, int b, int h) {
 // Ecke des Programmfensters bezogen.
 void schwebend(Feld f, const char* titel, bool& sichtbar, int lx, int ly) {
     if (!sichtbar) { return; }
+    // TESTER2111 Teil 3: mit dem Schliessknopf zu - XYVIS/XZVIS/YZVIS gleich in die Einstellungen (ToggleShown wie die Befehle)
+    struct Merken {
+        const bool& s;
+        ~Merken() {
+            if (!s) { einstellungenSpeichern(); }
+        }
+    } merken{sichtbar};
     const ImGuiStyle& st = ImGui::GetStyle();
     const float titelH = ImGui::GetFontSize() + st.FramePadding.y * 2.0F;
     const ImVec2 vp = ImGui::GetMainViewport()->Pos;
