@@ -582,3 +582,130 @@ Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a/` (siehe 10.7).
 | Lints (`hauptchat_lints.py`) | 0 von 33 rot |
 | `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
 | ctest -j8 im eigenen Bauordner (ALL_BUILD auf eefe522b6) | 295 von 295 (338 s) |
+
+## 11. KAMPF a3 (21.11.2026): der Stoß - SET_FORCE_PUSH_FAKE und SET_FORCE_PUSH (ohne das Brechungsbild)
+
+Zweig `p_kampf_a` (auf a1+a2), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `a3_*`). Der Hauptchat wollte a3 in zwei Teilen: zuerst Stoßanimation, Klang, Wirkung am Ziel und den Wurf (dieser Teil), danach a3b das Bild wie im Spiel (CG_ForcePushRefraction bei cg_renderToTextureFX "1").
+
+### 11.1 Die Stellen in den Skripten (aus `a_macht.tsv`)
+
+| Regelwerk | Skript:Zeile | Figur | Befehl |
+|---|---|---|---|
+| MD | md_tfu/cin1_jedi:18, :20; cin1_sith:17, :19 | vad4 | SET_FORCE_PUSH_FAKE true, 100 ms später false |
+| MD | md_tfu/cin2_bonus, cin2_jedi, cin2_sith :49, :51 | sta2 | SET_FORCE_PUSH_FAKE true / false |
+| MD | md_ga/intro_jedi:643, :645; intro_sith:320, :322 | bul1 | SET_FORCE_PUSH_FAKE true / false |
+| MD | md_gd/cin3_jedi:20, :22; cin3_sith:20, :22 | dooku4 | SET_FORCE_PUSH true, 1 ms später false |
+| JKA | taspir2/roshconfrontation:35, :279 | npc_rosh1, npc_fakePlayer2 | SET_FORCE_PUSH_FAKE true |
+| JKA | taspir2/tauntingalora3spawn:10 | (die Figur des affect) | SET_FORCE_PUSH true |
+
+**Herkunft im Spiel:**
+- `SET_FORCE_PUSH_FAKE` ruft den Stoß sofort, ohne den Wert zu lesen - jede Zeile ein Stoß, auch "false": `CQuake3GameInterface::Set`, Fall SET_FORCE_PUSH_FAKE - OpenJK Q3_Interface.cpp:9502-9504 `ForceThrow( &g_entities[entID], qfalse, qtrue )`; Movie Duels :10210-10228, im Kameramodus (g_SerenityJediEngineMode 0, G_SetSJEModeScope) `ForceThrow_JKA(&g_entities[entID], qfalse, qtrue)`. ICARUS läuft am Ende von NPC_Think nach ClientThink (NPC.cpp:2529-2531 OJ) - der Stoß gehört in das Denkbild des Befehls, nach dessen Pmove.
+- `SET_FORCE_PUSH` "true" setzt das Bit (Q3_SetForcePower, Q3_Interface.cpp:9499 OJ); der nächste ClientThink ruft über WP_ForcePowersUpdate -> WP_CheckForcedPowers einmal `ForceThrow( self, qfalse )` und löscht das Bit (wp_saber.cpp:14181-14185 OJ; MD :48681-48698 ForceThrow_JKA im Kameramodus) - ein echter Stoß.
+- **Was die Vorschau bis dahin tat:** die Szene las beide Befehle als Schritt `Macht` ("PUSH_FAKE", "FP_PUSH"), `src/kampfszene.cpp` reichte nur FP_LIGHTNING durch (`machtImTeil`) - kein Stoß, kein Klang, keine Wirkung.
+
+### 11.2 Ansatz: dieselbe Scheibe, um den Stoß erweitert
+
+Wie 10.2 - nichts abgeschrieben, aus der Quelle geschnitten (Listen `src/kampf/kampf_<md|oj>_liste.txt`, Abschnitt am Ende "KAMPF a3"):
+
+| Stück | OpenJK | Movie Duels |
+|---|---|---|
+| ForceThrow (fake und echt) | wp_saber.cpp:8945 (ForceThrow) | :26969 (ForceThrow_JKA; im Kameramodus, g_SerenityJediEngineMode 0) |
+| WP_ResistForcePush, WP_ForceThrowable, WP_ForceKnockdown, G_Throw | :8409, :8658, :8495, :478 | :25995, :26380, :26113, :1678 |
+| G_CheckLedgeDive, G_CheckForLedge | g_combat.cpp:3514, :5228 | g_combat.cpp:4979 ff. |
+| Jedi_StopKnockdown (ein Jedi mit FP_LEVITATION springt aus dem Niederwurf) und ForceJump, WP_GetVelocityForForceJump | AI_Jedi.cpp:221, wp_saber.cpp ForceJump, :12345 | jedi_stop_knockdown AI_Jedi.cpp:819 und dieselben |
+| ShouldPlayerResistForceThrow, G_TryingPullAttack, PM_KnockDownAnim, PM_InOnGroundAnim, PM_PickAnim, PM_SaberCanInterruptMove, NPC_SetPainEvent, Jedi_PlayBlockedPushSound, Jedi_WaitingAmbush, vectoyaw; Tabellen forcePushPullRadius, forcePushCone, forcePullCone, forceJumpStrength | | dazu PlayerisResistingForceThrow, jedi_is_kick_resistant, jedi_jedi_master_low, G_Stagger, G_PickStaggerAnim, G_PlayStaggerAnim, PM_StaggerAnim, WP_DeactivateSaber, Manual_Forceblocking, G_HandleMassiveBounce, SabBeh_AnimateMassive*SlowBounce, PM_DeathCinAnim |
+| Abschnitt `stossFake`: der Fall SET_FORCE_PUSH_FAKE aus CQuake3GameInterface::Set | Q3_Interface.cpp:9502-9504 | :10210-10228 |
+
+**Was die Umgebung beantwortet** (kampf_<r>.cpp, Abschnitt "KAMPF a3"):
+
+| Frage | Antwort |
+|---|---|
+| wann SET_FORCE_PUSH_FAKE wirkt | `KampfTaktEingabe::machtSofort`: im Denkbild des Befehls, NACH dessen Pmove (ICARUS am Ende von NPC_Think, NPC.cpp:2529-2531 OJ) - `skriptStossFake` bindet den Fall aus Q3_Interface wörtlich ein |
+| gi.trace von eyePoint (nach vorn über den Radius, zu den Zielen; MASK_FORCE_PUSH), G_CheckForLedge (Kasten der Figur, clipmask) | die Welt der Vorschau (`KampfTaktEingabe::weltSpur`, NavWelt::spur mit derselben Maske), die Figuren (Werfer und Ziele, CONTENTS_BODY bzw. CONTENTS_CORPSE) gegen ihre Kästen (`weltSpurMitFiguren`) |
+| gi.inPVS( Mitte des Ziels, eyePoint ) | `weltSicht` (NavWelt::pvs) |
+| ps.velocity von Werfer und Ziel | `geschw` aus dem Weg (LaufZustand::tempoVek) - im Stand 0, dann SETANIM_BOTH |
+| was G_Throw/ForceJump am Ziel tun | `KampfZielFolge::geworfen/wurf/wurfZeit` (ps.velocity danach minus davor, pm_time) -> `Actor::machtWurf` -> in hurtTodeBerechnen zu den Rückstößen (`stoesseNeu`) -> `stossWege` wie der Rückstoß aus G_Damage (Rc608 Teil 6): das Ziel verlässt den Skriptweg, ein späterer Weg beginnt am neuen Ort |
+| `player` (g_entities[0]) | der Spieler unter den Zielen, sonst stehend (ClientSpawn, BOTH_STAND1). Movie Duels liest in ForceThrow_JKA `PM_KnockDownAnim(player->client->ps.legsAnim)` statt `self` (wp_saber.cpp:26997-26998) - liegt der Spieler, stößt niemand; so in der Quelle |
+| GEntity_PainFunc (NPC_Pain mit Schaden 0, MOD_MELEE in WP_ForceKnockdown) | gemeldet wie G_Damage (Teil c); den Schmerz ersetzt im selben Aufruf der Niederwurf |
+| Geschütze, Gegenstände, Türen, Geschosse, Hazard Trooper, Boba Fett, Raketenrucksack (WP_KnockdownTurret, WP_DropWeapon, GEntity_UseFunc, AddSightEvent, G_ReflectMissile*, WP_ForceThrowHazardTrooper, Boba_StopKnockdown, JET_FlyStart) | unerwartet - die Ziele der Vorschau sind die Figuren der Szene; G_KnockOffVehicle kehrt ohne Fahrzeug sofort zurück |
+
+**Fund nebenbei (a1+a2):** `kampfMachtZiele` läuft nach jeder Schwerkraft (bei Movern zweimal); die Quelle trug die Ziele des ersten Durchgangs schon, der zweite hängte sie noch einmal an - jedes Ziel stand doppelt in gi.EntitiesInBox (beim Stoß: obi2 zweimal geworfen; beim Blitz wäre jeder Treffer doppelt gerechnet worden). Jetzt wird die Liste je Denkbild neu gefüllt.
+
+### 11.3 Was die Quelle tut (Unit-Test `kampf`, stossProbe, beide Regelwerke)
+
+- SET_FORCE_PUSH_FAKE: ForceThrow im Denkbild des Befehls - BOTH_FORCEPUSH, im Stand mit den Beinen (SETANIM_BOTH, wp_saber.cpp:9050-9062 OJ), ps.powerups[PW_FORCE_PUSH] = level.time + torsoAnimTimer + 500 (:9071 OJ, :27291 MD), G_Sound push.wav (OpenJK :9075) bzw. push.mp3 (Movie Duels :27294).
+- fake: jedes Ziel im Kegel widersteht (WP_ResistForcePush: BOTH_RESISTPUSH, :9288 OJ), keins wird geworfen; ein Ziel dahinter merkt nichts. Movie Duels nimmt CLASS_GUARD und Jedi-Meister (jedi_jedi_master_low) davon aus (:27548) - sie werden auch beim fake gestoßen.
+- Jede Zeile ein Stoß, auch "false" (zwei Zeilen im Abstand von 2 s: zwei Stöße). md_tfu/cin1 setzt "true" und 100 ms später "false": der zweite fällt in forcePowerDebounce[FP_PUSH] des ersten (level.time + torsoAnimTimer + 500 für NPCs, :10022 OJ / :28474 MD; Rückkehr :8972) - ein Stoß.
+- Ohne FP_PUSH der .npc kein Stoß (forcePushPullRadius[0] == 0).
+- SET_FORCE_PUSH true: ein Stoß im Denkbild nach dem Befehl (WP_CheckForcedPowers löscht das Bit), das Ziel vorn (crewman, ohne Levitation) fällt (BOTH_KNOCKDOWN3) und wird geworfen: ps.velocity +(340, 0, 100), pm_time 200 (G_Throw).
+
+### 11.4 Szene und Vorschau
+
+- **Plan** (`src/kampfszene.cpp`): `machtImTeil` nimmt jetzt auch FP_PUSH (SET_FORCE_PUSH, _LEVEL) und PUSH_FAKE; `machtDenkbild` legt fest, wann ein Befehl wirkt: SET_FORCE_PUSH_FAKE im Denkbild des Befehls (`machtSofort`, nach dem Pmove), alle anderen im nächsten. Der Plan führt je Denkbild `stoss` und die Zeiten des Bilds (`stossBild`: ps.powerups[PW_FORCE_PUSH], für a3b).
+- **Ziele** (`kampfMachtZiele`): auch für die Denkbilder eines Stoßes (`stossBis > 0`), mit `geschw`, `weltSpur`, `weltSicht` und Geschwindigkeit/„noKnockback“ der Ziele; die Liste der Ziele wird je Denkbild neu gefüllt (11.2, Fund). Die Welt kommt als `shared_ptr` herein - die gemerkten Quellen fragen sie später noch.
+- **Wurf** (`gui/app_view3d.cpp`): `Actor::machtWurf` (G_Throw/ForceJump am Ziel) geht in `hurtTodeBerechnen` zu den Rückstößen und so in `stossWege` (planeStosslauf mit Schwerkraft, PMF_TIME_KNOCKBACK). Ein neuer Wurf löst noch einen Durchgang aus (`machtStossSchluessel`, wie die Tode aus trigger_hurt), damit der Weg schon im selben Aufbau gilt; ohne Machtstoß bleibt der Schlüssel leer. Wie beim Rückstoß aus G_Damage nimmt `stossWegeBauen` nur Figuren, die in dem Moment stehen.
+- **Bild und Klang:** die Animationen am Werfer und an den Zielen über den Plan bzw. `machtFolge` (wie a1+a2), push.wav/push.mp3 als G_Sound über `machtKlaengeStarten`. Das Bild des Stoßes selbst (Brechung) ist a3b.
+
+### 11.5 Rot/Grün im Selbsttest `kampf` (Punkte 17 bis 22)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_MACHT=0` (die Kräfte aus dem Skript sind aus - der Stand vor KAMPF a). Für Rot/Grün und die Bildfolge reicht `BHED_KAMPF_NUR_STOSS=1` (nur diese Punkte).
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 17: vad4 (md_tfu/cin1_jedi) stößt mit SET_FORCE_PUSH_FAKE - im Denkbild des Befehls BOTH_FORCEPUSH und das Bild des Stoßes | FEHLER (kein Stoß) | OK: Befehl im Denkbild 1550, ein Stoß, PW_FORCE_PUSH 1550-2730 ms; Oberkörper 1550 BOTH_FORCEPUSH, ab 2250 wieder der Vorschau |
+| KAMPF 18: ForceThrow_JKA spielt push.mp3 als G_Sound am Ort des Werfers | FEHLER | OK: 1550 ms sound/weapons/force/push.mp3 |
+| KAMPF 19: fake - wer im Kegel steht, widersteht, niemand wird geworfen | FEHLER (kein Stoß) | OK: niemand geworfen; in dieser Szene zeigt kein Ziel eine Folge (den Widerstand am Ziel prüft der Unit-Test) |
+| KAMPF 21a: nichts Unerreichbares beim Stoß (md_tfu/cin1_jedi) | FEHLER (kein Plan) | OK |
+| KAMPF 22: unter OpenJK ebenso - ForceThrow fake, BOTH_FORCEPUSH, push.wav | FEHLER | OK: ein Stoß ab 1550 ms, push.wav |
+| KAMPF 20: dooku4 (md_gd/cin3_jedi) stößt mit SET_FORCE_PUSH true - im Denkbild nach dem Befehl (WP_CheckForcedPowers) | FEHLER | OK: Befehl wirkt im Denkbild 4700, ein Stoß; obi2 wird geworfen (ps.velocity -273, -644, 455; pm_time 200) und springt mit BOTH_FLIP_F aus dem Niederwurf (Jedi_StopKnockdown: FP_LEVITATION) |
+| KAMPF 20b: wen der Stoß wirft, der verlässt den Skriptweg (G_Throw, ein Weg wie beim Rückstoß) | FEHLER (niemand geworfen) | OK: obi2 nach 1 s 74 Einheiten weiter, der Weg kommt aus `stossWege` (ein WalkTo-Schritt mit dem Plan des Wurfs) |
+| KAMPF 21b: nichts Unerreichbares beim echten Stoß | FEHLER | OK |
+| Summe (nur die Punkte des Stoßes) | 2 OK, 8 FEHLER | 10 OK, 0 FEHLER |
+
+Die Prüfung 20b fragt seit dem zweiten Durchgang (`machtStossSchluessel`) auch, ob der Weg wirklich aus dem Wurf kommt; vorher hätte schon der Skriptweg allein die 8 Einheiten erreichen können. Unter Direct3D 11 war sie vor dem zweiten Durchgang rot ("Weg aus dem Wurf nein"), danach grün.
+
+Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a3/` (siehe 11.7).
+
+### 11.6 Offen nach a3
+
+- **Das Bild des Stoßes ist a3b** (Plan an den Hauptchat): OpenJK zeichnet bei `cg_renderToTextureFX "1"` (Vorgabe) die Brechung CG_ForcePushRefraction (cg_players.cpp:4040, eine Halbkugel models/weaphits/testboom.md3 mit einem Ausschnitt des Bildschirms als Textur). **Movie Duels ruft sie mit seiner Vorgabe nicht:** `cg_outcastpusheffect "1"` (= cg_jkoeffects, JKO; cg_main.cpp:806) zeichnet stattdessen die Schlieren CG_ForcePushBlur an der linken Hand, ohne Waffe auch an der rechten (cg_players.cpp:18478-18560). Dazu bei beiden die Schlieren am gestoßenen oder widerstehenden Ziel (forcePushTime = level.time + 600, CG_ForcePushBodyBlur).
+- Aufstehen nach einem Niederwurf (PM_GettingUpFromKnockDown im Pmove des Ziels) rechnet die Vorschau nicht - nach dem Timer der Niederwurf-Animation gehört die Figur wieder der Vorschau. In md_gd/cin3_jedi kommt es nicht vor: obi2 springt aus dem Niederwurf (BOTH_FLIP_F).
+- `stossWegeBauen` nimmt wie beim Rückstoß aus G_Damage nur Figuren, die im Moment des Stoßes stehen; ein Ziel, das gerade einen Skriptweg läuft, wird nicht versetzt.
+- Schmerz und Schaden am Ziel (GEntity_PainFunc, G_Damage) sind gemeldet, nicht angewandt: Teil c.
+- Geschütze, Gegenstände, Türen und Geschosse als Ziele des Stoßes: unerwartet (die Ziele der Vorschau sind die Figuren der Szene).
+- Griff (a4), Rage, Heilen und Ziehen (a5) folgen.
+
+### 11.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Machtkräfte in Zwischensequenzen“ nennt jetzt auch den Stoß (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`). Keine neuen Knöpfe, keine neuen Texte im Programm (`gen_i18n.py`, `gen_hilfe_orte.py` ohne Unterschied). Handbuchbilder ändern sich nicht.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_a3/`, Fenster 2560 mit Oberfläche 1,0, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_MACHT=0`, je `_vorher.gif`, `_nachher.gif`, `_vorher_nachher.gif`, Einzelbilder in `einzel/`):
+  - `stoss_*` - md_tfu/cin1_jedi durch die Kamera der Szene, ab 300 ms vor dem Stoß alle 50 ms (16 Bilder): vad4 stößt.
+  - `stosswurf_*` - md_gd/cin3_jedi, ab 200 ms vor dem Stoß alle 100 ms (16 Bilder): dooku4 stößt, obi2 fliegt und springt aus dem Wurf.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfTaktEingabe::machtSofort, geschw, weltSpur, weltSicht; KampfTaktAusgabe::stossBis; KampfZielFolge::geworfen/wurf/wurfZeit; KampfPlan::stoss/stossBild), `include/bhed/scene.h` (Actor::machtWurf, kampfMachtZiele mit der Welt), `src/kampfszene.cpp`, `src/kampf/*` (Listen, Scheiben, Umgebung), `tests/kampf.cpp`, `gui/app_view3d.cpp` und `gui/app_internal.h` (machtStossSchluessel, Würfe in hurtTodeBerechnen/stossWegeBauen), `gui/app_bewegung.cpp` (die Welt an kampfMachtZiele), `gui/selbsttest_kampf.inc` (Punkte 17-22), Handbuchtexte szene/es/cs.
+- **Ohne Stoß im Skript** läuft kein neuer Code im Ablauf: `machtImTeil` sieht keinen Schritt, `kampfMachtZiele` überspringt Pläne ohne Blitz und ohne Stoß, `machtStossSchluessel` bleibt leer (kein zweiter Durchgang), `stossWegeBauen` bekommt keine Würfe.
+
+### 11.8 Changelog (Teil a3)
+
+- en: Mission preview: Force push in cutscenes now plays as in the game. SET_FORCE_PUSH_FAKE makes the figure push at once - every script line is a push, "false" too - with the engine's animation and sound; whoever stands in front of it within reach resists. SET_FORCE_PUSH is a real push on the next server frame: the target is thrown, leaves its script path the way the game moves it and carries on from where it lands (for example Dooku and Obi-Wan in md_gd/cin3). Works under Movie Duels and OpenJK; the visual effect of the push follows.
+- de: Mission-Vorschau: Der Machtstoß in Zwischensequenzen läuft jetzt wie im Spiel. SET_FORCE_PUSH_FAKE lässt die Figur sofort stoßen - jede Zeile des Skripts ist ein Stoß, auch "false" - mit Animation und Klang der Engine; wer in Reichweite vor ihr steht, widersteht. SET_FORCE_PUSH ist ein echter Stoß im nächsten Serverbild: Das Ziel wird geworfen, verlässt seinen Skriptweg so, wie das Spiel es bewegt, und macht dort weiter, wo es landet (zum Beispiel Dooku und Obi-Wan in md_gd/cin3). Unter Movie Duels und OpenJK; das Bild des Stoßes folgt.
+- zh: 任务预览:过场动画中的原力推现在与游戏中一样。SET_FORCE_PUSH_FAKE 让角色立即推出——脚本的每一行都是一次推,"false" 也一样——带有引擎的动画和声音;站在其前方范围内的角色会抵抗。SET_FORCE_PUSH 是下一服务器帧中的真正推击:目标被抛出,按游戏的方式离开脚本路径,并从落地处继续(例如 md_gd/cin3 中的杜库和欧比旺)。适用于 Movie Duels 和 OpenJK;推的视觉效果随后提供。
+- ja: ミッションプレビュー:カットシーンのフォース・プッシュがゲームと同じように再生されるようになりました。SET_FORCE_PUSH_FAKE ではキャラクターがすぐに押し出します。スクリプトの各行が1回のプッシュで、"false" も同じです。エンジンのアニメーションと音が付き、範囲内で前に立つ者は抵抗します。SET_FORCE_PUSH は次のサーバーフレームでの本物のプッシュです。相手は投げ飛ばされ、ゲームと同じようにスクリプトの経路を外れ、着地した場所から続けます(例:md_gd/cin3 のドゥークーとオビ=ワン)。Movie Duels と OpenJK で動作します。プッシュの見た目の効果は次に続きます。
+- es: Vista previa de misión: el empujón de la Fuerza en las escenas se reproduce ahora como en el juego. SET_FORCE_PUSH_FAKE hace que la figura empuje al instante - cada línea del script es un empujón, también "false" - con la animación y el sonido del motor; quien está delante a su alcance resiste. SET_FORCE_PUSH es un empujón real en el siguiente fotograma del servidor: el objetivo sale despedido, deja su ruta del script como lo mueve el juego y sigue desde donde aterriza (por ejemplo Dooku y Obi-Wan en md_gd/cin3). Funciona con Movie Duels y OpenJK; el efecto visual del empujón llegará después.
+- cs: Náhled mise: silové odstrčení ve filmových scénách teď probíhá jako ve hře. SET_FORCE_PUSH_FAKE nechá postavu okamžitě odstrčit - každý řádek skriptu je jedno odstrčení, i "false" - s animací a zvukem enginu; kdo stojí před ní na dosah, odolá. SET_FORCE_PUSH je skutečné odstrčení v dalším snímku serveru: cíl je odhozen, opustí svou cestu ze skriptu tak, jak ho hra posune, a pokračuje tam, kde dopadne (například Dooku a Obi-Wan v md_gd/cin3). Funguje pod Movie Duels i OpenJK; obraz odstrčení přijde později.
+
+### 11.9 Gegenproben, Lints, ctest (Stand karte1 = 75f225c67)
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 117 OK, 0 FEHLER; rot (`BHED_KAMPF_MACHT=0`) 77 OK, 40 FEHLER |
+| Selbsttest `kampf` nur der Stoß (`BHED_KAMPF_NUR_STOSS=1`) | grün 10 OK, 0 FEHLER; rot 2 OK, 8 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 33 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 32 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung „academy1_intro - Filmdurchgang ohne längere Bilder“ (mit der Basis ebenso, 10.9) |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
+| ctest -j8 im eigenen Bauordner | 295 von 295 (298 s) |
+
+Die Gegenproben (kampf D3D12/D3D11, missionsbau, spulen, zeitleiste1) liefen auf a3 vor der Umsetzung auf 75f225c67 (Bau a3i, derselbe Code des Teils; karte1 brachte dazwischen nur den Karten-Editor); Unit-Test, Rot/Grün und ctest auf dem endgültigen Stand.
