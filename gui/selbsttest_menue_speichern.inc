@@ -179,6 +179,33 @@ std::vector<Schritt> schritteSpeichernOrt() {
         return *gefragt == 0 && liesDatei(nachbar) == me::stand().text && me::stand().text.find("\"mitte\"") == std::string::npos;
     }));
 
+    // PRUEF2111: Speichern an einen gewoehnlichen Ort (schreibeDatei) - scheitert das Schliessen der Datei (volles Laufwerk), meldet
+    // es "nicht gespeichert", die Datei bleibt die alte und das Menue ungespeichert. Bis 21.11. schnitt schreibeDatei die Datei ab und
+    // gab den Zustand des Stroms VOR dem Schliessen zurueck: "gespeichert", das Menue galt als gespeichert, die Datei war halb.
+    const auto nachbarVorher = std::make_shared<std::string>();
+    add(tu("PRUEF2111: bearbeiten (nach jeder } eine Leerzeile), Fehler beim Schliessen der naechsten Datei einbauen", [=] {
+        *nachbarVorher = liesDatei(nachbar);
+        (void)me::ersetzeAlle("}", "}\n", false);
+        bhed::sicherSchreibenFehlerEinbauen(2);
+    }));
+    add(pause(0.2));
+    add(tasteMit(ImGuiMod_Ctrl, ImGuiKey_S, "Strg+S"));
+    add(pause(0.3));
+    add(pruefe("PRUEF2111: Fehler beim Schliessen - Meldung 'nicht gespeichert', die Datei bleibt die alte", [=] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const std::string vorlage = tr(Str::MeNichtGespeichert);   // "Could not write %s" (in jeder Sprache genau ein %s)
+        const std::size_t s = vorlage.find("%s");
+        const std::string vorne = vorlage.substr(0, s);
+        const std::string hinten = s == std::string::npos ? std::string() : vorlage.substr(s + 2);
+        const std::string m = me::letzteMeldung();
+        const bool meldung = s != std::string::npos && m.size() > vorne.size() + hinten.size() && m.rfind(vorne, 0) == 0 &&
+                             m.compare(m.size() - hinten.size(), hinten.size(), hinten) == 0;
+        const std::string jetzt = liesDatei(nachbar);
+        diag::detail("PRUEF2111 Speichern mit Fehler: Meldung \"" + m + "\", Datei " +
+                     (jetzt == *nachbarVorher ? "die alte" : jetzt.empty() ? "leer" : "veraendert"));
+        return jetzt == *nachbarVorher && meldung;
+    }));
+
     // Der Startbildschirm nennt die Karte "Menue oeffnen" (MePrjLeer), in jeder Sprache
     add(pruefe("ME2: MePrjLeer nennt die Karte Menue oeffnen, in allen 6 Sprachen", [] {
         bool ok = true;

@@ -1104,15 +1104,16 @@ bool loseImModOrdner(const std::string& pfad) {
     return false;
 }
 
+// PRUEF2111: ueber sicherSchreiben (Temp-Datei, Schreiben UND Schliessen geprueft, atomar ersetzt). Bis 21.11. schnitt es die Datei
+// ab und gab den Zustand des Stroms VOR dem Schliessen zurueck (wie spew/schreibe bis rc608, Fund F5): ein Fehler beim Leeren des
+// Puffers (volles Laufwerk) hiess "gespeichert", das Menue galt als gespeichert, die Datei war halb. Gilt fuer Speichern, Projekt,
+// Sicherung und Paketdateien.
 bool schreibeDatei(const std::string& pfad, const std::string& inhalt) {
     if (imSpielordner(pfad)) {
         Z().meldung = tr(Str::MeNieSpielordner);
         return false;
     }
-    std::ofstream f(utf8Pfad(pfad), std::ios::binary);
-    if (!f) { return false; }
-    f.write(inhalt.data(), static_cast<std::streamsize>(inhalt.size()));
-    return static_cast<bool>(f);
+    return sicherSchreiben(pfad, inhalt);
 }
 
 void imLaufendenSpielNeuLaden();   // M7 Punkt 13 (unten)
