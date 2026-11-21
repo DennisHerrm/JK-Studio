@@ -169,6 +169,43 @@ std::string anzeigeText(std::string s, std::size_t laenge) {
 
 double endlich(double v) { return std::isfinite(v) && v >= 0.0 ? v : 0.0; }
 
+// PRUEF2111: gueltiges UTF-8 nach RFC 3629 (keine ueberlangen Formen, keine Haelften von Ersatzpaaren, hoechstens U+10FFFF, nichts
+// abgeschnitten). Stamm, Karte, Kartendatei und Befehle aus stand.json werden Pfade (pfadAus: fs::path aus std::u8string) - ohne
+// gueltiges UTF-8 warf das std::system_error im Hauptfaden (bauPausePruefen, pauseAlterOrt im Fenster "Bauen fortsetzen").
+bool gueltigesUtf8(const std::string& s) {
+    for (std::size_t i = 0; i < s.size();) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80U) {
+            ++i;
+            continue;
+        }
+        std::size_t folge = 0;
+        unsigned char von = 0x80U;   // erlaubter Bereich des zweiten Bytes (RFC 3629, Abschnitt 4)
+        unsigned char bis = 0xBFU;
+        if (c >= 0xC2U && c <= 0xDFU) {
+            folge = 1;
+        } else if (c >= 0xE0U && c <= 0xEFU) {
+            folge = 2;
+            if (c == 0xE0U) { von = 0xA0U; }   // ueberlang
+            if (c == 0xEDU) { bis = 0x9FU; }   // U+D800..U+DFFF
+        } else if (c >= 0xF0U && c <= 0xF4U) {
+            folge = 3;
+            if (c == 0xF0U) { von = 0x90U; }   // ueberlang
+            if (c == 0xF4U) { bis = 0x8FU; }   // ueber U+10FFFF
+        } else {
+            return false;
+        }
+        if (s.size() - i <= folge) { return false; }
+        const auto zweites = static_cast<unsigned char>(s[i + 1]);
+        if (zweites < von || zweites > bis) { return false; }
+        for (std::size_t k = 2; k <= folge; ++k) {
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0U) != 0x80U) { return false; }
+        }
+        i += folge + 1;
+    }
+    return true;
+}
+
 // Die Woerter eines Befehls zwischen Programm und Karte (die Schalter mit ihren Werten), klein
 std::string schalterText(const std::string& befehl) {
     const auto w = wortGrenzen(befehl);
@@ -210,6 +247,11 @@ bool bauPauseAusText(const std::string& text, BauPause& p) {
     // ein Stand, mit dem sich nicht weiterbauen laesst, ist keiner; gebaut wird eine .map oder eine .reg (FIX612 R3)
     if (n.stamm.empty() || n.mapDatei.empty() || n.befehle.empty() || !(schritt >= 0.0) || schritt >= static_cast<double>(n.befehle.size()) ||
         n.fertig.size() != static_cast<std::size_t>(schritt) || (!endetAuf(n.mapDatei, ".map") && !endetAuf(n.mapDatei, ".reg"))) {
+        return false;
+    }
+    // PRUEF2111: was ein Pfad wird, muss gueltiges UTF-8 sein (sonst wirft pfadAus) - sonst ist es kein Stand
+    if (!gueltigesUtf8(n.stamm) || !gueltigesUtf8(n.karte) || !gueltigesUtf8(n.mapDatei) ||
+        !std::all_of(n.befehle.begin(), n.befehle.end(), [](const std::string& b) { return gueltigesUtf8(b); })) {
         return false;
     }
     n.schritt = static_cast<std::size_t>(schritt);

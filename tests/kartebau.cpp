@@ -584,6 +584,31 @@ void fortschrittPruefen(const std::string& q3) {
             BauPause s = p;
             s.befehle[0] = "\"C:/fremd/rechner.exe\" -meta \"C:/fremd/k.map\"";
             const BauPausePruefung stand = bauPausePruefen(s, heute, c);
+            // PRUEF2111: ein Text aus stand.json ohne gueltiges UTF-8 (ein halbes Ersatzpaar, wie es "\ud800" im JSON ergibt; eine
+            // ueberlange Form; ein abgeschnittenes Zeichen) ist kein Stand - bis 21.11. kam er durch, und bauPausePruefen (pfadAus:
+            // fs::path aus std::u8string) warf std::system_error im Hauptfaden (Fenster "Bauen fortsetzen", ebenso pauseAlterOrt)
+            {
+                bool abgelehnt = true;
+                std::string warum;
+                for (const char* roh : {"\xED\xA0\x80", "\xC0\xAF", "\xE2\x82"}) {
+                    for (int feld = 0; feld < 3; ++feld) {
+                        BauPause u = p;
+                        if (feld == 0) { u.befehle[0] = "\"C:/x/" + std::string(roh) + "/bhed_q3map2.exe\" -meta \"" + stamm + ".map\""; }
+                        if (feld == 1) { u.stamm = "C:/alt/" + std::string(roh) + "k"; }
+                        if (feld == 2) { u.karte = "C:/alt/" + std::string(roh) + "k.map"; }
+                        BauPause v;
+                        if (!bauPauseAusText(bauPauseText(u), v)) { continue; }
+                        abgelehnt = false;
+                        try {
+                            (void)bauPausePruefen(v, heute, c);
+                            warum += " Feld " + std::to_string(feld) + " angenommen;";
+                        } catch (const std::exception& e) {
+                            warum += " Feld " + std::to_string(feld) + " angenommen, bauPausePruefen warf " + e.what() + ";";
+                        }
+                    }
+                }
+                pruefe(abgelehnt, "PRUEF2111: stand.json mit einem Text ohne gueltiges UTF-8 (Befehl, Stamm, Karte) ist kein Stand" + warum);
+            }
             pruefe(ok.grund == BauPauseGrund::Ok && ok.andereSchalter.empty() && gross.grund == BauPauseGrund::Ok && anders.grund == BauPauseGrund::Ok &&
                        anders.andereSchalter == std::vector<std::size_t>{2} && prog.grund == BauPauseGrund::Programm && prog.schritt == 2 &&
                        prog.programm == "C:/x/rechner.exe" && fertig.grund == BauPauseGrund::Ok &&
