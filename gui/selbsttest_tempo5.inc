@@ -1,0 +1,493 @@
+// selbsttest_tempo5.inc - TEMPO5 (21.11.): grosse Karten im Karteneditor - was ohne Echtzeit-Licht mit der Groesse der Karte waechst.
+//
+// Allein: BHED_KARTE_NUR=tempo5 (Modus karteneditor), die Karte aus BHED_TEMPO5_KARTE (ohne: uebersprungen). Notizen:
+// docs/intern/NOTIZEN_tempo5_2111.md.
+//
+// Je Stelle Bild fuer Bild Prozessor und Grafikkarte (render::bildZeiten, wie der Selbsttest leistung): im Stillstand, beim Drehen
+// und Fahren der Kamera, beim Verschieben der 2D-Ansicht, je Tastendruck in der Suche des Texturbrowsers und des Asset-Browsers
+// (Modelle), bei einem Klick zur Auswahl, beim Oeffnen und Filtern der Entity-Liste; Speicher. Die Zeilen "TEMPO-PROFIL an <name>" /
+// "TEMPO-PROFIL aus" begrenzen, was Y:\werkzeuge\tempo5\prof.py abtastet.
+namespace tempo5 {
+
+namespace ke = karteneditor;
+namespace ez = echtziehen;
+
+bool teilGewaehlt(const char* name) {
+    const char* t = std::getenv("BHED_TEMPO5");
+    if (t == nullptr || t[0] == '\0') { return true; }
+    return ("," + std::string(t) + ",").find("," + std::string(name) + ",") != std::string::npos;
+}
+
+std::string zahlen(const std::vector<double>& v) {
+    if (v.empty()) { return "-"; }
+    std::vector<double> s = v;
+    std::sort(s.begin(), s.end());
+    double summe = 0.0;
+    for (const double x : s) { summe += x; }
+    const auto q = [&s](double a) { return s[std::min(s.size() - 1U, static_cast<std::size_t>(a * static_cast<double>(s.size() - 1U) + 0.5))]; };
+    char z[160];
+    std::snprintf(z, sizeof(z), "Mittel %.2f p50 %.2f max %.2f Summe %.1f ms", summe / static_cast<double>(s.size()), q(0.5), s.back(), summe);
+    return z;
+}
+
+// Eine Handlung in Bild 1 (tun; Bild 0 schreibt nur die Profil-Zeile, damit der Profiler eine Stockung im Bild der Handlung sieht),
+// danach "bilder" Bilder: Prozessor und Grafikkarte je Bild und der Abstand der Bilder (Wanduhr). Die Zeile nennt die ersten Bilder
+// einzeln (der Tastendruck selbst), die Summe und die Neubauten der Szenen (Kamera, 2D) in dieser Zeit.
+Schritt handeln(const std::string& name, std::function<void()> tun, int bilder = 24) {
+    struct Stand {
+        std::vector<double> cpu, gpu, abstand;
+        int cpuBilder = 0;
+        int gpuBilder = 0;
+        std::size_t geo0 = 0;
+        std::size_t rest0 = 0;
+        double kameraMs = 0;
+        double xyMs = 0;
+        std::chrono::steady_clock::time_point vorher{};
+        std::chrono::steady_clock::time_point anfang{};
+    };
+    auto st = std::make_shared<Stand>();
+    return {"TEMPO5 " + name, [=](int b) {
+                const auto jetzt = std::chrono::steady_clock::now();
+                ke::Editor& ed = ke::editor();
+                if (b == 0) {
+                    *st = Stand();
+                    g_m1Messen = true;   // ohne Element-Register, wie im Alltag
+                    render::bildMessung(true);
+                    diag::detail("TEMPO-PROFIL an tempo5_" + name.substr(0, name.find(' ')));   // je Reihe (bis zum ersten Leerzeichen)
+                    return false;
+                }
+                if (b == 1) {
+                    st->cpuBilder = render::bildZeiten().cpuBilder;
+                    st->gpuBilder = render::bildZeiten().gpuBilder;
+                    st->geo0 = ed.geoNeubauten;
+                    st->rest0 = ed.restNeubauten;
+                    ed.kameraNeubauMs = 0;
+                    ed.xyNeubauMs = 0;
+                    st->anfang = jetzt;
+                    st->vorher = jetzt;
+                    if (tun) { tun(); }
+                    return false;
+                }
+                const render::BildZeiten z = render::bildZeiten();
+                if (z.cpuBilder != st->cpuBilder) { st->cpu.push_back(z.cpuMs); }
+                if (z.gpuBilder != st->gpuBilder) { st->gpu.push_back(z.gpuMs); }
+                st->cpuBilder = z.cpuBilder;
+                st->gpuBilder = z.gpuBilder;
+                st->abstand.push_back(std::chrono::duration<double, std::milli>(jetzt - st->vorher).count());
+                st->vorher = jetzt;
+                st->kameraMs = std::max(st->kameraMs, ed.kameraNeubauMs);
+                st->xyMs = std::max(st->xyMs, ed.xyNeubauMs);
+                if (b < bilder + 1) { return false; }
+                diag::detail("TEMPO-PROFIL aus");
+                render::bildMessung(false);
+                g_m1Messen = false;
+                std::string erste;
+                for (std::size_t i = 0; i < std::min<std::size_t>(4, st->cpu.size()); ++i) {
+                    char t[40];
+                    std::snprintf(t, sizeof(t), "%s%.1f", i == 0 ? "" : " ", st->cpu[i]);
+                    erste += t;
+                }
+                char n[200];
+                std::snprintf(n, sizeof(n), " | Neubauten Geometrie %zu, Rest %zu, laengster Kamera %.1f ms, 2D %.1f ms", ed.geoNeubauten - st->geo0,
+                              ed.restNeubauten - st->rest0, st->kameraMs, st->xyMs);
+                diag::detail("TEMPO5 " + name + ": Prozessor " + zahlen(st->cpu) + " | Grafikkarte " + zahlen(st->gpu) + " | Abstand " + zahlen(st->abstand) +
+                             " | erste Bilder (Prozessor) " + erste + " | gesamt " +
+                             std::to_string(static_cast<int>(std::chrono::duration<double, std::milli>(jetzt - st->anfang).count())) + " ms" + n);
+                return true;
+            }};
+}
+
+// Bildzeit ueber viele Bilder (wie leistung::bildzeit) mit Profil-Zeilen
+void bildzeit(std::vector<Schritt>& s, const std::string& name, std::function<void(int)> bewegen, int bilder = 120) {
+    s.push_back(tu("TEMPO5 Profil an " + name, [name] { diag::detail("TEMPO-PROFIL an tempo5_" + name); }));
+    s.push_back(leistung::bildzeit("TEMPO5 " + name, [] {}, std::move(bewegen), bilder));
+    s.push_back(tu("TEMPO5 Profil aus " + name, [] { diag::detail("TEMPO-PROFIL aus"); }));
+}
+
+// Das Zielbild einer Ansicht des Karteneditors (kartegpu-Kennung: 200 Kamera, 100.. 2D, 300 Modell-Browser) als PNG in BHED_FOTOS und
+// seine Pruefsumme ins Protokoll (Byte-Vergleich zwischen zwei Programmen bzw. vorher/nachher)
+Schritt zielFoto(const std::string& name, int kennung) {
+    return tu("TEMPO5 Foto " + name, [name, kennung] {
+        std::vector<unsigned char> rgba;
+        int b = 0;
+        int h = 0;
+        if (!kartegpu::bildLesen(kennung, rgba, b, h)) {
+            diag::detail("TEMPO5 Foto " + name + ": kein Bild");
+            return;
+        }
+        std::uint64_t summe = 1469598103934665603ULL;
+        for (const unsigned char c : rgba) { summe = (summe ^ c) * 1099511628211ULL; }
+        char t[200];
+        std::snprintf(t, sizeof(t), "TEMPO5 Foto %s: %d x %d, Pruefsumme %016llx", name.c_str(), b, h, static_cast<unsigned long long>(summe));
+        diag::detail(t);
+        if (const char* ordner = std::getenv("BHED_FOTOS"); ordner != nullptr && ordner[0] != '\0') {
+            const std::string png = modell::texmalen::pngSchreiben(rgba.data(), b, h, false);
+            std::ofstream f(std::string(ordner) + "\\tempo5_" + name + ".png", std::ios::binary);
+            f.write(png.data(), static_cast<std::streamsize>(png.size()));
+        }
+    });
+}
+
+// Was der Texturbrowser jetzt zeigt (sichtbare: Lage, Groesse, Rahmen, Strichel, Name) als Pruefsumme - gleich zwischen vorher/nachher
+std::uint64_t texturBrowserSumme(std::size_t& anzahl) {
+    ke::Editor& ed = ke::editor();
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto dazu = [&h](std::uint64_t x) { h = (h ^ x) * 1099511628211ULL; };
+    const std::vector<karte::TexturLage> v = ed.texBro.sichtbare(ed.aktiveShader);
+    anzahl = v.size();
+    for (const karte::TexturLage& l : v) {
+        dazu(static_cast<std::uint64_t>(static_cast<std::uint32_t>(l.x)));
+        dazu(static_cast<std::uint64_t>(static_cast<std::uint32_t>(l.y)));
+        dazu(static_cast<std::uint64_t>(static_cast<std::uint32_t>(l.b)));
+        dazu(static_cast<std::uint64_t>(static_cast<std::uint32_t>(l.h)));
+        dazu(static_cast<std::uint64_t>(l.rand));
+        dazu(l.strichel ? 1U : 0U);
+        for (const char c : l.shader->name) { dazu(static_cast<unsigned char>(c)); }
+    }
+    dazu(static_cast<std::uint64_t>(static_cast<std::uint32_t>(ed.texBro.gesamtHoehe(ed.aktiveShader))));
+    return h;
+}
+
+Schritt texturBrowserMelden(const std::string& wann) {
+    return tu("TEMPO5 Texturbrowser " + wann, [wann] {
+        std::size_t n = 0;
+        const std::uint64_t h = texturBrowserSumme(n);
+        char t[200];
+        std::snprintf(t, sizeof(t), "TEMPO5 Texturbrowser %s: %zu sichtbar, Pruefsumme %016llx", wann.c_str(), n, static_cast<unsigned long long>(h));
+        diag::detail(t);
+    });
+}
+
+// Was ausgewaehlt ist (Nummer der Entity, des Primitivs) als Pruefsumme
+Schritt auswahlMelden(const std::string& wann) {
+    return tu("TEMPO5 Auswahl " + wann, [wann] {
+        const ke::Editor& ed = ke::editor();
+        std::uint64_t h = 1469598103934665603ULL;
+        std::string text;
+        for (std::size_t i = 0; i < ed.karte.entitaeten().size(); ++i) {
+            const auto& ent = ed.karte.entitaeten()[i];
+            if (ed.karte.auswahl.gewaehlt(ent.get())) {
+                h = (h ^ (i * 4096U + 4095U)) * 1099511628211ULL;
+                text += " e" + std::to_string(i);
+            }
+            for (std::size_t j = 0; j < ent->kinder().size(); ++j) {
+                if (ed.karte.auswahl.gewaehlt(ent.get(), ent->kinder()[j].get())) {
+                    h = (h ^ (i * 4096U + j)) * 1099511628211ULL;
+                    text += " " + std::to_string(i) + "/" + std::to_string(j);
+                }
+            }
+        }
+        char t[120];
+        std::snprintf(t, sizeof(t), "TEMPO5 Auswahl %s: %zu Elemente, Pruefsumme %016llx:", wann.c_str(), ed.karte.auswahl.anzahl(),
+                      static_cast<unsigned long long>(h));
+        diag::detail(t + text.substr(0, 300));
+    });
+}
+
+std::string zahlenText() {
+    const ke::tempo5::Zahlen& z = ke::tempo5::zahlen();
+    const karte::SzenenTestZahlen& a = karte::szenenTestZahlen();
+    char t[600];
+    std::snprintf(t, sizeof(t),
+                  "Modell-Browser %zu Bilder gezeichnet, %zu stehen gelassen, %zu Ecken gerechnet; Texturbrowser %zu Anordnungen; Auswahl %zu getestet, "
+                  "%zu ausserhalb ausgelassen, Probe %zu Treffer im Ausgelassenen",
+                  z.modellBilder, z.modellGemerkt, z.modellEcken, ke::editor().texBro.anordnungen, a.getestet, a.uebersprungen, a.probeTreffer);
+    return t;
+}
+
+Schritt zahlenMelden(const std::string& wann) {
+    return tu("TEMPO5 Zaehler " + wann, [wann] { diag::detail("TEMPO5 Zaehler " + wann + ": " + zahlenText()); });
+}
+
+std::vector<Schritt> schritte() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    const char* pfad = std::getenv("BHED_TEMPO5_KARTE");
+    std::error_code ec;
+    if (pfad == nullptr || pfad[0] == '\0' || !std::filesystem::is_regular_file(std::filesystem::path(pfad), ec)) {
+        add(ohneSpieldaten("TEMPO5", "BHED_TEMPO5_KARTE fehlt oder die Karte ist nicht da"));
+        return s;
+    }
+    const std::string karte = pfad;
+    for (Schritt& x : stufe9c::einrichten()) { s.push_back(std::move(x)); }   // in den Karten-Editor, Spieldaten bereit
+    auto anker = std::make_shared<karte::Vektor3f>(0.0F, 0.0F, 0.0F);
+    auto t0 = std::make_shared<std::chrono::steady_clock::time_point>();
+    add(tu("TEMPO5: " + karte + " oeffnen", [karte, anker, t0] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.echtLicht.an = false;
+        e.echtLicht.backen = false;
+        *t0 = std::chrono::steady_clock::now();
+        if (!ke::karteOeffnen(karte)) { meldeFehler("TEMPO5: " + karte + " nicht geoeffnet"); }
+        std::shared_ptr<karte::Entitaet> start = ez::entitaetMit("info_player_start", "", "");
+        if (!start) { start = ez::entitaetMit("info_player_deathmatch", "", ""); }
+        *anker = start ? ez::entitaetOrt(start) : karte::Vektor3f(0, 0, 0);
+        e.kameraE.modus = karte::KameraModus::Textur;
+        ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F);
+        // BHED_TEMPO_MSAA1=1: Kamera und 2D ohne Mehrfachabtastung (Fotos Byte fuer Byte vergleichbar, wie ke_tempo)
+        if (const char* m = std::getenv("BHED_TEMPO_MSAA1"); m != nullptr && m[0] == '1') {
+            e.kameraE.msaa = 1;
+            e.anzeige.msaa = 1;
+        }
+    }));
+    add(warteBis("TEMPO5: Texturen", [] { return ke::kameraBilderFertig(); }, 20000));
+    add(tu("TEMPO5: Lage", [karte, anker, t0] {
+        const ke::Editor& e = ke::editor();
+        std::size_t pinsel = 0;
+        std::size_t patches = 0;
+        std::size_t flaechen = 0;
+        for (const auto& ent : e.karte.entitaeten()) {
+            for (const auto& p : ent->kinder()) {
+                if (p->art() == karte::Primitiv::Art::Pinsel) {
+                    ++pinsel;
+                    flaechen += static_cast<const karte::Pinsel&>(*p).flaechen().size();
+                } else {
+                    ++patches;
+                }
+            }
+        }
+        char z[400];
+        std::snprintf(z, sizeof(z), "TEMPO5: Karte %s | %zu Entities, %zu Pinsel, %zu Flaechen, %zu Patches, %zu aktive Shader | %.0f ms bis die Texturen fertig sind | "
+                      "Anker %.0f %.0f %.0f",
+                      karte.c_str(), e.karte.entitaeten().size(), pinsel, flaechen, patches, e.aktiveShader.alle().size(),
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - *t0).count(), static_cast<double>((*anker)[0]),
+                      static_cast<double>((*anker)[1]), static_cast<double>((*anker)[2]));
+        diag::detail(z);
+        diag::detail("TEMPO5: " + ke::kameraSzeneMass());
+        diag::detail("TEMPO5: " + ke::xySzeneMass());
+        leistung::speicher("TEMPO5 nach dem Oeffnen");
+    }));
+    add(pause(2.0));
+    if (teilGewaehlt("ruhe")) {
+        bildzeit(s, "ruhe", nullptr);
+        // Im Alltag zeichnen die Ansichten nur bei Bedarf (jede Eingabe ueber dem Editor zeichnet alle neu - das ist "ruhe" oben,
+        // der Selbsttest zeichnet sonst immer)
+        add(tu("TEMPO5: nur bei Bedarf zeichnen", [] { ke::zeichnenNachBedarfImTest(true); }));
+        bildzeit(s, "ruhe_nachbedarf", nullptr);
+        add(tu("TEMPO5: wieder jedes Bild zeichnen", [] { ke::zeichnenNachBedarfImTest(false); }));
+        bildzeit(s, "kamera_dreht", [](int b) {
+            ke::Editor& ed = ke::editor();
+            ed.kamera.freiBewegen(6, (b / 60) % 2 == 0 ? 1 : -1, ed.kameraE);
+        });
+        bildzeit(s, "kamera_faehrt", [](int b) {
+            ke::Editor& ed = ke::editor();
+            const float r = (b / 60) % 2 == 0 ? 8.0F : -8.0F;
+            ed.kamera.ursprung = ed.kamera.ursprung + karte::Vektor3f(r, r, 0);
+        });
+        bildzeit(s, "xy_verschieben", [](int b) {
+            ke::Editor& ed = ke::editor();
+            const float r = (b / 60) % 2 == 0 ? 16.0F : -16.0F;
+            ed.xy[0].ansicht.setzeUrsprung(ed.xy[0].ansicht.ursprung + karte::Vektor3f(r, 0, 0));
+        });
+        bildzeit(s, "xy_zoom", [](int b) {
+            ke::Editor& ed = ke::editor();
+            const float m = ed.xy[0].ansicht.massstab;
+            ed.xy[0].ansicht.setzeMassstab((b / 60) % 2 == 0 ? m * 0.97F : m / 0.97F);
+        });
+        add(tu("TEMPO5: Ansicht zurueck", [anker] { ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F); }));
+        add(pause(0.5));
+    }
+    // Texturbrowser: je Tastendruck im Filter (wie das Tippen: texFilterText und filter, hoeheGeaendert)
+    const auto texTippen = [&add](const std::string& art, const std::string& wort) {
+        for (std::size_t i = 1; i <= wort.size(); ++i) {
+            const std::string f = wort.substr(0, i);
+            add(handeln("texsuche_" + art + " '" + f + "'", [f] {
+                ke::Editor& ed = ke::editor();
+                ed.texFilterText = f;
+                ed.texBro.filter = f;
+                ed.texBro.hoeheGeaendert();
+            }));
+        }
+        add(texturBrowserMelden(art + " '" + wort + "'"));
+        add(handeln("texsuche_" + art + " leeren", [] {
+            ke::Editor& ed = ke::editor();
+            ed.texFilterText.clear();
+            ed.texBro.filter.clear();
+            ed.texBro.hoeheGeaendert();
+        }));
+    };
+    if (teilGewaehlt("texsuche")) {
+        add(tu("TEMPO5: Texturbrowser", [] {
+            const ke::Editor& ed = ke::editor();
+            diag::detail("TEMPO5: Texturbrowser " + std::to_string(ed.aktiveShader.alle().size()) + " aktive Shader, Verzeichnis '" + ed.texBro.verzeichnis + "'");
+        }));
+        texTippen("karte", "wall");
+        // Wie nach einer Weile im Browser: die Verzeichnisse der Shader der Karte und alle (Show All, zweimal: erst die benutzten)
+        add(tu("TEMPO5: Texturbrowser - Verzeichnisse der Karte laden, Show All", [] {
+            ke::Editor& ed = ke::editor();
+            std::set<std::string> dirs;
+            for (const auto& [n, sh] : ed.aktiveShader.alle()) {
+                (void)sh;
+                const std::size_t a = n.find('/');
+                const std::size_t z = n.rfind('/');
+                if (a != std::string::npos && z != a) { dirs.insert(n.substr(a + 1, z - a)); }
+            }
+            for (const std::string& d : dirs) { ke::texturVerzeichnisZeigen(d); }
+            ke::texturBefehl("ShowAllTextures");
+            if (ed.texBro.unbenutzteVerstecken) { ke::texturBefehl("ShowAllTextures"); }
+            diag::detail("TEMPO5: Texturbrowser nach " + std::to_string(dirs.size()) + " Verzeichnissen: " + std::to_string(ed.aktiveShader.alle().size()) +
+                         " aktive Shader");
+        }));
+        add(warteBis("TEMPO5: Bilder des Texturbrowsers", [] { return ke::kameraBilderFertig(); }, 20000));
+        add(pause(1.0));
+        add(texturBrowserMelden("viele"));
+        add(zahlenMelden("vor texbrowser_ruhe"));
+        bildzeit(s, "texbrowser_ruhe", nullptr);
+        add(zahlenMelden("nach texbrowser_ruhe"));
+        add(texturBrowserMelden("nach Ruhe"));
+        texTippen("viele", "wall");
+        bildzeit(s, "texbrowser_rollen", [](int b) {
+            ke::Editor& ed = ke::editor();
+            ed.texBro.setzeUrsprungY(ed.texBro.ursprungY(ed.aktiveShader) + ((b / 60) % 2 == 0 ? -24 : 24), ed.aktiveShader);
+        });
+    }
+    if (teilGewaehlt("asset")) {
+        add(tu("TEMPO5: Asset-Browser auf (Modelle)", [] {
+            if (!ke::assetBrowserOffen()) { ke::assetBrowserUmschalten(); }
+            ke::assetSucheSetzen("", 0);
+        }));
+        add(warteBis("TEMPO5: Asset-Browser gesammelt", [] { return !ke::assetSammelnLaeuft() && !ke::assetListeAlle().empty(); }, 60000));
+        add(pause(1.0));
+        add(tu("TEMPO5: Asset-Browser Liste", [] { diag::detail("TEMPO5: Asset-Browser " + std::to_string(ke::assetListeAlle().size()) + " Eintraege"); }));
+        bildzeit(s, "asset_ruhe", nullptr);
+        const std::string wort = "crate";
+        for (std::size_t i = 1; i <= wort.size(); ++i) {
+            const std::string f = wort.substr(0, i);
+            add(handeln("assetsuche '" + f + "'", [f] { ke::assetSucheSetzen(f, 0); }));
+        }
+        add(handeln("assetsuche leeren", [] { ke::assetSucheSetzen("", 0); }));
+        add(tu("TEMPO5: Asset-Browser zu", [] {
+            if (ke::assetBrowserOffen()) { ke::assetBrowserUmschalten(); }
+        }));
+    }
+    if (teilGewaehlt("auswahl")) {
+        const auto kameraMitte = [] {
+            const ke::KameraFenster& f = ke::editor().kamFenster;
+            return ImVec2{f.bildX + static_cast<float>(f.breite) * 0.5F, f.bildY + static_cast<float>(f.hoehe) * 0.5F};
+        };
+        add(tu("TEMPO5: Auswahl leer", [] {
+            ke::editor().karte.auswahl.leeren();
+            ke::auswahlGeaendert();
+        }));
+        add(pause(0.3));
+        add(zahlenMelden("vor auswahl_kamera"));
+        add(handeln("auswahl_kamera Shift+M1", [kameraMitte] {
+            ImGuiIO& io = ImGui::GetIO();
+            const ImVec2 p = kameraMitte();
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            io.AddMousePosEvent(p.x, p.y);
+            io.AddMouseButtonEvent(0, true);
+        }, 4));
+        add(handeln("auswahl_kamera loslassen", [] {
+            ImGuiIO& io = ImGui::GetIO();
+            io.AddMouseButtonEvent(0, false);
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+        }, 24));
+        add(tu("TEMPO5: Auswahl", [] { diag::detail("TEMPO5: Auswahl " + std::to_string(ke::editor().karte.auswahl.anzahl()) + " Elemente"); }));
+        add(zahlenMelden("nach auswahl_kamera"));
+        add(auswahlMelden("Kamera"));
+        add(zielFoto("xy_auswahl_kamera", 100));
+        add(zielFoto("kamera_auswahl_kamera", 200));
+        add(handeln("auswahl_leeren Esc", [] {
+            ke::editor().karte.auswahl.leeren();
+            ke::auswahlGeaendert();
+        }));
+        const auto xyMitte = [] {
+            const ke::XyFenster& f = ke::editor().xy[0];
+            return ImVec2{f.bildX + static_cast<float>(f.ansicht.breite) * 0.5F, f.bildY + static_cast<float>(f.ansicht.hoehe) * 0.5F};
+        };
+        add(handeln("auswahl_xy Shift+M1", [xyMitte] {
+            ImGuiIO& io = ImGui::GetIO();
+            const ImVec2 p = xyMitte();
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            io.AddMousePosEvent(p.x, p.y);
+            io.AddMouseButtonEvent(0, true);
+        }, 4));
+        add(handeln("auswahl_xy loslassen", [] {
+            ImGuiIO& io = ImGui::GetIO();
+            io.AddMouseButtonEvent(0, false);
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+        }, 24));
+        add(tu("TEMPO5: Auswahl 2D", [] { diag::detail("TEMPO5: Auswahl 2D " + std::to_string(ke::editor().karte.auswahl.anzahl()) + " Elemente"); }));
+        add(zahlenMelden("nach auswahl_xy"));
+        add(auswahlMelden("2D"));
+        add(zielFoto("xy_auswahl_xy", 100));
+        add(zielFoto("kamera_auswahl_xy", 200));
+        add(handeln("auswahl_leeren2 Esc", [] {
+            ke::editor().karte.auswahl.leeren();
+            ke::auswahlGeaendert();
+        }));
+    }
+    if (teilGewaehlt("liste")) {
+        add(handeln("entliste_oeffnen", [] { (void)ke::ausfuehren("ToggleEntityList"); }, 30));
+        bildzeit(s, "entliste_ruhe", nullptr, 60);
+        add(handeln("entliste_karte_auf", [] { ke::editor().ent.listeOffeneKnoten.insert("karte"); }, 30));
+        bildzeit(s, "entliste_karte_auf_ruhe", nullptr, 60);
+        const std::string wort = "light";
+        for (std::size_t i = 1; i <= wort.size(); ++i) {
+            const std::string f = wort.substr(0, i);
+            add(handeln("entliste_filter '" + f + "'", [f] { ke::editor().ent.listeFilter = f; }));
+        }
+        add(handeln("entliste_filter leeren", [] { ke::editor().ent.listeFilter.clear(); }));
+        add(handeln("entliste_welt_auf", [] {
+            ke::Editor& ed = ke::editor();
+            if (!ed.karte.entitaeten().empty()) {
+                char k[32];
+                std::snprintf(k, sizeof(k), "%p", static_cast<const void*>(ed.karte.entitaeten().front().get()));
+                ed.ent.listeOffeneKnoten.insert(k);
+            }
+        }, 30));
+        bildzeit(s, "entliste_welt_auf_ruhe", nullptr, 60);
+        for (std::size_t i = 1; i <= wort.size(); ++i) {
+            const std::string f = wort.substr(0, i);
+            add(handeln("entliste_welt_filter '" + f + "'", [f] { ke::editor().ent.listeFilter = f; }));
+        }
+        add(handeln("entliste_welt_filter leeren", [] { ke::editor().ent.listeFilter.clear(); }));
+        add(handeln("entliste_schliessen", [] {
+            ke::Editor& ed = ke::editor();
+            ed.ent.listeOffeneKnoten.clear();
+            ed.ent.listeOffen = false;
+        }));
+    }
+    // Modell-Browser (Seite Models des Gruppendialogs): ein Ordner mit vielen Modellen, dann still und beim Rollen
+    if (teilGewaehlt("modelle")) {
+        add(tu("TEMPO5: Model Browser", [] {
+            ke::editor().gruppenSeite = 0;
+            (void)ke::ausfuehren("ToggleModelBrowser");
+        }));
+        add(pause(0.5));
+        add(handeln("modellbrowser_ordner models/map_objects/imperial/", [] {
+            if (!ke::modellBrowserOrdnerZeigen("models/map_objects/imperial/")) { meldeFehler("TEMPO5: models/map_objects/imperial/ nicht im Modell-Browser"); }
+        }, 30));
+        add(tu("TEMPO5: Model Browser Ordner", [] {
+            diag::detail("TEMPO5: Modell-Browser " + ke::modellBrowserOrdner() + " mit " + std::to_string(ke::modellBrowserDateien().size()) + " Modellen");
+        }));
+        add(pause(1.0));
+        add(zielFoto("modellbrowser", 300));
+        add(zahlenMelden("vor modellbrowser_ruhe"));
+        bildzeit(s, "modellbrowser_ruhe", nullptr);
+        add(zahlenMelden("nach modellbrowser_ruhe"));
+        add(zielFoto("modellbrowser_nach", 300));
+        add(tu("TEMPO5: Model Browser zu", [] { (void)ke::ausfuehren("ToggleEntityInspector"); }));
+    }
+    add(zahlenMelden("am Ende"));
+    if (const char* p = std::getenv("BHED_TEMPO5_PROBE"); p != nullptr && p[0] == '1') {
+        add(pruefe("TEMPO5 Probe: nichts Ausgelassenes der Auswahl haette getroffen", [] {
+            const karte::SzenenTestZahlen& a = karte::szenenTestZahlen();
+            return a.uebersprungen > 0 && a.probeTreffer == 0;
+        }));
+    }
+    add(tu("TEMPO5: Speicher am Ende", [] { leistung::speicher("TEMPO5 am Ende"); }));
+    add(tu("TEMPO5: Ende, neue Karte", [] {
+        ke::Editor& e = ke::editor();
+        e.kameraE.msaa = karte::KameraEinstellungen().msaa;
+        e.anzeige.msaa = ke::Anzeige().msaa;
+        e.karte.undo.alsGespeichertMarkieren();
+        ke::neueKarte();
+        g_app->leftMode = 0;
+    }));
+    add(pause(0.3));
+    return s;
+}
+
+}  // namespace tempo5

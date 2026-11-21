@@ -76,6 +76,7 @@
 #include "bhed/dxt.h"             // MR7 P40: die Stufen der Vorschau als Vergleich
 #include "bhed/fassung.h"         // D3D12-3 B1: selbsttest_grafik.inc (kFassung)
 #include "karteneditor.h"           // Stufe 1b: der Karten-Editor
+#include "karte_tempo5.h"                // TEMPO5: Schalter und Zaehler (ke_tempo5)
 #include "fenster_dock.h"           // dock1: Panels herausnehmen, Anordnungen
 #include "dockvorgabe.h"            // dock4: Map Editor und Menu Editor im DockSpace
 #include "tabfenster.h"             // rc609 T1: ganze Tabs in eigenen Fenstern
@@ -6110,6 +6111,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_echtziehen.inc"   // ECHTZIEHEN: Ziehen im Echtzeit-Licht, Pfeile des Verschiebe-Griffs (karteneditor, BHED_KARTE_NUR=echtziehen)
 #include "selbsttest_echtglow.inc"     // ECHTGLOW: Modell-Shader (leuchtende Kristalle) im Echtzeit-Licht wie im Spiel (karteneditor, BHED_KARTE_NUR=echtglow)
 #include "selbsttest_tempo.inc"       // TEMPO: Messteile und Pruefungen fuer Tempo bei gleichem Bild (karteneditor, BHED_KARTE_NUR=tempo; teil13c, BHED_TEIL13C_NUR=tempospeicher)
+#include "selbsttest_tempo5.inc"      // TEMPO5: grosse Karten ohne Echtzeit-Licht - was mit der Groesse waechst (karteneditor, BHED_KARTE_NUR=tempo5, Karte aus BHED_TEMPO5_KARTE)
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster
@@ -7204,6 +7206,8 @@ void selbsttest() {
                     a.schritte = echtglow::schritte();
                 } else if (karteNur != nullptr && std::strcmp(karteNur, "tempo") == 0) {   // TEMPO
                     a.schritte = tempo2111::schritte();
+                } else if (karteNur != nullptr && std::strcmp(karteNur, "tempo5") == 0) {   // TEMPO5
+                    a.schritte = tempo5::schritte();
                 } else {
                     a.schritte = karteneditorSchritte();
                 }

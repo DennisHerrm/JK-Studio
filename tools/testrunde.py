@@ -350,6 +350,9 @@ lauf("ke_echtziehen", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=echtziehen"
 # TEMPO (21.11.): Bearbeiten auf der grossen Karte - je Aenderung ein Befehl, Bild fuer Bild bis ruhig, mit und ohne Echtzeit-Licht
 # (gui/selbsttest_tempo.inc); tempospeicher: Speicher und Bildzeit der Mission-Vorschau (md_ga_jedi mit intro_jedi)
 lauf("ke_tempo", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=tempo"], bereich="karteneditor", braucht=GROSS_DATEIEN)
+# TEMPO5 (21.11.): grosse Karten im Karteneditor ohne Echtzeit-Licht (gui/selbsttest_tempo5.inc) - die Karte aus TR_TEMPO5_KARTE
+# (nicht im Repo); ohne sie uebersprungen
+lauf("ke_tempo5", "karteneditor", 3600, ["BHED_FOTOS=<FOTOS>", "BHED_KARTE_NUR=tempo5", "BHED_D3D_DEBUG=0", "BHED_TEMPO5_KARTE=" + os.environ.get("TR_TEMPO5_KARTE", "")], bereich="karteneditor")
 lauf("tempospeicher", "teil13c", 3600, ["BHED_TEIL13C_NUR=tempospeicher", "BHED_D3D_DEBUG=0"], bereich="vorschau",
      allein="Speicher- und Zeitmessung: allein")
 # ECHTGLOW (20.11.): leuchtende Kristalle (misc_model, acht Shaderformen der Spieldaten) im Echtzeit-Licht gegen die gebaute Karte,
