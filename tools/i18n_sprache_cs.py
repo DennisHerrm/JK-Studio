@@ -3179,3 +3179,5 @@ from i18n_modelltab import texte as _modelltab  # noqa: E402
 TEXTE.update(_modelltab("cs"))
 from i18n_kampf import texte as _kampf  # noqa: E402
 TEXTE.update(_kampf("cs"))
+from i18n_efxgrenze import texte as _efxgrenze  # noqa: E402
+TEXTE.update(_efxgrenze("cs"))

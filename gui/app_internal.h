@@ -774,6 +774,9 @@ struct App {
     bool showDynLights = true;
     // rc608: "Show player" - an: Spielerfigur in Szenen mit Kameraspur wie im Spiel.
     bool spielerInCutscene = false;
+    // EFXGRENZE: Effekte wie im Spiel (Vorrat MAX_EFFECTS 1200, PVS, cullrange) - ein Wert fuer Mission-Vorschau, Spielbild und den
+    // Hinweis im Karten-Editor (gui/app_effektvorrat.cpp)
+    bool effekteWieImSpiel = true;
     // Nebel aus der Karte (r_drawfog 1, RB_FogPass) - siehe gpu::zeichneNebel.
     bool showFog = true;
     int nebelAufrufe = 0;
@@ -4371,6 +4374,29 @@ void saberKarteGeladen();
 void saberRechneBis(double ms);
 // Funken, Kochen und Klirren als Effekte fuer die Effektliste zu nowMs.
 std::vector<EffectInstance> saberEffekteBei(double nowMs);
+// EFXGRENZE (gui/app_effektvorrat.cpp): Effekte wie im Spiel in der Mission-Vorschau. effektVorratVorschau bringt die Buchhaltung
+// des Vorrats (bhed/efxvorrat.h) auf ms und haengt sie an g_app->effectRunners (aus: abgehaengt, alles wie bisher);
+// effektVorratAnhaengen haengt sie an weitere Effekte dieses Bilds (Schuesse, Schwerteffekte, Geschuetze).
+void effektVorratVorschau(double ms);
+void effektVorratAnhaengen(std::vector<EffectInstance>& alle);
+[[nodiscard]] const ::bhed::EffektVorrat* effektVorratDerVorschau();
+// Das Auge der Buchhaltung zur Zeit ms (Szenenkamera, sonst Spieler, sonst info_player_start); welche[0]: 'k', 's' oder 'i'.
+void effektVorratAuge(double ms, float aus[3], char* welche);
+// EFXGRENZE Teil 3/4: die Buchhaltung fuer eine Ansicht mit Wanduhr und eigener Kamera (Spielbild der Karte, Hinweis im Karten-
+// Editor). Sie spielt nur die letzten 30 s nach (VorratEinstellung::anfangMs) und faengt neu an, wenn die Laeufer wechseln, die Zeit
+// zurueckgeht oder mehr als 30 s auf einmal vergingen. laeufer: fx_runner (nur im Schnappschuss, wenn geo eine Sichttabelle hat);
+// immer: ohne PVS (Portal-Entities werden immer geschickt, sv_snapshot.cpp:423). Liefert die Buchhaltung, nullptr mit dem
+// Schalter aus.
+struct WanduhrVorrat {
+    std::shared_ptr<::bhed::EffektVorrat> vorrat;
+    std::uint64_t stand = 0;
+    double zuletztMs = -1.0;
+    std::shared_ptr<std::array<float, 3>> auge = std::make_shared<std::array<float, 3>>();
+};
+const ::bhed::EffektVorrat* wanduhrVorratBis(WanduhrVorrat& w, const std::vector<EffectInstance>& laeufer, const std::vector<EffectInstance>& immer,
+                                            const BspGeometry* geo, const AreaPortale* portale, const float auge[3], double ms);
+void wanduhrVorratAnhaengen(const ::bhed::EffektVorrat* v, std::vector<EffectInstance>& alle);
+[[nodiscard]] std::uint64_t wanduhrSchluessel(const EffectInstance& i);   // der Schluessel eines Effekts in dieser Buchhaltung
 // Die Klaenge im Abspielfenster (vonMs, bisMs] - wie tonEreignisse.
 void saberTonEreignisse(double vonMs, double bisMs);
 // In der Klingenschleife der Zeichnung: die Spitze wB auf die Laenge dieses

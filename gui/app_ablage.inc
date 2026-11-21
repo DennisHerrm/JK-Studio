@@ -4271,6 +4271,7 @@ void loadSettings(App* a) {
     a->showFog = a->settings.nebel;
     a->showDynLights = a->settings.dynLicht;
     a->spielerInCutscene = a->settings.spielerInCutscene;
+    a->effekteWieImSpiel = a->settings.effekteWieImSpiel;
     animStilSetzen(a->settings.gActivateAnimationStyle);
     a->splitFracX = a->settings.splitFracX;
     a->splitFracY = a->settings.splitFracY;
@@ -4385,6 +4386,7 @@ static void einstellungenAbgleichen(App* a) {
     a->settings.nebel = a->showFog;
     a->settings.dynLicht = a->showDynLights;
     a->settings.spielerInCutscene = a->spielerInCutscene;
+    a->settings.effekteWieImSpiel = a->effekteWieImSpiel;
     a->settings.splitFracX = a->splitFracX;
     a->settings.splitFracY = a->splitFracY;
 }

@@ -133,6 +133,7 @@ std::string writeSettings(const Settings& s) {
     put(o, "nebel", s.nebel);
     put(o, "dynLicht", s.dynLicht);
     put(o, "spielerInCutscene", s.spielerInCutscene);
+    put(o, "effekteWieImSpiel", s.effekteWieImSpiel);
     put(o, "cgMotionBoneComp", std::to_string(s.cgMotionBoneComp));
     put(o, "kampfSaat", std::to_string(s.kampfSaat));
     put(o, "cgTurnAnims", s.cgTurnAnims);
@@ -510,6 +511,7 @@ const SchluesselLeser kLeser[] = {
     {"nebel", [](const Zeile& z) { z.out.nebel = toBool(z.value); }},
     {"dynLicht", [](const Zeile& z) { z.out.dynLicht = toBool(z.value); }},
     {"spielerInCutscene", [](const Zeile& z) { z.out.spielerInCutscene = toBool(z.value); }},
+    {"effekteWieImSpiel", [](const Zeile& z) { z.out.effekteWieImSpiel = toBool(z.value); }},
     {"cgMotionBoneComp", [](const Zeile& z) { z.out.cgMotionBoneComp = std::clamp(std::atoi(z.value.c_str()), 0, 3); }},
     {"kampfSaat", [](const Zeile& z) { z.out.kampfSaat = std::clamp(std::atoi(z.value.c_str()), 0, 999999); }},
     {"cgTurnAnims", [](const Zeile& z) { z.out.cgTurnAnims = toBool(z.value); }},

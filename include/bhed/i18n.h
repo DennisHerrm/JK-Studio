@@ -7189,6 +7189,9 @@ enum class Str {
     KeEchtBewegungTip,
     KeEchtWetter,
     KeEchtWetterTip,
+    MapEffectsAsGame,
+    MapEffectsAsGameHint,
+    KeEffekteVorrat,
     Count,
 };
 

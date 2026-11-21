@@ -186,6 +186,9 @@ struct Settings {
     bool dynLicht = true;
     // rc608: In Szenen mit Kameraspur die Spielerfigur zeichnen wie im Spiel (Vorgabe aus).
     bool spielerInCutscene = false;
+    // EFXGRENZE: Effekte wie im Spiel - Vorrat MAX_EFFECTS 1200, ein fx_runner nur im PVS, cullrange (Mission-Vorschau, Spielbild,
+    // Hinweis im Karten-Editor). Aus: alle Laeufer, kein Vorrat (wie bis rc613).
+    bool effekteWieImSpiel = true;
     // rc608: die Figuren-Einstellungen des Spiels, Vorgaben wie dort (cg_main.cpp:445-446 OJ,
     // :654-655 MD; g_main.cpp:990 MD). Sie aendern nur das Bild der Vorschau.
     int cgMotionBoneComp = 2;

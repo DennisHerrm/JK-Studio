@@ -8664,6 +8664,9 @@ void ansichtEinstellungen() {
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapScriptFocusHint)); }
     if (ImGui::Checkbox(tr(Str::MapShowPlayer), &g_app->spielerInCutscene)) { g_app->mapDirty = true; }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapShowPlayerHint)); }
+    // EFXGRENZE: Effekte wie im Spiel (Vorrat MAX_EFFECTS 1200, PVS, cullrange) - derselbe Wert wie im Spielbild und im Karten-Editor
+    if (ImGui::Checkbox(tr(Str::MapEffectsAsGame), &g_app->effekteWieImSpiel)) { g_app->mapDirty = true; }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapEffectsAsGameHint)); }
     ImGui::SetNextItemWidth(feld);
     if (ImGui::SliderInt(tr(Str::MapMotionBone), &g_app->settings.cgMotionBoneComp, 0, 3)) { g_app->mapDirty = true; }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr(Str::MapMotionBoneHint)); }

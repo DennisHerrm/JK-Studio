@@ -2408,6 +2408,8 @@ from i18n_objbrush import zeilen_vier as _objbrush  # noqa: E402  (OBJBRUSH: Imp
 S += _objbrush()
 from i18n_tester1811 import zeilen_vier as _tester1811  # noqa: E402  (TESTER1811: Bewegung und Wetter in der Echtzeit-Ansicht)
 S += _tester1811()
+from i18n_efxgrenze import zeilen_vier as _efxgrenze  # noqa: E402  (EFXGRENZE: Effekte wie im Spiel - Vorrat 1200, PVS, cullrange)
+S += _efxgrenze()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

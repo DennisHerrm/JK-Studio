@@ -594,6 +594,7 @@ if(WIN32 AND IMGUI_DIR AND EXISTS "${IMGUI_DIR}/imgui.cpp")
     gui/app_mission.cpp
     gui/app_dateiort.cpp
     gui/app_kartemission.cpp
+    gui/app_effektvorrat.cpp   # EFXGRENZE: Effekte wie im Spiel in der Mission-Vorschau
     gui/app_enttext.cpp
     gui/app_lumpedit.cpp
     gui/app_karte_texturliste.cpp

@@ -2201,6 +2201,10 @@ void drawMapView() {
         g_app->lastCam[k] = now[k];
     }
 
+    // EFXGRENZE: Effekte wie im Spiel - die Buchhaltung des Vorrats auf die Zeit dieses Bilds, an den Laeufern (Wackeln, Klang, Netz,
+    // Lichter fragen sie); aus: alles wie bisher (gui/app_effektvorrat.cpp)
+    effektVorratVorschau(g_app->playMs);
+
     // --- Wackeln aus Effekten -------------------------------------------
     //
     // Der Wackler aus dem SKRIPT (camera SHAKE) sitzt in camtrack.cpp und
@@ -2482,6 +2486,7 @@ void drawMapView() {
             alle.insert(alle.end(), schuesse.begin(), schuesse.end());
             geschuetzGeschosseZeichnen(g_app->playMs, alle);   // Rc608
             alle.insert(alle.end(), schwertFx.begin(), schwertFx.end());   // rc601 saber
+            effektVorratAnhaengen(alle);   // EFXGRENZE: Schuesse, Schwerteffekte, Geschuetze im Vorrat
 
             // --- Und was daraus entsteht - ueber ALLE Stufen ------------
             //
