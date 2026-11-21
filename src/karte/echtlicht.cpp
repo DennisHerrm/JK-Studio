@@ -1401,8 +1401,12 @@ EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaeche
     // ECHTZIEHEN: je Shader einmal - bis ECHTZIEHEN merkte sich die Liste nur die Shader mit Sonne oder Himmelslicht, alle anderen
     // fragten je Flaeche wieder (dasselbe Ergebnis: ohne Sonne entsteht bei keinem Aufruf ein Licht)
     std::unordered_set<std::string> geprueft;
+    const std::string* zuletztGeprueft = nullptr;   // TEMPO Teil 3: der zuletzt gepruefte Name vorweg (je Flaeche sonst ein Hash)
     const auto himmelPruefen = [&](const std::string& sh) {
-        if (!sonne || !geprueft.insert(sh).second) { return; }
+        if (!sonne || (zuletztGeprueft != nullptr && *zuletztGeprueft == sh)) { return; }
+        const auto eingefuegt = geprueft.insert(sh);
+        zuletztGeprueft = &*eingefuegt.first;
+        if (!eingefuegt.second) { return; }
         const EchtSonne s = sonne(sh);
         std::vector<EchtSonne::Sonne> liste = s.sonnen;
         if (s.da && liste.empty()) { liste.push_back({s.farbe, s.staerke, s.grad, s.hoehe, 0.0F, 1}); }

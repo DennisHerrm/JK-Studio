@@ -1064,6 +1064,8 @@ struct Editor {
         std::size_t szeneTeilPrimitive = 0;
         std::size_t szeneTeilEcken = 0;
         std::size_t szeneTeilAbgelehnt = 0;
+        std::size_t portalNachgeschlagen = 0; // echtPortalSicht: spielDarstellung gefragt (je Neubau der Liste)
+        std::size_t schattenSkriptFragen = 0; // schattenGeoBauen: skript() fuer Pinselflaechen (je Neubau)
         std::size_t probeVergleiche = 0;      // BHED_TEMPO_PROBE=1: voller Neubau gegen Teil-Neubau verglichen
         std::size_t probeAbweichungen = 0;
     };

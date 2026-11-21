@@ -291,9 +291,14 @@ void weltAktualisieren(std::size_t geoStand, bool halten) {
                 r.autosprite = s.autosprite;   // Stufe 9d
                 return r;
         };
+        // TEMPO Teil 3: die letzte Antwort vorweg (die Flaechen eines Pinsels haben meist denselben Shader)
+        std::string letzterName;
+        karte::EchtFlaechenShader letzteAntwort;
+        bool letzteDa = false;
         const karte::EchtLichtWelt f = karte::echtLichterSammeln(
             ed().karte,
-            [&flaechenMerk, &flaechenRoh](const std::string& sh) {
+            [&flaechenMerk, &flaechenRoh, &letzterName, &letzteAntwort, &letzteDa](const std::string& sh) {
+                if (letzteDa && !g_summen && sh == letzterName) { return letzteAntwort; }
                 const auto it = flaechenMerk.find(sh);
                 if (it != flaechenMerk.end() && g_summen) {   // Gegenprobe: neu gefragt dasselbe?
                     const karte::EchtFlaechenShader n = flaechenRoh(sh);
@@ -305,7 +310,11 @@ void weltAktualisieren(std::size_t geoStand, bool halten) {
                                                ? 0U
                                                : 1U;
                 }
-                return it != flaechenMerk.end() ? it->second : flaechenMerk.emplace(sh, flaechenRoh(sh)).first->second;
+                const karte::EchtFlaechenShader& a = it != flaechenMerk.end() ? it->second : flaechenMerk.emplace(sh, flaechenRoh(sh)).first->second;
+                letzterName = sh;
+                letzteAntwort = a;
+                letzteDa = true;
+                return a;
             },
             [](const std::string& sh) {
                 const karte::ShaderSkript& s = skript(sh);
@@ -694,6 +703,8 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
         return false;
     };
     const auto tKaesten = Uhr::now();
+    std::vector<const karte::ShaderSkript*> flaechenSkripte;   // TEMPO Teil 3
+    ed().tempo.schattenSkriptFragen = 0;
     for (const auto& ep : ed().karte.entitaeten()) {
         const karte::Entitaet& ent = *ep;
         const bool istWelt = ep == welt || ent.klassenname() == "func_group";
@@ -704,18 +715,23 @@ void schattenGeoBauen(SchattenGeo& sg, std::size_t geoStand, bool patches, bool 
                 const auto& pinsel = static_cast<const karte::Pinsel&>(*prim);
                 bool durch = false;
                 bool himmel = false;
+                // TEMPO Teil 3: die Skripte der Flaechen einmal (vorher hier und unten noch einmal je Flaeche)
+                flaechenSkripte.clear();
                 for (const auto& fl : pinsel.flaechen()) {
                     const karte::ShaderSkript& s = skript(fl->shader());
+                    ++ed().tempo.schattenSkriptFragen;
+                    flaechenSkripte.push_back(&s);
                     durch = durch || s.durchscheinend;
                     himmel = himmel || s.himmel;
                 }
+                std::size_t flaechenNr = 0;
                 // SetBrushContents: durchscheinende Pinsel sind immer detail; deckend = keine durchscheinende Seite
                 const bool volumen = istWelt && !pinsel.istDetail() && !durch;
                 for (const auto& fl : pinsel.flaechen()) {
+                    const karte::ShaderSkript& s = *flaechenSkripte[flaechenNr++];
                     if (!fl->traegtBei()) { continue; }
                     const karte::Wicklung& wk = fl->wicklung();
                     if (wk.numpoints < 3) { continue; }
-                    const karte::ShaderSkript& s = skript(fl->shader());
                     int art = -1;
                     if (s.himmel) {
                         art = 2;

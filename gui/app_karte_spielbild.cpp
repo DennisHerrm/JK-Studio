@@ -49,6 +49,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace bhed::gui {
@@ -800,6 +801,28 @@ bool echtPortalSicht(const karte::Kamera& k, int breite, int hoehe, float sichtf
         flaechen.clear();
         std::vector<MapEntity> ents;
         std::map<std::string, int> rang;   // sortedIndex: die Shader in der Reihenfolge ihres ersten Auftretens
+        // TEMPO Teil 3: je genauem Shadernamen einmal spielDarstellung fragen (sie haengt nur am Namen), der letzte vorweg
+        struct Antwort {
+            bool portal = false;
+            bool unsichtbar = false;
+            float portalWeite = 0;
+        };
+        std::unordered_map<std::string, Antwort> antworten;
+        const std::string* letzterName = nullptr;
+        Antwort letzte;
+        ed.tempo.portalNachgeschlagen = 0;
+        const auto antwort = [&](const std::string& sh) -> const Antwort& {
+            if (letzterName != nullptr && *letzterName == sh) { return letzte; }
+            auto it = antworten.find(sh);
+            if (it == antworten.end()) {
+                const SpielDarstellung& sd = spielDarstellung(sh);
+                it = antworten.emplace(sh, Antwort{sd.portal, sd.unsichtbar, sd.portalWeite}).first;
+                ++ed.tempo.portalNachgeschlagen;
+            }
+            letzterName = &sh;
+            letzte = it->second;
+            return letzte;
+        };
         for (const auto& en : ed.karte.entitaeten()) {
             MapEntity m;
             m.classname = en->klassenname();
@@ -817,7 +840,7 @@ bool echtPortalSicht(const karte::Kamera& k, int breite, int hoehe, float sichtf
                 pinsel.bRep(ed.karte.kontext);
                 for (const auto& fl : pinsel.flaechen()) {
                     if (!fl || !fl->traegtBei()) { continue; }
-                    const SpielDarstellung& sd = spielDarstellung(fl->shader());
+                    const Antwort& sd = antwort(fl->shader());
                     if (!sd.portal || sd.unsichtbar) { continue; }
                     const karte::Wicklung& w = fl->wicklung();
                     if (w.numpoints < 3) { continue; }
