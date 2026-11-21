@@ -140,11 +140,412 @@ bool skriptOeffnen(const std::string& name) {
 
 }  // namespace kampftest
 
+namespace kampftest {
+// --- KAMPF a (21.11.2026): Machtkraefte aus dem Skript -------------------------------------------------------------
+// md_dd/end_sith auf md_dd_sith (Movie Duels): emperor2 bekommt SET_FORCE_LIGHTNING_LEVEL 3 und SET_FORCE_LIGHTNING "true"
+// und toetet damit vader5 (SET_SOLID true, Klinge an). Im Spiel loest WP_CheckForcedPowers im naechsten ClientThink
+// ForceLightning aus: Animation, Klang, s.loopSound, der Blitz in cgame an beiden Haenden (keine Waffe, Stufe 3), und
+// ForceShootLightning trifft, wer im Kegel vor ihm steht (bhed/kampf.h, aus der Quelle geschnitten).
+//  11. emperor2 fuehrt den Blitz (KampfPlan::blitz), mit beiden Haenden.
+//  12. Die Vorschau zeichnet ihn: force/lightningwide an den Haenden, nur solange er laeuft.
+//  13. Die Klaenge: ForceLightning auf CHAN_BODY (lightning3.mp3 in Movie Duels) und die Schleife.
+//  14a. vader5 steht vor ihm, gehoert aber zu seinem Team - wie im Spiel trifft ihn der Blitz nicht.
+//  14b. md_tfu/end_jedi (md_tfu_jedi): wer vor einem Werfer steht und zu einem anderen Team gehoert, wird getroffen.
+//  14c. Die Huelle des Schocks wird an der getroffenen Figur gezeichnet (Fotos machtziel_<nn>).
+//  15. Nichts Unerreichbares.
+//  16. Unter OpenJK ebenso (lightning.wav, Schleife lightning2.wav).
+// Rot: derselbe Lauf mit BHED_KAMPF_MACHT=0 (die Kraefte aus dem Skript sind aus - der Stand vor KAMPF a).
+// Fotos (BHED_FOTOS): macht_<nn> ab 300 ms vor dem Blitz alle 100 ms, durch die Kamera der Szene.
+// BHED_KAMPF_NUR_MACHT=1: nur diese Punkte (Rot/Gruen und Bildfolge).
+struct MachtStand {
+    int kaiser = -1;
+    int vader = -1;
+    double blitzAb = -1.0;
+    double blitzBis = -1.0;
+    int blitzBilder = 0;
+    bool beideHaende = false;
+    int regelVorher = 0;
+    double schockAb = -1.0;   // md_tfu/end_jedi: der erste Schock (Fotos)
+    int huellenVorher = 0;
+};
+double blitzZeit(const Actor& a, double& bis, int& bilder, bool& beide) {
+    double ab = -1.0;
+    bis = -1.0;
+    bilder = 0;
+    beide = false;
+    if (!a.kampf) { return ab; }
+    for (std::size_t i = 0; i < a.kampf->blitz.size(); ++i) {
+        if (a.kampf->blitz[i] == 0) { continue; }
+        const double t = a.kampf->abMs + static_cast<double>(i) * kKampfDenkMs;
+        if (ab < 0.0) { ab = t; }
+        bis = t;
+        ++bilder;
+        beide = beide || a.kampf->blitz[i] == 3;
+    }
+    return ab;
+}
+// Das Denkbild nach dem ersten SET_FORCE_LIGHTNING "true" der Szene (auch ohne Kraefte, BHED_KAMPF_MACHT=0 - fuer dieselben
+// Fotozeiten vorher und nachher).
+double ersterBlitzBefehl() {
+    double t = -1.0;
+    for (const Actor& a : g_app->scene.actors) {
+        for (const ActorStep& st : a.steps) {
+            if (st.kind == ActorStep::Kind::Macht && st.text == "FP_LIGHTNING" && st.value > 0.5F && (t < 0.0 || st.startMs < t)) {
+                t = st.startMs;
+            }
+        }
+    }
+    return t < 0.0 ? 0.0 : (std::floor(t / kKampfDenkMs) + 1.0) * kKampfDenkMs;
+}
+void machtSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<MachtStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF a: Karte md_dd_sith", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+        if (!loadMapFromArchive("maps/md_dd_sith.bsp")) {
+            z->daten = false;
+            z->grund = "maps/md_dd_sith.bsp (Movie Duels) nicht in den Spielordnern";
+        }
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a: Karte bereit", [z] { return !z->daten || g_app->mapBereit; }, 2400));
+    add(tu("KAMPF a: md_dd/end_sith oeffnen", [z] {
+        if (!z->daten) { return; }
+        if (!skriptOeffnen("md_dd/end_sith")) {
+            z->daten = false;
+            z->grund = "scripts/md_dd/end_sith (Movie Duels) nicht in den Spielordnern";
+        }
+    }));
+    add(warteBis("KAMPF a: Szene aufgebaut", [z] { return !z->daten || g_app->camTrackValid; }, 2400));
+    add({"KAMPF a: vorlaufen", [z](int b) {
+             if (!z->daten) { return true; }
+             if (b >= 12) {
+                 g_app->playing = false;
+                 g_app->playMs = 0.0;
+                 g_app->mapDirty = true;
+                 return true;
+             }
+             g_app->playing = false;
+             g_app->playMs = b * 1000.0;
+             g_app->mapDirty = true;
+             return false;
+         }});
+    add(warteBis("KAMPF a: Szene steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 1200));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 11: emperor2 fuehrt den Blitz aus dem Skript (SET_FORCE_LIGHTNING), mit beiden Haenden", fehlt, [m] {
+        m->kaiser = figur("emperor2");
+        m->vader = figur("vader5");
+        if (m->kaiser < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        m->blitzAb = blitzZeit(a, m->blitzBis, m->blitzBilder, m->beideHaende);
+        std::string befehle;
+        for (const ActorStep& st : a.steps) {
+            if (st.kind == ActorStep::Kind::Macht || st.kind == ActorStep::Kind::MachtStufe) {
+                befehle += st.text + (st.kind == ActorStep::Kind::MachtStufe ? "_LEVEL " : " ") + std::to_string(static_cast<int>(st.value)) +
+                           "@" + std::to_string(static_cast<int>(st.startMs)) + " ";
+            }
+        }
+        std::string torso;
+        if (a.kampf) {
+            for (const KampfStueck& k : a.kampf->torso) {
+                if (!k.anim.empty()) { torso += std::to_string(static_cast<int>(k.abMs)) + ":" + k.anim + " "; }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 11 emperor2: Befehle " + befehle + "| Blitz " + std::to_string(static_cast<int>(m->blitzAb)) +
+                     " bis " + std::to_string(static_cast<int>(m->blitzBis)) + " ms, " + std::to_string(m->blitzBilder) +
+                     " Denkbilder, beide Haende " + (m->beideHaende ? "ja" : "nein") + " | Oberkoerper " + torso);
+        return m->blitzBilder >= 10 && m->beideHaende;
+    }));
+    add(pruefeMitDaten("KAMPF 12: die Vorschau zeichnet den Blitz an den Haenden (force/lightningwide), nur solange er laeuft", fehlt, [m] {
+        if (m->kaiser < 0 || m->blitzAb < 0.0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        const double mitte = std::floor((m->blitzAb + m->blitzBis) / 2.0 / 8.0) * 8.0;
+        const ActorState st = a.at(mitte);
+        int nahe = 0;
+        int alle = 0;
+        for (const EffectInstance& e : machtEffekteBei(mitte)) {
+            ++alle;
+            const float dx = e.origin[0] - st.pos[0];
+            const float dy = e.origin[1] - st.pos[1];
+            if (std::sqrt(dx * dx + dy * dy) < 60.0F && e.achseGesetzt) { ++nahe; }
+        }
+        const std::size_t vorher = m->blitzAb > 1000.0 ? machtEffekteBei(m->blitzAb - 1000.0).size() : 0U;
+        const std::size_t nachher = machtEffekteBei(m->blitzBis + 1500.0).size();
+        diag::detail("Knopftest: KAMPF 12 bei " + std::to_string(static_cast<int>(mitte)) + " ms: " + std::to_string(alle) +
+                     " Effekte, davon " + std::to_string(nahe) + " an den Haenden (unter 60 Einheiten); 1 s davor " +
+                     std::to_string(vorher) + ", 1,5 s danach " + std::to_string(nachher));
+        return nahe >= 2 && vorher == 0U && nachher == 0U;
+    }));
+    add(pruefeMitDaten("KAMPF 13: ForceLightning spielt seinen Klang auf CHAN_BODY und haelt die Schleife s.loopSound", fehlt, [m] {
+        if (m->kaiser < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        if (!a.kampf) { return false; }
+        std::string klaenge;
+        bool koerper = false;
+        for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) {
+            klaenge += k.klang.datei + "@" + std::to_string(static_cast<int>(k.ms)) + "/" + std::to_string(k.klang.kanal) + " ";
+            koerper = koerper || (k.klang.kanal == static_cast<int>(sound::Kanal::Body) && k.klang.datei.find("lightning") != std::string::npos);
+        }
+        const std::string schleife = machtSchleifeBei(a, (m->blitzAb + m->blitzBis) / 2.0);
+        diag::detail("Knopftest: KAMPF 13 emperor2: Klaenge " + klaenge + "| Schleife mitten im Blitz: " + schleife);
+        return koerper && !schleife.empty();
+    }));
+    add(pruefeMitDaten("KAMPF 14a: vader5 steht vor emperor2, gehoert aber zu seinem Team (TEAM_ENEMY) - der Blitz trifft ihn nicht, "
+                       "wie im Spiel (ForceLightningDamage: nur ein anderes Team oder ein Feind)", fehlt, [m] {
+        if (m->vader < 0 || m->kaiser < 0) { return false; }
+        const Actor& v = g_app->scene.actors[static_cast<std::size_t>(m->vader)];
+        const Actor& k = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        const int nummer = 1 + m->vader;
+        int gesehen = 0;
+        std::string teams;
+        if (k.machtQuelle) {
+            for (const KampfTaktEingabe& e : k.machtQuelle->eingaben) {
+                for (const KampfZiel& z : e.ziele) {
+                    if (z.nummer != nummer) { continue; }
+                    ++gesehen;
+                    if (teams.empty()) {
+                        teams = "vader5 " + z.team + " (Abstand " +
+                                std::to_string(static_cast<int>(std::hypot(z.ort[0] - e.ort[0], z.ort[1] - e.ort[1]))) + ", Sicht " +
+                                (z.sichtHand ? "ja" : "nein") + ", Spur " + std::to_string(z.spurHand) + "), emperor2 " + e.team;
+                    }
+                }
+            }
+        }
+        diag::detail("Knopftest: KAMPF 14a: vader5 in " + std::to_string(gesehen) + " Denkbildern als Ziel gefragt: " + teams +
+                     " | Schock " + std::to_string(v.machtSchock.size()) + ", Folgen " + (v.machtFolge ? "ja" : "nein"));
+        return gesehen >= 10 && v.machtSchock.empty() && !v.machtFolge;
+    }));
+    add(pruefeMitDaten("KAMPF 15: keine Stelle der Engine-Scheibe erreicht, die als unerreichbar beantwortet ist (Kraefte)", fehlt, [m] {
+        if (m->kaiser < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        if (a.kampf && !a.kampf->unerwartet.empty()) {
+            diag::detail("Knopftest: KAMPF 15 emperor2: unerwartet " + a.kampf->unerwartet.front());
+            return false;
+        }
+        return true;
+    }));
+    // Fotos fuer die Bildfolge (vorher = BHED_KAMPF_MACHT=0): ab 300 ms vor dem Blitz, alle 100 ms
+    for (int i = 0; i < 24; ++i) {
+        add(tu("KAMPF a: Zeit fuer Foto " + std::to_string(i), [z, m, i] {
+            if (!z->daten) { return; }
+            const double ab = ersterBlitzBefehl();
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, ab - 300.0) + i * 100.0;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "macht_%02d", i);
+        add(foto(name));
+    }
+    add(tu("KAMPF a: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 16: unter OpenJK ebenso - der Blitz, lightning.wav auf CHAN_BODY, die Schleife lightning2.wav", fehlt, [m] {
+        m->kaiser = figur("emperor2");
+        if (m->kaiser < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->kaiser)];
+        double bis = 0.0;
+        int bilder = 0;
+        bool beide = false;
+        const double ab = blitzZeit(a, bis, bilder, beide);
+        bool klang = false;
+        if (a.kampf) {
+            for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) { klang = klang || k.klang.datei == "sound/weapons/force/lightning.wav"; }
+        }
+        const std::string schleife = machtSchleifeBei(a, (ab + bis) / 2.0);
+        diag::detail("Knopftest: KAMPF 16 emperor2 unter OpenJK: Blitz " + std::to_string(static_cast<int>(ab)) + " bis " +
+                     std::to_string(static_cast<int>(bis)) + " ms, " + std::to_string(bilder) + " Denkbilder, Klang " +
+                     (klang ? "da" : "fehlt") + ", Schleife " + schleife +
+                     (a.kampf && !a.kampf->unerwartet.empty() ? ", unerwartet " + a.kampf->unerwartet.front() : std::string()));
+        return bilder >= 10 && beide && klang && schleife == "sound/weapons/force/lightning2.wav" && a.kampf && a.kampf->unerwartet.empty() &&
+               !regelwerkMovieDuels();
+    }));
+    add(tu("KAMPF a: zurueck zum Regelwerk davor", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // --- 14b: md_tfu/end_jedi auf md_tfu_jedi - pal3 und sta4 setzen beide den Blitz, kot2 wird TEAM_PLAYER ---
+    add(tu("KAMPF a: Karte md_tfu_jedi", [z] {
+        if (!z->daten) { return; }
+        if (!loadMapFromArchive("maps/md_tfu_jedi.bsp")) {
+            z->daten = false;
+            z->grund = "maps/md_tfu_jedi.bsp (Movie Duels) nicht in den Spielordnern";
+        }
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a: Karte bereit", [z] { return !z->daten || g_app->mapBereit; }, 2400));
+    add(tu("KAMPF a: md_tfu/end_jedi oeffnen", [z] {
+        if (!z->daten) { return; }
+        if (!skriptOeffnen("md_tfu/end_jedi")) {
+            z->daten = false;
+            z->grund = "scripts/md_tfu/end_jedi (Movie Duels) nicht in den Spielordnern";
+        }
+    }));
+    add(warteBis("KAMPF a: Szene aufgebaut", [z] { return !z->daten || g_app->camTrackValid; }, 2400));
+    add({"KAMPF a: vorlaufen", [z](int b) {
+             if (!z->daten) { return true; }
+             if (b >= 12) {
+                 g_app->playing = false;
+                 g_app->playMs = 0.0;
+                 g_app->mapDirty = true;
+                 return true;
+             }
+             g_app->playing = false;
+             g_app->playMs = b * 2000.0;
+             g_app->mapDirty = true;
+             return false;
+         }});
+    add(warteBis("KAMPF a: Szene steht", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 1200));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 14b: md_tfu/end_jedi - wer vor einem Werfer steht und zu einem anderen Team gehoert, wird getroffen "
+                       "(Schock PW_SHOCKED oder eine Animation aus ForceLightningDamage)", fehlt, [m] {
+        std::string text;
+        int getroffen = 0;
+        m->schockAb = -1.0;
+        for (const Actor& a : g_app->scene.actors) {
+            double ab = 0.0;
+            double bis = 0.0;
+            int bilder = 0;
+            bool beide = false;
+            if (blitzZeit(a, bis, bilder, beide) >= 0.0) {
+                ab = blitzZeit(a, bis, bilder, beide);
+                text += a.name + " Blitz " + std::to_string(static_cast<int>(ab)) + "-" + std::to_string(static_cast<int>(bis)) + " (" +
+                        std::to_string(bilder) + "); ";
+            }
+            if (!a.machtSchock.empty() || a.machtFolge) {
+                ++getroffen;
+                const ActorState st = a.at(a.machtSchock.empty() ? 0.0 : a.machtSchock.front().first + 300.0);
+                char ort[96];
+                std::snprintf(ort, sizeof(ort), " (bei %.0f %.0f %.0f, sichtbar %s)", st.pos[0], st.pos[1], st.pos[2], st.visible ? "ja" : "nein");
+                text += a.name + ort + " getroffen:";
+                for (const auto& [s0, s1] : a.machtSchock) {
+                    text += " Schock " + std::to_string(static_cast<int>(s0)) + "-" + std::to_string(static_cast<int>(s1));
+                    if (m->schockAb < 0.0) { m->schockAb = s0; }
+                }
+                if (a.machtFolge) {
+                    for (const KampfStueck& k : a.machtFolge->torso) {
+                        if (!k.anim.empty()) { text += " " + std::to_string(static_cast<int>(k.abMs)) + ":" + k.anim; }
+                    }
+                }
+                text += "; ";
+            }
+            if (a.kampf && !a.kampf->unerwartet.empty()) { text += a.name + " unerwartet " + a.kampf->unerwartet.front() + "; "; }
+        }
+        if (g_app->camTrackValid && m->schockAb >= 0.0) {
+            const CameraState cs = g_app->camTrack.at(m->schockAb + 300.0);
+            char k[160];
+            std::snprintf(k, sizeof(k), "Kamera %s bei %.0f %.0f %.0f, Winkel %.0f %.0f; ", cs.enabled ? "an" : "aus", cs.pos[0], cs.pos[1], cs.pos[2],
+                          cs.angles[0], cs.angles[1]);
+            text += k;
+        }
+        for (const Actor& a : g_app->scene.actors) {
+            if (!a.kampf || a.kampf->blitz.empty()) { continue; }
+            const ActorState st = a.at(m->schockAb >= 0.0 ? m->schockAb + 300.0 : 0.0);
+            char k[120];
+            std::snprintf(k, sizeof(k), "%s bei %.0f %.0f %.0f Gier %.0f; ", a.name.c_str(), st.pos[0], st.pos[1], st.pos[2], st.angles[1]);
+            text += k;
+        }
+        diag::detail("Knopftest: KAMPF 14b: " + (text.empty() ? std::string("kein Blitz") : text));
+        return getroffen >= 1;
+    }));
+    add(tu("KAMPF a: Huellen zaehlen", [m] { m->huellenVorher = machtHuellenGezeichnet(); }));
+    for (int i = 0; i < 16; ++i) {
+        add(tu("KAMPF a: Zeit fuer Foto (Schock) " + std::to_string(i), [z, m, i] {
+            if (!z->daten) { return; }
+            const double ab = ersterBlitzBefehl();
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, ab - 200.0) + i * 100.0;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "machtziel_%02d", i);
+        add(foto(name));
+    }
+    // Dazu Fotos mit der freien Kamera vor kot2 (die Kamera der Szene sieht pal3 und sta4, kot2 steht ausserhalb):
+    // 130 Einheiten von kot2 in Richtung pal3, 30 seitlich, in Augenhoehe, Blick auf kot2.
+    for (int i = 0; i < 12; ++i) {
+        add(tu("KAMPF a: freie Kamera auf kot2, Foto " + std::to_string(i), [z, i] {
+            if (!z->daten) { return; }
+            const double t = ersterBlitzBefehl() + i * 100.0;
+            const int k = figur("kot2");
+            const int p = figur("pal3");
+            g_app->playing = false;
+            g_app->playMs = t;
+            if (k >= 0 && p >= 0) {
+                const ActorState sk = g_app->scene.actors[static_cast<std::size_t>(k)].at(t);
+                const ActorState sp = g_app->scene.actors[static_cast<std::size_t>(p)].at(t);
+                float dx = sp.pos[0] - sk.pos[0];
+                float dy = sp.pos[1] - sk.pos[1];
+                const float l = std::max(std::sqrt(dx * dx + dy * dy), 1.0F);
+                dx /= l;
+                dy /= l;
+                g_app->cam.pos[0] = sk.pos[0] + dx * 130.0F - dy * 30.0F;
+                g_app->cam.pos[1] = sk.pos[1] + dy * 130.0F + dx * 30.0F;
+                g_app->cam.pos[2] = sk.pos[2] + 30.0F;
+                g_app->cam.angles[0] = 5.0F;
+                g_app->cam.angles[1] = std::atan2(sk.pos[1] - g_app->cam.pos[1], sk.pos[0] - g_app->cam.pos[0]) * 180.0F / 3.14159265F;
+                g_app->cam.angles[2] = 0.0F;
+            }
+            g_app->throughCamera = false;
+            g_app->cameraSelected = false;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "machtschock_%02d", i);
+        add(foto(name));
+    }
+    add(tu("KAMPF a: zurueck zur Kamera der Szene", [z] {
+        g_app->throughCamera = true;
+        g_app->mapDirty = true;
+    }));
+    add(pruefeMitDaten("KAMPF 14c: die Huelle des Schocks (gfx/misc/electric bzw. fullbodyelectric2) wird an der getroffenen Figur gezeichnet",
+                       fehlt, [m] {
+        const int n = machtHuellenGezeichnet() - m->huellenVorher;
+        diag::detail("Knopftest: KAMPF 14c: in den 16 Bildern ab dem ersten Blitz " + std::to_string(n) + " mal die Huelle gezeichnet");
+        return n >= 1;
+    }));
+}
+}  // namespace kampftest
+
 std::vector<Schritt> kampfSchritte() {
     std::vector<Schritt> s;
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto z = std::make_shared<kampftest::Stand>();
     const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    // KAMPF a: nur die Punkte der Machtkraefte (schneller fuer Rot/Gruen und die Bildfolge)
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); v != nullptr && std::strcmp(v, "1") == 0) {
+        add(tu("KAMPF a: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
+            g_app->leftMode = 1;
+        }));
+        kampftest::machtSchritte(s, z);
+        add(tu("KAMPF a: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
     add(tu("KAMPF: Fenster 2560 x 1440, Karte md_afif_sith", [z] {
         z->skala = g_app->uiScale;
         z->saatVorher = g_app->settings.kampfSaat;
@@ -563,6 +964,7 @@ std::vector<Schritt> kampfSchritte() {
                            }
                            return gut;
                        }));
+    kampftest::machtSchritte(s, z);
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;

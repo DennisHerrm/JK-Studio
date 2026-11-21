@@ -4364,6 +4364,7 @@ const efx::Effect* effectByName(const std::string& name) {
 //
 // BLASTER_VELOCITY ist 2300 (weapons.h:180).
 std::vector<EffectInstance> shotEffectsAt(double nowMs);
+void machtHuelleGezeichnet();   // gui/app_macht.cpp (KAMPF a: fuer den Selbsttest)
 
 WeaponFx weaponFxFor(const std::string& typ) {
     WeaponFx out;
@@ -5187,6 +5188,25 @@ bool figurHandPunkt(const Actor& a, const App::ActorAssets& assets, double ms, f
     return false;
 }
 
+bool figurHaende(const Actor& a, const App::ActorAssets& assets, double ms, float links[3], float rechts[3]) {
+    const ActorState st = a.at(ms);
+    ActorDraw d;
+    std::vector<BoneMatrix> welt;
+    float fw[16];
+    if (!figurPose(a, assets, st, ms, d, welt, fw)) { return false; }
+    // CG_Player: handLBolt "*l_hand", handRBolt "*r_hand" -> ORIGIN = renderInfo.handLPoint / handRPoint
+    float* ziel[2] = {links, rechts};
+    const char* namen[2] = {"*l_hand", "*r_hand"};
+    for (int i = 0; i < 2; ++i) {
+        BoneMatrix hm{};
+        if (!boltMatrix(*d.model, surfaceIndex(*d.model, namen[i]), welt, *d.anim, hm)) { return false; }
+        for (int r = 0; r < 3; ++r) {
+            ziel[i][r] = fw[r * 4 + 0] * hm.m[0][3] + fw[r * 4 + 1] * hm.m[1][3] + fw[r * 4 + 2] * hm.m[2][3] + fw[r * 4 + 3];
+        }
+    }
+    return true;
+}
+
 bool figurMuendung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3]) {
     const ActorState st = a.at(ms);
     ActorDraw d;
@@ -5442,6 +5462,11 @@ void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& 
     h.fussPunkte = [daten](const Actor& a, double ms, float l[3], float r[3]) {
         const App::ActorAssets* d = daten(a);
         return d != nullptr && figurFussPunkte(a, *d, ms, l, r);
+    };
+    // KAMPF a: die Haende fuer die Machtkraefte (ForceShootLightning: handLPoint)
+    h.haende = [daten](const Actor& a, double ms, float l[3], float r[3]) {
+        const App::ActorAssets* d = daten(a);
+        return d != nullptr && figurHaende(a, *d, ms, l, r);
     };
 }
 

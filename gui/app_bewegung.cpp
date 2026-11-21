@@ -462,6 +462,17 @@ void schwerkraftVorschau(bool mitMovern) {
     for (std::size_t i = 0; i < g_app->scene.actors.size(); ++i) { index[g_app->scene.actors[i].name] = i; }
     figurHakenSetzen(hilfe, index);
     todesFolgenHoehe(g_app->scene, navWeltVorschau(), hilfe, &g_app->map);
+    // KAMPF a (21.11.2026): die Ziele der Machtkraefte - nach der Schwerkraft, mit Haenden und Auge aus dem Skelett
+    hilfe.animSatz = [index](const std::string& f) -> const std::vector<AnimEntry>* {
+        const auto it = index.find(f);
+        if (it == index.end() || it->second >= g_app->actorAssets.size() || !g_app->actorAssets[it->second]) { return nullptr; }
+        const App::Skeleton* sk = g_app->actorAssets[it->second]->skeleton;
+        return sk == nullptr ? nullptr : &sk->sections;
+    };
+    {
+        const std::shared_ptr<const NavWelt> welt = navWeltVorschau();
+        kampfMachtZiele(g_app->scene, hilfe, welt.get());
+    }
     // rc608 Teil 5: NPC_RemoveBody. cg.refdef: die Kamera der Szene, wenn sie an ist, sonst der Spieler.
     {
         LeichenHilfe lh;

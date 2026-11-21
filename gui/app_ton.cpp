@@ -916,6 +916,22 @@ void tonBild() {
         for (int i = 0; i < 3; ++i) { q.ort[i] = kk.ort[i]; }
         quellen.push_back(std::move(q));
     }
+    // KAMPF a: s.loopSound der Machtkraefte (ForceLightning: lightning2.wav, Movie Duels lightningloop.mp3) - gespielt von
+    // CG_EntityEffects fuer die Figur im Snapshot, die nicht EF_NODRAW ist, an ihrem Ursprung.
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size() && ai < zustaende.size(); ++ai) {
+        const Actor& a = g_app->scene.actors[ai];
+        if (!a.kampf) { continue; }
+        const ActorState& st = zustaende[ai];
+        if (!st.visible || st.removed) { continue; }
+        const std::string schleife = machtSchleifeBei(a, jetzt);
+        if (schleife.empty()) { continue; }
+        if (!istSpieler(a.name) && !tonKastenSichtbar(ohr, st.pos, kFigurMin, kFigurMax)) { continue; }
+        SchleifenQuelle q;
+        q.datei = schleife;
+        q.quelle = a.name;
+        for (int i = 0; i < 3; ++i) { q.ort[i] = st.pos[i]; }
+        quellen.push_back(std::move(q));
+    }
     // target_speaker mit spawnflags 1/2: s.loopSound am Lautsprecher bzw. am
     // Ausloeser (Use_Target_Speaker, g_target.cpp:208 ff. MD) - gespielt von
     // CG_EntityEffects (cg_ents.cpp:198 ff. MD) fuer jede Entity im Snapshot,

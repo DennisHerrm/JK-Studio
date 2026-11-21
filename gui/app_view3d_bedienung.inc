@@ -1308,6 +1308,8 @@ void drawTimeline() {
             tonEreignisse(g_app->audioUpTo, g_app->playMs);
             // rc601 saber: saberhitwall, saberblock, hitwater im selben Fenster.
             saberTonEreignisse(g_app->audioUpTo, g_app->playMs);
+            // KAMPF a: die Klaenge der Machtkraefte (G_SoundOnEnt, G_Sound) und das Knistern des Schocks
+            machtKlaengeStarten(g_app->audioUpTo, g_app->playMs);
         }
         // --- Jedes Bild: nachregeln und Dauerklaenge (rc601 ton) ---------
         //
@@ -2473,11 +2475,14 @@ void drawMapView() {
         const std::vector<EffectInstance> schwertFx =
             g_app->showEffects ? saberEffekteBei(g_app->playMs) : std::vector<EffectInstance>{};
         kosten.rawSaberFx = msSeit(tSfx0);
+        // KAMPF a: der Blitz der Machtkraefte (cg_players.cpp) und die Effekte, die sie auf dem Server ausloesen
+        const std::vector<EffectInstance> machtFx =
+            g_app->showEffects ? machtEffekteBei(g_app->playMs) : std::vector<EffectInstance>{};
         const auto tSp0 = std::chrono::steady_clock::now();
         const bool spurenDa = g_app->showEffects && saberSpurenDa(g_app->playMs);
         kosten.rawSpuren = msSeit(tSp0);
         if (g_app->showEffects &&
-            (!g_app->effectRunners.empty() || !schwertFx.empty() || spurenDa)) {
+            (!g_app->effectRunners.empty() || !schwertFx.empty() || spurenDa || !machtFx.empty())) {
             // Die Schuesse kommen dazu - dieselbe Liste, derselbe
             // Zeichenweg. Ein eigener waere ein zweiter Rasterisierer.
             std::vector<EffectInstance> alle = g_app->effectRunners;
@@ -2486,6 +2491,7 @@ void drawMapView() {
             alle.insert(alle.end(), schuesse.begin(), schuesse.end());
             geschuetzGeschosseZeichnen(g_app->playMs, alle);   // Rc608
             alle.insert(alle.end(), schwertFx.begin(), schwertFx.end());   // rc601 saber
+            alle.insert(alle.end(), machtFx.begin(), machtFx.end());       // KAMPF a
             effektVorratAnhaengen(alle);   // EFXGRENZE: Schuesse, Schwerteffekte, Geschuetze im Vorrat
 
             // --- Und was daraus entsteht - ueber ALLE Stufen ------------
@@ -3867,6 +3873,26 @@ void drawMapView() {
                         g_app->gpuAufrufe += n;
                         g_app->gpuFiguren2 += n;
                         if (n == 0 && f.empty()) { f = ff; }
+                        // KAMPF a: der Schock (PW_SHOCKED) - dieselbe Figur noch einmal mit gfx/misc/electric bzw.
+                        // fullbodyelectric2 und RF_RGB_TINT (CG_AddRefEntityWithPowerups, cg_players.cpp:4756 OJ)
+                        if (!a.ohneKoerper && a.figur >= 0 && static_cast<std::size_t>(a.figur) < g_app->scene.actors.size()) {
+                            std::string schockShader;
+                            float hell = 0.0F;
+                            const Actor& sa = g_app->scene.actors[static_cast<std::size_t>(a.figur)];
+                            if (machtSchockHuelle(sa, static_cast<std::size_t>(a.figur), g_app->playMs, schockShader, hell)) {
+                                if (const ModelTextures* ht = machtHuellenTexturen(netz, schockShader)) {
+                                    gpu::FigurLicht hl = licht;
+                                    hl.entityFarbe[0] = hell;
+                                    hl.entityFarbe[1] = hell;
+                                    hl.entityFarbe[2] = hell;
+                                    std::string fh;
+                                    const int nh = gpu::zeichneFigur(netz, ht, skin, fw, vp, &fh, &hl, g_app->showCaps);
+                                    g_app->gpuAufrufe += nh;
+                                    g_app->gpuFiguren2 += nh;
+                                    if (nh > 0) { machtHuelleGezeichnet(); }
+                                }
+                            }
+                        }
 
                         // --- Die Fuesse des AT-ST (CG_PlayerShadow) ----------
                         //

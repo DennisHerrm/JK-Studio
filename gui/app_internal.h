@@ -4298,6 +4298,20 @@ bool figurRumpfWinkel(const Actor& a, const App::ActorAssets& assets, double ms,
 // Pruefung 3: renderInfo.handRPoint (Bolzen "*r_hand") und muzzleDir (Richtung
 // der ersten Klinge des Schwerts in der rechten Hand) zur Zeit ms.
 bool figurHandPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float hand[3], float richtung[3]);
+// KAMPF a: renderInfo.handLPoint / handRPoint - die Bolzen "*l_hand" und "*r_hand" des gezeichneten Skeletts (CG_Player).
+bool figurHaende(const Actor& a, const App::ActorAssets& assets, double ms, float links[3], float rechts[3]);
+// KAMPF a (gui/app_macht.cpp): die Machtkraefte in der Vorschau - Effekte (der Blitz an den Haenden je Clientbild, die
+// Effekte des Servers), Klaenge und die Schleife, und die Huelle des Schocks an den Zielen.
+std::vector<EffectInstance> machtEffekteBei(double nowMs);
+void machtKlaengeStarten(double vonMs, double bisMs);
+// s.loopSound der Figur zur Zeit ms (leer: keiner) - der Blitz haelt lightning2.wav bzw. lightningloop.mp3.
+std::string machtSchleifeBei(const Actor& a, double ms);
+// Wird die Figur zur Zeit ms geschockt (ps.powerups[PW_SHOCKED] > cg.time) und zeigt cgame in diesem Bild die Huelle
+// (Q_flrand(0, 1) > 0.4, cg_players.cpp:4760 OJ)? Dann der Shader (gfx/misc/electric bzw. fullbodyelectric2) und die Helligkeit.
+bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& shader, float& hell);
+// Das Modell ganz mit dem Shader der Huelle (texturenMitShader, FigurFarbe::Entity), je Netz und Shader einmal gebaut;
+// nullptr: der Shader ist nicht zeichenbar.
+const ModelTextures* machtHuellenTexturen(const GlmModel& model, const std::string& shader);
 // Pruefung 4a: renderInfo.eyePoint aus dem headBolt (kopfBolzen) zur Zeit ms;
 // false: kein headBolt (dann gilt der Ursprung der Figur).
 bool figurAugenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float auge[3]);

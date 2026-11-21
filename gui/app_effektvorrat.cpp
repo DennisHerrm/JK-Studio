@@ -216,6 +216,8 @@ void einrichten() {
         std::vector<EffectInstance> da = shotEffectsAt(bis);
         const std::vector<EffectInstance> schwert = saberEffekteBei(bis);
         da.insert(da.end(), schwert.begin(), schwert.end());
+        const std::vector<EffectInstance> macht = machtEffekteBei(bis);   // KAMPF a
+        da.insert(da.end(), macht.begin(), macht.end());
         for (const EffectInstance& i : da) {
             if (i.effect == nullptr || i.startMs < von - 50.0 || i.startMs >= bis) { continue; }
             VorratQuelle q;
