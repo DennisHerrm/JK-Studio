@@ -43,8 +43,9 @@ namespace bhed::gui::ui {
 // Das Quad-Menue wie 3ds Max: die linken Viertel klappen nach links, die rechten nach rechts aus - nie ueber das Nachbarviertel.
 void menueRichtung(ImGuiDir richtung);
 // PRUEF2111: vor einem eigenen BeginMenuEx/BeginPopup/Begin eines Menues - begrenzt die Hoehe auf die Arbeitsflaeche (unter einer
-// Menueleiste), der Rest rollt. menue() und die popup*() tun es selbst.
-void hoeheBegrenzen();
+// Menueleiste), der Rest rollt. menue() und die popup*() tun es selbst. PRUEF4: ganzerBildschirm - die Hoehe des ganzen Bildschirms
+// (Karten-Editor im Stil von NRC wie Qt; es darf ueber der Menueleiste und der Taskleiste liegen).
+void hoeheBegrenzen(bool ganzerBildschirm = false);
 [[nodiscard]] bool popup(const char* id, ImGuiWindowFlags flags = 0);
 [[nodiscard]] bool popupKontext(const char* id = nullptr, ImGuiPopupFlags flags = 0);
 [[nodiscard]] bool popupKontextFenster(const char* id = nullptr, ImGuiPopupFlags flags = 0);

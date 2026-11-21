@@ -93,15 +93,19 @@ void menueRichtung(ImGuiDir richtung) { g_richtung = richtung; }
 // ImGui laesst ein Popup nur in der Arbeitsflaeche zu (GetPopupAllowedExtentRect) und schob ein hoeheres nach oben - ueber die
 // Menueleiste, und unten fehlten Eintraege (ke_grund 21.11.: das View-Menue des Karten-Editors bei Massstab 2 auf einem 1600 Punkte hohen
 // Schirm). Ein Menue einer Leiste geht unter ihr auf; hat der Aufrufer schon Grenzen gesetzt, gelten seine.
-void hoeheBegrenzen() {
+// PRUEF4: ganzerBildschirm (Karten-Editor im Stil von NRC, wie Qt UseFullScreenForPopupMenu): die Hoehe des ganzen Bildschirms,
+// dieselbe, bei der das Menue in Spalten umbricht (app_karte_qtmenue.cpp menueBeginnen); es darf ueber Leiste und Taskleiste liegen.
+void hoeheBegrenzen(bool ganzerBildschirm) {
     ImGuiContext& g = *GImGui;
     const ImGuiWindow* w = g.CurrentWindow;
     if (w == nullptr || w->SkipItems || (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0) { return; }
     const ImGuiPlatformMonitor* b = ImGui::GetViewportPlatformMonitor(w->Viewport);
-    const ImRect r = b != nullptr ? ImRect(b->WorkPos.x, b->WorkPos.y, b->WorkPos.x + b->WorkSize.x, b->WorkPos.y + b->WorkSize.y) : w->Viewport->GetWorkRect();
+    const ImVec2 pos = b == nullptr ? ImVec2{} : (ganzerBildschirm ? b->MainPos : b->WorkPos);
+    const ImVec2 groesse = b == nullptr ? ImVec2{} : (ganzerBildschirm ? b->MainSize : b->WorkSize);
+    const ImRect r = b != nullptr ? ImRect(pos.x, pos.y, pos.x + groesse.x, pos.y + groesse.y) : (ganzerBildschirm ? w->Viewport->GetMainRect() : w->Viewport->GetWorkRect());
     const float rand = r.GetHeight() > g.Style.DisplaySafeAreaPadding.y * 2.0F ? g.Style.DisplaySafeAreaPadding.y : 0.0F;
     float oben = r.Min.y + rand;
-    if (w->DC.LayoutType == ImGuiLayoutType_Horizontal) {
+    if (w->DC.LayoutType == ImGuiLayoutType_Horizontal && !ganzerBildschirm) {
         oben = std::max(oben, w->DC.MenuBarAppending ? w->MenuBarRect().Max.y : w->DC.CursorPos.y + g.FontSize + g.Style.FramePadding.y * 2.0F);
     }
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0F, 0.0F), ImVec2(FLT_MAX, std::max(g.FontSize * 4.0F, r.Max.y - rand - oben)));

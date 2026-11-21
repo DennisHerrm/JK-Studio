@@ -175,40 +175,72 @@ Nach den Behebungen: Vollbau ohne Warnung, ctest -j8 295/295 bestanden, Lints 0/
 menue, modell (gelaufen: die Laeufe oben; die volle Runde faehrt main). Keine Handbuchbilder betroffen (keine sichtbare Aenderung
 ausser der neuen Konsolenzeile beim Fehler).
 
+## PRUEF4 (21.11. abends): M2-Fix - Menues im Stil von NRC wieder ueber den ganzen Bildschirm wie Qt
+
+Auftrag main (Abnahme von PRUEF2 74533d607, ke_stufe8 rot): "Stil wie NRC: das Menue bricht in Spalten um, jeder Eintrag liegt auf
+dem Bildschirm" - Log: "Build-Menue wie NRC: 91 Eintraege, 4 Spalten, 4 ausserhalb von 0..1600 (Fenster 42..1502)" und
+"Untermenue 2954..3604, Spalte 2218..2956, Menue 4..3694".
+
+- **Ursache:** M2 (`5cc2fe347`) liess die QMenu-Spalten im Stil von NRC schon an der Arbeitsflaeche unter der Leiste umbrechen
+  (`arbeitsHoehe`, 1600-Punkte-Schirm: rund 1460 statt 1592). 91 Eintraege brauchten so 4 statt 3 Spalten zu je 738 Punkten - die
+  vierte (4 Eintraege) lag rechts neben dem 2560 Punkte breiten Schirm (x bis 3694). Nicht die Hoehe war falsch, sondern die Spaltenzahl.
+- **Entscheidung main:** wie NRC/Qt - im Stil von NRC gilt fuer Menues der ganze Bildschirm (Windows: `UseFullScreenForPopupMenu`),
+  Spaltenumbruch und Fensterbegrenzung nehmen dieselbe Hoehe; im Programmstil bleibt die Arbeitsflaeche mit Rollen (M2 unveraendert).
+- **Umsetzung** (`gui/app_karte_qtmenue.cpp`, `gui/ui_menue.cpp/.h`): `column_max_y` wieder die Bildschirmhoehe abzueglich des Rands
+  (wie vor M2); `ui::hoeheBegrenzen(true)` vor `BeginMenuEx`/`BeginPopup`/Abriss im Stil von NRC (der ganze Bildschirm, keine
+  Untergrenze an der Leiste); `GanzerBildschirm`: fuer die Dauer von `Begin` gilt die Arbeitsflaeche jedes Bildschirms als der ganze
+  Bildschirm - ImGui legt das Popup sonst nur in die Arbeitsflaeche (`GetPopupAllowedExtentRect`) und schob ein Menue, das unter der Leiste
+  nur bis in die Taskleiste passt, ueber die Leiste (Qt laesst es unter der Leiste). Wie `QMenu::popup`: passt es unter der Leiste nicht
+  auf den Bildschirm, rueckt es hoch.
+- **Selbsttest** (aus `3bc5f72a3`, `gui/selbsttest_karte3bis5.inc`, Fotos im Stil von NRC): "38 Menues ganz in der Arbeitsflaeche" ist
+  jetzt "ganz auf dem Bildschirm, ein Menue der Leiste darunter, wenn es dort passt" (mit x); die Groessenpruefung wieder mit
+  `column_max_y` = Bildschirmhoehe.
+- **Rot/Gruen** (exe von 14ab488ba = `Y:\werkzeuge\pruef2111\exe_p4m2`, 2560 x 1600, Massstab 2): rot bei main (74533d607, hc27_ke_stufe8)
+  45 OK / 1 FEHLER ("4 Spalten, 4 ausserhalb"); gruen D3D12: ke_stufe8 46/0 ("91 Eintraege, 3 Spalten, 0 ausserhalb von 0..1600, Fenster
+  18..1596" - rueckt wie QMenu hoch, weil es unter der Leiste nicht passt), ke_grund 761/0, menueeditor 2794/0 (2 uebersprungen: Daten
+  fehlen), ke_karte (cwimport, fotos) 141/0 - alle 38 Menues "ganz auf dem Bildschirm" (Build 2 Spalten 738 x 796, y 4..1596; View
+  42..1168 unter der Leiste; View > Filter 410..1596, wie Qt bis in die Taskleiste); D3D11 (`--var BHED_D3D12=0`): ke_stufe8 45/0 (dieselbe Zeile: 3 Spalten, 0 ausserhalb), ke_grund 760/0, menueeditor 2793/0, ke_karte 140/0
+  (38 Menues auf dem Bildschirm; je ein Punkt weniger als unter D3D12, wie bisher). ctest -j8 295/295, Bau ohne
+  Warnung, Lints 0/33.
+- Umgesetzt mit PRUEF2 und PRUEF3 auf karte1 6319c2dd1 (ohne Konflikt, Erzeuger ohne Unterschied): Vollbau ohne Warnung, D3D12
+  ke_stufe8 46/0, ke_grund 761/0, menueeditor 2794/0, ke_karte (cwimport, fotos) 141/0, ctest -j8 295/295, Lints 0/33.
+- Handbuchbilder: keine neuen; die Fotos der Menues im Stil von NRC sehen aus wie vor M2 (bei Bildschirmen, auf denen ein Menue unter der
+  Leiste nur bis in die Taskleiste passt, liegt es jetzt dort statt ueber der Leiste).
+
 ## Changelog
 
 #### English
 - Map editor and menu editor: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still said "saved" and left half a map or menu behind.
-- Map editor: Show motion, Show weather, Glow and Effects as in game are now in the submenu View > Real-time view, Target game, Theme, Language, Interface Scale and Toolbar Button Size in View > Program settings, and the test figure in View > Map tools (JK Studio) - the View menu fits on a 1920 x 1080 screen again. Menus and popups taller than the screen stay on it and scroll instead of covering the menu bar.
+- Map editor: Show motion, Show weather, Glow and Effects as in game are now in the submenu View > Real-time view, Target game, Theme, Language, Interface Scale and Toolbar Button Size in View > Program settings, and the test figure in View > Map tools (JK Studio) - the View menu fits on a 1920 x 1080 screen again. Menus and popups taller than the screen stay on it and scroll instead of covering the menu bar; in the NetRadiant style menus break into columns over the whole screen as in NetRadiant.
 - A paused build or a file name that is not valid UTF-8 no longer crashes the program.
 - Model tab (Save scene), map editor (shader editor, shader text window, painted texture blending, optimizer reports), texture tags and own menu templates: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still counted as saved and left half a file behind; the shader text window could even lose the changes when closing.
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
-- Karten-Editor: „Bewegung zeigen“, „Wetter zeigen“, „Glow“ und „Effekte wie im Spiel“ stehen jetzt im Untermenü View > Echtzeit-Ansicht, Zielspiel, Farbgebung, Sprache, Bedienoberfläche skalieren und Knopfgröße der Werkzeugleisten in View > Programm-Einstellungen und die Testfigur in View > Karten-Werkzeuge (JK Studio) - das View-Menü passt wieder auf einen Bildschirm mit 1920 x 1080. Menüs und Popups, die höher als der Bildschirm sind, bleiben darauf und rollen, statt die Menüleiste zu verdecken.
+- Karten-Editor: „Bewegung zeigen“, „Wetter zeigen“, „Glow“ und „Effekte wie im Spiel“ stehen jetzt im Untermenü View > Echtzeit-Ansicht, Zielspiel, Farbgebung, Sprache, Bedienoberfläche skalieren und Knopfgröße der Werkzeugleisten in View > Programm-Einstellungen und die Testfigur in View > Karten-Werkzeuge (JK Studio) - das View-Menü passt wieder auf einen Bildschirm mit 1920 x 1080. Menüs und Popups, die höher als der Bildschirm sind, bleiben darauf und rollen, statt die Menüleiste zu verdecken; im Stil von NetRadiant brechen Menüs wie dort über den ganzen Bildschirm in Spalten um.
 - Ein angehaltener Bau oder ein Dateiname, der kein gültiges UTF-8 ist, bringt das Programm nicht mehr zum Absturz.
 - Model-Tab (Szene speichern), Karten-Editor (Shader-Editor, Fenster Shader-Text, gemalte Texturüberblendung, Berichte des Optimierers), Textur-Tags und eigene Menü-Vorlagen: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher galt ein Fehler beim Schliessen der Datei trotzdem als gespeichert, und eine halbe Datei blieb zurueck; das Fenster Shader-Text konnte beim Schliessen sogar die Änderungen verlieren.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
-- 地图编辑器:“显示运动”“显示天气”“Glow”和“效果如游戏中”现在位于子菜单“视图 > 实时视图”中;目标游戏、主题、语言、界面缩放和工具栏按钮大小位于“视图 > 程序设置”,测试人物位于“视图 > 地图工具(JK Studio)”——视图菜单又能完整显示在 1920 x 1080 的屏幕上。比屏幕更高的菜单和弹出窗口会留在屏幕内并可滚动,不再遮住菜单栏。
+- 地图编辑器:“显示运动”“显示天气”“Glow”和“效果如游戏中”现在位于子菜单“视图 > 实时视图”中;目标游戏、主题、语言、界面缩放和工具栏按钮大小位于“视图 > 程序设置”,测试人物位于“视图 > 地图工具(JK Studio)”——视图菜单又能完整显示在 1920 x 1080 的屏幕上。比屏幕更高的菜单和弹出窗口会留在屏幕内并可滚动,不再遮住菜单栏;在 NetRadiant 风格下,菜单与 NetRadiant 一样在整个屏幕上分栏显示。
 - 已暂停的编译或不是有效 UTF-8 的文件名不再导致程序崩溃。
 - 模型标签页(保存场景)、地图编辑器(着色器编辑器、着色器文本窗口、绘制的纹理混合、优化器报告)、纹理标签和自定义菜单模板:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍被视为已保存,并留下半个文件;着色器文本窗口在关闭时甚至可能丢失更改。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
-- マップエディター: 「動きを表示」「天候を表示」「Glow」「ゲームと同じエフェクト」はサブメニュー「表示 > リアルタイムビュー」に、対象ゲーム・テーマ・言語・UI の拡大率・ツールバーのボタンサイズは「表示 > プログラム設定」に、テストフィギュアは「表示 > マップツール(JK Studio)」に移りました。表示メニューは 1920 x 1080 の画面に再び収まります。画面より高いメニューやポップアップは画面内に収まってスクロールし、メニューバーを覆いません。
+- マップエディター: 「動きを表示」「天候を表示」「Glow」「ゲームと同じエフェクト」はサブメニュー「表示 > リアルタイムビュー」に、対象ゲーム・テーマ・言語・UI の拡大率・ツールバーのボタンサイズは「表示 > プログラム設定」に、テストフィギュアは「表示 > マップツール(JK Studio)」に移りました。表示メニューは 1920 x 1080 の画面に再び収まります。画面より高いメニューやポップアップは画面内に収まってスクロールし、メニューバーを覆いません。NetRadiant スタイルでは、メニューは NetRadiant と同じく画面全体を使って列に分かれます。
 - 一時停止したビルドや、有効な UTF-8 でないファイル名でプログラムがクラッシュすることはなくなりました。
 - モデルタブ(シーンの保存)、マップエディター(シェーダーエディター、シェーダーテキストウィンドウ、ペイントしたテクスチャブレンド、オプティマイザーのレポート)、テクスチャタグ、独自のメニューテンプレート: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも保存済みとみなされ、半分のファイルが残りました。シェーダーテキストウィンドウでは閉じるときに変更が失われることもありました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
-- Editor de mapas: «Mostrar movimiento», «Mostrar el tiempo», «Glow» y «Efectos como en el juego» están ahora en el submenú Vista > Vista en tiempo real; Juego de destino, Tema, Idioma, Escala de la interfaz y Tamaño de los botones de las barras en Vista > Ajustes del programa, y la figura de prueba en Vista > Herramientas de mapa (JK Studio): el menú Vista vuelve a caber en una pantalla de 1920 x 1080. Los menús y ventanas emergentes más altos que la pantalla se quedan en ella y se desplazan en lugar de tapar la barra de menús.
+- Editor de mapas: «Mostrar movimiento», «Mostrar el tiempo», «Glow» y «Efectos como en el juego» están ahora en el submenú Vista > Vista en tiempo real; Juego de destino, Tema, Idioma, Escala de la interfaz y Tamaño de los botones de las barras en Vista > Ajustes del programa, y la figura de prueba en Vista > Herramientas de mapa (JK Studio): el menú Vista vuelve a caber en una pantalla de 1920 x 1080. Los menús y ventanas emergentes más altos que la pantalla se quedan en ella y se desplazan en lugar de tapar la barra de menús; en el estilo NetRadiant los menús se dividen en columnas en toda la pantalla, como en NetRadiant.
 - Una compilación en pausa o un nombre de archivo que no es UTF-8 válido ya no bloquean el programa.
 - Pestaña Modelo (Guardar escena), editor de mapas (editor de shaders, ventana de texto del shader, mezcla de texturas pintada, informes del optimizador), etiquetas de texturas y plantillas de menú propias: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía contando como guardado y dejaba medio archivo; la ventana de texto del shader incluso podía perder los cambios al cerrarse.
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
-- Editor map: „Zobrazit pohyb“, „Zobrazit počasí“, „Glow“ a „Efekty jako ve hře“ jsou nyní v podnabídce Zobrazení > Pohled v reálném čase, cílová hra, motiv, jazyk, měřítko rozhraní a velikost tlačítek panelů nástrojů v Zobrazení > Nastavení programu a testovací postava v Zobrazení > Nástroje map (JK Studio) - nabídka Zobrazení se opět vejde na obrazovku 1920 x 1080. Nabídky a vyskakovací okna vyšší než obrazovka na ní zůstanou a posouvají se, místo aby zakryla řádek nabídek.
+- Editor map: „Zobrazit pohyb“, „Zobrazit počasí“, „Glow“ a „Efekty jako ve hře“ jsou nyní v podnabídce Zobrazení > Pohled v reálném čase, cílová hra, motiv, jazyk, měřítko rozhraní a velikost tlačítek panelů nástrojů v Zobrazení > Nastavení programu a testovací postava v Zobrazení > Nástroje map (JK Studio) - nabídka Zobrazení se opět vejde na obrazovku 1920 x 1080. Nabídky a vyskakovací okna vyšší než obrazovka na ní zůstanou a posouvají se, místo aby zakryla řádek nabídek; ve stylu NetRadiant se nabídky jako v NetRadiantu dělí do sloupců přes celou obrazovku.
 - Pozastavené sestavení nebo název souboru, který není platné UTF-8, už program neshodí.
 - Karta Model (Uložit scénu), editor map (editor shaderů, okno textu shaderu, malované prolínání textur, zprávy optimalizátoru), štítky textur a vlastní šablony menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve se chyba při zavírání souboru přesto počítala jako uloženo a zůstala polovina souboru; okno textu shaderu mohlo při zavření dokonce ztratit změny.

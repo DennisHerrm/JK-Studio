@@ -64,6 +64,7 @@
 #include <cstdio>
 #include <map>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace bhed::gui::karteneditor {
@@ -352,19 +353,37 @@ void escapeAmAnfang() {
     }
 }
 
-// PRUEF2111 (Entscheidung main 21.11.): so hoch darf ein Menue werden, ohne aus der Arbeitsflaeche zu ragen. ImGui schiebt ein hoeheres
-// Popup in die Arbeitsflaeche (GetPopupAllowedExtentRect: Arbeitsflaeche des Bildschirms) - ein Menue der Leiste lag dann ueber der
-// Menueleiste, unten fehlten Eintraege (ke_grund 21.11.: View 1546 Punkte bei Massstab 2, Arbeitsflaeche 1480). oben: Unterkante der
-// Leiste fuer ein Menue der Leiste (es geht darunter auf), sonst < 0 (Untermenue, Popup, Abriss: irgendwo in der Arbeitsflaeche).
-float arbeitsHoehe(float oben) {
-    const ImGuiPlatformMonitor* b = ImGui::GetViewportPlatformMonitor(ImGui::GetWindowViewport());
-    if (b == nullptr) { return ImGui::GetPopupAllowedExtentRect(ImGui::GetCurrentWindow()).GetHeight(); }
-    const float rand = ImGui::GetStyle().DisplaySafeAreaPadding.y;
-    const float von = std::max(b->WorkPos.y + rand, oben);
-    return std::max(ImGui::GetFontSize() * 4.0F, b->WorkPos.y + b->WorkSize.y - rand - von);
-}
+// PRUEF4 (Entscheidung main 21.11., nach PRUEF2111 M2): im Stil von NRC wie Qt mit UseFullScreenForPopupMenu (Windows) - ein Menue
+// darf den ganzen Bildschirm nutzen, auch ueber der Taskleiste. ImGui laesst ein Popup nur in der Arbeitsflaeche zu
+// (GetPopupAllowedExtentRect: WorkPos/WorkSize des Bildschirms); fuer die Dauer von Begin gilt darum die Arbeitsflaeche jedes
+// Bildschirms als der ganze Bildschirm - so liegt ein Menue wie bei Qt (QMenu::popup: passt es unter der Leiste nicht auf den
+// Bildschirm, rueckt es hoch). Seit M2 brachen die Spalten schon bei der Arbeitsflaeche unter der Leiste um: das Build-Menue mit 91
+// Eintraegen bekam auf 2560 x 1600 eine vierte Spalte rechts neben dem Bildschirm (ke_stufe8 rot).
+class GanzerBildschirm {
+public:
+    explicit GanzerBildschirm(bool an) {
+        if (!an) { return; }
+        for (ImGuiPlatformMonitor& b : ImGui::GetPlatformIO().Monitors) {
+            m_alt.emplace_back(b.WorkPos, b.WorkSize);
+            b.WorkPos = b.MainPos;
+            b.WorkSize = b.MainSize;
+        }
+    }
+    ~GanzerBildschirm() {
+        ImVector<ImGuiPlatformMonitor>& v = ImGui::GetPlatformIO().Monitors;
+        for (int i = 0; i < v.Size && static_cast<std::size_t>(i) < m_alt.size(); ++i) {
+            v[i].WorkPos = m_alt[static_cast<std::size_t>(i)].first;
+            v[i].WorkSize = m_alt[static_cast<std::size_t>(i)].second;
+        }
+    }
+    GanzerBildschirm(const GanzerBildschirm&) = delete;
+    GanzerBildschirm& operator=(const GanzerBildschirm&) = delete;
 
-void menueBeginnen(ImGuiID key, bool abriss, const Masse& m, float oben = -1.0F) {
+private:
+    std::vector<std::pair<ImVec2, ImVec2>> m_alt;
+};
+
+void menueBeginnen(ImGuiID key, bool abriss, const Masse& m) {
     if (g_stapel.empty()) { escapeAmAnfang(); }
     Menue neu;
     neu.id = key;
@@ -372,13 +391,15 @@ void menueBeginnen(ImGuiID key, bool abriss, const Masse& m, float oben = -1.0F)
     neu.nrc = nrcStil();
     // updateActionRects: base_y = tearoffHeight (Rand und Rahmen sind in Fusion 0); column_max_y die
     // ganze Hoehe des Bildschirms (Windows: UseFullScreenForPopupMenu - ein Menue liegt wie bei Qt auch
-    // ueber der Taskleiste). PRUEF2111 (Abweichung, Entscheidung main 21.11.): ImGui laesst ein Popup nur in der Arbeitsflaeche zu
-    // (ohne Taskleiste) und schob ein hoeheres ueber die Menueleiste - column_max_y ist darum die Hoehe unter der Leiste bis zum Ende
-    // der Arbeitsflaeche (arbeitsHoehe), abzueglich der Raender des Fensters; reicht sie nicht, bricht das Menue wie QMenu in Spalten um.
+    // ueber der Taskleiste; GanzerBildschirm). Abweichung: abzueglich des Rands, den ImGui oben und
+    // unten um Popups laesst (DisplaySafeAreaPadding) - sonst schnitte er die letzte Zeile an.
+    // PRUEF4: wie vor PRUEF2111 M2 - die Begrenzung des Fensters (ui::hoeheBegrenzen(true)) nimmt dieselbe Hoehe.
     neu.basis = abriss ? m.abriss : 0.0F;
     neu.y = neu.basis;
     neu.unten = neu.basis;
-    neu.spaltenMax = arbeitsHoehe(oben) - m.abstand;
+    const ImGuiPlatformMonitor* bildschirm = ImGui::GetViewportPlatformMonitor(ImGui::GetWindowViewport());
+    const float rand = ImGui::GetStyle().DisplaySafeAreaPadding.y * 2.0F;
+    neu.spaltenMax = bildschirm != nullptr ? bildschirm->MainSize.y - rand : ImGui::GetPopupAllowedExtentRect(ImGui::GetCurrentWindow()).GetHeight();
     if (const auto it = g_groessen.find(key); it != g_groessen.end()) {
         neu.spaltenB = it->second.spalteB;
         neu.mehrspaltig = it->second.b > it->second.spalteB * 1.5F;
@@ -588,9 +609,12 @@ bool qtMenueAnfang(const char* id, bool aktiv, const char* nrc, bool abriss) {
     }
     if (leiste) { dock::eigenesFensterWennVerdeckt(); }
     // lint-menue: im Stil von NetRadiant wie Qt - ein QMenu darf bis zum Bildschirmrand (UseFullScreenForPopupMenu), nicht nur ins Fenster
-    ui::hoeheBegrenzen();   // PRUEF2111: Sicherung - die Spalten (menueBeginnen) passen schon in die Arbeitsflaeche
-    const bool offen = ImGui::BeginMenuEx(id, nullptr, aktiv);   // lint-menue: NRC/Qt (siehe Zeile davor)
-    const float kopfUnten = leiste ? ImGui::GetItemRectMax().y : -1.0F;   // PRUEF2111: das Menue der Leiste geht darunter auf
+    ui::hoeheBegrenzen(true);   // PRUEF4: der ganze Bildschirm wie die Spalten (menueBeginnen)
+    bool offen = false;
+    {
+        const GanzerBildschirm schirm(true);   // PRUEF4: wie Qt (UseFullScreenForPopupMenu)
+        offen = ImGui::BeginMenuEx(id, nullptr, aktiv);   // lint-menue: NRC/Qt (siehe Zeile davor)
+    }
     if (spaltig) {
         fenster->Pos.x = fensterX;
         fenster->Size.x = fensterB;
@@ -614,7 +638,7 @@ bool qtMenueAnfang(const char* id, bool aktiv, const char* nrc, bool abriss) {
             if (mn >= 0) { eltern->tasten.push_back({zeichenGross(text[static_cast<std::size_t>(mn)]), ImGui::GetItemID(), key, aktiv}); }
         }
     }
-    if (offen) { menueBeginnen(key, abriss, m, kopfUnten); }
+    if (offen) { menueBeginnen(key, abriss, m); }
     return offen;
 }
 
@@ -633,8 +657,14 @@ bool qtPopupAnfang(const char* id, bool abriss) {
     } else {
         programmPolsterAn(m, abriss);
     }
-    ui::hoeheBegrenzen();   // PRUEF2111
-    const bool offen = ImGui::BeginPopup(id);
+    // PRUEF2111: begrenzt; PRUEF4: im Stil von NRC der ganze Bildschirm (wie die Spalten), sonst die Arbeitsflaeche
+    const bool nrc = nrcStil();
+    ui::hoeheBegrenzen(nrc);
+    bool offen = false;
+    {
+        const GanzerBildschirm schirm(nrc);
+        offen = ImGui::BeginPopup(id);   // lint-menue: NRC/Qt bzw. wie ui::popup (Hoehe oben begrenzt)
+    }
     ImGui::PopStyleVar();
     if (offen) { menueBeginnen(key, abriss, m); }
     return offen;
@@ -667,8 +697,8 @@ bool qtAbrissFensterAnfang(const char* titel, const char* kennung, bool* offen, 
     const std::string id = std::string(titel) + "###" + kennung;
     // Programmstil: die Groesse aus dem Inhalt (wie ein ImGui-Menue)
     // PRUEF2111: hoechstens so hoch wie die Arbeitsflaeche, der Rest rollt (bis 21.11. ohne Rollen: was nicht passte, war unerreichbar,
-    // und fenster_dock verkleinerte das Fenster in jedem Bild, das danach wieder wuchs)
-    ui::hoeheBegrenzen();
+    // und fenster_dock verkleinerte das Fenster in jedem Bild, das danach wieder wuchs). PRUEF4: im Stil von NRC der ganze Bildschirm
+    ui::hoeheBegrenzen(nrc);
     const bool sichtbar = ui::fensterBegin(id.c_str(), offen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
                                                                (nrc ? ImGuiWindowFlags_None : ImGuiWindowFlags_AlwaysAutoResize));
     if (nrc) { ImGui::PopStyleVar(); }
