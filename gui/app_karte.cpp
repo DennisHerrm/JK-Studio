@@ -27,6 +27,7 @@
 #include "dockvorgabe.h"
 #include "bhed/theme.h"
 #include "karte_gpu.h"
+#include "karte_tempo5.h"
 #include "bhed/karte/wiederherstellen.h"
 #include "bhed/karte/texdef.h"
 #include "bhed/sicherschreiben.h"
@@ -492,6 +493,24 @@ void spielPruefen() {
     karte::setzeStandardTexturSkalierung(skala);
     diag::detail("Karten-Editor: lade " + spielName(spiel));
     e.spielLaden = std::async(std::launch::async, spielLadenJetzt, spiel, ordner, defOrdner(spiel), e.spielModus, std::move(quellen));
+}
+
+// TEMPO5: im Bild des Editors (zeichne) fragt spielPruefen hoechstens alle 250 ms nach Spiel, Suchordnern und Import-Ordner - die Frage
+// geht jedes Mal ans Dateisystem (Import-Ordner is_directory, Suchpfade und Shaderquellen; ~0,4 ms je Bild auf der Karte des Testers).
+// Solange ein Spiel laedt oder noch keins da ist, jedes Bild (das fertige wird sofort uebernommen). Wer Einstellungen aendert, ruft
+// spielPruefen selbst (spielNeuRealisieren). NRC fragt nur bei einer Aenderung der Einstellungen (EnginePath_Realise).
+// BHED_TEMPO5_VORHER=s: jedes Bild wie bisher.
+void spielPruefenJeBild() {
+    const Editor& e = g();
+    static std::chrono::steady_clock::time_point letzte{};
+    const auto jetzt = std::chrono::steady_clock::now();
+    if (!tempo5::vorher('s') && e.spielStand >= 0 && !e.spielLaden.valid() && jetzt - letzte < std::chrono::milliseconds(250)) {
+        ++tempo5::zahlen().spielPruefungGespart;
+        return;
+    }
+    letzte = jetzt;
+    ++tempo5::zahlen().spielPruefungen;
+    spielPruefen();
 }
 
 bool spielBereit() { return g().spiel != nullptr && !g().spielLaden.valid(); }
@@ -1922,7 +1941,7 @@ void zeichne(float hoehe) {
     // Spiel mit den Vorgaben, die letzte bzw. leere Karte bekam dieses, und das
     // naechste Bild lud es mit den gespeicherten Ordnern noch einmal.
     if (!e.belegungGeladen) { einstellungenLaden(); }
-    spielPruefen();
+    spielPruefenJeBild();   // TEMPO5: hoechstens alle 250 ms ans Dateisystem
     npcModelleVorab();   // Stufe 7: die NPC-Dateien des Optimierers im Faden, nicht beim ersten Oeffnen
     sprungPruefungSchritt();   // Stufe 9 Punkt 4
     echtLichtSchritt(geometrieStand());   // Stufe 7 Punkt 5b: Schnell-Backen nach einer Pause ohne Aenderung

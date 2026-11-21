@@ -2443,6 +2443,7 @@ void konsoleZeichnen();
 // Das Spiel: gewaehltes Regelwerk; startet das Laden im Hintergrund, wenn
 // es sich geaendert hat. bereit() wartet nicht.
 void spielPruefen();
+void spielPruefenJeBild();   // TEMPO5: wie spielPruefen, im Bild hoechstens alle 250 ms
 [[nodiscard]] bool spielBereit();
 // Wartet, bis das Spiel geladen ist (fuer Oeffnen und Neu).
 const std::shared_ptr<Spielkontext>& spielWarten();
