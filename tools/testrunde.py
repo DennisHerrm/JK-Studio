@@ -336,6 +336,8 @@ for sp_ in ("de", "ja", "es"):
 # MODELLTAB (18.11.): Zeitleiste des Model-Tabs wie 3ds Max - aktives Zeitsegment, Zeitschieber ohne gewaehlte Sequenz, gebackene
 # Bilder als Schluessel in der Spurleiste; Skin und LODs getrennt (selbsttest_modelltab.inc)
 lauf("mb_modelltab", "modellblock", 1800, MB + ["BHED_MODELL_NUR=modelltab", "BHED_FOTOS=<FOTOS>"], bereich="modell")
+# TEMPO Teil 2: Bildpunkte geteilt zwischen Kopien - ein Strich in einem von zwei Reitern mit demselben Modell malt nur dort
+lauf("mb_tempomal", "modellblock", 1500, MB + ["BHED_MODELL_NUR=tempomal", "BHED_FOTOS=<FOTOS>"], bereich="modell")
 # FIX612 R3: Bauen fortsetzen startet nichts aus dem Zwischenstand, Verwerfen/Fortsetzen nach dem Verschieben des Kartenordners
 lauf("ke_fix612", "karteneditor", 1500, ["BHED_KARTE_NUR=fix612"], bereich="karteneditor")
 # TESTER1811: Himmel, Portalhimmel und deren Licht, Wetter und bewegte Entities in der Echtzeit-Ansicht gegen die gebaute Karte
@@ -345,6 +347,11 @@ lauf("ke_tester1811", "karteneditor", 3600, ["BHED_KARTE_NUR=tester1811", "BHED_
 # Schattenwuerfel, Bild nach dem Loslassen) und die Pfeile des Verschiebe-Griffs beim Kameradrehen (gui/selbsttest_echtziehen.inc;
 # Teile mit BHED_EZ=klein,gross,pfeile)
 lauf("ke_echtziehen", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=echtziehen"], bereich="karteneditor", braucht=GROSS_DATEIEN)
+# TEMPO (21.11.): Bearbeiten auf der grossen Karte - je Aenderung ein Befehl, Bild fuer Bild bis ruhig, mit und ohne Echtzeit-Licht
+# (gui/selbsttest_tempo.inc); tempospeicher: Speicher und Bildzeit der Mission-Vorschau (md_ga_jedi mit intro_jedi)
+lauf("ke_tempo", "karteneditor", 3600, GROSS + ["BHED_KARTE_NUR=tempo"], bereich="karteneditor", braucht=GROSS_DATEIEN)
+lauf("tempospeicher", "teil13c", 3600, ["BHED_TEIL13C_NUR=tempospeicher", "BHED_D3D_DEBUG=0"], bereich="vorschau",
+     allein="Speicher- und Zeitmessung: allein")
 # ECHTGLOW (20.11.): leuchtende Kristalle (misc_model, acht Shaderformen der Spieldaten) im Echtzeit-Licht gegen die gebaute Karte,
 # ohne und mit Nebel, unter OpenJK und Movie Duels (gui/selbsttest_echtglow.inc; Teile mit BHED_EG=kristalle,nebel,md,zeit)
 lauf("ke_echtglow", "karteneditor", 3600, ["BHED_KARTE_NUR=echtglow", "BHED_FOTOS=<FOTOS>"], bereich="karteneditor")

@@ -6108,6 +6108,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_tester1811.inc"   // TESTER1811: Himmel, Wetter und bewegte Entities in der Echtzeit-Ansicht (karteneditor, BHED_KARTE_NUR=tester1811)
 #include "selbsttest_echtziehen.inc"   // ECHTZIEHEN: Ziehen im Echtzeit-Licht, Pfeile des Verschiebe-Griffs (karteneditor, BHED_KARTE_NUR=echtziehen)
 #include "selbsttest_echtglow.inc"     // ECHTGLOW: Modell-Shader (leuchtende Kristalle) im Echtzeit-Licht wie im Spiel (karteneditor, BHED_KARTE_NUR=echtglow)
+#include "selbsttest_tempo.inc"       // TEMPO: Messteile und Pruefungen fuer Tempo bei gleichem Bild (karteneditor, BHED_KARTE_NUR=tempo; teil13c, BHED_TEIL13C_NUR=tempospeicher)
 #include "selbsttest_mbraster.inc"   // MBRASTER: Boden-Raster im Model-Tab (modellblock, BHED_MODELL_NUR=raster; Gizmo/Kompass am Ende von kopf)
 #include "selbsttest_mbnav.inc"      // MBNAV: Navigation wie 3ds Max / Blender (modellblock, BHED_MODELL_NUR=nav; Handbuch BHED_HB_NUR=mbnav)
 #include "selbsttest_uiform.inc"      // UIFORM: Formular-Baustein (Into script), Mindestgroessen aller Fenster
@@ -6126,6 +6127,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_e2.inc"         // E2: Werkzeugleiste wie Blender breiter ziehen, drei Formen, Einrasten (modellblock, BHED_MODELL_NUR=e2 / e2sprache / e2neustart / e2hb)
 #include "selbsttest_sofort.inc"     // ZUSTAND Punkt 0: das Build-Menue steht nach OK auf der Platte, hartes Ende und Abmelden (sofortsichern, BHED_SOFORT=1/2/3)
 #include "selbsttest_zustand.inc"    // ZUSTAND Teil 2: was ein Modell dem naechsten hinterlaesst - Malen, eigenes Skelett, Bolts, Knochenketten (modellblock, BHED_MODELL_NUR=zustand)
+#include "selbsttest_tempo_mal.inc"  // TEMPO Teil 2: geteilte Bildpunkte - Malen in einem von zwei Reitern mit demselben Bild (modellblock, BHED_MODELL_NUR=tempomal)
 // --- Teil 1: Ruhe beim Oeffnen --------------------------------------------
 
 struct RuheFall {
@@ -6700,7 +6702,9 @@ void selbsttest() {
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurTeil13c) {
-                a.schritte = teil13c::schritte();
+                // TEMPO: der Messteil Speicher und Bildzeit der Mission-Vorschau (BHED_TEIL13C_NUR=tempospeicher)
+                const char* const teilNur = std::getenv("BHED_TEIL13C_NUR");
+                a.schritte = teilNur != nullptr && std::strcmp(teilNur, "tempospeicher") == 0 ? tempo2111::speicher() : teil13c::schritte();
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
             } else if (nurEditorportal) {
@@ -7171,6 +7175,7 @@ void selbsttest() {
                     for (Schritt& x : e2::schritte(nur)) { a.schritte.push_back(std::move(x)); }        // E2 (Werkzeugleiste wie Blender: Formen, Einrasten)
                     for (Schritt& x : mt1811::schritte(nur)) { a.schritte.push_back(std::move(x)); }    // MODELLTAB (Zeitleiste wie 3ds Max, Skin und LODs)
                     for (Schritt& x : zustand::schritte(nur)) { a.schritte.push_back(std::move(x)); }   // ZUSTAND Teil 2 (Malen, Skelett, Bolts, Ketten ueber Reiter und Laden)
+                    for (Schritt& x : tempomal::schritte(nur)) { a.schritte.push_back(std::move(x)); }  // TEMPO Teil 2 (geteilte Bildpunkte, Malen in zwei Reitern)
                 }
                 for (Schritt& x : endeSchritte(false)) { a.schritte.push_back(std::move(x)); }
                 a.teil = 2;
@@ -7196,6 +7201,8 @@ void selbsttest() {
                     a.schritte = echtziehen::schritte();
                 } else if (karteNur != nullptr && std::strcmp(karteNur, "echtglow") == 0) {   // ECHTGLOW
                     a.schritte = echtglow::schritte();
+                } else if (karteNur != nullptr && std::strcmp(karteNur, "tempo") == 0) {   // TEMPO
+                    a.schritte = tempo2111::schritte();
                 } else {
                     a.schritte = karteneditorSchritte();
                 }
