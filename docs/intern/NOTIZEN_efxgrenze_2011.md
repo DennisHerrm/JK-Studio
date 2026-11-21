@@ -200,11 +200,216 @@ Die Frage "ist dieses Teilchen gestrichen" kostet je lebendes Teilchen ~18 ns (M
   Auftrags nicht: das Programm ruft die Buchhaltung noch nicht auf, an buildEffectMesh aendert sich nichts (Teil 2 faehrt sie).
 - Lints (`hauptchat_lints.py`): 0 von 33 rot (lint_portability war rot: <cstddef>/<cstdint> in src/efxvorrat.cpp, ergaenzt).
 
-## 7. Am Rand (nicht gebaut)
+## 10. Teil 2: Mission-Vorschau
 
-- include/bhed/efxdraw.h:325-327 und src/efxdraw.cpp (Kommentar ueber `durchgaenge`): "ist er voll, wird der aelteste Platz geraeumt"
-  - falsch, geraeumt wird Platz 0 der Liste (FxUtil.cpp:181-182), nicht der aelteste.
-- Mission-Vorschau und Spielbild werten `cullrange` nicht aus (Abschnitt 3); env/fire.efx hat zwei von drei Gruppen mit cullrange 350
-  und 275.
-- Klaenge der fx_runner ausserhalb des PVS spielt das Spiel nicht (kein Ereignis); die Vorschau (`klangStarts`) - nicht geprueft.
-- Zwei Stellen bauen Laeufer nach denselben Regeln (`fxLaeuferBauen` im Karten-Editor, `fxRunnerAus` in Vorschau/Spielbild).
+- `EffectInstance::vorrat` / `vorratQuelle` (include/bhed/efxdraw.h): gesetzt, laesst jede Aufzaehlung in src/efxdraw.cpp weg, was die
+  Buchhaltung streicht - `baueEffekte` (Netz, auch Decals im Markenfenster), `sammleBahnen`, `emitterModelsAt`, `folgeEffekte` und
+  `sammleFolgeBahnen` (ein gestrichenes Teilchen loest nichts aus), `effectScreenFlashesAt`, `effectLightsAt` und `effectShakeAt` (je
+  Durchgang), `klangStarts` (kein Ereignis, kein Klang). Ohne (nullptr) wie bisher; Folgeeffekte erben es nicht.
+- gui/app_effektvorrat.cpp (neu): `effektVorratVorschau(ms)` je Bild vor dem Wackeln (app_view3d_bedienung.inc) - richtet die
+  Buchhaltung ein, wenn sich Karte, Laeufer, Kamerabahn oder der Weg des Spielers aendern (eine Signatur), bringt sie auf ms und haengt
+  sie an g_app->effectRunners; `effektVorratAnhaengen(alle)` fuer Schuesse, Schwerteffekte und Geschuetze. Auge: `camStateAt(ms)`,
+  solange die Kamera an ist (CG_CAMERA_POS, sv_snapshot.cpp:551), sonst die Figur "player" (+36), sonst info_player_start (+36). Sicht:
+  `kastenImSnapshot` mit den Gebietsportalen zur Zeit (`portalOffenImSpiel`). Schuesse und Schwerteffekte kommen ueber `neueQuellen`.
+- Schalter **Effects as in game** (`MapEffectsAsGame`, Tooltip `MapEffectsAsGameHint` mit MAX_EFFECTS 1200, PVS, cullrange) in den
+  Ansichtseinstellungen der Vorschau unter "Show player"; Einstellung `effekteWieImSpiel` (ab Werk an). Aus: abgehaengt, alles wie
+  bis rc613. Texte in tools/i18n_efxgrenze.py (6 Sprachen), beide Erzeuger ohne Unterschied. Handbuch: ein Absatz in
+  tools/handbuch/inhalt_szene.py (dazu inhalt_es.py, inhalt_cs.py) vor "Figure settings of the game".
+- Fuer Ansichten mit Wanduhr (Teil 3, 4) kann die Buchhaltung spaet anfangen (`VorratEinstellung::anfangMs`, Probe 34 ok).
+
+### Rot/Gruen (Lauf efxvorrat = teil13c mit `BHED_TEIL13C_NUR=efxvorrat`, Block efxVorrat) - "aus" ist das alte Verhalten
+
+Lauf p2b_ (jkstudio mit Teil 2, D3D12): 7 OK, 0 FEHLER.
+
+| Fall | aus (bis rc613) | an (wie im Spiel) | Pruefung |
+|---|---|---|---|
+| md_extra, Karte allein, 20 s | 5047 Teilchen, 42 von 42 Laeufern | 1195 Teilchen, Vorrat 1196, 11837 geraeumt | an <= 1260 und Vorrat <= 1200, aus > 4000 |
+| md_am_sith, Karte allein, 20 s | 1817 Teilchen, 26 von 26 | 59 Teilchen, 8 von 26 Laeufern spielen | an: Laeufer ausserhalb des PVS fehlen |
+| md_afif/cutscene2_jedi, 4/8/12 s | 1125/878/866 Teilchen | dieselben, dieselbe Pruefsumme des Netzes | nichts gestrichen -> Netz gleich (3 von 3) |
+| md_ga/intro_jedi, 52 s (Gefecht) | 2848 Teilchen, 28 von 28 | 600 Teilchen, Vorrat 1199, 315 geraeumt, 12 von 28 | an <= 1260, aus > 2 x an |
+| md_ga, 52 -> 20 -> 52 s, frisch | - | dieselbe Pruefsumme | Springen = frisch gerechnet |
+
+- Auge in den Faellen "Karte allein": die Kamera des Startskripts der Karte (Kartenstart) ist an und steht vor ihrem ersten MOVE bei
+  0 0 0 - so wie im Spiel (CGCam_Init leert client_camera, cg_camera.cpp:62-69; geschlossen, nicht im Spiel gemessen). Bei md_extra
+  liegt 0 0 0 im Festen (alles sichtbar), bei md_am_sith in einem Raum, von dem aus 8 der 26 Laeufer im PVS sind. md_afif: Kamera
+  2500 -859 90, md_ga: 232 1936 1266.
+- Gleiches Bild: wo nichts gestrichen wird (md_afif cutscene2), ist das Netz mit und ohne Schalter Byte fuer Byte gleich (Pruefsumme
+  aller Ecken in Zeichenreihenfolge mit dem Zustand ihres Stapels) - die Vorschau zeichnet aus diesem Netz.
+
+### Tempo (gemessen im Lauf, Rechner nicht exklusiv)
+
+- md_ga/intro_jedi abgespielt in 16-ms-Bildern (54 s): `effektVorratVorschau` je Bild Mittel 72-90 us, Median 21-24 us, p99 2,2-2,9 ms
+  (Bilder mit Zwischenstand und mit der Frage nach Schuessen); springen auf 1 s 0,04-0,06 ms, wieder auf 54 s 79-99 ms (53 s nachgerechnet).
+- Die Abfrage je Teilchen ~18 ns (Messwerkzeug); gezeichnet wird weniger (md_ga 52 s: 600 statt 2848 Teilchen).
+
+### Gegenprobe Teil 2
+
+- jkstudio mit Teil 2 (Stand 2638acb01), 21.11. morgens, drei Laeufe nebeneinander (Volllast frei), Direct3D 12: ke_karte 348 OK, 0 FEHLER,
+  1 uebersprungen (Handbuchpruefung, Daten fehlen - wie vorher); ke_licht 159 OK; teil13 3, teil13b 7, teil13c 13 (mit dem Block
+  efxVorrat), teil13d 7, effektgrund 3, missionsbau 97, spulen 16 OK - je 0 FEHLER. Direct3D 11: ke_karte 332 OK, 0 FEHLER, 1
+  uebersprungen.
+- efxvorrat_probe 34 ok, efxtest_probe bestanden. Lints (`hauptchat_lints.py`): 0 von 33 rot.
+- Handbuchbilder: keine neu. Die Ansichtseinstellungen der Mission-Vorschau haben eine Zeile mehr (der Schalter) - ein Handbuchbild,
+  das dieses Fenster zeigt, aendert sich beim naechsten Bildlauf. Bilder mit Effekten der Mission-Vorschau koennen sich aendern, wo
+  Laeufer ausserhalb des PVS der Szenenkamera stehen oder der Vorrat ueberlaeuft (gewollt).
+
+### Speicher (nach der Abnahme durch main: teil13c unter D3D12 bei 8 GB beendet)
+
+Messteil `efxspeicher` (teil13c, `BHED_TEIL13C_NUR=efxspeicher`, nur Messung): die Karten des Blocks efxVorrat nacheinander, je 60
+gezeichnete Bilder bei 20 s (md_ga 52 s), danach md_extra noch einmal; Arbeitssatz / privat in MB, je ein Lauf allein (21.11. ~09:30):
+
+| nach | Teil 1 (4b0c1bcad + Messteil, exe_teil1) | Teil 2+, Schalter an | Teil 2+, Schalter aus |
+|---|---|---|---|
+| Anfang | 316 / 341 | 315 / 344 | 316 / 345 |
+| md_extra | 963 / 1384 | 965 / 1387 | 968 / 1394 |
+| md_am_sith | 1942 / 2627 | 1934 / 2622 | 1917 / 2627 |
+| md_afif_jedi + cutscene2 | 1765 / 2234 | 1735 / 2236 | 1738 / 2235 |
+| md_ga_jedi + intro_jedi | 5612 / 7087 | 5611 / 7092 | 5613 / 7094 |
+| md_extra (wieder) | 1531 / 1995 | 1552 / 2037 | 1533 / 2000 |
+
+- Die Buchhaltung haelt keinen Speicher: mit und ohne Schalter und gegen das Programm ohne Anbindung dieselben Zahlen (+-20 MB). Beim
+  Kartenwechsel wird frei, was die vorige Karte brauchte (md_ga 5,6 GB -> md_extra 1,5 GB). md_ga_jedi mit intro_jedi braucht schon im
+  Programm von Teil 1 rund 5,6 GB Arbeitssatz / 7,1 GB privat (Spitze 5,7 GB) - eigener Punkt fuer main, nicht in EFXGRENZE gebaut.
+- Darum steht der Block jetzt in einem eigenen Lauf `efxvorrat` (tools/testrunde.py, Modus teil13c mit BHED_TEIL13C_NUR=efxvorrat,
+  Bereich vorschau; tools/test_betroffen.py: gui/app_effektvorrat.cpp -> vorschau, karteneditor), teil13c wieder ohne ihn.
+- Mit dem Schalter aus gibt die Vorschau jetzt die Zwischenstaende der Buchhaltung frei (vorher blieben sie bis zur naechsten Karte).
+
+## 11. Teil 3: Spielbild der Karte
+
+- `WanduhrVorrat` (gui/app_internal.h, gui/app_effektvorrat.cpp `wanduhrVorratBis`/`wanduhrVorratAnhaengen`): die Buchhaltung fuer eine
+  Ansicht mit Wanduhr und eigener Kamera. Sie spielt nur die letzten 30 s nach (`anfangMs`), faengt neu an, wenn die Laeufer wechseln,
+  die Zeit zurueckgeht (feste Zeit im Selbsttest) oder mehr als 30 s auf einmal vergingen. Auge: die Kamera der Ansicht in diesem Bild.
+- gui/app_karte_spielbild.cpp `effektNetzBauen`: die Hauptsicht bringt die Buchhaltung auf die Zeit des Spielbilds (Laeufer mit PVS ueber
+  die Sichttabelle der gebauten .bsp und die Gebietsportale beim Laden; die Portal-Entities ohne PVS - sie gehen immer in den
+  Schnappschuss, sv_snapshot.cpp:423, und teilen denselben Vorrat), das Himmelsportal nimmt den Stand des letzten Bilds.
+  SpielbildStand hat dazu effektVorrat, effektGeraeumt, effektGezogen, effektSpielen (Selbsttest).
+- Pruefung (eigene Karte, gui/selbsttest_karte9d.inc `efxSpielbild`, in ke_karte; allein `BHED_KARTE_GRUPPEN=stufe9d
+  BHED_STUFE9D_NUR=efxvorrat`): der Raum von Stufe 9d mit einer Wand bei x = 0 (q3map2 -vis -fast trennt die Haelften), links 40
+  volumetric/black_smoke2, rechts 6 volumetric/pressurized_steam, Schnell-Backen, Spielbild, feste Zeit 20 s, ohne Mehrfachabtastung.
+
+| Kamera | aus (bis rc613) | an (wie im Spiel) |
+|---|---|---|
+| links, Blick auf den Rauch | 5148 Teilchen, 46 von 46 Laeufern | 1193 Teilchen, Vorrat 1195 (11123 geraeumt), 40 von 46 - die 6 hinter der Wand spielen nicht |
+| rechts, Blick auf den Dampf | 5148 Teilchen, 46 von 46 | 260 Teilchen, Vorrat 262, 6 von 46; das Bild Byte fuer Byte gleich (0 Bildpunkte) |
+
+- Rot zuerst (p3a_): mit dem Rauch naeher an der Wand (x bis -130) war das Bild rechts an gegen aus in 10056 Bildpunkten verschieden -
+  die Vierecke des Rauchs (bis 90 gross, seitlich bis 60 getrieben) ragten durch die Wand in die rechte Haelfte. Das ist genau, was das
+  Spiel nicht zeigt (die Laeufer links sind aus dem PVS rechts nicht im Schnappschuss) - die alte Vorschau zeigte Rauch aus dem
+  Nachbarraum durch die Wand. Fuer den Beweis "gleiches Bild, wo das Gestrichene ohnehin verdeckt ist" steht der Rauch jetzt
+  mindestens 310 Einheiten vor der Wand (p3b_: 0 Bildpunkte).
+- teil13c "fx_runner im Spielbild - dasselbe Effektnetz wie die Vorschau" vergleicht den Weg des Netzes ohne Buchhaltung: dort ist der
+  Schalter fuer diese Pruefung aus (rot nach Teil 3 im Lauf g4b_, weil das Spielbild jetzt strich).
+
+## 12. Teil 4: Hinweis in der Echtzeit-Ansicht des Karten-Editors
+
+- Die Echtzeit-Ansicht hat keine Sichttabelle; sie zeichnet weiter jeden Effekt (das Bild bleibt) und rechnet daneben eine
+  `WanduhrVorrat` fuer alle Laeufer ohne PVS, mit cullrange vom Auge (gui/app_karte_echtfx.inc `effektVorratHinweis`). Haette das Spiel
+  mehr als 1200 gleichzeitig, steht oben rechts unter dem Hinweis des Echtzeit-Lichts (orange): "Effects: N at once - the game keeps at
+  most 1200, about P % would stay (without PVS); most: <Datei> (<n> fx_runner)" (KeEffekteVorrat, 6 Sprachen).
+- Im Modul neu `VorratZahlen::gewollt` und `gewolltVon` (angelegte Primitive bis zu ihrem Ende in der Vorschau, auch geraeumte) -
+  Probe: gewollt mit 50 Plaetzen = mit 1200 (bis 5 %), Summe je Quelle stimmt.
+- Schalter: **View > Effects as in game** und im Rechtsklick-Menue des Echtzeit-Lichts neben Glow (gui/app_karte_bau.cpp
+  `echtAnsichtSchalter`), derselbe Wert wie in der Mission-Vorschau (gespeichert); Hilfe-Suche (src/hilfe.cpp, KeLView>MapEffectsAsGame);
+  ke_karte: das View-Menue ist eine Zeile hoeher (gui/selbsttest_karte3bis5.inc, vermerkte Abweichung wie Glow). Handbuch: Notiz in
+  tools/handbuch/inhalt_r3.py nach den gespiegelten Modellen (6 Sprachen).
+- Pruefung im selben Block `efxSpielbild` (Echtzeit-Ansicht, Kamera links, Effektuhr 20 s, msaa 1): an - gewollt > 2000, im Vorrat <= 1200,
+  der Hinweis nennt black_smoke2; aus - kein Hinweis; das Kamerabild an gegen aus Byte fuer Byte gleich.
+
+### Gegenprobe Teile 2 bis 4 (jk10 = 9dfa4d277 + Notizen, 21.11. ~09:40, drei Laeufe nebeneinander)
+
+- Direct3D 12: ke_karte 351 OK, 0 FEHLER, 1 uebersprungen (wie vorher; +3: Spielbild links, rechts, Echtzeit-Hinweis); ke_licht 159;
+  teil13 3, teil13b 7, teil13c 8 (2950 MB), teil13d 7, effektgrund 3, efxvorrat 7 (5601 MB), missionsbau 97, spulen 16, ke_echtglow
+  36 - je 0 FEHLER.
+- Direct3D 11: ke_karte 335 OK, 0 FEHLER, 1 uebersprungen; efxvorrat 6 OK (die Zeile des D3D12-Abgebers fehlt dort), 0 FEHLER.
+- Echtzeit-Hinweis im Lauf: "Effects: 2606 at once - the game keeps at most 1200, about 45 % would stay (without PVS); most:
+  volumetric/black_smoke2 (40 fx_runner)"; Bild an gegen aus 0 Bildpunkte (D3D12 und D3D11), ebenso das Spielbild rechts.
+- efxvorrat_probe 35 ok, efxtest_probe bestanden, Lints 0 von 33.
+- Handbuchbilder: keines neu. Das View-Menue des Karten-Editors und die Ansichtseinstellungen der Vorschau haben je eine Zeile mehr;
+  Bilder mit vielen Effekten im Spielbild und in der Vorschau koennen sich aendern (gewollt).
+
+## 7. Am Rand
+
+- Erledigt in Teil 1: der falsche Kommentar "der aelteste Platz" (include/bhed/efxdraw.h, src/efxdraw.cpp ueber `durchgaenge`).
+- Erledigt in Teil 2 fuer die Mission-Vorschau (mit dem Schalter): `cullrange`, die Klaenge der fx_runner ausserhalb des PVS
+  (`klangStarts` laesst gestrichene Durchgaenge weg), Wackeln und Lichter der gestrichenen Durchgaenge.
+- Offen: Zwei Stellen bauen Laeufer nach denselben Regeln (`fxLaeuferBauen` im Karten-Editor, `fxRunnerAus` in Vorschau/Spielbild).
+- Offen: Mehrspieler-Karten (MAX_EFFECTS 1800, codemp/client/FxPrimitives.h:27; der Client spielt ET_FX selbst, CG_FX
+  codemp/cgame/cg_ents.c:3208-3279) - JK Studio spielt alle Karten nach den Regeln des Einzelspielers.
+- Offen: Folgeeffekte zaehlen nicht im Vorrat; deathFx beim Raeumen (CParticle::Die, FxPrimitives.cpp:102-114) fehlt (der Ort des
+  Teilchens zur Raeumzeit kaeme aus der Bahn in efxdraw - zu grosser Umbau); ein gestrichenes Teilchen loest gar keine Folge aus,
+  auch keinen Aufprall vor dem Raeumen.
+
+## 9. Changelog (nur, was Nutzer merken)
+
+### English
+- Mission preview: effects as in the game (switch Effects as in game in the view settings, on by default). The game keeps at most 1200
+  living effect particles of all effects together, plays an fx_runner only while it is in the PVS of the camera (or of the player) and
+  drops parts with cullrange on distant effects; the preview now does the same, so dense smoke, fire and battles look as thin as in the
+  game, and effects behind walls in other rooms stay off. Jumping on the timeline gives the same picture. Off shows every effect
+  everywhere as before.
+
+### Deutsch
+- Mission-Vorschau: Effekte wie im Spiel (Schalter Effekte wie im Spiel in den Ansichtseinstellungen, ab Werk an). Das Spiel hält für alle
+  Effekte zusammen höchstens 1200 lebende Teilchen, spielt einen fx_runner nur, solange er im PVS der Kamera (bzw. des Spielers) ist, und
+  lässt Teile mit cullrange bei fernen Effekten weg; die Vorschau macht es jetzt ebenso - dichter Rauch, Feuer und Gefechte sind so dünn
+  wie im Spiel, Effekte hinter Wänden in anderen Räumen bleiben aus. Springen auf der Zeitleiste ergibt dasselbe Bild. Aus zeigt wie bisher
+  jeden Effekt überall.
+
+### 中文
+- 任务预览:特效与游戏一致(视图设置中的“特效与游戏一致”开关,默认开启)。游戏中所有特效合计最多保留 1200 个存活粒子,fx_runner 只有在
+  摄像机(或玩家)的 PVS 内才播放,远处特效中带有 cullrange 的部分会被省略;预览现在也是如此 - 浓烟、火焰和战斗与游戏中一样稀疏,
+  其他房间墙后的特效不再显示。在时间轴上跳转得到相同的画面。关闭后与以前一样到处显示所有特效。
+
+### 日本語
+- ミッションプレビュー:エフェクトをゲーム通りに(表示設定の「エフェクトをゲーム通りに」、既定でオン)。ゲームはすべてのエフェクト合計で
+  最大 1200 個の生存パーティクルしか保持せず、fx_runner はカメラ(またはプレイヤー)の PVS 内にある間だけ再生し、遠くのエフェクトでは
+  cullrange のある部分を省きます。プレビューも同じになりました - 濃い煙、炎、戦闘はゲームと同じくらい薄くなり、別の部屋の壁の向こうの
+  エフェクトは表示されません。タイムライン上でジャンプしても同じ画面です。オフにすると従来どおりすべてのエフェクトをどこでも表示します。
+
+### Español
+- Vista previa de misión: efectos como en el juego (interruptor Efectos como en el juego en los ajustes de la vista, activado por
+  defecto). El juego mantiene como máximo 1200 partículas vivas de todos los efectos juntos, reproduce un fx_runner solo mientras está en
+  el PVS de la cámara (o del jugador) y omite las partes con cullrange en los efectos lejanos; la vista previa ahora hace lo mismo: el humo
+  denso, el fuego y los combates se ven tan escasos como en el juego, y los efectos tras las paredes de otras salas no aparecen. Saltar en
+  la línea de tiempo da la misma imagen. Desactivado muestra cada efecto en todas partes como antes.
+
+### Čeština
+- Náhled mise: efekty jako ve hře (přepínač Efekty jako ve hře v nastavení zobrazení, výchozí zapnuto). Hra drží pro všechny efekty
+  dohromady nejvýše 1200 živých částic, fx_runner přehrává jen, dokud je v PVS kamery (nebo hráče), a u vzdálených efektů vynechá části s
+  cullrange; náhled teď dělá totéž - hustý kouř, oheň a souboje jsou stejně řídké jako ve hře a efekty za stěnami v jiných místnostech
+  se nezobrazují. Skok na časové ose dá stejný obraz. Vypnuto ukazuje jako dosud každý efekt všude.
+
+### English (parts 3 and 4)
+- Map editor: the built-map view shows effects as in the game too (at most 1200 particles, an fx_runner only in the PVS of the camera,
+  cullrange) - smoke from a neighbouring room no longer pokes through the wall. The real-time light keeps drawing every effect and says
+  at the top right when the game would have more particles at once than it keeps, how many would stay and which effect wants the most.
+  View > Effects as in game and the right-click menu switch it, the same switch as in the Mission tab.
+
+### Deutsch (Teil 3 und 4)
+- Karten-Editor: Auch das Spielbild der Karte zeigt Effekte wie im Spiel (höchstens 1200 Teilchen, ein fx_runner nur im PVS der Kamera,
+  cullrange) - Rauch aus dem Nachbarraum ragt nicht mehr durch die Wand. Das Echtzeit-Licht zeichnet weiter jeden Effekt und sagt oben
+  rechts, wenn das Spiel gleichzeitig mehr Teilchen hätte, als es hält, wie viele blieben und welcher Effekt am meisten will. Umschalten mit
+  View > Effects as in game oder im Rechtsklick-Menü, derselbe Schalter wie im Mission-Tab.
+
+### 中文(第 3、4 部分)
+- 地图编辑器:编译后的地图视图也按游戏显示特效(最多 1200 个粒子,fx_runner 只在摄像机的 PVS 内播放,cullrange)- 相邻房间的烟雾不再
+  穿过墙壁。实时光照仍绘制所有特效,并在右上角提示:当游戏同时需要的粒子超过其容量时,会保留多少、哪个特效需要最多。可用 View >
+  Effects as in game 或右键菜单切换,与任务选项卡中的开关相同。
+
+### 日本語(パート 3・4)
+- マップエディター:ビルドしたマップの表示もゲーム通りのエフェクトになりました(最大 1200 個、fx_runner はカメラの PVS 内だけ、cullrange)-
+  隣の部屋の煙が壁を突き抜けて見えることはなくなりました。リアルタイムライトはすべてのエフェクトを描画し続け、ゲームが保持できる以上の
+  パーティクルを同時に必要とするとき、右上に残る数と最も多く求めるエフェクトを表示します。View > Effects as in game または右クリック
+  メニューで切り替えます(ミッションタブと同じスイッチ)。
+
+### Español (partes 3 y 4)
+- Editor de mapas: la vista del mapa compilado también muestra los efectos como en el juego (como máximo 1200 partículas, un fx_runner
+  solo en el PVS de la cámara, cullrange) - el humo de una sala vecina ya no atraviesa la pared. La luz en tiempo real sigue dibujando
+  todos los efectos e indica arriba a la derecha cuándo el juego tendría a la vez más partículas de las que mantiene, cuántas quedarían
+  y qué efecto pide más. Se cambia con View > Effects as in game o en el menú contextual, el mismo interruptor que en la pestaña Mission.
+
+### Čeština (části 3 a 4)
+- Editor map: i pohled na sestavenou mapu ukazuje efekty jako ve hře (nejvýše 1200 částic, fx_runner jen v PVS kamery, cullrange) -
+  kouř ze sousední místnosti už neprochází stěnou. Světlo v reálném čase dál kreslí každý efekt a vpravo nahoře řekne, kdyby hra měla
+  najednou víc částic, než udrží, kolik by zůstalo a který efekt chce nejvíc. Přepíná se přes View > Effects as in game nebo v kontextové
+  nabídce, stejný přepínač jako na kartě Mission.
