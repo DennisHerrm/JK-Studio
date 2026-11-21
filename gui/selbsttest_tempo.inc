@@ -62,6 +62,17 @@ Schritt aendern(const std::string& text, std::function<void()> tun, std::shared_
                     *ruhigAb = e.kamFenster.bilder;
                     *uhr = jetzt;
                     *anfang = jetzt;
+                    {   // TEMPO3: die Zaehler je Aenderung
+                        ke::Editor::TempoZahlen& tz = ke::editor().tempo;
+                        tz.standFlaechen = 0;
+                        tz.laeufe = 0;
+                        tz.laufGenutzt = 0;
+                        tz.grasPrimitive = 0;
+                        tz.grasNetze = 0;
+                        tz.nebelPinsel = 0;
+                        tz.xyTeilPrimitive = 0;
+                        tz.xyVollPrimitive = 0;
+                    }
                     tun();
                     return false;
                 }
@@ -142,6 +153,19 @@ void aenderungMelden(const Aenderung& a, bool echt) {
     std::snprintf(t, sizeof(t), "TEMPO kante %s Lichter: Teil-Neubau %zu bisher, zuletzt %zu Primitive neu, %zu abgelehnt; Probe %zu Vergleiche, %zu Abweichungen",
                   a.name.c_str(), z.lichtTeilNeubauten, z.lichtTeilPrimitive, z.lichtTeilAbgelehnt, z.lichtProbeVergleiche, z.lichtProbeAbweichungen);
     diag::detail(t);
+    // TEMPO3: je Aenderung (bis ruhig) - Flaechen, die fuer Aenderungsstaende gelesen wurden, und der gemeinsame Lauf; die Halme (Primitive
+    // gelesen, Netz neu) und der Nebel (Fragen nach Shadern, geaenderte Pinsel geprueft) mit ihren Teil-Neubauten und Proben
+    std::snprintf(t, sizeof(t),
+                  "TEMPO kante %s TEMPO3: Flaechen fuer Aenderungsstaende %zu (Laeufe %zu, genutzt %zu); Halme: %zu Primitive gelesen, Netz %zu mal neu, "
+                  "Teil-Neubau %zu bisher, %zu abgelehnt; Nebel: %zu Abfragen, %zu Pinsel geprueft, Teil-Neubau %zu bisher, %zu abgelehnt; Probe Lauf %zu/%zu, "
+                  "Halme %zu/%zu, Nebel %zu/%zu",
+                  a.name.c_str(), z.standFlaechen, z.laeufe, z.laufGenutzt, z.grasPrimitive, z.grasNetze, z.grasTeilNeubauten, z.grasTeilAbgelehnt, z.nebelAbfragen,
+                  z.nebelPinsel, z.nebelTeilNeubauten, z.nebelTeilAbgelehnt, z.laufProbeVergleiche, z.laufProbeAbweichungen, z.grasProbeVergleiche,
+                  z.grasProbeAbweichungen, z.nebelProbeVergleiche, z.nebelProbeAbweichungen);
+    diag::detail(t);
+    std::snprintf(t, sizeof(t), "TEMPO kante %s 2D-Kanten: %zu Primitive im Teil-Neubau (%zu bisher), %zu Primitive voll; Probe %zu/%zu", a.name.c_str(),
+                  z.xyTeilPrimitive, z.xyTeilNeubauten, z.xyVollPrimitive, z.xyProbeVergleiche, z.xyProbeAbweichungen);
+    diag::detail(t);
     // TEMPO2: die Lichter der Karte und die Schattengeometrie im ersten Bild in Teilen (ms)
     std::snprintf(t, sizeof(t),
                   "TEMPO kante %s Teile Bild 0: Welt Flaechen %.2f, Entities %.2f; Schattengeometrie Kaesten %.2f, Flaechen %.2f, Leere %.2f, Patches %.2f, "
@@ -199,6 +223,14 @@ std::vector<Schritt> kante() {
         } else if (v != nullptr && std::strcmp(v, "3b") == 0) {
             ke::echtLichtSchattenTeilAus(true);
         }
+        // TEMPO3: BHED_TEMPO_VORHER=t3 wie bis TEMPO3 (jeder laeuft selbst ueber alle Flaechen, Halme, Nebel und 2D-Kanten voll); t3a nur die
+        // Halme, t3b nur der Nebel, t3c nur ohne gemeinsamen Lauf, t3d nur die 2D-Kanten
+        const char* const vorher = std::getenv("BHED_TEMPO_VORHER");
+        const auto vorherIst = [vorher](const char* a, const char* b) { return vorher != nullptr && (std::strcmp(vorher, a) == 0 || std::strcmp(vorher, b) == 0); };
+        if (vorherIst("t3", "t3a")) { ke::echtGrasTeilAus(true); }
+        if (vorherIst("t3", "t3b")) { ke::echtNebelTeilAus(true); }
+        if (vorherIst("t3", "t3c")) { ke::aenderungsLaufAus(true); }
+        if (vorherIst("t3", "t3d")) { ke::xyGeoTeilAus(true); }
         (void)ke::ausfuehren("MouseDrag");
         ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F);
         ke::spielbildZeitFest(10.0);
@@ -257,6 +289,10 @@ std::vector<Schritt> kante() {
         ke::kameraSzeneSumme(false);
         ke::kameraGeometrieTeilAus(false);
         ke::echtLichtSchattenTeilAus(false);
+        ke::echtGrasTeilAus(false);
+        ke::echtNebelTeilAus(false);
+        ke::aenderungsLaufAus(false);
+        ke::xyGeoTeilAus(false);
         e.karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
     }));
