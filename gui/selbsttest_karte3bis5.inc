@@ -3859,6 +3859,27 @@ std::vector<Schritt> brushexport() {
         const std::string obj = dateiInhalt(pfad() + ".obj");
         return obj.find("\ng all\nusemtl material\n") != std::string::npos;
     }));
+    // PRUEF4 (B12): bis 21.11. abgeschnitten und der Zustand vor dem Schliessen - ein Fehler beim Leeren hiess "exportiert", die .obj war halb
+    add(tu("PRUEF4 B12: Save mit Fehler beim Schliessen von export.obj (sicherSchreiben), Modus ohne Zusammenfassung", [] {
+        ke::konsoleLeeren();
+        ke::editor().brushExport.modus = 2;
+        bhed::sicherSchreibenFehlerEinbauen(2, "export.obj");
+    }));
+    add(klick(std::string(ke::trK(Str::KeBeSave)) + "##besave", "###kartebrushexport", 0, true));
+    add(pause(0.3));
+    add(pruefe("PRUEF4 B12: Save mit Fehler - Konsole \"Unable to open file\", export.obj unveraendert (g all), keine export.obj.tmp", [pfad] {
+        const std::string obj = dateiInhalt(pfad() + ".obj");
+        std::error_code ec;
+        const bool tmp = std::filesystem::exists(std::filesystem::path(pfad() + ".obj.tmp"), ec);
+        const bool meldung = stufe3::konsoleText().find("Unable to open file") != std::string::npos;
+        diag::detail("Knopftest: PRUEF4 brushexport - Meldung " + std::to_string(meldung ? 1 : 0) + ", alte .obj " +
+                     std::to_string(obj.find("\ng all\n") != std::string::npos ? 1 : 0) + ", tmp " + std::to_string(tmp ? 1 : 0));
+        return meldung && obj.find("\ng all\nusemtl material\n") != std::string::npos && !tmp;
+    }));
+    add(tu("PRUEF4 B12: Fehler aus, Modus zurueck", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        ke::editor().brushExport.modus = 0;
+    }));
     add(tu("Nichts gewaehlt", [] {
         ke::editor().karte.auswahl.leeren();
         ke::auswahlGeaendert();

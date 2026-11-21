@@ -35,6 +35,7 @@
 #include "app_internal.h"
 #include "karte_qtdialog.h"
 #include "platform.h"
+#include "bhed/sicherschreiben.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,12 +54,9 @@ Editor& e() { return editor(); }
 
 std::filesystem::path pfadVon(const std::string& p) { return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(p.data()), p.size())); }
 
-bool schreiben(const std::string& pfad, const std::string& text) {
-    std::ofstream f(pfadVon(pfad), std::ios::binary | std::ios::trunc);   // TextFileOutputStream
-    if (!f) { return false; }
-    f.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return static_cast<bool>(f);
-}
+// PRUEF4 (B12): bis 21.11. wie TextFileOutputStream (abgeschnitten, der Zustand vor dem Schliessen) - ein Fehler beim Leeren hiess
+// exportiert, die .obj/.mtl war halb. Jetzt bhed::sicherSchreiben: scheitert ein Schritt, bleibt die alte Datei ("Unable to open file").
+bool schreiben(const std::string& pfad, const std::string& text) { return bhed::sicherSchreiben(pfad, text); }
 
 // qtexture_t::color: aus der Kamera, sonst das Bild selbst gemittelt
 std::array<float, 3> texturFarbe(const std::string& shader) {
