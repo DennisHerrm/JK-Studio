@@ -7659,6 +7659,33 @@ std::vector<Schritt> roffSchritte() {
                      std::to_string(r.bilder.size()) + " Bilder");
         return ok && r.fassung == 2 && r.bildMs == 50 && r.bilder.size() == soll.bilder.size() && daten == schreibeRoff(soll);
     }));
+    // PRUEF4 (B12): bis 21.11. abgeschnitten und der Zustand vor dem Schliessen - ein Fehler beim Leeren hiess "ROFF saved", die .rof war halb
+    auto roffZahl = std::make_shared<std::size_t>(0);
+    add(tu("PRUEF4 B12: .rof weg, noch einmal schreiben mit Fehler beim Schliessen (sicherSchreiben)", [=] {
+        std::error_code ec;
+        std::filesystem::remove(::bhed::utf8Pfad(*ordner + "/scripts/" + marke().datei + ".rof"), ec);
+        *roffZahl = g_app->statusLines.size();
+        bhed::sicherSchreibenFehlerEinbauen(2, ".rof");
+        const int n = roffDateienSchreiben(*ordner + "\\scripts\\md_test\\rofftest.txt", g_app->doc.script());
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        if (n != 0) { diag::detail("Knopftest: PRUEF4 ROFF - geschrieben " + std::to_string(n)); }
+    }));
+    add(pruefe("PRUEF4 B12: ROFF mit Fehler - keine .rof und keine .rof.tmp, Meldung \"ROFF could not be written\", keine \"ROFF saved\"", [=] {
+        const std::string pfad = *ordner + "/scripts/" + marke().datei + ".rof";
+        std::error_code ec;
+        const bool da = std::filesystem::exists(::bhed::utf8Pfad(pfad), ec) || std::filesystem::exists(::bhed::utf8Pfad(pfad + ".tmp"), ec);
+        const std::string gescheitert = std::string(tr(Str::AnimRoffWriteFailed)).substr(0, std::string(tr(Str::AnimRoffWriteFailed)).find('%'));
+        const std::string gespeichert = std::string(tr(Str::AnimRoffSaved)).substr(0, std::string(tr(Str::AnimRoffSaved)).find('%'));
+        bool fehlerZeile = false;
+        bool gutZeile = false;
+        for (std::size_t i = *roffZahl; i < g_app->statusLines.size(); ++i) {
+            fehlerZeile = fehlerZeile || g_app->statusLines[i].find(gescheitert) != std::string::npos;
+            gutZeile = gutZeile || g_app->statusLines[i].find(gespeichert) != std::string::npos;
+        }
+        diag::detail("Knopftest: PRUEF4 ROFF - Datei " + std::to_string(da ? 1 : 0) + ", Fehlerzeile " + std::to_string(fehlerZeile ? 1 : 0) +
+                     ", gespeichert-Zeile " + std::to_string(gutZeile ? 1 : 0));
+        return !da && fehlerZeile && !gutZeile;
+    }));
     add(klick(tr(Str::AnimModeMove), "###animation"));
     add(pause(0.4));
     add(pruefe("ROFF: zurueck zu Skript (move) - zwei move-Schluessel, keine Marke mehr", [=] {

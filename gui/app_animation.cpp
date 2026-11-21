@@ -35,6 +35,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "bhed/sicherschreiben.h"
 #include "bhed/utf8pfad.h"
 
 namespace bhed::gui {
@@ -553,13 +554,12 @@ int roffDateienSchreiben(const std::string& skriptDatei, const Script& s) {
             const std::string alt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             if (alt == daten) { continue; }
         }
-        std::filesystem::create_directories(ziel.parent_path(), ec);
-        std::ofstream f(ziel, std::ios::binary | std::ios::trunc);
-        f.write(daten.data(), static_cast<std::streamsize>(daten.size()));
         const auto u = ziel.u8string();
         const std::string zielText(u.begin(), u.end());
         char z[700];
-        if (!f) {
+        // PRUEF4 (B12): bis 21.11. abgeschnitten und der Zustand vor dem Schliessen - ein Fehler beim Leeren hiess "ROFF saved", die
+        // .rof war halb. Jetzt bhed::sicherSchreiben (legt den Ordner an; scheitert ein Schritt, bleibt die alte .rof).
+        if (!::bhed::sicherSchreiben(zielText, daten)) {
             std::snprintf(z, sizeof(z), tr(Str::AnimRoffWriteFailed), zielText.c_str());
             addStatus(z);
             continue;
