@@ -129,6 +129,26 @@ void aenderungMelden(const Aenderung& a, bool echt) {
                   a.name.c_str(), z.szeneTeilNeubauten, z.szeneTeilPrimitive, z.szeneTeilEcken, z.szeneTeilAbgelehnt, z.probeVergleiche, z.probeAbweichungen,
                   z.portalNachgeschlagen, z.schattenSkriptFragen);
     diag::detail(t);
+    // TEMPO2 Schritt 3b: die Schattengeometrie - wie viele Dreiecke diese Aenderung in Eimer legte (alle Neubauten bis ruhig; voll: die
+    // ganze Karte), die Teil-Neubauten und ihre Probe
+    std::size_t schattenDreiecke = 0;
+    for (const ez::ZiehBild& b : a.bilder) { schattenDreiecke += b.geoDreiecke; }
+    std::snprintf(t, sizeof(t),
+                  "TEMPO kante %s Schatten: %zu Dreiecke in Eimer gelegt; Teil-Neubau %zu bisher, zuletzt %zu Primitive mit %zu Ecken neu, %zu abgelehnt; "
+                  "Probe %zu Vergleiche, %zu Abweichungen",
+                  a.name.c_str(), schattenDreiecke, z.schattenTeilNeubauten, z.schattenTeilPrimitive, z.schattenTeilEcken, z.schattenTeilAbgelehnt,
+                  z.schattenProbeVergleiche, z.schattenProbeAbweichungen);
+    diag::detail(t);
+    std::snprintf(t, sizeof(t), "TEMPO kante %s Lichter: Teil-Neubau %zu bisher, zuletzt %zu Primitive neu, %zu abgelehnt; Probe %zu Vergleiche, %zu Abweichungen",
+                  a.name.c_str(), z.lichtTeilNeubauten, z.lichtTeilPrimitive, z.lichtTeilAbgelehnt, z.lichtProbeVergleiche, z.lichtProbeAbweichungen);
+    diag::detail(t);
+    // TEMPO2: die Lichter der Karte und die Schattengeometrie im ersten Bild in Teilen (ms)
+    std::snprintf(t, sizeof(t),
+                  "TEMPO kante %s Teile Bild 0: Welt Flaechen %.2f, Entities %.2f; Schattengeometrie Kaesten %.2f, Flaechen %.2f, Leere %.2f, Patches %.2f, "
+                  "Modelle %.2f, Eimer %.2f, Hoch %.2f",
+                  a.name.c_str(), erstes.weltFlaechen, erstes.weltEntitaeten, erstes.geoTeile[0], erstes.geoTeile[1], erstes.geoTeile[2], erstes.geoTeile[3],
+                  erstes.geoTeile[4], erstes.geoTeile[5], erstes.geoTeile[6]);
+    diag::detail(t);
     int n = 0;
     for (const ez::ZiehBild& b : a.bilder) {
         if (n < 6) {
@@ -171,8 +191,14 @@ std::vector<Schritt> kante() {
         *anker = ez::entitaetOrt(ez::entitaetMit("info_player_deathmatch", "", ""));
         e.kameraE.modus = karte::KameraModus::Textur;
         if (msaa1()) { e.kameraE.msaa = 1; }
-        // BHED_TEMPO_VORHER=1: wie bis TEMPO Teil 3 (die Kamera-Geometrie nach jeder Aenderung voll neu)
-        if (const char* v = std::getenv("BHED_TEMPO_VORHER"); v != nullptr && v[0] == '1') { ke::kameraGeometrieTeilAus(true); }
+        // BHED_TEMPO_VORHER=1: wie bis TEMPO Teil 3 (die Kamera-Geometrie und die Schattengeometrie nach jeder Aenderung voll neu);
+        // BHED_TEMPO_VORHER=3b: wie bis Schritt 3b (nur die Schattengeometrie voll neu)
+        if (const char* v = std::getenv("BHED_TEMPO_VORHER"); v != nullptr && v[0] == '1') {
+            ke::kameraGeometrieTeilAus(true);
+            ke::echtLichtSchattenTeilAus(true);
+        } else if (v != nullptr && std::strcmp(v, "3b") == 0) {
+            ke::echtLichtSchattenTeilAus(true);
+        }
         (void)ke::ausfuehren("MouseDrag");
         ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F);
         ke::spielbildZeitFest(10.0);
@@ -230,6 +256,7 @@ std::vector<Schritt> kante() {
         e.echtLicht.an = false;
         ke::kameraSzeneSumme(false);
         ke::kameraGeometrieTeilAus(false);
+        ke::echtLichtSchattenTeilAus(false);
         e.karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
     }));
@@ -428,10 +455,14 @@ std::vector<Schritt> schritte() {
     if (teilGewaehlt("kante")) { innenDazu(kante()); }
     for (Schritt& x : mitEditorZeichner("TEMPO", std::move(innen))) { s.push_back(std::move(x)); }
     if (const char* v = std::getenv("BHED_TEMPO_PROBE"); v != nullptr && v[0] == '1') {
-        s.push_back(pruefe("TEMPO: Probe - jeder Teil-Neubau der Kamera-Geometrie gleich dem vollen Neubau", [] {
+        s.push_back(pruefe("TEMPO: Probe - jeder Teil-Neubau der Kamera-Geometrie, der Schattengeometrie und der Lichter gleich dem vollen Neubau", [] {
             const ke::Editor::TempoZahlen& z = ke::editor().tempo;
-            diag::detail("TEMPO Probe gesamt: " + std::to_string(z.probeVergleiche) + " Vergleiche, " + std::to_string(z.probeAbweichungen) + " Abweichungen");
-            return z.probeVergleiche > 0 && z.probeAbweichungen == 0;
+            diag::detail("TEMPO Probe gesamt: " + std::to_string(z.probeVergleiche) + " Vergleiche, " + std::to_string(z.probeAbweichungen) +
+                         " Abweichungen; Schattengeometrie " + std::to_string(z.schattenProbeVergleiche) + " Vergleiche, " +
+                         std::to_string(z.schattenProbeAbweichungen) + " Abweichungen; Lichter " + std::to_string(z.lichtProbeVergleiche) + " Vergleiche, " +
+                         std::to_string(z.lichtProbeAbweichungen) + " Abweichungen");
+            return z.probeVergleiche > 0 && z.probeAbweichungen == 0 && z.schattenProbeVergleiche > 0 && z.schattenProbeAbweichungen == 0 &&
+                   z.lichtProbeVergleiche > 0 && z.lichtProbeAbweichungen == 0;
         }));
     }
     s.push_back(tu("TEMPO: neue Karte, zurueck zu Events", [] {
