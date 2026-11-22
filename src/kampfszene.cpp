@@ -105,6 +105,15 @@ bool kampfA5An() noexcept {
     }();
     return an;
 }
+// KAMPF b1: die Waffen dieses Teils - die Blaster-Familie der Skripte (Movie Duels WP_BLASTER, WP_BATTLEDROID, WP_CLONECARBINE;
+// OpenJK kennt nur WP_BLASTER - die beiden anderen hat sein weapon_t nicht). Die uebrigen Waffen folgen in Teil b4.
+bool schussWaffeImTeil(const std::string& w) {
+    if (w == "WP_BLASTER") { return true; }
+    return regelwerkMovieDuels() && (w == "WP_BATTLEDROID" || w == "WP_CLONECARBINE");
+}
+std::string waffeJetzt(const Actor& a, const ActorState& st) { return gross(st.waffe.empty() ? a.startWaffe : st.waffe); }
+// KAMPF b1: SET_ALT_FIRE / SET_SHOT_SPACING - die Befehle, die die Waffe stellen (KampfWaffenBefehl)
+bool waffeBefehl(const ActorStep& s) { return s.kind == ActorStep::Kind::AltFeuer || s.kind == ActorStep::Kind::ShotSpacing; }
 bool machtImTeil(const ActorStep& s) {
     if (s.kind != ActorStep::Kind::Macht && s.kind != ActorStep::Kind::MachtStufe) { return false; }
     if (s.text == "FP_GRIP") { return kampfGriffAn(); }   // KAMPF a4
@@ -177,6 +186,19 @@ bool kampfAn() noexcept {
     return an;
 }
 
+bool kampfSchussAn() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_SCHUSS");
+        return v == nullptr || std::string(v) != "0";
+    }();
+    return an;
+}
+
+bool kampfSchiesst(const Actor& a, const ActorState& st) {
+    return kampfAn() && kampfSchussAn() && st.firing && !st.removed && st.verhalten == "BS_CINEMATIC" && !a.npcType.empty() &&
+           !a.echterSpieler && a.brushModel <= 0 && !a.fahrzeug.da && schussWaffeImTeil(waffeJetzt(a, st));
+}
+
 bool kampfMachtAn() noexcept {
     static const bool an = [] {
         const char* v = std::getenv("BHED_KAMPF_MACHT");
@@ -192,6 +214,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         a.kampf.reset();
         a.kampfQuelle.reset();
         a.machtQuelle.reset();
+        a.schussQuelle.reset();   // KAMPF b1
         a.machtFolge.reset();
         a.machtSchock.clear();
         a.machtSchliere.clear();
@@ -233,11 +256,27 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         }
         const bool macht = tMacht >= 0;
         if (ersteAn < 0.0 && !macht) { continue; }
+        const double feuerEnde = (an || letzteAus < ersteAn) ? szenenEnde : letzteAus;
+        // KAMPF b1: ein Schuetze feuert im Spiel weiter, solange die Karte laeuft - bis zum Ende der Zeitleiste (SzenenHilfe::ablaufEndeMs),
+        // nicht nur bis zum letzten Schritt der Figuren (md_gb/cin1_jedi: der letzte Schritt steht bei 3000 ms, die Szene laeuft bis
+        // 13100, bd1 feuert nach SET_SHOT_SPACING 9000 wieder).
+        const double schussEnde = (an || letzteAus < ersteAn) ? std::max(szenenEnde, hilfe->ablaufEndeMs) : letzteAus;
+        // KAMPF b1: feuert sie mit einer Schusswaffe (BS_CINEMATIC: NPC_BSCinematic ruft WeaponThink, NPC_behavior.cpp:237 OJ)?
+        int t0s = -1;
+        if (ersteAn >= 0.0) {
+            const int abZeit = (static_cast<int>(std::floor(ersteAn / kKampfDenkMs)) + 1) * kKampfDenkMs;
+            for (int t = abZeit; static_cast<double>(t) <= schussEnde + kKampfDenkMs; t += kKampfDenkMs) {
+                if (kampfSchiesst(a, a.at(static_cast<double>(t) - 0.5))) {
+                    t0s = t;
+                    break;
+                }
+            }
+        }
+        const bool schiesstJe = t0s >= 0;
         // PM_SaberDroidWeapon (bg_pmove.cpp:26486 MD, :11256 OJ): Saber-Droiden waehlen ihre Zuege anders - kein Plan.
         const std::string klasse = gross(a.klasse);
         const bool droide = klasse == "CLASS_SABER_DROID" || klasse == "CLASS_SBD";
-        if (droide && !macht) { continue; }
-        const double feuerEnde = (an || letzteAus < ersteAn) ? szenenEnde : letzteAus;
+        if (droide && !macht && !schiesstJe) { continue; }
         int t0 = -1;
         if (ersteAn >= 0.0 && !droide) {
             // Das Skript laeuft am Ende von NPC_Think: das Flag gilt ab dem naechsten Denkbild.
@@ -249,11 +288,14 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
                 }
             }
         }
-        const bool kaempftJe = t0 >= 0;
-        if (!kaempftJe && !macht) { continue; }
+        const bool kaempftJe = t0 >= 0 && !schiesstJe;
+        if (!kaempftJe && !macht && !schiesstJe) { continue; }
         // KAMPF a: auch die Kraefte gelten ab dem Denkbild nach dem Befehl (ICARUS am Ende von NPC_Think); der Stoss aus
-        // SET_FORCE_PUSH_FAKE im Denkbild des Befehls (machtDenkbild).
-        const int tStart = kaempftJe ? (macht ? std::min(t0, tMacht) : t0) : tMacht;
+        // SET_FORCE_PUSH_FAKE im Denkbild des Befehls (machtDenkbild). KAMPF b1: die Schusswaffe ab dem ersten Denkbild mit Feuern.
+        int tStart = -1;
+        for (const int t : {kaempftJe ? t0 : -1, schiesstJe ? t0s : -1, macht ? tMacht : -1}) {
+            if (t >= 0 && (tStart < 0 || t < tStart)) { tStart = t; }
+        }
         const std::vector<AnimEntry>* satz = hilfe->animSatz(a.name);
         if (satz == nullptr || satz->empty()) { continue; }
         std::shared_ptr<const AnimTafel>& tafel = tafeln[satz];
@@ -262,9 +304,16 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         KampfFigurWerte w;
         w.macht = macht;
         w.kaempft = kaempftJe;
+        w.schiesst = schiesstJe;
+        w.standHoehe = a.hoeheOben;   // KAMPF b1: client->standheight / crouchheight (ViewHeightFix)
+        w.hockHoehe = a.hockHoehe;
         {
             std::string waffe = anfang.waffe.empty() ? a.startWaffe : anfang.waffe;
             w.waffe = gross(waffe);
+        }
+        // KAMPF b1: der Block der Waffe aus der weapons.dat (WP_LoadWeaponParms)
+        if (schiesstJe && hilfe->waffen != nullptr) {
+            if (const auto it = hilfe->waffen->find(w.waffe); it != hilfe->waffen->end()) { w.waffenDaten = it->second.werte; }
         }
         w.klasse = klasse;
         w.rang = klein(a.rang);
@@ -322,7 +371,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         const int schwierigkeit = hilfe->schwierigkeit;
         // KAMPF a: eine Kraft laeuft ueber das Skript hinaus (der Blitz haelt 500 ms nach, die Animation laeuft aus) - die
         // Eingaben einer Figur mit Kraeften gehen bis zum Ende der Szene.
-        const double eingabeEnde = std::max(kaempftJe ? feuerEnde : -1.0, macht ? szenenEnde : -1.0);
+        const double eingabeEnde = std::max({kaempftJe ? feuerEnde : -1.0, schiesstJe ? schussEnde : -1.0, macht ? szenenEnde : -1.0});
         const auto eingabe = [&](int zeit, KampfTaktEingabe& e) {
             const double t = static_cast<double>(zeit);
             if (t > eingabeEnde + kKampfDenkMs) { return false; }
@@ -330,7 +379,28 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
             if (st.removed) { return false; }
             e = KampfTaktEingabe{};
             e.zeit = zeit;
-            e.feuer = kaempftJe && kaempft(a, st);
+            e.feuer = (kaempftJe && kaempft(a, st)) || (schiesstJe && kampfSchiesst(a, st));
+            if (schiesstJe) {
+                // KAMPF b1: SET_ALT_FIRE / SET_SHOT_SPACING wirken im Denkbild nach dem Befehl (ICARUS am Ende von NPC_Think); was vor dem
+                // ersten Denkbild stand, gilt in diesem (in der Reihenfolge des Skripts)
+                for (const ActorStep& s : a.steps) {
+                    if (!waffeBefehl(s)) { continue; }
+                    const int d = machtDenkbild(s);
+                    if (d != zeit && !(zeit == tStart && d < tStart)) { continue; }
+                    KampfWaffenBefehl b;
+                    b.befehl = s.kind == ActorStep::Kind::AltFeuer ? "ALT_FIRE" : "SHOT_SPACING";
+                    b.wert = static_cast<int>(s.value);
+                    e.waffeBefehle.push_back(std::move(b));
+                }
+                // Ort und Gier wie die Szene (der Nickwinkel und die Muendung folgen in kampfSchussLage)
+                e.lageDa = true;
+                for (int k = 0; k < 3; ++k) {
+                    e.ort[k] = st.pos[k];
+                    e.winkel[k] = k == 1 ? st.angles[1] : 0.0F;
+                    e.auge[k] = st.pos[k];
+                }
+                e.auge[2] += kStandAugenhoehe;
+            }
             if (macht) {
                 e.team = teamDerFigur(a, hilfe, t);
                 // die Befehle, die das Skript im Denkbild davor setzte (am Ende von NPC_Think), in ihrer Reihenfolge
@@ -389,8 +459,10 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         // fuehrt ihre Quelle fuer die Ziele (kampfMachtZiele).
         if (kaempftJe) {
             a.kampfQuelle = std::move(quelle);
-        } else {
+        } else if (macht) {
             a.machtQuelle = std::move(quelle);
+        } else {
+            a.schussQuelle = std::move(quelle);   // KAMPF b1
         }
     }
 }
@@ -879,6 +951,135 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
         }
         folge.torso = std::move(torso);
         if (!folge.torso.empty() || !folge.beine.empty()) { b->machtFolge = std::make_shared<const KampfPlan>(std::move(folge)); }
+    }
+}
+
+// --- KAMPF b1: die Lage der Schuesse ------------------------------------------------------------------------------------------
+namespace {
+// Die Figur, die ein Blickziel (SET_WATCHTARGET) nennt - nach ihrem Namen (NPC_targetname), ohne Gross/klein.
+const Actor* figurNamens(const Scene& sc, const std::string& name) {
+    const std::string n = klein(name);
+    for (const Actor& b : sc.actors) {
+        if (!b.name.empty() && klein(b.name) == n) { return &b; }
+    }
+    return nullptr;
+}
+// CalcEntitySpot( ent, SPOT_HEAD_LEAN ) einer Figur zur Zeit t (NPC_utils.cpp:96-122 OJ): der Ursprung in x/y, die Hoehe aus
+// renderInfo.eyePoint (cgame, das letzte Clientbild); ohne Auge der Ursprung plus viewheight.
+void kopfLean(const Actor& b, const SzenenHilfe& hilfe, double t, float aus[3]) {
+    const ActorState sb = b.at(t - 0.5);
+    for (int k = 0; k < 3; ++k) { aus[k] = sb.pos[k]; }
+    float auge[3];
+    const double tc = std::floor((t - 0.5) / kClientMs) * kClientMs;
+    if (hilfe.augenPunkt && hilfe.augenPunkt(b, tc, auge)) {
+        aus[2] = auge[2];
+    } else {
+        aus[2] += kStandAugenhoehe;
+    }
+}
+// ANGLE2SHORT / SHORT2ANGLE (q_shared.h): die Winkel des usercmd sind 16 Bit
+float kurzWinkel(float w) {
+    const int s = static_cast<int>(w * 65536.0F / 360.0F) & 65535;
+    return static_cast<float>(s) * (360.0F / 65536.0F);
+}
+float winkelDelta(float a, float b) {   // AngleDelta: AngleNormalize180( a - b )
+    float d = std::fmod(a - b, 360.0F);
+    if (d < 0.0F) { d += 360.0F; }
+    return d > 180.0F ? d - 360.0F : d;
+}
+}  // namespace
+
+void kampfSchussLage(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<const NavWelt>& weltHalt) {
+    const NavWelt* welt = weltHalt.get();
+    if (!kampfSchussAn()) { return; }
+    for (Actor& a : sc.actors) {
+        if (!a.schussQuelle || !a.kampf || a.kampf->abschuesse.empty()) { continue; }
+        auto neu = std::make_shared<KampfQuelle>(*a.schussQuelle);
+        // Der Nickwinkel (ps.viewangles[PITCH]): NPC_BSCinematic setzt mit Blickziel desiredPitch = vectoangles( Kopf des Ziels - eigener
+        // Kopf )[PITCH] (NPC_behavior.cpp:256-268 OJ), NPC_UpdateAngles dreht je Denkbild hoechstens (60 + yawSpeed*3) * 50/1000 Grad
+        // dorthin (NPC_utils.cpp:323-355), PM_UpdateViewAngles uebernimmt ihn als 16 Bit (ANGLE2SHORT) und begrenzt ihn fuer NPCs auf
+        // -(headPitchRangeUp + torsoPitchRangeUp) .. headPitchRangeDown + torsoPitchRangeDown (bg_pangles.cpp:1402-1419, :1496-1512 OJ) -
+        // mit den Vorgaben NPC_stats.cpp:2021-2026 -75 bis 95 Grad (OFFEN: die .npc-Werte headPitchRangeUp ... liest die Szene nicht).
+        // Ohne Blickziel bleibt er. Gerechnet vom ersten Blickziel an, Denkbild fuer Denkbild.
+        double nickAb = -1.0;
+        for (const ActorStep& s : a.steps) {
+            if (s.kind == ActorStep::Kind::Watch && s.value > 0.5F && (nickAb < 0.0 || s.startMs < nickAb)) { nickAb = s.startMs; }
+        }
+        float nick = 0.0F;
+        int nickZeit = nickAb < 0.0 ? 1 << 30 : (static_cast<int>(std::floor(nickAb / kKampfDenkMs)) + 1) * kKampfDenkMs;
+        float wunschNick = 0.0F;
+        const auto nickBis = [&](int zeit) {
+            for (; nickZeit <= zeit; nickZeit += kKampfDenkMs) {
+                const double t = static_cast<double>(nickZeit);
+                const ActorState st = a.at(t - 0.5);
+                if (st.removed) { continue; }
+                if (st.hasWatchTarget) {
+                    float von[3];
+                    float zu[3];
+                    kopfLean(a, hilfe, t, von);
+                    const Actor* ziel = nullptr;
+                    for (const ActorStep& s : a.steps) {
+                        if (s.kind == ActorStep::Kind::Watch && s.value > 0.5F && s.startMs < t - 0.5 && !s.text.empty()) {
+                            ziel = figurNamens(sc, s.text);
+                        }
+                    }
+                    if (ziel != nullptr && ziel != &a) {
+                        kopfLean(*ziel, hilfe, t, zu);
+                    } else {
+                        for (int k = 0; k < 3; ++k) { zu[k] = st.watchAt[k]; }   // keine Figur: currentOrigin (SPOT_HEAD_LEAN ohne client)
+                    }
+                    const float dz = zu[2] - von[2];
+                    const float waag = std::hypot(zu[0] - von[0], zu[1] - von[1]);
+                    // vectoangles (q_math.c): pitch = atan2( z, forward ) in Grad, negativ, auf 0..360 gebracht
+                    float p = (waag == 0.0F && dz == 0.0F) ? 0.0F : std::atan2(dz, waag) * 180.0F / 3.14159265358979F;
+                    if (p < 0.0F) { p += 360.0F; }
+                    wunschNick = -p;
+                }
+                const float gierTempo = (st.turnDegPerSec - 60.0F) / 3.0F;   // stats.yawSpeed (turnDegPerSec = 60 + yawSpeed * 3)
+                float fehler = winkelDelta(nick, wunschNick);
+                if (std::fabs(fehler) > 0.01F) {   // MIN_ANGLE_ERROR (b_local.h:50)
+                    const float abbau = (60.0F + gierTempo * 3.0F) * (50.0F / 1000.0F);
+                    fehler = fehler < 0.0F ? std::min(fehler + abbau, 0.0F) : std::max(fehler - abbau, 0.0F);
+                }
+                float n = kurzWinkel(wunschNick + fehler);
+                if (n > 180.0F) { n -= 360.0F; }
+                nick = std::clamp(n, -75.0F, 95.0F);
+            }
+        };
+        for (KampfTaktEingabe& e : neu->eingaben) {
+            const double t = static_cast<double>(e.zeit);
+            const ActorState st = a.at(t - 0.5);
+            const double tc = std::floor((t - 0.5) / kClientMs) * kClientMs;   // das letzte Clientbild vor dem Serverbild
+            nickBis(e.zeit);
+            e.lageDa = true;
+            for (int k = 0; k < 3; ++k) {
+                e.ort[k] = st.pos[k];
+                e.auge[k] = st.pos[k];
+            }
+            e.winkel[0] = nick;
+            e.winkel[1] = st.angles[1];
+            e.winkel[2] = 0.0F;
+            e.auge[2] += kStandAugenhoehe;
+            if (hilfe.augenPunkt) { (void)hilfe.augenPunkt(a, tc, e.auge); }
+            e.muendungDa = hilfe.muendung && hilfe.muendung(a, tc, e.muendung, e.muendungRichtung);
+            if (welt != nullptr && welt->spur) {
+                e.weltSpur = [weltHalt](const float* von, const float* lo, const float* hi, const float* bis, int maske) {
+                    const NavSpur r = weltHalt->spur(NavVec{von[0], von[1], von[2]}, NavVec{lo[0], lo[1], lo[2]}, NavVec{hi[0], hi[1], hi[2]},
+                                                 NavVec{bis[0], bis[1], bis[2]}, kNavKeineEntity, static_cast<std::uint32_t>(maske));
+                    KampfSpur k;
+                    k.fraction = r.fraction;
+                    k.startsolid = r.startsolid;
+                    k.allsolid = r.allsolid;
+                    k.endpos[0] = r.endpos[0];
+                    k.endpos[1] = r.endpos[1];
+                    k.endpos[2] = r.endpos[2];
+                    return k;
+                };
+            }
+        }
+        KampfLauf lauf(neu);
+        while (lauf.schritt()) {}
+        a.kampf = std::make_shared<const KampfPlan>(lauf.plan());
     }
 }
 

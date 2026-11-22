@@ -4308,11 +4308,7 @@ void spieleLautsprecher(const std::string& name, const std::string& datei) {
 //
 // Also erst npcshot, dann shot. Findet sich keines, wird nichts gezeichnet
 // - und das Protokoll sagt es.
-struct WeaponFx {
-    const efx::Effect* muzzle = nullptr;
-    const efx::Effect* shot = nullptr;
-    const efx::Effect* impact = nullptr;
-};
+// (struct WeaponFx steht in app_internal.h - KAMPF b1 braucht ihn auch in app_schuss.cpp)
 
 
 const efx::Effect* effectByName(const std::string& name) {
@@ -4366,6 +4362,7 @@ const efx::Effect* effectByName(const std::string& name) {
 std::vector<EffectInstance> shotEffectsAt(double nowMs);
 void machtHuelleGezeichnet();   // gui/app_macht.cpp (KAMPF a: fuer den Selbsttest)
 void machtWutGezeichnet();     // gui/app_macht.cpp (KAMPF a5: fuer den Selbsttest)
+bool schussPlanHat(const Actor& a);   // gui/app_schuss.cpp (KAMPF b1: rechnet der Plan den Abschuss?)
 
 WeaponFx weaponFxFor(const std::string& typ) {
     WeaponFx out;
@@ -4404,6 +4401,9 @@ std::vector<EffectInstance> shotEffectsAt(double nowMs) {
     constexpr double kFlugMs = 2000.0;
 
     for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        // KAMPF b1: den Abschuss einer Figur im Kinomodus rechnet ihr Plan (WeaponThink, PM_Weapon, FireWeapon) - dann zeichnet
+        // app_schuss.cpp sie; die Naeherung unten bleibt fuer Waffen, die noch keinen Plan haben (Teil b4), und fuer BHED_KAMPF_SCHUSS=0.
+        if (schussPlanZeichnen(ai, nowMs, out)) { continue; }
         const Actor& a = g_app->scene.actors[ai];
         const ActorState st = a.at(nowMs);
         if (!st.firing || st.removed) {
@@ -4940,7 +4940,9 @@ void figurBilderSetzen(const Actor& a, const App::ActorAssets& assets, const Act
         bool schussBild = false;
         // KAMPF (19.11.2026): nicht mit dem Lichtschwert - dort setzt PM_WeaponLightsaber die Zuege (bhed/kampf.h),
         // BOTH_ATTACK3 spielt die Engine fuer ein Schwert nie.
-        const bool feuertMitSchwert = st.firing && kampfAn() && kampfHatSchwert(a, st);
+        // KAMPF b1: ebenso nicht, wenn der Plan den Schuss rechnet (PM_Weapon setzt die Animation, bhed/kampf.h)
+        const bool feuertMitSchwert = st.firing && kampfAn() &&
+                                      (kampfHatSchwert(a, st) || (kampfSchiesst(a, st) && schussPlanHat(a)));
         if (st.firing && !feuertMitSchwert && assets.skeleton != nullptr) {
             // Seit dem FEUERBEGINN, nicht seit dem
             // Animationsbeginn - siehe firingSinceMs.
@@ -5264,7 +5266,13 @@ const TextureSet::Tex* effektShaderBild(const std::string& shader) {
     return put.first->second.empty() ? nullptr : &put.first->second;
 }
 
+bool figurMuendungRichtung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3], float richtung[3]);
 bool figurMuendung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3]) {
+    float richtung[3];
+    return figurMuendungRichtung(a, assets, ms, muendung, richtung);
+}
+
+bool figurMuendungRichtung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3], float richtung[3]) {
     const ActorState st = a.at(ms);
     ActorDraw d;
     std::vector<BoneMatrix> welt;
@@ -5284,6 +5292,8 @@ bool figurMuendung(const Actor& a, const App::ActorAssets& assets, double ms, fl
         gpu::baueGriffWelt(fw, hand, gw);
         for (int r = 0; r < 3; ++r) {
             muendung[r] = gw[r * 4 + 0] * flash.m[0][3] + gw[r * 4 + 1] * flash.m[1][3] + gw[r * 4 + 2] * flash.m[2][3] + gw[r * 4 + 3];
+            // KAMPF b1: NEGATIVE_Y - die zweite Spalte der Bolzenmatrix, negiert (G2API_GiveMeVectorFromMatrix)
+            richtung[r] = -(gw[r * 4 + 0] * flash.m[0][1] + gw[r * 4 + 1] * flash.m[1][1] + gw[r * 4 + 2] * flash.m[2][1]);
         }
         return true;
     }
@@ -5546,6 +5556,21 @@ bool figurAugenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, 
     return figurKopfBolzen(a, assets, a.at(ms), ms, auge, w);
 }
 
+// KAMPF b1: renderInfo.muzzlePoint / muzzleDir - mit Waffenmodell der Bolzen "*flash" (cg_players.cpp:7700-7714 OJ), sonst eyePoint und
+// AngleVectors( eyeAngles ) (:7716-7720) - so schreibt cgame sie in jedem Bild, mPCalcTime = cg.time.
+bool figurMuendungLage(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3], float richtung[3]) {
+    if (figurMuendungRichtung(a, assets, ms, muendung, richtung)) { return true; }
+    float winkel[3];
+    if (!figurKopfBolzen(a, assets, a.at(ms), ms, muendung, winkel)) { return false; }
+    const float p = winkel[0] * 3.14159265358979F / 180.0F;
+    const float y = winkel[1] * 3.14159265358979F / 180.0F;
+    richtung[0] = std::cos(p) * std::cos(y);
+    richtung[1] = std::cos(p) * std::sin(y);
+    richtung[2] = -std::sin(p);
+    return true;
+}
+
+
 void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& index) {
     // die Figur ueber ihren Namen bei ihren Modelldaten (g_app->actorAssets)
     const auto daten = [index](const Actor& a) -> const App::ActorAssets* {
@@ -5573,6 +5598,11 @@ void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& 
     h.fussPunkte = [daten](const Actor& a, double ms, float l[3], float r[3]) {
         const App::ActorAssets* d = daten(a);
         return d != nullptr && figurFussPunkte(a, *d, ms, l, r);
+    };
+    // KAMPF b1: renderInfo.muzzlePoint / muzzleDir fuer FireWeapon (CalcMuzzlePoint)
+    h.muendung = [daten](const Actor& a, double ms, float mp[3], float md[3]) {
+        const App::ActorAssets* d = daten(a);
+        return d != nullptr && figurMuendungLage(a, *d, ms, mp, md);
     };
     // KAMPF a: die Haende fuer die Machtkraefte (ForceShootLightning: handLPoint)
     h.haende = [daten](const Actor& a, double ms, float l[3], float r[3]) {
@@ -7649,6 +7679,9 @@ void prepareScene() {
         g_app->camTrack = buildCameraTrack(g_app->ablauf.flach, kameraMarkeOrt, kameraRoffs);
         g_app->timeline = buildTimeline(g_app->ablauf.flach, g_app->db);
         hilfe.kameraZeiten = &g_app->ablauf.kameraZeiten;
+        // KAMPF b1: so lange spielt die Vorschau die Szene (nach einem Kartenwechsel endet sie dort, siehe unten)
+        hilfe.ablaufEndeMs = std::max(g_app->timeline.durationMs, g_app->camTrack.durationMs);
+        if (g_app->ablauf.kartenwechselMs >= 0.0) { hilfe.ablaufEndeMs = std::min(hilfe.ablaufEndeMs, g_app->ablauf.kartenwechselMs); }
         g_app->scene = buildScene(g_app->ablauf.flach, g_app->map, &hilfe);
         ++g_app->szeneBauten;
     }

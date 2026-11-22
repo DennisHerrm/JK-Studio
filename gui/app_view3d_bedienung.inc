@@ -1310,6 +1310,7 @@ void drawTimeline() {
             saberTonEreignisse(g_app->audioUpTo, g_app->playMs);
             // KAMPF a: die Klaenge der Machtkraefte (G_SoundOnEnt, G_Sound) und das Knistern des Schocks
             machtKlaengeStarten(g_app->audioUpTo, g_app->playMs);
+            schussKlaengeStarten(g_app->audioUpTo, g_app->playMs);   // KAMPF b1
         }
         // --- Jedes Bild: nachregeln und Dauerklaenge (rc601 ton) ---------
         //

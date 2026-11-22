@@ -630,6 +630,7 @@ if(WIN32 AND IMGUI_DIR AND EXISTS "${IMGUI_DIR}/imgui.cpp")
     gui/app_ton.cpp
     gui/app_saber.cpp
     gui/app_macht.cpp
+    gui/app_schuss.cpp
     # rc601 bewegung: Schwerkraft der Figuren gegen die Karte
     gui/app_bewegung.cpp
     # rc601 integ: der zentrale Schalter OpenJK / Movie Duels

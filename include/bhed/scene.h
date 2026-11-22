@@ -556,6 +556,9 @@ struct ActorStep {
         // KAMPF a: SET_NO_FORCE - value 1 bei "true" (SCF_NO_FORCE: keine Kraft wirkt auf die Figur,
         // ForceLightningDamage wp_saber.cpp:10985 OJ).
         KeineMacht,
+        // KAMPF b1 (22.11.2026): SET_ALT_FIRE - value 1 bei "true" (ohne Gross/klein; Q3_SetAltFire setzt bzw. loescht SCF_ALT_FIRE
+        // und ruft ChangeWeapon, Q3_Interface.cpp:5066 OJ / :5392 MD). Die Wirkung rechnet bhed/kampf.h.
+        AltFeuer,
     };
 
     Kind kind = Kind::Teleport;
@@ -994,6 +997,9 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // gui/app_saber.cpp rechnet nur Kaempfer). machtFolge: was die Kraefte ANDERER Figuren an dieser taten (Widerstand,
     // Parade; Schock in machtSchock) - Actor::at legt es nach dem eigenen Plan darueber.
     std::shared_ptr<const KampfQuelle> machtQuelle;
+    // KAMPF b1: die Quelle einer Figur, die mit einer Schusswaffe feuert (ohne Kraefte) - kampfSchussLage rechnet sie nach der Schwerkraft
+    // noch einmal mit Muendung und Nickwinkel.
+    std::shared_ptr<const KampfQuelle> schussQuelle;
     std::shared_ptr<const KampfPlan> machtFolge;
     // KAMPF a3b: forcePushTime > cg.time - die Schlieren am Koerper (CG_ForcePushBodyBlur): von ms bis ms
     std::vector<std::pair<double, double>> machtSchliere;
@@ -1186,6 +1192,9 @@ struct SzenenHilfe {
     std::vector<SchmerzAufruf> schmerzen;
     // in_camera (Ablauf::kameraZeiten), je Zeit an oder aus.
     const std::vector<std::pair<double, bool>>* kameraZeiten = nullptr;
+    // KAMPF b1: wie lange die Vorschau die Szene spielt (das Ende der Zeitleiste bzw. der Kamerafahrt). Ein Schuetze feuert im Spiel,
+    // solange die Karte laeuft - nicht nur bis zum letzten Schritt einer Figur. < 0: unbekannt.
+    double ablaufEndeMs = -1.0;
     // rc602: die Figuren, die beim Laden der Karte spawnen (NPC_* ohne
     // targetname, npcSpawntBeimKartenstart), auch wenn kein affect sie nennt
     // - im Spiel stehen sie da (md_am_sith: NPC_Droid_R2D2 neben ani1).
@@ -1238,6 +1247,9 @@ struct SzenenHilfe {
     // Skeletts im Zustand st zur Zeit ms (der Griff fragt es fuer ein Ziel, das er bewegt); hals: das Skelett hat "cervical"
     // (cervicalBolt, Movie Duels: force/grip_neck). false: unbekannt.
     std::function<bool(const struct Actor& figur, const struct ActorState& st, double ms, float kopf[3], bool& hals)> kopfPunkt;
+    // KAMPF b1: renderInfo.muzzlePoint und muzzleDir - ORIGIN und NEGATIVE_Y des Bolzens 0 ("*flash") des Waffenmodells in der rechten
+    // Hand zur Zeit ms (CG_Player, cg_players.cpp:7700-7714 OJ). false: kein Waffenmodell.
+    std::function<bool(const struct Actor& figur, double ms, float muendung[3], float richtung[3])> muendung;
 };
 
 // KAMPF (src/kampfszene.cpp): je Figur, die im Kinomodus mit dem Lichtschwert feuert, den Kampfplan
@@ -1256,6 +1268,15 @@ void kampfEinrechnen(const Actor& a, ActorState& st, double ms);
 // den Spuren der Welt. Rechnet den Plan jeder Figur mit Kraeften neu (er bleibt derselbe) und legt die Folgen an den
 // Zielen ab (Actor::machtFolge, machtSchock).
 void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<const NavWelt>& weltHalt);
+// KAMPF b1 (22.11.2026): BHED_KAMPF_SCHUSS=0 schaltet die Schuesse aus dem Spiel ab - die Vorschau zeichnet dann wie vor b1 (Rot-Lauf).
+[[nodiscard]] bool kampfSchussAn() noexcept;
+// KAMPF b1: die Figur feuert im Kinomodus (SET_FIRE_WEAPON, BS_CINEMATIC) mit einer Schusswaffe dieses Teils - ihren Abschuss rechnet
+// der Plan (WeaponThink, PM_Weapon, FireWeapon), der Oberkoerper beim Schuss kommt aus dem Plan.
+[[nodiscard]] bool kampfSchiesst(const Actor& a, const ActorState& st);
+// KAMPF b1: nach der Schwerkraft (wie kampfMachtZiele) - rechnet den Plan jeder schiessenden Figur mit der Muendung (hilfe.muendung), dem
+// Auge, dem Nickwinkel zum Blickziel (NPC_BSCinematic, NPC_UpdateAngles) und den Spuren der Welt noch einmal: die Zeiten bleiben,
+// Ort und Richtung der Geschosse stehen dann fest.
+void kampfSchussLage(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<const NavWelt>& weltHalt);
 [[nodiscard]] Scene buildScene(const Script& s, const MapData& map,
                                const SzenenHilfe* hilfe = nullptr);
 
@@ -1554,6 +1575,9 @@ struct WeaponDef {
     std::string muzzleEffect;  // muzzleEffect, OHNE "effects/" und ".efx"
     std::string altMuzzleEffect;
     int fireTimeMs = 0;        // firetime
+    // KAMPF b1: alle Zeilen des Blocks, Schluessel klein, Werte wie gelesen (WP_LoadWeaponParms liest daraus weaponData[] - die
+    // Kampfscheibe braucht ammotype, energypershot, damage ...)
+    std::map<std::string, std::string> werte;
 };
 
 // Schluessel ist der weapontype, z.B. "WP_BLASTER".

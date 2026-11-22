@@ -1185,7 +1185,9 @@ ActorState Actor::at(double ms) const {
             case ActorStep::Kind::Macht:
             case ActorStep::Kind::MachtStufe:
             case ActorStep::Kind::KeineMacht:
+            case ActorStep::Kind::AltFeuer:
                 // KAMPF a: die Kraefte rechnet kampfPlaeneRechnen (bhed/kampf.h) - am Zustand aendert sich hier nichts.
+                // KAMPF b1: SET_ALT_FIRE ebenso (die Schuesse rechnet der Plan).
                 break;
         }
     }
@@ -2358,6 +2360,7 @@ void parseWeaponsDat(const std::string& text, WeaponMap& out) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
         const std::string val = trim(line.substr(sp2 + 1));
+        def.werte[key] = val;   // KAMPF b1
         if (key == "weapontype") { typ = val; }
         else if (key == "weaponmodel") { def.model = val; }
         else if (key == "altweaponmodel") { def.altModel = val; }
@@ -5547,6 +5550,21 @@ Scene buildOnce(const Script& s, const MapData& map,
                 if (actor->brushModel <= 0) {
                     ActorStep step;
                     step.kind = ActorStep::Kind::KeineMacht;
+                    step.startMs = t;
+                    step.endMs = t;
+                    step.value = sameName(*v, "true") ? 1.0F : 0.0F;
+                    step.path = p;
+                    actor->steps.push_back(std::move(step));
+                }
+                continue;
+            }
+
+            // KAMPF b1 (22.11.2026): SET_ALT_FIRE "true"/"false" (Q3_SetAltFire: nur NPCs, "is not an NPC!") - die Schuesse rechnet
+            // kampfPlaeneRechnen (bhed/kampf.h).
+            if (const std::string* v = setValue(child, "SET_ALT_FIRE")) {
+                if (actor->brushModel <= 0) {
+                    ActorStep step;
+                    step.kind = ActorStep::Kind::AltFeuer;
                     step.startMs = t;
                     step.endMs = t;
                     step.value = sameName(*v, "true") ? 1.0F : 0.0F;

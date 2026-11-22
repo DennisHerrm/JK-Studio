@@ -1465,6 +1465,296 @@ void wutSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     }));
     add(warteBis("KAMPF a5: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
 }
+// --- KAMPF b1 (22.11.2026): Schuesse in Zwischensequenzen wie im Spiel -----------------------------------------------------
+// BHED_KAMPF_NUR_B1=1: nur diese Punkte. Rot: BHED_KAMPF_SCHUSS=0 (die Naeherung vor b1: fester Abstand, 2300 je Sekunde, kein Zufall).
+// Das Denkbild, in dem SET_FIRE_WEAPON "true" der Figur `name` zuerst wirkt (ICARUS am Ende von NPC_Think, WeaponThink im naechsten).
+double ersterFeuerBefehl(const char* name) {
+    const int i = figur(name);
+    if (i < 0) { return 0.0; }
+    double t = -1.0;
+    for (const ActorStep& st : g_app->scene.actors[static_cast<std::size_t>(i)].steps) {
+        if (st.kind != ActorStep::Kind::Fire || st.value < 0.5F) { continue; }
+        const double d = (std::floor(st.startMs / kKampfDenkMs) + 1.0) * kKampfDenkMs;
+        if (t < 0.0 || d < t) { t = d; }
+    }
+    return t < 0.0 ? 0.0 : t;
+}
+const KampfPlan* schussPlanVon(const char* name) {
+    const int i = figur(name);
+    if (i < 0) { return nullptr; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+    return (a.kampf && !a.kampf->abschuesse.empty()) ? a.kampf.get() : nullptr;
+}
+// Die Abschuesse als Text: Zeit, a fuer Alt-Feuer, und die Geschwindigkeit des ersten Geschosses.
+std::string schussText(const KampfPlan* p, std::size_t n = 6) {
+    if (p == nullptr) { return "kein Plan"; }
+    std::string t;
+    for (std::size_t i = 0; i < p->abschuesse.size() && i < n; ++i) {
+        const KampfPlan::Abschuss& ab = p->abschuesse[i];
+        t += std::to_string(static_cast<int>(ab.ms)) + (ab.alt ? "a" : "");
+        if (!ab.geschosse.empty()) {
+            const KampfSchuss& k = ab.geschosse.front();
+            t += "(" + std::to_string(static_cast<int>(std::sqrt(k.geschw[0] * k.geschw[0] + k.geschw[1] * k.geschw[1] + k.geschw[2] * k.geschw[2]))) +
+                 ")";
+        }
+        t += " ";
+    }
+    return t + "von " + std::to_string(p->abschuesse.size());
+}
+// Die Animation, die PM_Weapon beim ersten Schuss auf den Oberkoerper legt (das Stueck "Schuss" des Plans).
+std::string schussAnim(const KampfPlan* p) {
+    if (p == nullptr) { return ""; }
+    for (const KampfStueck& k : p->torso) {
+        if (k.zug == "Schuss" && !k.anim.empty()) { return k.anim; }
+    }
+    return "";
+}
+// Die Abstaende der Abschuesse (ms): kleinster und groesster.
+void schussAbstaende(const KampfPlan* p, double& lo, double& hi) {
+    lo = 1.0e9;
+    hi = -1.0;
+    if (p == nullptr) { return; }
+    for (std::size_t i = 1; i < p->abschuesse.size(); ++i) {
+        const double d = p->abschuesse[i].ms - p->abschuesse[i - 1].ms;
+        lo = std::min(lo, d);
+        hi = std::max(hi, d);
+    }
+}
+// Fotos durch die Kamera der Szene, ab nachMs nach dem ersten Schuss der Figur `wer` alle schrittMs.
+void schussFotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const char* wer, double nachMs, const char* praefix, double schrittMs,
+                 int zahl) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    const std::string name = wer;
+    for (int i = 0; i < zahl; ++i) {
+        add(tu("KAMPF b1: Zeit fuer Foto " + std::to_string(i), [z, name, nachMs, schrittMs, i] {
+            if (!z->daten) { return; }
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, ersterFeuerBefehl(name.c_str()) + nachMs) + i * schrittMs;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF b1: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char fotoName[32];
+        std::snprintf(fotoName, sizeof(fotoName), "%s_%02d", praefix, i);
+        add(foto(fotoName));
+    }
+}
+struct SchussStand {
+    int regelVorher = 0;
+};
+// burstSpacing von WP_BLASTER ohne Alt-Feuer nach g_spskill (ChangeWeapon: NPC_combat.cpp:1124-1133 MD 1200/1000/800, :922-930 OJ
+// 1000/750/500; Stufe 3 wie 2) und die Geschwindigkeit des Geschosses (WP_FireBlasterMissile: BLASTER_VELOCITY 2300 mal
+// BLASTER_NPC_VEL_CUT 0,5 unter g_spskill 2, sonst BLASTER_NPC_HARD_VEL_CUT 0,7 - wp_blaster_rifle.cpp:55-64 MD, :49-58 OJ).
+int blasterAbstand() {
+    const int st = std::clamp(schwierigkeitJetzt(), 0, 3);
+    if (regelwerkMovieDuels()) { return st == 0 ? 1200 : st == 1 ? 1000 : 800; }
+    return st == 0 ? 1000 : st == 1 ? 750 : 500;
+}
+int blasterTempo() { return schwierigkeitJetzt() < 2 ? 1150 : 1610; }
+// Schuesse unter dem eingestellten Regelwerk in md_dd/cin2b_sith (st_door1 .. st_door5, WP_BLASTER): der Takt von ChangeWeapon
+// (burstSpacing nach g_spskill) +-150 ms und das Geschoss aus WP_FireBlaster.
+bool schussSturmtruppen(const char* nr, double& loAlle, double& hiAlle, int& zahl, std::string& anim) {
+    loAlle = 1.0e9;
+    hiAlle = -1.0;
+    zahl = 0;
+    anim.clear();
+    std::string text;
+    bool alle = true;
+    for (int i = 1; i <= 5; ++i) {
+        const std::string name = "st_door" + std::to_string(i);
+        const KampfPlan* p = schussPlanVon(name.c_str());
+        double lo = 0.0;
+        double hi = 0.0;
+        schussAbstaende(p, lo, hi);
+        if (p != nullptr) {
+            zahl += static_cast<int>(p->abschuesse.size());
+            if (p->abschuesse.size() > 1) {
+                loAlle = std::min(loAlle, lo);
+                hiAlle = std::max(hiAlle, hi);
+            }
+            if (anim.empty()) { anim = schussAnim(p); }
+            alle = alle && p->unerwartet.empty() && std::fabs(p->abschuesse.front().ms - ersterFeuerBefehl(name.c_str())) < 1.0;
+        } else {
+            alle = false;
+        }
+        text += " | " + name + ": " + schussText(p, 4);
+    }
+    diag::detail(std::string("Knopftest: KAMPF ") + nr + " Sturmtruppen: " + std::to_string(zahl) + " Schuesse, Abstand " +
+                 std::to_string(static_cast<int>(loAlle)) + "-" + std::to_string(static_cast<int>(hiAlle)) + " ms, " + anim + text);
+    return alle;
+}
+// Die Abstaende der Sturmtruppen im Takt von ShootThink (burstSpacing + Q_irand(-150, 150), auf das naechste Denkbild) und jedes
+// Geschoss mit der Geschwindigkeit aus WP_FireBlasterMissile.
+bool sturmTakt(double lo, double hi, const char* nr) {
+    const double soll = blasterAbstand();
+    bool tempo = true;
+    for (int i = 1; i <= 5; ++i) {
+        const KampfPlan* p = schussPlanVon(("st_door" + std::to_string(i)).c_str());
+        if (p == nullptr) { continue; }
+        for (const KampfPlan::Abschuss& ab : p->abschuesse) {
+            for (const KampfSchuss& k : ab.geschosse) {
+                const double v = std::sqrt(k.geschw[0] * k.geschw[0] + k.geschw[1] * k.geschw[1] + k.geschw[2] * k.geschw[2]);
+                tempo = tempo && std::fabs(v - blasterTempo()) < 1.5;
+            }
+        }
+    }
+    diag::detail(std::string("Knopftest: KAMPF ") + nr + " Soll: g_spskill " + std::to_string(schwierigkeitJetzt()) + ", burstSpacing " +
+                 std::to_string(static_cast<int>(soll)) + " +-150 ms, Geschoss " + std::to_string(blasterTempo()) + " je Sekunde" +
+                 (tempo ? "" : " - ein Geschoss mit anderer Geschwindigkeit"));
+    return hi > 0.0 && lo >= soll - 150.0 && hi <= soll + 150.0 + kKampfDenkMs && tempo;
+}
+void schussSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<SchussStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF b1: Daten", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_gb_jedi", "md_gb/cin1_jedi");
+    add(pruefeMitDaten("KAMPF 40: bd1-bd3 (md_gb/cin1_jedi, WP_BATTLEDROID, SET_SHOT_SPACING 9000/12000/15000) feuern wie im Spiel - der erste "
+                       "Schuss im Denkbild nach dem Befehl, bd1 wieder nach 9000 +-150 ms, je Schuss ein Geschoss aus WP_FireBattleDroid",
+                       fehlt, [] {
+                           bool ok = true;
+                           std::string text;
+                           for (const char* n : {"bd1", "bd2", "bd3"}) {
+                               const KampfPlan* p = schussPlanVon(n);
+                               const double ab = ersterFeuerBefehl(n);
+                               ok = ok && p != nullptr && std::fabs(p->abschuesse.front().ms - ab) < 1.0 && p->abschuesse.front().geschosse.size() == 1 &&
+                                    p->abschuesse.front().geschosse.front().waffe == "WP_BATTLEDROID";
+                               text += std::string(" | ") + n + " (Befehl wirkt " + std::to_string(static_cast<int>(ab)) + "): " + schussText(p) + ", " +
+                                       schussAnim(p);
+                           }
+                           const KampfPlan* p1 = schussPlanVon("bd1");
+                           const bool zweiter = p1 != nullptr && p1->abschuesse.size() >= 2 &&
+                                                std::fabs(p1->abschuesse[1].ms - p1->abschuesse[0].ms - 9000.0) <= 150.0 + kKampfDenkMs;
+                           diag::detail("Knopftest: KAMPF 40 Kampfdroiden:" + text);
+                           return ok && zweiter;
+                       }));
+    add(pruefeMitDaten("KAMPF 41: der Muendungsblitz an der Muendung (Movie Duels: FX_RELATIVE, er folgt ihr) und sein Klang (bd1, "
+                       "e5/muzzle_flash)",
+                       fehlt, [] {
+                           const int i = figur("bd1");
+                           const KampfPlan* p = schussPlanVon("bd1");
+                           if (i < 0 || p == nullptr) { return false; }
+                           const KampfPlan::Abschuss& ab = p->abschuesse.front();
+                           const auto it = g_app->weaponMap.find("WP_BATTLEDROID");
+                           const efx::Effect* blitz = it == g_app->weaponMap.end() ? nullptr : effectByName(it->second.muzzleEffect);
+                           std::string klang;
+                           if (blitz != nullptr) {
+                               for (const efx::Primitive& pr : blitz->primitives) {
+                                   if (pr.type == efx::PrimitiveType::Sound && !pr.sounds.empty()) { klang = pr.sounds.front(); }
+                               }
+                           }
+                           std::vector<EffectInstance> jetzt;
+                           (void)schussPlanZeichnen(static_cast<std::size_t>(i), ab.ms + 16.0, jetzt);
+                           int blitze = 0;
+                           int relativ = 0;
+                           for (const EffectInstance& e : jetzt) {
+                               if (blitz != nullptr && e.effect == blitz) {
+                                   ++blitze;
+                                   relativ += (e.anker && e.relativ) ? 1 : 0;
+                               }
+                           }
+                           char t[300];
+                           std::snprintf(t, sizeof(t), "Knopftest: KAMPF 41 bd1: Blitz %d (relativ %d), Klang %s", blitze, relativ,
+                                         klang.empty() ? "-" : klang.c_str());
+                           diag::detail(t);
+                           return blitze == 1 && relativ == (regelwerkMovieDuels() ? 1 : 0) && !klang.empty();
+                       }));
+    add(pruefeMitDaten("KAMPF 42: nichts Unerreichbares bei den Schuessen (md_gb/cin1_jedi)", fehlt, [] {
+        std::string u;
+        for (const char* n : {"bd1", "bd2", "bd3"}) {
+            const int i = figur(n);
+            if (i < 0) { continue; }
+            const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+            if (a.kampf && !a.kampf->unerwartet.empty()) { u += std::string(" ") + n + ": " + a.kampf->unerwartet.front(); }
+        }
+        if (!u.empty()) { diag::detail("Knopftest: KAMPF 42 unerwartet" + u); }
+        return u.empty();
+    }));
+    schussFotos(s, z, "bd1", 100.0, "schuss", 40.0, 16);   // die Kamera der Szene beginnt 50 ms nach dem ersten Schuss
+    stossSzene(s, z, "md_dd_sith", "md_dd/cin2b_sith");
+    add(pruefeMitDaten("KAMPF 43: st_door1-5 (md_dd/cin2b_sith, WP_BLASTER) feuern im Takt von ChangeWeapon (burstSpacing +-150 ms), PM_Weapon "
+                       "legt BOTH_ATTACK4 auf den Oberkoerper (Movie Duels, dritte Person)",
+                       fehlt, [] {
+                           double lo = 0.0;
+                           double hi = 0.0;
+                           int zahl = 0;
+                           std::string anim;
+                           const bool alle = schussSturmtruppen("43", lo, hi, zahl, anim);
+                           return alle && zahl >= 10 && sturmTakt(lo, hi, "43") && anim == "BOTH_ATTACK4";
+                       }));
+    add(pruefeMitDaten("KAMPF 45: das Geschoss auf seiner Bahn (BG_EvaluateTrajectory, TR_LINEAR) - st_door1, der erste Schuss, vor dem "
+                       "Einschlag",
+                       fehlt, [] {
+                           const int i = figur("st_door1");
+                           const KampfPlan* p = schussPlanVon("st_door1");
+                           if (i < 0 || p == nullptr || p->abschuesse.front().geschosse.empty()) { return false; }
+                           const KampfPlan::Abschuss& ab = p->abschuesse.front();
+                           const KampfSchuss& k = ab.geschosse.front();
+                           // vor dem Einschlag: die Spur gegen die Welt wie in app_schuss.cpp (bis Teil b2), hoechstens 100 ms nach dem
+                           // Abschuss, sonst nach der halben Flugzeit
+                           double flugMs = static_cast<double>(k.lebtBis - k.bahnZeit);
+                           {
+                               float ende[3];
+                               for (int a = 0; a < 3; ++a) { ende[a] = k.ort[a] + k.geschw[a] * static_cast<float>(flugMs / 1000.0); }
+                               const TraceTreffer t = traceRay(g_app->geo, k.ort, ende);
+                               if (t.hit) { flugMs *= static_cast<double>(t.fraction); }
+                           }
+                           const double nach = std::min(100.0, 0.5 * flugMs);
+                           std::vector<EffectInstance> spaeter;
+                           (void)schussPlanZeichnen(static_cast<std::size_t>(i), ab.ms + nach, spaeter);
+                           const efx::Effect* schuss = weaponFxFor(k.waffe).shot;
+                           float abweichung = 1.0e9F;
+                           for (const EffectInstance& e : spaeter) {
+                               if (schuss == nullptr || e.effect != schuss) { continue; }
+                               float d = 0.0F;
+                               for (int a = 0; a < 3; ++a) {
+                                   const float soll = k.ort[a] + k.geschw[a] * static_cast<float>((ab.ms + nach - k.bahnZeit) / 1000.0);
+                                   d = std::max(d, std::fabs(e.origin[a] - soll));
+                               }
+                               abweichung = std::min(abweichung, d);
+                           }
+                           char t[400];
+                           std::snprintf(t, sizeof(t),
+                                         "Knopftest: KAMPF 45 st_door1: %s, Flug bis zur Welt %.0f ms ab %.1f/%.1f/%.1f, Geschoss nach %.0f ms %.2f Einheiten "
+                                         "neben der Bahn",
+                                         k.waffe.c_str(), flugMs, static_cast<double>(k.ort[0]), static_cast<double>(k.ort[1]),
+                                         static_cast<double>(k.ort[2]), nach, static_cast<double>(abweichung));
+                           diag::detail(t);
+                           return schuss != nullptr && nach >= 25.0 && abweichung < 0.5F;
+                       }));
+    schussFotos(s, z, "st_door1", -50.0, "schussst", 50.0, 16);
+    add(tu("KAMPF b1: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF b1: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 44: unter OpenJK ebenso - st_door1-5 im Takt von ChangeWeapon (OpenJK: 1000/750/500 je g_spskill, die Vorgabe "
+                       "ist 0), BOTH_ATTACK3",
+                       fehlt, [] {
+                           double lo = 0.0;
+                           double hi = 0.0;
+                           int zahl = 0;
+                           std::string anim;
+                           const bool alle = schussSturmtruppen("44", lo, hi, zahl, anim);
+                           return alle && zahl >= 10 && sturmTakt(lo, hi, "44") && anim == "BOTH_ATTACK3" && !regelwerkMovieDuels();
+                       }));
+    add(tu("KAMPF b1: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF b1: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -1482,6 +1772,23 @@ std::vector<Schritt> kampfSchritte() {
     // KAMPF a5: BHED_KAMPF_NUR_A5=1 nur die Punkte der Rage und B27
     const char* nurA5 = std::getenv("BHED_KAMPF_NUR_A5");
     const bool nurA5An = nurA5 != nullptr && std::strcmp(nurA5, "1") == 0;
+    // KAMPF b1: BHED_KAMPF_NUR_B1=1 nur die Punkte der Schuesse
+    const char* nurB1 = std::getenv("BHED_KAMPF_NUR_B1");
+    if (nurB1 != nullptr && std::strcmp(nurB1, "1") == 0) {
+        add(tu("KAMPF b1: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
+            g_app->leftMode = 1;
+        }));
+        kampftest::schussSchritte(s, z);
+        add(tu("KAMPF b1: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
     if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || nurGriffAn || nurA5An || (v != nullptr && std::strcmp(v, "1") == 0)) {
         add(tu("KAMPF a: Fenster 2560 x 1440", [z] {
             z->skala = g_app->uiScale;
@@ -1922,6 +2229,7 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::stossSchritte(s, z);
     kampftest::griffSchritte(s, z);   // KAMPF a4
     kampftest::wutSchritte(s, z);     // KAMPF a5
+    kampftest::schussSchritte(s, z);  // KAMPF b1
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;

@@ -4396,6 +4396,21 @@ void geschuetzGeschosseZeichnen(double jetzt, std::vector<EffectInstance>& aus);
 // Pruefung 4a: renderInfo.muzzlePoint - der Bolzen "*flash" des Waffenmodells in
 // der rechten Hand (CG_Player, cg_players.cpp:7581-7596 OJ); false: keins.
 bool figurMuendung(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3]);
+// KAMPF b1: dazu renderInfo.muzzleDir - NEGATIVE_Y des Bolzens (G2API_GiveMeVectorFromMatrix, cg_players.cpp:7712-7713 OJ); ohne
+// Waffenmodell schreibt cgame renderInfo.eyePoint und eyeAngles (cg_players.cpp:7716-7720 OJ).
+bool figurMuendungLage(const Actor& a, const App::ActorAssets& assets, double ms, float muendung[3], float richtung[3]);
+// Die Effekte einer Waffe (gui/app_view3d.cpp): Muendungsblitz aus weapons.dat, Geschoss und Einschlag ueber den Vorsatz.
+struct WeaponFx {
+    const efx::Effect* muzzle = nullptr;
+    const efx::Effect* shot = nullptr;
+    const efx::Effect* impact = nullptr;
+};
+WeaponFx weaponFxFor(const std::string& typ);
+// KAMPF b1 (gui/app_schuss.cpp): die Schuesse einer Figur, deren Abschuss der Plan rechnet (KampfPlan::abschuesse) - false: sie hat
+// keinen solchen Plan (dann zeichnet shotEffectsAt sie wie bisher).
+bool schussPlanZeichnen(std::size_t ai, double nowMs, std::vector<EffectInstance>& out);
+// KAMPF b1: die Klaenge der Schuesse (die Klangprimitive des Muendungsblitzes) im Abspielfenster.
+void schussKlaengeStarten(double vonMs, double bisMs);
 // Pruefung 4a: rumpfWinkel, handPunkt, augenPunkt und fussPunkte der
 // SzenenHilfe aus den gezeichneten Skeletten (index: Name -> actorAssets).
 void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& index);
