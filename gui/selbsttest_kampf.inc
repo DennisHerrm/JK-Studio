@@ -1621,6 +1621,15 @@ bool sturmTakt(double lo, double hi, const char* nr) {
     return hi > 0.0 && lo >= soll - 150.0 && hi <= soll + 150.0 + kKampfDenkMs && tempo;
 }
 KampfFlug flugErwartet(const KampfSchuss& k);   // KAMPF b2a (unten)
+KampfFlug flugOhneFiguren(const KampfSchuss& k);   // KAMPF b2b1: die Spur von b2a
+// KAMPF b2b1: in md_dd/cin2b_sith trifft st_door1 mit seinen Schuessen st_door2, der vor ihm steht (wie im Spiel). Die Punkte zum Flug bis
+// zur Wand (b1 KAMPF 45, b2a KAMPF 49-51) nehmen deshalb den ersten Schuss von st_door1 bis st_door5, der nicht an einer Figur endet - mit
+// BHED_KAMPF_B2B=0 ist das wie vorher der erste von st_door1.
+struct WandWahl {
+    std::string name = "st_door1";
+    std::size_t n = 0;
+};
+WandWahl wandSchuss();
 void schussSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto m = std::make_shared<SchussStand>();
@@ -1706,10 +1715,11 @@ void schussSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     add(pruefeMitDaten("KAMPF 45: das Geschoss auf seiner Bahn (BG_EvaluateTrajectory, TR_LINEAR) - st_door1, der erste Schuss, vor dem "
                        "Einschlag",
                        fehlt, [] {
-                           const int i = figur("st_door1");
-                           const KampfPlan* p = schussPlanVon("st_door1");
-                           if (i < 0 || p == nullptr || p->abschuesse.front().geschosse.empty()) { return false; }
-                           const KampfPlan::Abschuss& ab = p->abschuesse.front();
+                           const WandWahl w = wandSchuss();
+                           const int i = figur(w.name.c_str());
+                           const KampfPlan* p = schussPlanVon(w.name.c_str());
+                           if (i < 0 || p == nullptr || w.n >= p->abschuesse.size() || p->abschuesse[w.n].geschosse.empty()) { return false; }
+                           const KampfPlan::Abschuss& ab = p->abschuesse[w.n];
                            const KampfSchuss& k = ab.geschosse.front();
                            // vor dem Einschlag, hoechstens 100 ms nach dem Abschuss, sonst nach der halben Flugzeit. KAMPF b2a: das Ende des
                            // Flugs aus G_RunMissile und der Flugeffekt aus missileFuncName; jede Kopie (eine je Clientbild) zu ihrer Zeit.
@@ -1741,9 +1751,9 @@ void schussSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
                            }
                            char t[400];
                            std::snprintf(t, sizeof(t),
-                                         "Knopftest: KAMPF 45 st_door1: %s, Flug bis zur Welt %.0f ms ab %.1f/%.1f/%.1f, Geschoss nach %.0f ms %.2f Einheiten "
-                                         "neben der Bahn",
-                                         k.waffe.c_str(), flugMs, static_cast<double>(k.ort[0]), static_cast<double>(k.ort[1]),
+                                         "Knopftest: KAMPF 45 %s Abschuss %d: %s, Flug bis zur Welt %.0f ms ab %.1f/%.1f/%.1f, Geschoss nach %.0f ms %.2f "
+                                         "Einheiten neben der Bahn",
+                                         w.name.c_str(), static_cast<int>(ab.ms), k.waffe.c_str(), flugMs, static_cast<double>(k.ort[0]), static_cast<double>(k.ort[1]),
                                          static_cast<double>(k.ort[2]), nach, static_cast<double>(abweichung));
                            diag::detail(t);
                            return schuss != nullptr && nach >= 25.0 && abweichung < 0.5F;
@@ -1794,6 +1804,37 @@ std::string effektPfadKlein(const efx::Effect* e) {
 }
 // Der Flug des Geschosses g des Abschusses n, unabhaengig vom Schalter BHED_KAMPF_B2 gerechnet (dieselbe Spur wie gui/app_schuss.cpp).
 KampfFlug flugErwartet(const KampfSchuss& k) {
+    // KAMPF b2b1: wie die Zeichnung (schussFlugRechnen: mit den Figuren, BHED_KAMPF_B2B=0 ohne) - der Schuetze ist die Figur, deren Plan das
+    // Geschoss fuehrt
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        const Actor& a = g_app->scene.actors[ai];
+        if (!a.kampf) { continue; }
+        for (const KampfPlan::Abschuss& ab : a.kampf->abschuesse) {
+            for (const KampfSchuss& g : ab.geschosse) {
+                if (&g == &k) { return schussFlugRechnen(ai, k); }
+            }
+        }
+    }
+    return flugOhneFiguren(k);
+}
+WandWahl wandSchuss() {
+    for (const char* name : {"st_door1", "st_door2", "st_door3", "st_door4", "st_door5"}) {
+        const KampfPlan* p = schussPlanVon(name);
+        if (p == nullptr) { continue; }
+        for (std::size_t n = 0; n < p->abschuesse.size(); ++n) {
+            if (p->abschuesse[n].geschosse.empty()) { continue; }
+            const KampfFlug f = flugErwartet(p->abschuesse[n].geschosse.front());
+            if (f.ende != KampfFlugEnde::Treffer) {
+                WandWahl w;
+                w.name = name;
+                w.n = n;
+                return w;
+            }
+        }
+    }
+    return {};
+}
+KampfFlug flugOhneFiguren(const KampfSchuss& k) {
     return kampfGeschossFlug(k, [](int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int, int) {
         const SchussSpur t = geschossSpurOhneFiguren(static_cast<double>(zeit), von, mins, maxs, bis);
         KampfSpur r;
@@ -1864,12 +1905,12 @@ FlugKopien flugKopien(const char* name, std::size_t n, double ms) {
 }
 // Die Kopien in JEDEM Clientbild von vonMs bis bisMs (eine Kopie lebt nur ihre Lebensdauer - in Movie Duels hat blaster/NPCshot
 // "life 10", es steht also ein bis zwei Kopien gleichzeitig): zusammengezaehlt, das Schlechteste je Wert.
-FlugKopien kopienUeber(const char* name, double vonMs, double bisMs) {
+FlugKopien kopienUeber(const char* name, double vonMs, double bisMs, std::size_t n = 0) {
     FlugKopien r;
     int bilder = 0;
     bool voll = true;
     for (double c = std::ceil(vonMs / kKampfClientMs) * kKampfClientMs; c <= bisMs; c += kKampfClientMs) {
-        const FlugKopien k = flugKopien(name, 0, c);
+        const FlugKopien k = flugKopien(name, n, c);
         ++bilder;
         voll = voll && k.zahl == k.soll;
         r.zahl += k.zahl;
@@ -1891,14 +1932,14 @@ FlugKopien kopienUeber(const char* name, double vonMs, double bisMs) {
 }
 // Der Einschlag des ersten Geschosses der Figur `name`: im Serverbild, in dem die Spur von G_RunMissile trifft (das Bild davor trifft
 // nicht), CG_MissileHitWall im ersten Clientbild ab dort an impact_pos entlang pos1, die Brandmarke 5 s spaeter noch da.
-bool einschlagWieImSpiel(const char* name, const char* nr) {
+bool einschlagWieImSpiel(const char* name, const char* nr, std::size_t n = 0) {
     const int i = figur(name);
     const KampfPlan* p = schussPlanVon(name);
-    if (i < 0 || p == nullptr || p->abschuesse.front().geschosse.empty()) {
+    if (i < 0 || p == nullptr || n >= p->abschuesse.size() || p->abschuesse[n].geschosse.empty()) {
         diag::detail(std::string("Knopftest: KAMPF ") + nr + " " + name + ": kein Plan");
         return false;
     }
-    const KampfSchuss& k = p->abschuesse.front().geschosse.front();
+    const KampfSchuss& k = p->abschuesse[n].geschosse.front();
     const KampfFlug f = flugErwartet(k);
     const std::string soll = kampfWandEffekt(k.waffe, k.alt, regelwerkMovieDuels());
     std::string wandPfad = "effects/" + soll + ".efx";
@@ -2154,11 +2195,13 @@ void flugSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     add(pruefeMitDaten("KAMPF 49: in den ersten 75 ms nach trTime ist die Spur kuerzer - forward * (dif / 75 * 0,95 + 0,05), danach volle "
                        "Laenge (st_door1, md_dd/cin2b_sith, WP_BLASTER)",
                        fehlt, [] {
-                           const KampfPlan* p = schussPlanVon("st_door1");
-                           if (p == nullptr) { return false; }
-                           const double ab = p->abschuesse.front().ms;
-                           const FlugKopien frueh = kopienUeber("st_door1", ab, ab + 74.0);
-                           const FlugKopien spaet = kopienUeber("st_door1", ab + 75.0 + kKampfClientMs + frueh.leben, ab + 200.0);
+                           const WandWahl w = wandSchuss();
+                           const KampfPlan* p = schussPlanVon(w.name.c_str());
+                           if (p == nullptr || w.n >= p->abschuesse.size()) { return false; }
+                           const double ab = p->abschuesse[w.n].ms;
+                           const FlugKopien frueh = kopienUeber(w.name.c_str(), ab, ab + 74.0, w.n);
+                           const FlugKopien spaet = kopienUeber(w.name.c_str(), ab + 75.0 + kKampfClientMs + frueh.leben, ab + 200.0, w.n);
+                           diag::detail("Knopftest: KAMPF 49 " + w.name + " Abschuss " + std::to_string(static_cast<int>(ab)));
                            diag::detail("Knopftest: KAMPF 49 frueh " + frueh.text);
                            diag::detail("Knopftest: KAMPF 49 spaet " + spaet.text);
                            return frueh.zahl >= 8 && frueh.zahl == frueh.soll && frueh.kurz == frueh.zahl && frueh.laengeFehler < 1.0e-4F && spaet.zahl >= 8 &&
@@ -2166,7 +2209,10 @@ void flugSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
                        }));
     add(pruefeMitDaten("KAMPF 50: der Einschlag im Serverbild des Treffers (G_RunMissile alle 50 ms) - CG_MissileHitWall blaster/wall_impact im "
                        "ersten Clientbild danach an impact_pos entlang pos1, die Brandmarke bleibt (st_door1)",
-                       fehlt, [] { return einschlagWieImSpiel("st_door1", "50"); }));
+                       fehlt, [] {
+                           const WandWahl w = wandSchuss();
+                           return einschlagWieImSpiel(w.name.c_str(), "50", w.n);
+                       }));
     auto netz = std::make_shared<std::size_t>(0);
     flugFotos(s, z, "st_door", true, -120.0, "b2st", 16.0, 24, netz);
     add(pruefeMitDaten("KAMPF 52: die Ansicht zeichnet Schuesse auch in einer Szene ohne fx_runner, Schwert- und Machteffekte - das Effektnetz "
@@ -2188,12 +2234,13 @@ void flugSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     add(pruefeMitDaten("KAMPF 51: unter OpenJK ebenso - st_door1 fliegt mit blaster/NPCshot (FX_Blaster.cpp:71-74 OJ), kuerzer in den ersten "
                        "75 ms, der Einschlag im Serverbild des Treffers",
                        fehlt, [] {
-                           const KampfPlan* p = schussPlanVon("st_door1");
-                           if (p == nullptr || regelwerkMovieDuels()) { return false; }
-                           const double ab = p->abschuesse.front().ms;
-                           const FlugKopien frueh = kopienUeber("st_door1", ab, ab + 200.0);
-                           diag::detail("Knopftest: KAMPF 51 " + frueh.text);
-                           const bool einschlag = einschlagWieImSpiel("st_door1", "51");
+                           const WandWahl w = wandSchuss();
+                           const KampfPlan* p = schussPlanVon(w.name.c_str());
+                           if (p == nullptr || regelwerkMovieDuels() || w.n >= p->abschuesse.size()) { return false; }
+                           const double ab = p->abschuesse[w.n].ms;
+                           const FlugKopien frueh = kopienUeber(w.name.c_str(), ab, ab + 200.0, w.n);
+                           diag::detail("Knopftest: KAMPF 51 " + w.name + " Abschuss " + std::to_string(static_cast<int>(ab)) + ": " + frueh.text);
+                           const bool einschlag = einschlagWieImSpiel(w.name.c_str(), "51", w.n);
                            return frueh.pfad == "effects/blaster/npcshot.efx" && frueh.zahl >= 20 && frueh.zahl == frueh.soll && frueh.kurz >= 8 &&
                                   frueh.neben < 0.05F && frueh.laengeFehler < 1.0e-4F && einschlag;
                        }));
@@ -2205,6 +2252,371 @@ void flugSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
         g_app->mapDirty = true;
     }));
     add(warteBis("KAMPF b2a: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+}
+
+// --- KAMPF b2b1: die Punkte 54-57 -----------------------------------------------------------------------------------------------------
+// Rot: BHED_KAMPF_B2B=0 (b2a: die Spur der Kampf-Geschosse ohne Figuren - der Bolzen fliegt durch st_door2 bis zur Wand). Die Erwartung
+// rechnet immer mit den Figuren (schussFlugRechnen immer), verglichen wird mit dem, was die Ansicht zeichnet.
+struct TrefferWahl {
+    bool da = false;
+    std::size_t ai = 0;
+    std::size_t n = 0;
+    KampfFlug f;      // mit den Figuren
+    KampfFlug ohne;   // b2a
+};
+// Der erste Schuss von `wer`, der mit den Figuren an einer Figur endet.
+TrefferWahl ersterTreffer(const char* wer) {
+    TrefferWahl w;
+    const int i = figur(wer);
+    const KampfPlan* p = schussPlanVon(wer);
+    if (i < 0 || p == nullptr) { return w; }
+    for (std::size_t n = 0; n < p->abschuesse.size(); ++n) {
+        if (p->abschuesse[n].geschosse.empty()) { continue; }
+        const KampfSchuss& k = p->abschuesse[n].geschosse.front();
+        w.f = schussFlugRechnen(static_cast<std::size_t>(i), k, true);
+        if (w.f.ende != KampfFlugEnde::Treffer || w.f.bahnen.size() != 1) { continue; }
+        w.da = true;
+        w.ai = static_cast<std::size_t>(i);
+        w.n = n;
+        w.ohne = flugOhneFiguren(k);
+        return w;
+    }
+    return w;
+}
+// Endet der erste Schuss von `wer`, der eine Figur trifft, an `ziel` wie im Spiel? Die Spur von G_RunMissile im Serverbild des Treffers
+// trifft die Figur (im Bild davor nichts), cgame spielt CG_MissileHitPlayer (blaster/flesh_impact bzw. clone/flesh_impact) im ersten
+// Clientbild danach an impact_pos entlang pos1, die letzte Kopie des Flugeffekts steht am Treffer, danach keine Kopie hinter dem Koerper
+// und kein Einschlag an der Wand, an der b2a endete.
+bool trefferWieImSpiel(const char* werListe, const char* ziel, const char* nr) {
+    // werListe: ein Schuetze oder mehrere, durch Komma getrennt - der erste mit einem Schuss an einer Figur
+    TrefferWahl w;
+    std::string wer;
+    std::string uebersicht;
+    {
+        std::string rest = werListe;
+        while (!rest.empty() && !w.da) {
+            const std::size_t k = rest.find(',');
+            wer = rest.substr(0, k);
+            rest = k == std::string::npos ? std::string() : rest.substr(k + 1);
+            w = ersterTreffer(wer.c_str());
+            if (w.da) { break; }
+            const int i = figur(wer.c_str());
+            const KampfPlan* p = schussPlanVon(wer.c_str());
+            if (i < 0 || p == nullptr) { continue; }
+            for (std::size_t n = 0; n < p->abschuesse.size() && n < 8; ++n) {
+                if (p->abschuesse[n].geschosse.empty()) { continue; }
+                const KampfFlug f = schussFlugRechnen(static_cast<std::size_t>(i), p->abschuesse[n].geschosse.front(), true);
+                uebersicht += " " + wer + "@" + std::to_string(static_cast<int>(p->abschuesse[n].ms)) + ":" +
+                              (f.ende == KampfFlugEnde::Einschlag ? "Wand" : f.ende == KampfFlugEnde::Treffer ? "Figur" : "anders") +
+                              std::to_string(f.endeZeit);
+            }
+        }
+    }
+    if (!w.da || (ziel != nullptr && figur(ziel) < 0)) {
+        diag::detail(std::string("Knopftest: KAMPF ") + nr + " " + werListe + ": kein Schuss an einer Figur" + (ziel != nullptr ? std::string(" (") + ziel + ")" : "") +
+                     " - Fluege:" + uebersicht);
+        return false;
+    }
+    const Actor& a = g_app->scene.actors[w.ai];
+    const KampfSchuss& k = a.kampf->abschuesse[w.n].geschosse.front();
+    const KampfFlug& f = w.f;
+    const KampfFlugBahn& b = f.bahnen.front();
+    const auto bei = [&](int zeit, float o[3]) {
+        const float d = static_cast<float>(zeit - b.bahnZeit) * 0.001F;
+        for (int q = 0; q < 3; ++q) { o[q] = b.ort[q] + d * b.geschw[q]; }
+    };
+    float a0[3];
+    float a1[3];
+    float a2[3];
+    bei(f.endeZeit - 2 * kKampfDenkMs, a0);
+    bei(f.endeZeit - kKampfDenkMs, a1);
+    bei(f.endeZeit, a2);
+    const int selbst = static_cast<int>(w.ai);
+    const SchussSpur dort = geschossSpurMitFiguren(f.endeZeit, a1, k.mins, k.maxs, a2, selbst, true);
+    bool davorFrei = true;
+    if (f.endeZeit - kKampfDenkMs > k.bahnZeit) {
+        davorFrei = geschossSpurMitFiguren(f.endeZeit - kKampfDenkMs, a0, k.mins, k.maxs, a1, selbst, true).fraction == 1.0F;
+    }
+    const std::string soll = kampfKoerperEffekt(k.waffe, k.alt, regelwerkMovieDuels());
+    std::string sollPfad = "effects/" + soll + ".efx";
+    std::string wandPfad = "effects/" + kampfWandEffekt(k.waffe, k.alt, regelwerkMovieDuels()) + ".efx";
+    for (char& c : sollPfad) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    for (char& c : wandPfad) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    const double t = static_cast<double>(kampfEreignisBild(f.endeZeit));
+    const auto gezeichnet = [&](double ms) {
+        std::vector<EffectInstance> v;
+        (void)schussPlanZeichnen(w.ai, ms, v);
+        return v;
+    };
+    const auto amOrt = [](const EffectInstance& e, const float o[3]) {
+        float d = 0.0F;
+        for (int q = 0; q < 3; ++q) { d = std::max(d, std::fabs(e.origin[q] - o[q])); }
+        return d;
+    };
+    bool davor = false;
+    for (const EffectInstance& e : gezeichnet(t - 1.0)) { davor = davor || (effektPfadKlein(e.effect) == sollPfad && amOrt(e, f.endeOrt) < 1.0F); }
+    float ab = 1.0e9F;
+    float nAb = 1.0e9F;
+    double start = -1.0;
+    for (const EffectInstance& e : gezeichnet(t + 4.0)) {
+        if (effektPfadKlein(e.effect) != sollPfad || amOrt(e, f.endeOrt) > 1.0F) { continue; }
+        ab = amOrt(e, f.endeOrt);
+        nAb = 0.0F;
+        for (int q = 0; q < 3; ++q) { nAb = std::max(nAb, std::fabs(e.normal[q] - f.normale[q])); }
+        start = e.startMs;
+    }
+    // die letzte Kopie am Treffer (G_SetOrigin), danach keine hinter dem Koerper
+    const efx::Effect* fx = schussFlugEffekt(a, k);
+    const std::string fxPfad = effektPfadKlein(fx);
+    float amTreffer = 1.0e9F;
+    for (const EffectInstance& x : gezeichnet(static_cast<double>(f.endeZeit - kKampfClientMs))) {
+        if (fxPfad.empty() || effektPfadKlein(x.effect) != fxPfad || x.startMs < f.endeZeit - kKampfDenkMs) { continue; }
+        amTreffer = std::min(amTreffer, amOrt(x, f.endeOrt));
+    }
+    int dahinter = 0;
+    const float laenge = std::sqrt(b.geschw[0] * b.geschw[0] + b.geschw[1] * b.geschw[1] + b.geschw[2] * b.geschw[2]);
+    for (double c = static_cast<double>(f.endeZeit); c <= static_cast<double>(f.endeZeit) + 300.0; c += kKampfClientMs) {
+        for (const EffectInstance& x : gezeichnet(c)) {
+            if (fxPfad.empty() || effektPfadKlein(x.effect) != fxPfad || laenge <= 0.0F) { continue; }
+            // auf der Bahn dieses Geschosses hinter dem Treffer?
+            float v[3];
+            float quer = 0.0F;
+            float s2 = 0.0F;
+            for (int q = 0; q < 3; ++q) { v[q] = x.origin[q] - f.endeOrt[q]; }
+            for (int q = 0; q < 3; ++q) { s2 += v[q] * b.geschw[q] / laenge; }
+            for (int q = 0; q < 3; ++q) { quer = std::max(quer, std::fabs(v[q] - s2 * b.geschw[q] / laenge)); }
+            dahinter += (s2 > 1.0F && quer < 0.05F) ? 1 : 0;
+        }
+    }
+    bool wandDa = false;
+    if (w.ohne.ende == KampfFlugEnde::Einschlag) {
+        const double tw = static_cast<double>(kampfEreignisBild(w.ohne.endeZeit));
+        for (const EffectInstance& e : gezeichnet(tw + 4.0)) { wandDa = wandDa || (effektPfadKlein(e.effect) == wandPfad && amOrt(e, w.ohne.endeOrt) < 0.01F); }
+    }
+    std::string zielName = "?";
+    if (f.getroffen >= kSchussFigur && static_cast<std::size_t>(f.getroffen - kSchussFigur) < g_app->scene.actors.size()) {
+        zielName = g_app->scene.actors[static_cast<std::size_t>(f.getroffen - kSchussFigur)].name;
+    }
+    std::string klang;
+    if (const efx::Effect* e = effectByName(soll)) {
+        for (const efx::Primitive& pr : e->primitives) {
+            if (pr.type == efx::PrimitiveType::Sound && !pr.sounds.empty()) { klang = pr.sounds.front() + " (cullrange " + std::to_string(pr.cullRange) + ")"; }
+        }
+    }
+    // der gezeichnete Flug (aus dem Speicher der Ansicht) gegen die Erwartung
+    const KampfFlug* gez = schussFlugVon(w.ai, w.n, 0);
+    char gezText[200] = "-";
+    if (gez != nullptr) {
+        std::snprintf(gezText, sizeof(gezText), "Ende %d an %.3f/%.3f/%.3f Normale %.4f/%.4f/%.4f", gez->endeZeit, static_cast<double>(gez->endeOrt[0]),
+                      static_cast<double>(gez->endeOrt[1]), static_cast<double>(gez->endeOrt[2]), static_cast<double>(gez->normale[0]),
+                      static_cast<double>(gez->normale[1]), static_cast<double>(gez->normale[2]));
+    }
+    diag::detail(std::string("Knopftest: KAMPF ") + nr + " gezeichneter Flug: " + gezText);
+    char text[900];
+    std::snprintf(text, sizeof(text),
+                  "Knopftest: KAMPF %s %s (%s) Abschuss %d -> %s im Serverbild %d (Spur dort Entity %d, davor %s), %s an %.1f/%.1f/%.1f Normale "
+                  "%.2f/%.2f/%.2f, cgame ab %.0f: davor %s, da %s (Start %.1f, %.3f neben, Normale %.3f), letzte Kopie %.3f vom Treffer, %d Kopien "
+                  "dahinter; ohne Figuren (b2a) %s im Serverbild %d, Einschlag dort gezeichnet: %s; Klang %s",
+                  nr, wer.c_str(), k.waffe.c_str(), k.bahnZeit, zielName.c_str(), f.endeZeit, dort.entity, davorFrei ? "frei" : "trifft", soll.c_str(),
+                  static_cast<double>(f.endeOrt[0]), static_cast<double>(f.endeOrt[1]), static_cast<double>(f.endeOrt[2]), static_cast<double>(f.normale[0]),
+                  static_cast<double>(f.normale[1]), static_cast<double>(f.normale[2]), t, davor ? "ja" : "nein", start >= 0.0 ? "ja" : "nein", start,
+                  static_cast<double>(ab), static_cast<double>(nAb), static_cast<double>(amTreffer), dahinter,
+                  w.ohne.ende == KampfFlugEnde::Einschlag ? "Einschlag" : "anders", w.ohne.endeZeit, wandDa ? "ja" : "nein", klang.empty() ? "-" : klang.c_str());
+    diag::detail(text);
+    return (ziel == nullptr || zielName == ziel) && dort.entity == f.getroffen && davorFrei && !soll.empty() && !davor && start >= 0.0 && std::fabs(start - t) < 0.01 &&
+           ab < 0.01F && nAb < 0.001F && amTreffer < 0.01F && dahinter == 0 && !wandDa;
+}
+// KAMPF 56: md_dd/cin2b_sith mit einem Zusatz am Anfang des Blocks von st_door2 (vor waitsignal) - der Text der Szene aus dem Spiel,
+// geaendert wie ein Nutzer es tut.
+std::string mitZusatz(const std::string& text, const std::string& figurName, const std::string& zusatz) {
+    const std::size_t a = text.find("\"" + figurName + "\"");
+    if (a == std::string::npos) { return {}; }
+    const std::size_t k = text.find('{', a);
+    if (k == std::string::npos) { return {}; }
+    const std::size_t z = text.find('\n', k);
+    if (z == std::string::npos) { return {}; }
+    return text.substr(0, z + 1) + zusatz + text.substr(z + 1);
+}
+// Fotos fuer den Nutzer: eine freie Kamera seitlich am Treffer des ersten Schusses von `wer`, der eine Figur trifft (dieselbe Stelle mit
+// BHED_KAMPF_B2B=0: dort fliegt der Bolzen durch), ab 150 ms vor dem Clientbild des Treffers alle 16 ms.
+void b2bFotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const char* praefix, const char* wer) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto w = std::make_shared<FotoWahl>();
+    const std::string name = wer;
+    add(tu("KAMPF b2b1: Ort der Fotos", [z, w, name] {
+        *w = FotoWahl{};
+        if (!z->daten) { return; }
+        const TrefferWahl t = ersterTreffer(name.c_str());
+        if (!t.da) { return; }
+        const KampfFlugBahn& b = t.f.bahnen.front();
+        float d[3] = {b.geschw[0], b.geschw[1], 0.0F};
+        const float l = std::max(std::sqrt(d[0] * d[0] + d[1] * d[1]), 1.0F);
+        d[0] /= l;
+        d[1] /= l;
+        const float seite[3] = {-d[1], d[0], 0.0F};
+        w->ab = static_cast<double>(kampfEreignisBild(t.f.endeZeit));
+        for (int q = 0; q < 3; ++q) {
+            w->ziel[q] = t.f.endeOrt[q] - d[q] * 20.0F;
+            w->kamera[q] = t.f.endeOrt[q] + seite[q] * 78.0F - d[q] * 45.0F;
+        }
+        w->kamera[2] += 14.0F;
+        w->da = true;
+    }));
+    for (int i = 0; i < 25; ++i) {
+        add(tu("KAMPF b2b1: Zeit fuer Foto " + std::to_string(i), [z, w, i] {
+            if (!z->daten || !w->da) { return; }
+            for (int q = 0; q < 3; ++q) { g_app->cam.pos[q] = w->kamera[q]; }
+            const float waag = std::hypot(w->ziel[0] - w->kamera[0], w->ziel[1] - w->kamera[1]);
+            g_app->cam.angles[0] = std::atan2(w->kamera[2] - w->ziel[2], waag) * 180.0F / 3.14159265F;
+            g_app->cam.angles[1] = std::atan2(w->ziel[1] - w->kamera[1], w->ziel[0] - w->kamera[0]) * 180.0F / 3.14159265F;
+            g_app->cam.angles[2] = 0.0F;
+            g_app->throughCamera = false;
+            g_app->cameraSelected = false;
+            g_app->showEntities = false;   // ohne die Symbole der Entities (nur fuer die Fotos)
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, w->ab - 150.0) + i * 16.0;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF b2b1: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char fotoName[32];
+        std::snprintf(fotoName, sizeof(fotoName), "%s_%02d", praefix, i);
+        add(foto(fotoName));
+    }
+    add(tu("KAMPF b2b1: Kamera der Szene", [] {
+        g_app->throughCamera = true;
+        g_app->showEntities = true;
+    }));
+}
+// Einen geaenderten Skripttext oeffnen wie stossSzene mit Text: die anderen Reiter zu, ein leeres Dokument, dann der Text.
+void textOeffnen(const std::string& text, const std::string& pfad) {
+    while (g_app->tabs.size() > 1) { reiterSchliessen(static_cast<int>(g_app->tabs.size()) - 1); }
+    g_app->doc = Document{Script{}};
+    g_app->path.clear();
+    g_app->shownName.clear();
+    g_app->skriptPfad.clear();
+    openScriptFromMemory(text, pfad);
+    g_app->camTrackValid = false;
+    g_app->throughCamera = true;
+    g_app->playing = false;
+    g_app->playMs = 0.0;
+    g_app->audioUpTo = -1.0;
+    g_app->mapDirty = true;
+}
+struct InhaltStand {
+    std::string original;
+    std::string text;
+    int ok = 0;
+    int faelle = 0;
+};
+void b2bSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<SchussStand>();
+    auto in = std::make_shared<InhaltStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF b2b1: Daten", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_dd_sith", "md_dd/cin2b_sith");
+    add(pruefeMitDaten("KAMPF 54: das Geschoss endet am Koerper - st_door1 trifft st_door2, der vor ihm steht (md_dd/cin2b_sith, WP_BLASTER): "
+                       "G_RunMissile mit den Figuren (Ghoul2), EV_MISSILE_HIT, CG_MissileHitPlayer blaster/flesh_impact im ersten Clientbild danach",
+                       fehlt, [] { return trefferWieImSpiel("st_door1", "st_door2", "54"); }));
+    add(tu("KAMPF b2b1: Text der Szene", [z, in] {
+        if (!z->daten) { return; }
+        in->original = skriptText();
+    }));
+    b2bFotos(s, z, "b2bst", "st_door1");
+    // KAMPF 56: contents von st_door2 aus dem Skript
+    struct Fall {
+        const char* name;
+        const char* zusatz;
+        bool trifft;
+    };
+    static const Fall faelle[] = {
+        {"SET_SOLID false (sichtbar: CONTENTS_CORPSE)", "\tset ( \"SET_SOLID\", \"false\" );\r\n", true},
+        {"SET_INVISIBLE true, dann false (contents 0)", "\tset ( \"SET_INVISIBLE\", \"true\" );\r\n\tset ( \"SET_INVISIBLE\", \"false\" );\r\n", false},
+        {"SET_INVISIBLE true, dann SET_SOLID true (unsichtbar, CONTENTS_BODY)", "\tset ( \"SET_INVISIBLE\", \"true\" );\r\n\tset ( \"SET_SOLID\", \"true\" );\r\n", true},
+    };
+    for (const Fall& fa : faelle) {
+        const std::string name = fa.name;
+        const std::string zusatz = fa.zusatz;
+        const bool trifft = fa.trifft;
+        add(tu("KAMPF b2b1: Fall " + name, [z, in, zusatz] {
+            if (!z->daten) { return; }
+            const std::string neu = mitZusatz(in->original, "st_door2", zusatz);
+            if (neu.empty()) {
+                z->daten = false;
+                z->grund = "st_door2 nicht im Text";
+                return;
+            }
+            textOeffnen(neu, "scripts/md_dd/cin2b_sith.txt");
+        }));
+        add(warteBis("KAMPF b2b1: Fall gebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+        add(pause(0.3));
+        add(tu("KAMPF b2b1: Fall pruefen", [z, in, name, trifft] {
+            if (!z->daten) { return; }
+            ++in->faelle;
+            const KampfPlan* p = schussPlanVon("st_door1");
+            const int i = figur("st_door1");
+            const int ziel = figur("st_door2");
+            if (p == nullptr || i < 0 || ziel < 0 || p->abschuesse.empty() || p->abschuesse.front().geschosse.empty()) {
+                in->text += " | " + name + ": kein Plan";
+                return;
+            }
+            const KampfSchuss& k = p->abschuesse.front().geschosse.front();
+            const KampfFlug soll = schussFlugRechnen(static_cast<std::size_t>(i), k, true);
+            const KampfFlug* gez = schussFlugVon(static_cast<std::size_t>(i), 0, 0);
+            const bool sollTrifft = soll.ende == KampfFlugEnde::Treffer && soll.getroffen == kSchussFigur + ziel;
+            const bool gezTrifft = gez != nullptr && gez->ende == KampfFlugEnde::Treffer && gez->getroffen == kSchussFigur + ziel;
+            const bool gleich = gez != nullptr && gez->ende == soll.ende && gez->endeZeit == soll.endeZeit && gez->getroffen == soll.getroffen;
+            const bool richtig = sollTrifft == trifft && gezTrifft == trifft && gleich;
+            in->ok += richtig ? 1 : 0;
+            char t[300];
+            std::snprintf(t, sizeof(t), ": Soll %s (%s im Serverbild %d), gezeichnet %s im Serverbild %d - %s", trifft ? "trifft st_door2" : "fliegt durch",
+                          sollTrifft ? "trifft" : "durch", soll.endeZeit, gez == nullptr ? "-" : gezTrifft ? "trifft" : "durch",
+                          gez == nullptr ? -1 : gez->endeZeit, richtig ? "OK" : "FALSCH");
+            in->text += " | " + name + t + ", st_door2 sichtbar " +
+                        (g_app->scene.actors[static_cast<std::size_t>(ziel)].at(static_cast<double>(soll.endeZeit)).visible ? "ja" : "nein");
+        }));
+    }
+    add(pruefeMitDaten("KAMPF 56: was das Skript an den contents aendert, sieht die Spur (SV_ClipMoveToEntities: contentmask & contents) - "
+                       "SET_SOLID false laesst CONTENTS_CORPSE (trifft), SET_INVISIBLE true macht 0 (auch wieder sichtbar), SET_SOLID true "
+                       "CONTENTS_BODY (auch unsichtbar)",
+                       fehlt, [in] {
+                           diag::detail("Knopftest: KAMPF 56 " + std::to_string(in->ok) + " von " + std::to_string(in->faelle) + in->text);
+                           return in->faelle == 3 && in->ok == 3;
+                       }));
+    add(tu("KAMPF b2b1: Regelwerk OpenJK", [z, m, in] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        textOeffnen(in->original, "scripts/md_dd/cin2b_sith.txt");
+    }));
+    add(warteBis("KAMPF b2b1: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    // Unter OpenJK schiessen die Sturmtruppen anders (Takt, Geschwindigkeit 1150, BOTH_ATTACK3 aus der Huefte): dort trifft st_door2 den
+    // st_door4 - der erste der Sturmtruppler, dessen Schuss an einer Figur endet.
+    add(pruefeMitDaten("KAMPF 55: unter OpenJK ebenso - ein Sturmtruppler trifft einen anderen (md_dd/cin2b_sith), blaster/flesh_impact "
+                       "(FX_BlasterWeaponHitPlayer, FX_Blaster.cpp:106-116 OJ)",
+                       fehlt, [] { return !regelwerkMovieDuels() && trefferWieImSpiel("st_door1,st_door2,st_door3,st_door4,st_door5", nullptr, "55"); }));
+    add(tu("KAMPF b2b1: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF b2b1: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // KAMPF 57: der Klon-Karabiner (Movie Duels) trifft einen Superkampfdroiden - clone/flesh_impact (FX_CloneWeaponHitPlayer)
+    add(tu("KAMPF b2b1: md_egg", [z] {
+        z->daten = true;
+        z->grund.clear();
+    }));
+    stossSzene(s, z, "md_egg_jedi", "md_egg/cin3_jedi");
+    add(pruefeMitDaten("KAMPF 57: der Klon-Karabiner trifft einen Superkampfdroiden - cl2 trifft bd2 (md_egg/cin3_jedi, WP_CLONECARBINE): "
+                       "CG_MissileHitPlayer clone/flesh_impact (cg_weapons.cpp:6254-6256 MD)",
+                       fehlt, [] { return trefferWieImSpiel("cl2", "bd2", "57"); }));
 }
 // --- KAMPF b1b (22.11.2026): der Kampf laeuft bis zum Ende der Zeitleiste ---------------------------------------------------------
 // Je Szene die Plaene zweimal: mit dem alten Ende (kampfEndeAlt: bis zum letzten Schritt einer Figur) und mit dem neuen (Ende der
@@ -2569,6 +2981,116 @@ void endeSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
                    return m->szenen >= 6 && m->ungleich == 0;
                }));
 }
+
+// --- KAMPF b2b1 (22.11.2026): das Geschoss endet am Koerper ----------------------------------------------------------------------------
+// KAMPF 53: die Zaehlung - in welchen Movie-Duels-Szenen endet ein Kino-Geschoss an einer Figur (EV_MISSILE_HIT)? Je Szene (Liste unten oder
+// BHED_KAMPF_B2B_LISTE=<Datei>, je Zeile "karte skript") jeder Flug jedes Schuetzen mit Plan: wie er mit den Figuren endet und wie ohne
+// (b2a); bei einem Treffer die Figur, ihre Klasse, ihr contents-Stand (Ablauf::schussInhalt, NavFigurKoerper::fest) und was erst Teil b3
+// kann (KampfFlug::offen).
+struct ZaehlStand {
+    int szenen = 0;
+    int fehlen = 0;
+    int fluege = 0;
+    int treffer = 0;
+    int offen = 0;
+    int szenenMitTreffer = 0;
+    std::string text;
+};
+std::string festStand(const std::string& name, double ms) {
+    const Ablauf& ab = g_app->ablauf;
+    std::string t = "?";
+    for (std::size_t i = 0; i < ab.laufFiguren.size() && i < ab.laufFigurNamen.size(); ++i) {
+        if (ab.laufFigurNamen[i] != name) { continue; }
+        const NavFigurKoerper& f = ab.laufFiguren[i];
+        t = f.sfbNichtFest ? "SFB_NOTSOLID" : "Spawn";
+        for (const auto& [wann, art] : f.fest) {
+            if (wann > ms + 1e-6) { break; }
+            t = art == kNavFestUnsichtbar ? "SET_INVISIBLE" : art == kNavFestNicht ? "SET_SOLID false" : "SET_SOLID true";
+        }
+    }
+    return t;
+}
+void zaehlSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<ZaehlStand>();
+    std::vector<std::pair<std::string, std::string>> liste = {
+        {"md_dd_jedi", "md_dd/cin2_jedi"},   {"md_dd_sith", "md_dd/cin2_sith"},   {"md_dd_sith", "md_dd/cin2b_sith"},
+        {"md_egg_jedi", "md_egg/cin3_jedi"}, {"md_egg_sith", "md_egg/cin3_sith"}, {"md_egg_jedi", "md_egg/cin4_jedi"},
+        {"md_ga_jedi", "md_ga/starwars"},    {"md_ga_sith", "md_ga/starwars_sith"}, {"md_gb_jedi", "md_gb/cin1_jedi"}};
+    if (const char* d = std::getenv("BHED_KAMPF_B2B_LISTE"); d != nullptr && *d != 0) {
+        liste.clear();
+        std::ifstream f(::bhed::utf8Pfad(d));
+        std::string k;
+        std::string sk;
+        while (f >> k >> sk) { liste.emplace_back(k, sk); }
+    }
+    for (const auto& [karte, skript] : liste) {
+        const std::string name = skript;
+        add(tu("KAMPF b2b1: " + name, [z] {
+            z->daten = true;
+            z->grund.clear();
+        }));
+        stossSzene(s, z, karte, skript);
+        add(tu("KAMPF b2b1: zaehlen " + name, [z, m, name] {
+            if (!z->daten) {
+                ++m->fehlen;
+                m->text += " | " + name + ": fehlt (" + z->grund + ")";
+                return;
+            }
+            ++m->szenen;
+            int fluege = 0;
+            int treffer = 0;
+            std::string zeilen;
+            for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+                const Actor& a = g_app->scene.actors[ai];
+                if (!a.kampf || a.kampf->abschuesse.empty()) { continue; }
+                for (std::size_t n = 0; n < a.kampf->abschuesse.size(); ++n) {
+                    const KampfPlan::Abschuss& ab = a.kampf->abschuesse[n];
+                    for (std::size_t g = 0; g < ab.geschosse.size(); ++g) {
+                        const KampfFlug* f = schussFlugVon(ai, n, g);
+                        if (f == nullptr) { continue; }
+                        ++fluege;
+                        if (f->ende != KampfFlugEnde::Treffer) { continue; }
+                        ++treffer;
+                        if (!f->offen.empty()) { ++m->offen; }
+                        const KampfFlug alt = flugOhneFiguren(ab.geschosse[g]);
+                        std::string ziel = "?";
+                        std::string klasse;
+                        std::string fest;
+                        bool sichtbar = false;
+                        if (f->getroffen >= kSchussFigur && static_cast<std::size_t>(f->getroffen - kSchussFigur) < g_app->scene.actors.size()) {
+                            const Actor& t = g_app->scene.actors[static_cast<std::size_t>(f->getroffen - kSchussFigur)];
+                            ziel = t.name;
+                            klasse = t.klasse;
+                            fest = festStand(t.name, f->endeZeit);
+                            sichtbar = t.at(f->endeZeit).visible;
+                        }
+                        char z2[400];
+                        std::snprintf(z2, sizeof(z2), " %s(%s) Abschuss %.0f -> %s (%s, %s, %s) im Serverbild %d an %.0f/%.0f/%.0f%s%s; ohne Figuren %s %d",
+                                      a.name.c_str(), ab.geschosse[g].waffe.c_str(), ab.ms, ziel.c_str(), klasse.c_str(), fest.c_str(),
+                                      sichtbar ? "sichtbar" : "unsichtbar", f->endeZeit, static_cast<double>(f->endeOrt[0]),
+                                      static_cast<double>(f->endeOrt[1]), static_cast<double>(f->endeOrt[2]), f->offen.empty() ? "" : ", offen ",
+                                      f->offen.c_str(), alt.ende == KampfFlugEnde::Einschlag ? "Einschlag" : alt.ende == KampfFlugEnde::Lebenszeit ? "Lebenszeit" : "anders",
+                                      alt.endeZeit);
+                        if (treffer <= 40) { zeilen += z2; }
+                    }
+                }
+            }
+            m->fluege += fluege;
+            m->treffer += treffer;
+            m->szenenMitTreffer += treffer > 0 ? 1 : 0;
+            char t[160];
+            std::snprintf(t, sizeof(t), ": %d Fluege, %d am Koerper", fluege, treffer);
+            m->text += " | " + name + t + zeilen;
+        }));
+    }
+    add(pruefe("KAMPF 53: Zaehlung - Kino-Geschosse, die an einer Figur enden (EV_MISSILE_HIT), je Movie-Duels-Szene", [m] {
+        diag::detail("Knopftest: KAMPF 53 " + std::to_string(m->szenen) + " Szenen (" + std::to_string(m->fehlen) + " fehlen), " +
+                     std::to_string(m->fluege) + " Fluege, " + std::to_string(m->treffer) + " am Koerper in " + std::to_string(m->szenenMitTreffer) +
+                     " Szenen, davon " + std::to_string(m->offen) + " mit Teil b3 offen" + m->text);
+        return m->szenen >= 1;
+    }));
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -2596,6 +3118,26 @@ std::vector<Schritt> kampfSchritte() {
         }));
         kampftest::endeSchritte(s, z);
         add(tu("KAMPF b1b: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
+    // KAMPF b2b1: BHED_KAMPF_NUR_B2B=1 nur die Punkte zum Treffer am Koerper (BHED_KAMPF_B2B_ZAEHLEN=1: nur die Zaehlung KAMPF 53)
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_B2B"); v != nullptr && std::strcmp(v, "1") == 0) {
+        add(tu("KAMPF b2b1: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
+            g_app->leftMode = 1;
+        }));
+        if (const char* zv = std::getenv("BHED_KAMPF_B2B_ZAEHLEN"); zv != nullptr && std::strcmp(zv, "1") == 0) {
+            kampftest::zaehlSchritte(s, z);
+        } else {
+            kampftest::b2bSchritte(s, z);
+        }
+        add(tu("KAMPF b2b1: Fenster zurueck", [z] {
             g_app->uiScale = z->skala;
             g_app->settings.kampfSaat = z->saatVorher;
         }));
@@ -3076,6 +3618,7 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::wutSchritte(s, z);     // KAMPF a5
     kampftest::schussSchritte(s, z);  // KAMPF b1
     kampftest::flugSchritte(s, z);    // KAMPF b2a
+    kampftest::b2bSchritte(s, z);     // KAMPF b2b1
     kampftest::endeSchritte(s, z);    // KAMPF b1b
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;

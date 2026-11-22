@@ -124,9 +124,8 @@ const KampfPlan* schussPlan(std::size_t ai) {
 }
 
 // --- KAMPF b2a: die Fluege ----------------------------------------------------------------------------------------------------------
-// gi.trace von G_RunMissile (gui/app_view3d_spiel.inc schussSpurBei ohne Figuren) als KampfSpur.
-KampfSpur geschossSpur(int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int, int) {
-    const SchussSpur t = geschossSpurOhneFiguren(static_cast<double>(zeit), von, mins, maxs, bis);
+// gi.trace von G_RunMissile (gui/app_view3d_spiel.inc schussSpurBei) als KampfSpur.
+KampfSpur ausSchussSpur(const SchussSpur& t) {
     KampfSpur k;
     k.fraction = t.fraction;
     k.startsolid = t.startsolid;
@@ -139,6 +138,38 @@ KampfSpur geschossSpur(int zeit, const float* von, const float* mins, const floa
     k.entity = t.entity == kSchussWelt ? kKampfSpurWelt : t.entity == kSchussKeine ? kKampfSpurKeine : t.entity;
     return k;
 }
+// b2a (und BHED_KAMPF_B2B=0): ohne die Figuren
+KampfSpur geschossSpur(int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int, int) {
+    return ausSchussSpur(geschossSpurOhneFiguren(static_cast<double>(zeit), von, mins, maxs, bis));
+}
+// KAMPF b2b1: was G_MissileImpact an einer getroffenen Figur liest (bhed/kampf.h KampfGetroffen). Brush-Entities, Fallen, Modelle und
+// Geschuetze nehmen hier keinen Schaden an (func_breakable und andere: Teil c1) - fuer ein Geschoss ohne EF_BOUNCE aendert takedamage dort
+// nichts (EV_MISSILE_MISS, weil kein client).
+KampfGetroffen geschossZiel(int entity, int zeit) {
+    KampfGetroffen z;
+    if (entity < kSchussFigur) { return z; }
+    const auto ai = static_cast<std::size_t>(entity - kSchussFigur);
+    if (ai >= g_app->scene.actors.size()) { return z; }
+    const Actor& a = g_app->scene.actors[ai];
+    const ActorState st = a.at(static_cast<double>(zeit));
+    z.client = true;
+    // NPC_Begin: takedamage = qtrue (NPC_spawn.cpp:1134 OJ, :1889 MD), ClientSpawn ebenso (g_client.cpp:2226 OJ, :3674 MD); kein Skriptbefehl
+    // aendert es (SET_INVINCIBLE ist FL_GODMODE), und player_die laesst es stehen (g_combat.cpp:4111-4113 OJ: "no gibbing" auskommentiert)
+    z.takedamage = true;
+    z.npc = !a.echterSpieler;
+    // Movie Duels: CLASS_OBJECT bekommt FL_SHIELDED ("reflect normal shots", NPC_SetMiscDefaultData NPC_spawn.cpp:364-370 MD); die KI
+    // setzt es fuer weitere Klassen (AI_Sentry, AI_Mark2, AI_AssassinDroid, AI_GalakMech - offen, nicht im Kinomodus)
+    const std::string klasse = gross(a.klasse);
+    z.geschirmt = regelwerkMovieDuels() && klasse == "CLASS_OBJECT";
+    // Die Abwehr mit dem Schwert (Teil b3): ps.weapon WP_SABER mit brennender Klinge
+    z.schwertAn = st.saberActive && waffeBei(a, static_cast<double>(zeit)) == "WP_SABER";
+    // Movie Duels: FL_BOBAFETT (CLASS_BOBAFETT mit NPC_type boba_fett, NPC_spawn.cpp:351-363 MD) - die Ruestung ist Teil b3 (FL_DINDJARIN
+    // haengt an charBeskar aus der .npc, NPC_stats.cpp:4178 MD, das die Vorschau nicht liest - offen)
+    std::string typ = a.npcType;
+    for (char& c : typ) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    z.ruestung = regelwerkMovieDuels() && klasse == "CLASS_BOBAFETT" && typ == "boba_fett";
+    return z;
+}
 // Die Fluege je Figur, gerechnet, wenn sie zum ersten Mal gebraucht werden; ein neuer Plan der Figur oder neue Hindernisse
 // (fallenWeltBauen) verwerfen sie. Rein aus der Zeit: dasselbe Geschoss fliegt beim Spulen und Springen gleich.
 struct FlugSpeicher {
@@ -146,6 +177,25 @@ struct FlugSpeicher {
     std::uint64_t stand = 0;
     std::map<std::pair<std::size_t, std::size_t>, KampfFlug> fluege;
 };
+// KAMPF b2b1: die Spur sieht die Figuren in ihrer Haltung (Netz) - ein neuer Plan IRGENDEINER Figur (auch die Kopplung der Schwertkaempfer
+// in gui/app_saber.cpp veroeffentlicht so) verwirft alle Fluege.
+Merker g_flugMerker;
+}  // namespace
+
+KampfFlug schussFlugRechnen(std::size_t ai, const KampfSchuss& k, bool immer) {
+    if (!kampfB2bAn() && !immer) { return kampfGeschossFlug(k, geschossSpur); }
+    // gi.trace( ..., ent->owner ? ent->owner->s.number : ent->s.number, ... ): der Schuetze, nach G_BounceMissile keiner
+    const int selbst = static_cast<int>(ai);
+    return kampfGeschossFlug(
+        k,
+        [selbst](int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int ohne, int) {
+            return ausSchussSpur(geschossSpurMitFiguren(static_cast<double>(zeit), von, mins, maxs, bis, ohne == kKampfSpurKeine ? -1 : selbst, true));
+        },
+        geschossZiel);
+}
+
+namespace {
+
 std::vector<FlugSpeicher>& flugSpeicher() {
     static auto* v = new std::vector<FlugSpeicher>;
     return *v;
@@ -154,6 +204,9 @@ const KampfFlug& flugBei(std::size_t ai, std::size_t n, std::size_t g) {
     const Actor& a = g_app->scene.actors[ai];
     std::vector<FlugSpeicher>& alle = flugSpeicher();
     if (alle.size() < g_app->scene.actors.size()) { alle.resize(g_app->scene.actors.size()); }
+    if (kampfB2bAn() && szeneNeu(g_flugMerker)) {
+        for (FlugSpeicher& x : alle) { x.fluege.clear(); }
+    }
     FlugSpeicher& fs = alle[ai];
     const std::uint64_t stand = geschossSpurStand();
     if (fs.plan.lock() != a.kampf || fs.stand != stand) {
@@ -162,7 +215,7 @@ const KampfFlug& flugBei(std::size_t ai, std::size_t n, std::size_t g) {
         fs.stand = stand;
     }
     const auto [it, neu] = fs.fluege.try_emplace(std::make_pair(n, g));
-    if (neu) { it->second = kampfGeschossFlug(a.kampf->abschuesse[n].geschosse[g], geschossSpur); }
+    if (neu) { it->second = schussFlugRechnen(ai, a.kampf->abschuesse[n].geschosse[g]); }
     return it->second;
 }
 // Wie lange ein Effekt samt seinen Folgeeffekten hoechstens etwas zeigt - so lange muss seine Instanz in der Liste stehen, denn
@@ -187,6 +240,13 @@ double gesamtMs(const efx::Effect& e, int tiefe = 0) {
     return l;
 }
 const efx::Effect* wandEffekt(const KampfSchuss& k) { return effectByName(kampfWandEffekt(k.waffe, k.alt, regelwerkMovieDuels())); }
+const efx::Effect* koerperEffekt(const KampfSchuss& k) { return effectByName(kampfKoerperEffekt(k.waffe, k.alt, regelwerkMovieDuels())); }
+// Der Effekt des Endes: EV_MISSILE_MISS -> CG_MissileHitWall, EV_MISSILE_HIT -> CG_MissileHitPlayer (KAMPF b2b1); sonst keiner.
+const efx::Effect* endeEffekt(const KampfFlug& f, const KampfSchuss& k) {
+    if (f.ende == KampfFlugEnde::Einschlag) { return wandEffekt(k); }
+    if (f.ende == KampfFlugEnde::Treffer) { return koerperEffekt(k); }
+    return nullptr;
+}
 const efx::Effect* abprallEffekt(const KampfSchuss& k) { return effectByName(kampfAbprallEffekt(k.waffe, regelwerkMovieDuels())); }
 // MakeNormalVectors (q_math.c:1292-1305): right, VectorNormalize( right ), CrossProduct( right, forward, up ).
 void normalVektoren(const float vorn[3], float rechts[3]) {
@@ -254,8 +314,10 @@ void geschossZeichnen(const Actor& a, std::size_t ai, std::size_t n, std::size_t
                       std::vector<EffectInstance>& out) {
     if (nowMs < static_cast<double>(k.bahnZeit)) { return; }
     const efx::Effect* wand = wandEffekt(k);
+    const efx::Effect* koerper = kampfB2bAn() ? koerperEffekt(k) : nullptr;
     const efx::Effect* prall = abprallEffekt(k);
-    const double nachlauf = std::max(wand != nullptr ? gesamtMs(*wand) : 0.0, prall != nullptr ? gesamtMs(*prall) : 0.0);
+    const double nachlauf = std::max({wand != nullptr ? gesamtMs(*wand) : 0.0, koerper != nullptr ? gesamtMs(*koerper) : 0.0,
+                                      prall != nullptr ? gesamtMs(*prall) : 0.0});
     // Spaetestens im ersten Serverbild ab nextthink ist es fort (G_FreeEntity) - danach zeigt nur noch der Einschlag etwas.
     if (nowMs > static_cast<double>(k.lebtBis + kKampfDenkMs + kKampfClientMs) + nachlauf) { return; }
     const KampfFlug& f = flugBei(ai, n, g);
@@ -279,12 +341,13 @@ void geschossZeichnen(const Actor& a, std::size_t ai, std::size_t n, std::size_t
             out.push_back(std::move(e));
         }
     }
-    // --- EV_MISSILE_MISS -> CG_MissileHitWall( cent, weapon, position, cent->gent->pos1, alt_fire ) ---
-    if (f.ende == KampfFlugEnde::Einschlag && wand != nullptr) {
+    // --- EV_MISSILE_MISS -> CG_MissileHitWall( cent, weapon, position, cent->gent->pos1, alt_fire ); KAMPF b2b1: EV_MISSILE_HIT ->
+    // CG_MissileHitPlayer( cent, weapon, position, cent->gent->pos1, alt_fire ) (cg_event.cpp:702-711 OJ, :1006-1016 MD) ---
+    if (const efx::Effect* ende = endeEffekt(f, k)) {
         const double t = static_cast<double>(kampfEreignisBild(f.endeZeit));
-        if (nowMs >= t && nowMs < t + gesamtMs(*wand)) {
+        if (nowMs >= t && nowMs < t + gesamtMs(*ende)) {
             EffectInstance e;
-            e.effect = wand;
+            e.effect = ende;
             for (int q = 0; q < 3; ++q) {
                 e.origin[q] = f.endeOrt[q];
                 e.normal[q] = f.normale[q];
@@ -428,10 +491,9 @@ void einschlagKlaenge(std::size_t ai, const KampfPlan& p, double vonMs, double b
             if (vonMs > static_cast<double>(k.lebtBis + kKampfDenkMs + kKampfClientMs)) { continue; }
             const KampfFlug& f = flugBei(ai, n, g);
             const unsigned saat = saatVon(ai, n, g);
-            if (f.ende == KampfFlugEnde::Einschlag) {
+            if (const efx::Effect* ende = endeEffekt(f, k)) {
                 const double t = static_cast<double>(kampfEreignisBild(f.endeZeit));
-                const efx::Effect* wand = wandEffekt(k);
-                if (wand != nullptr && t > vonMs && t <= bisMs) { effektKlang(*wand, f.endeOrt, t, saat ^ 0x5bd1e995U); }
+                if (t > vonMs && t <= bisMs) { effektKlang(*ende, f.endeOrt, t, saat ^ 0x5bd1e995U); }
             }
             const efx::Effect* prall = abprallEffekt(k);
             for (std::size_t i = 0; i < f.abpraller.size(); ++i) {
