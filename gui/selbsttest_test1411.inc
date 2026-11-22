@@ -2379,6 +2379,12 @@ struct WStand {
     bool neuesPaar = false;
     bool zurueck = false;
     int zeilen = -1;
+    // B22 (PRUEF7): der erste Knochen eines neuen Paars nach dem Laden eines anderen Modells
+    std::string b22Vorher;    // gewaehlt im Modell davor (Name)
+    int b22Nummer = -1;       // ... und seine Nummer dort
+    std::string b22Pfad;      // das Modell davor (zum Zurueckladen)
+    int b22Bild = -1;         // Bild nach dem Laden (die Tabelle muss danach gezeichnet sein)
+    bool b22 = false;
 };
 
 std::vector<std::string> wNamen() {
@@ -2588,6 +2594,59 @@ void wSchritte(std::vector<Schritt>& s) {
         st->zurueck = g.handPaare.empty() && p.partner == nachNamen.partner && p.seite == nachNamen.seite && g.befund.knochenPaare == st->vorher.knochenPaare &&
                       g.befund.knochenPaareSoll == st->vorher.knochenPaareSoll;
     }));
+    // B22 (PRUEF7): g.paarNeu (der erste Knochen eines neuen Paars) ist eine Nummer im Skelett, in dem er gewaehlt wurde. Sie blieb ueber
+    // das Laden eines anderen Modells stehen - die Klappliste zeigte und paarte danach den Knochen dieser Nummer im neuen Skelett. Probe:
+    // ltibia waehlen (alora, _humanoid: Nummer 5), den Gonk laden (gonk.gla, 6 Knochen: an 5 steht ltalus, ltibia an 4), die Tabelle zeichnen.
+    add(ap3::insFeld("##paarneu1"));
+    add(pause(0.2));
+    add(klickAn("T1411 w: B22 neues Paar - erster Knochen", [] {
+        const Element* e = finde("##paarneu1", "mtrollouts", 0, false);
+        return e != nullptr ? e->rect.GetCenter() : ImVec2{0.0F, 0.0F};
+    }));
+    add(pause(0.3));
+    {
+        auto innen = std::make_shared<Schritt>();
+        add({"T1411 w: B22 ltibia als ersten Knochen", [innen](int b) {
+                 if (b == 0) { *innen = waehleInListe("ltibia", false); }
+                 return innen->tun(b);
+             }});
+    }
+    add(pause(0.3));
+    add(tu("T1411 w: B22 den Gonk laden", [st] {
+        const ModellGewichte& g = modellGewichte();
+        st->b22Nummer = g.paarNeu;
+        st->b22Vorher = g.paarNeu >= 0 && uz(g.paarNeu) < g_app->anim.bones.size() ? g_app->anim.bones[uz(g.paarNeu)].name : std::string("-");
+        st->b22Pfad = g_app->modelPath;
+        std::string fehler;
+        if (!oeffneModellAusArchiv("models/players/gonk/model.glm", &fehler)) { meldeFehler("T1411 w: B22 Gonk: " + fehler); }
+        g_app->animPlaying = false;
+    }));
+    add(pause(0.8));
+    add(tu("T1411 w: B22 Bereich Weights im Gonk", [st] {
+        mtab().bereich = ModellBereich::Weights;
+        mtab().vierAnsichten = false;
+        mtab().aktiv = 3;
+        st->b22Bild = ImGui::GetFrameCount();
+    }));
+    add(pause(0.6));
+    add(ap3::insFeld("##paarneu1"));
+    add(pause(0.3));
+    add(tu("T1411 w: B22 die letzte Zeile der Tabelle im Gonk", [st] {
+        const ModellGewichte& g = modellGewichte();
+        const auto& kn = g_app->anim.bones;
+        // so zeigt die Klappliste den ersten Knochen (knochenPaare: die Nummer auf die Knochen des Skeletts geklemmt)
+        const std::string jetzt = g.paarNeu >= 0 && !kn.empty() ? kn[uz(std::min(g.paarNeu, static_cast<int>(kn.size()) - 1))].name : std::string("-");
+        const bool gezeichnet = g.paareBild > st->b22Bild;
+        st->b22 = st->b22Vorher == "ltibia" && gezeichnet && g_app->modelPath.find("gonk") != std::string::npos && (g.paarNeu < 0 || jetzt == "ltibia");
+        melde("w B22: vorher " + st->b22Vorher + " (" + std::to_string(st->b22Nummer) + "), im Gonk (" + std::to_string(kn.size()) + " Knochen) erster Knochen " +
+              std::to_string(g.paarNeu) + " = " + jetzt + ", Tabelle gezeichnet " + (gezeichnet ? "ja" : "nein"));
+    }));
+    add(tu("T1411 w: B22 das Modell von vorher", [st] {
+        std::string fehler;
+        if (!st->b22Pfad.empty() && !oeffneModellAusArchiv(st->b22Pfad, &fehler)) { meldeFehler("T1411 w: B22 zurueck: " + fehler); }
+        g_app->animPlaying = false;
+    }));
+    add(pause(0.8));
     add(tu("T1411 w: zurueck", [] {
         mtab().eckenWahl.clear();
         modellGewichteMalenSetzen(true);
@@ -2602,6 +2661,7 @@ void wSchritte(std::vector<Schritt>& s) {
     add(pruefe("T1411 w: Mirror Paste folgt dem Paar von Hand (das Gewicht von b0 steht auf der Gegenseite am neuen Partner)", [st] { return st->paste; }));
     add(pruefe("T1411 w: die letzte Zeile paart zwei beliebige Knochen", [st] { return st->neuesPaar; }));
     add(pruefe("T1411 w: Paare nach den Namen stellt die Paare und den Befund von vorher her", [st] { return st->zurueck; }));
+    add(pruefe("T1411 w: B22 der erste Knochen eines neuen Paars zeigt nach dem Laden eines anderen Modells keinen fremden Knochen", [st] { return st->b22; }));
 }
 
 // --- A: "Mission laden" ohne pk3-Dialog ------------------------------------------------------------------------------------------

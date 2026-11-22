@@ -619,6 +619,10 @@ int knochenListe(const char* id, const std::vector<std::string>& namen, const ch
 void knochenPaare() {
     ModellGewichte& g = gw();
     const std::vector<std::string> namen = knochenNamen();
+    // B22 (PRUEF7): paarNeu ist eine Nummer im Skelett, in dem der erste Knochen gewaehlt wurde. Nach dem Laden eines anderen Modells, im
+    // anderen Reiter oder mit einer anderen GLA gilt sie nur, wenn dort derselbe Knochen steht - bis hier zeigte und paarte die letzte
+    // Zeile dann den Knochen dieser Nummer im neuen Skelett.
+    if (g.paarNeu >= 0 && (uz(g.paarNeu) >= namen.size() || namen[uz(g.paarNeu)] != g.paarNeuName)) { g.paarNeu = -1; }
     if (namen.empty() || !ui::mehrBeginn(tr(Str::T1pPaare))) { return; }
     const modell::KnochenSpiegel paare(namen, g.handPaare);
     const auto vonHand = [&](int k) {
@@ -661,7 +665,10 @@ void knochenPaare() {
     const int erster = knochenListe("##paarneu1", namen, g.paarNeu >= 0 ? namen[uz(std::min(g.paarNeu, static_cast<int>(namen.size()) - 1))].c_str() : tr(Str::T1ePaarNeu),
                                     blau, -1, false, true);
     ImGui::SetItemTooltip("%s", tr(Str::T1ePaarNeuHint));
-    if (erster >= 0) { g.paarNeu = erster; }
+    if (erster >= 0) {
+        g.paarNeu = erster;
+        g.paarNeuName = namen[uz(erster)];
+    }
     ImGui::BeginDisabled(g.paarNeu < 0);
     const int zweiter = knochenListe("##paarneu2", namen, "-", gruen, g.paarNeu, false, true);
     ImGui::EndDisabled();

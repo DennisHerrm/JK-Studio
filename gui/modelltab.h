@@ -1604,6 +1604,7 @@ struct ModellGewichte {
     std::vector<modell::KnochenPaarHand> handPaare;
     int handStand = 0;
     int paarNeu = -1;
+    std::string paarNeuName;         // B22 (PRUEF7): der Name des Knochens paarNeu, als er gewaehlt wurde
     int paareZeilen = -1;            // Selbsttest: Zeilen der Tabelle im letzten Bild (-1: nicht gezeichnet), davon mit * (von Hand)
     int paareStern = 0;
     int paareBild = -1;
