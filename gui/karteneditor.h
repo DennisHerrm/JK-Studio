@@ -1838,6 +1838,16 @@ void autosaveJedeSekunde();
 void modelleLeeren();   // FlushReferences (Map_Free) / RefreshReferences
 void modellVergessen(const std::string& pfad);   // rc609 M0: nur dieses Modell neu laden (Live)
 [[nodiscard]] karte::ModellAnsicht kartenModellPfad(const std::string& pfad);
+// TEMPO6: ein Modell ohne Ablage lesen (threadfest, fuer den Arbeitsfaden des Modell-Browsers) und im Hauptfaden einsetzen - mit denselben
+// Meldungen wie kartenModellPfad ("Loaded Model:" ...), ein schon geladenes bleibt
+struct ModellVorab {
+    std::string schluessel;
+    karte::Modell modell;
+    std::vector<std::pair<bool, std::string>> meldungen;   // true: Fehler
+};
+[[nodiscard]] bool kartenModellDa(const std::string& pfad);
+[[nodiscard]] ModellVorab kartenModellVorlesen(const std::shared_ptr<Spielkontext>& spiel, const std::string& pfad);
+void kartenModellEinsetzen(ModellVorab&& v);
 // ASEB: der Modellpfad einer Entitaet (miscmodel_key der Klasse, sonst "model"; PathCleaned) und je Flaeche eines Modells dieser
 // Datei der Shader nach Skin und _remap der Entitaet (q3map2 InsertModel; "" = die Skin bildet die Flaeche nicht ab)
 [[nodiscard]] std::string kartenModellSchluessel(const karte::Entitaet& e);
@@ -1847,6 +1857,8 @@ void modellBrowserZeichnen(int breite, int hoehe);
 void modellBrowserBaumBauen();      // ModelBrowser_constructTree
 void modellBrowserLagenNeu();       // CellSizeImport
 [[nodiscard]] std::string modellBrowserOrdner();
+[[nodiscard]] bool modellBrowserLaedt();   // TEMPO6: der Arbeitsfaden liest noch Modelle des Ordners (oder sie warten aufs Abholen)
+void modellBrowserAnhalten();              // TEMPO6: seinen Faden beenden (texturBilderAnhalten)
 bool modellBrowserOrdnerZeigen(const std::string& pfad);   // TEMPO5 (Selbsttest): einen Ordner laden wie ein Doppelklick
 [[nodiscard]] std::vector<std::string> modellBrowserDateien();
 [[nodiscard]] int modellBrowserAktuell();
@@ -2347,6 +2359,9 @@ bool assetZelleMitte(std::size_t index, ImVec2& aus);         // Selbsttest: Mit
 void assetBrowserNach(ImVec2 ort);                             // Selbsttest: Fenster dorthin
 [[nodiscard]] bool assetSammelnLaeuft();                       // rc609 KEMD: Sammeln im Hintergrund noch nicht fertig
 [[nodiscard]] const std::vector<karte::Asset>& assetListeAlle();   // rc609 KEMD (Selbsttest): die Liste, ohne zu sammeln
+[[nodiscard]] bool assetVorschauLaeuft();   // TEMPO6: der Arbeitsfaden liest noch Vorschauen
+void assetVorschauAnhalten();               // TEMPO6: seinen Faden beenden (texturBilderAnhalten)
+[[nodiscard]] std::uint64_t assetAnzeigeSumme(std::size_t& treffer, std::size_t& zellen);   // TEMPO6 (Selbsttest)
 // Stufe 9 Punkt 9 (app_karte_ueberblenden.cpp): Texturen ueberblenden (q3map2 _indexmap)
 [[nodiscard]] bool ueberblendenOffen();
 void ueberblendenUmschalten();

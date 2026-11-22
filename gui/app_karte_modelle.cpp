@@ -32,6 +32,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace bhed::gui::karteneditor {
 
@@ -98,7 +100,7 @@ public:
     [[nodiscard]] karte::ModellAnsicht nachPfad(const std::string& pfad) const override {
         karte::ModellAnsicht a;
         const std::string p = bereinigt(pfad);
-        a.modell = p.size() > 4 && klein(p.substr(p.size() - 4)) == ".glm" ? ghoul2ImSpiel(p) : modell(p);
+        a.modell = istGlm(p) ? ghoul2ImSpiel(p) : modell(p);
         for (const karte::ModellFlaeche& f : a.modell->flaechen) { a.shader.push_back(f.shader); }
         return a;
     }
@@ -107,6 +109,31 @@ public:
         std::lock_guard<std::mutex> l(m_sperre);
         m_modelle.clear();
         m_skins.clear();
+    }
+
+    // TEMPO6 (Modell-Browser): der Schluessel eines Pfads in der Ablage (wie nachPfad), ob er schon da ist, das Lesen ohne Ablage (im
+    // Arbeitsfaden; dieselben Leser und Meldungen wie modell() / ghoul2ImSpiel()) und das Einsetzen im Hauptfaden - gibt die Meldungen
+    // aus wie das Laden selbst; war das Modell inzwischen schon da, bleibt es (wie ein zweites nachPfad).
+    [[nodiscard]] static std::string ablageSchluessel(const std::string& pfad) {
+        const std::string p = bereinigt(pfad);
+        return istGlm(p) ? kGhoul2Vorsatz + p : p;
+    }
+    [[nodiscard]] bool da(const std::string& pfad) const {
+        std::lock_guard<std::mutex> l(m_sperre);
+        return m_modelle.count(ablageSchluessel(pfad)) != 0U;
+    }
+    [[nodiscard]] static ModellVorab vorlesen(const std::shared_ptr<Spielkontext>& spiel, const std::string& pfad) {
+        ModellVorab v;
+        v.schluessel = ablageSchluessel(pfad);
+        const std::string p = bereinigt(pfad);
+        v.modell = istGlm(p) ? ghoul2Lesen(*spiel, p, v.meldungen) : lesen(*spiel, p, v.meldungen);
+        return v;
+    }
+    void einsetzen(ModellVorab&& v) const {
+        std::lock_guard<std::mutex> l(m_sperre);
+        if (m_modelle.count(v.schluessel) != 0U) { return; }
+        melden(v.meldungen);
+        m_modelle.emplace(v.schluessel, std::make_shared<karte::Modell>(std::move(v.modell)));
     }
 
     void vergessen(const std::string& pfad) {   // rc609 M0
@@ -118,6 +145,75 @@ public:
 private:
     static constexpr const char* kGhoul2Vorsatz = "model2|";
 
+    [[nodiscard]] static bool istGlm(const std::string& p) { return p.size() > 4 && klein(p.substr(p.size() - 4)) == ".glm"; }
+
+    // TEMPO6: die Meldungen eines Ladens (true: Fehler) in ihrer Reihenfolge - der Hauptfaden gibt sie aus
+    static void melden(const std::vector<std::pair<bool, std::string>>& meldungen) {
+        for (const auto& [istFehler, text] : meldungen) {
+            if (istFehler) {
+                fehler(text);
+            } else {
+                ausgabe(text);
+            }
+        }
+    }
+
+    // MRESTE 4 / TEMPO6: das .glm als model2 lesen, ohne Ablage (ghoul2ImSpiel; auch im Arbeitsfaden)
+    [[nodiscard]] static karte::Modell ghoul2Lesen(Spielkontext& spiel, const std::string& pfad, std::vector<std::pair<bool, std::string>>& meldungen) {
+        karte::Modell ergebnis = karte::nullModell();
+        std::string bytes;
+        if (spiel.fs.dateiLesen(pfad, bytes)) {
+            karte::Modell neu;
+            std::string fehlerText;
+            if (karte::glmLesenImSpiel(bytes, [&spiel](const std::string& p, std::string& b) { return spiel.fs.dateiLesen(p, b); }, neu, &fehlerText)) {
+                meldungen.emplace_back(false, "Loaded Model: \"" + pfad + "\"");
+                ergebnis = std::move(neu);
+            } else {
+                meldungen.emplace_back(true, "Model load failed: \"" + pfad + "\" " + fehlerText);
+            }
+        } else {
+            meldungen.emplace_back(true, "Model load failed: \"" + pfad + "\"");
+        }
+        return ergebnis;
+    }
+
+    // ModelResource_load / TEMPO6: das Modell lesen, ohne Ablage (modell(); auch im Arbeitsfaden)
+    [[nodiscard]] static karte::Modell lesen(Spielkontext& spiel, const std::string& pfad, std::vector<std::pair<bool, std::string>>& meldungen) {
+        karte::Modell ergebnis = karte::nullModell();
+        if (pfad.empty()) { return ergebnis; }
+        if (!karte::modellArtBekannt(pfad)) {
+            meldungen.emplace_back(true, "Model type not supported: \"" + pfad + "\"");
+            return ergebnis;
+        }
+        std::string bytes;
+        if (!spiel.fs.dateiLesen(pfad, bytes)) {
+            meldungen.emplace_back(true, "Model load failed: \"" + pfad + "\"");
+            return ergebnis;
+        }
+        meldungen.emplace_back(false, "Loaded Model: \"" + pfad + "\"");
+        karte::Modell neu;
+        const std::size_t punkt = pfad.find_last_of('.');
+        const std::string ende = klein(pfad.substr(punkt));   // modellArtBekannt: es gibt eine Endung
+        bool ok = false;
+        if (ende == ".md3") {
+            ok = karte::md3Lesen(bytes, neu);
+        } else if (karte::modellArtAssimp(pfad)) {   // rc609 KEMD: NRC assmodel, q3map2 LoadModel
+            std::string fehlerText;
+            ok = karte::assimpLesen(pfad, [&spiel](const std::string& p, std::string& b) { return spiel.fs.dateiLesen(p, b); }, neu, &fehlerText);
+            if (!ok && !fehlerText.empty()) { meldungen.emplace_back(true, fehlerText); }
+        } else if (ende == ".ase") {
+            std::string fehlerText;
+            ok = karte::aseLesen(bytes, pfad, neu, &fehlerText);
+            if (!ok && !fehlerText.empty()) { meldungen.emplace_back(true, fehlerText); }   // PICO_ERROR
+        } else {   // .glm in der Grundhaltung mit model_default.skin (wie im Spiel)
+            std::string skin;
+            (void)spiel.fs.textLesen(pfad.substr(0, pfad.find_last_of('/') + 1) + "model_default.skin", skin);
+            ok = karte::glmLesen(bytes, skin, neu);
+        }
+        if (ok) { ergebnis = std::move(neu); }
+        return ergebnis;
+    }
+
     // MRESTE 4: ein .glm als model2 eines Movers - so, wie das Spiel es zeichnet (karte::glmLesenImSpiel: Bild 0 der GLA,
     // Shader der Datei), nicht in der Grundhaltung mit model_default.skin wie ein misc_model des Editors.
     [[nodiscard]] std::shared_ptr<const karte::Modell> ghoul2ImSpiel(const std::string& pfad) const {
@@ -126,21 +222,10 @@ private:
         const auto it = m_modelle.find(schluessel);
         if (it != m_modelle.end()) { return it->second; }
         const std::shared_ptr<Spielkontext>& spiel = editor().karteSpiel;
-        auto m = std::make_shared<karte::Modell>(karte::nullModell());
-        if (!spiel) { return m; }   // noch kein Spiel: nicht merken
-        std::string bytes;
-        if (spiel->fs.dateiLesen(pfad, bytes)) {
-            karte::Modell neu;
-            std::string fehlerText;
-            if (karte::glmLesenImSpiel(bytes, [&spiel](const std::string& p, std::string& b) { return spiel->fs.dateiLesen(p, b); }, neu, &fehlerText)) {
-                ausgabe("Loaded Model: \"" + pfad + "\"");
-                *m = std::move(neu);
-            } else {
-                fehler("Model load failed: \"" + pfad + "\" " + fehlerText);
-            }
-        } else {
-            fehler("Model load failed: \"" + pfad + "\"");
-        }
+        if (!spiel) { return std::make_shared<karte::Modell>(karte::nullModell()); }   // noch kein Spiel: nicht merken
+        std::vector<std::pair<bool, std::string>> meldungen;
+        auto m = std::make_shared<karte::Modell>(ghoul2Lesen(*spiel, pfad, meldungen));
+        melden(meldungen);
         m_modelle.emplace(schluessel, m);
         return m;
     }
@@ -151,40 +236,10 @@ private:
         const auto it = m_modelle.find(pfad);
         if (it != m_modelle.end()) { return it->second; }
         const std::shared_ptr<Spielkontext>& spiel = editor().karteSpiel;
-        auto m = std::make_shared<karte::Modell>(karte::nullModell());
-        if (!spiel) { return m; }   // noch kein Spiel: nicht merken
-        if (!pfad.empty()) {
-            if (!karte::modellArtBekannt(pfad)) {
-                fehler("Model type not supported: \"" + pfad + "\"");
-            } else {
-                std::string bytes;
-                if (spiel->fs.dateiLesen(pfad, bytes)) {
-                    ausgabe("Loaded Model: \"" + pfad + "\"");
-                    karte::Modell neu;
-                    const std::size_t punkt = pfad.find_last_of('.');
-                    const std::string ende = klein(pfad.substr(punkt));   // modellArtBekannt: es gibt eine Endung
-                    bool ok = false;
-                    if (ende == ".md3") {
-                        ok = karte::md3Lesen(bytes, neu);
-                    } else if (karte::modellArtAssimp(pfad)) {   // rc609 KEMD: NRC assmodel, q3map2 LoadModel
-                        std::string fehlerText;
-                        ok = karte::assimpLesen(pfad, [&spiel](const std::string& p, std::string& b) { return spiel->fs.dateiLesen(p, b); }, neu, &fehlerText);
-                        if (!ok && !fehlerText.empty()) { fehler(fehlerText); }
-                    } else if (ende == ".ase") {
-                        std::string fehlerText;
-                        ok = karte::aseLesen(bytes, pfad, neu, &fehlerText);
-                        if (!ok && !fehlerText.empty()) { fehler(fehlerText); }   // PICO_ERROR
-                    } else {   // .glm in der Grundhaltung mit model_default.skin (wie im Spiel)
-                        std::string skin;
-                        (void)spiel->fs.textLesen(pfad.substr(0, pfad.find_last_of('/') + 1) + "model_default.skin", skin);
-                        ok = karte::glmLesen(bytes, skin, neu);
-                    }
-                    if (ok) { *m = std::move(neu); }
-                } else {
-                    fehler("Model load failed: \"" + pfad + "\"");
-                }
-            }
-        }
+        if (!spiel) { return std::make_shared<karte::Modell>(karte::nullModell()); }   // noch kein Spiel: nicht merken
+        std::vector<std::pair<bool, std::string>> meldungen;
+        auto m = std::make_shared<karte::Modell>(lesen(*spiel, pfad, meldungen));
+        melden(meldungen);
         m_modelle.emplace(pfad, m);
         return m;
     }
@@ -219,6 +274,10 @@ karte::ModellAnsicht kartenModellPfad(const std::string& pfad) { return ablage()
 std::string kartenModellSchluessel(const karte::Entitaet& e) { return KartenModelle::modellPfad(e); }
 
 std::vector<std::string> kartenModellShader(const karte::Entitaet& e, const karte::Modell& m) { return ablage().shaderNachSkin(e, m); }
+
+bool kartenModellDa(const std::string& pfad) { return ablage().da(pfad); }
+ModellVorab kartenModellVorlesen(const std::shared_ptr<Spielkontext>& spiel, const std::string& pfad) { return KartenModelle::vorlesen(spiel, pfad); }
+void kartenModellEinsetzen(ModellVorab&& v) { ablage().einsetzen(std::move(v)); }
 
 void modelleLeeren() {   // FlushReferences
     ablage().leeren();

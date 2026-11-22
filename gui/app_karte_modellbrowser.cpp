@@ -35,6 +35,7 @@
 #include "app_internal.h"
 #include "karte_gpu.h"
 #include "karte_tempo5.h"
+#include "karte_tempo6.h"
 #include "textumbruch.h"
 
 #include "bhed/karte/bspoeffnen.h"
@@ -44,6 +45,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -77,6 +82,12 @@ struct Zustand {
     bool ordnerDa = false;                        // m_currentFolder != nullptr
     std::vector<karte::Matrix4> lagen;            // localToParent je Modell
     std::vector<karte::Kasten> grenzen;           // localAABB je Modell
+    // TEMPO6: je Modell, ob es schon in der Ablage ist (Grenzen und Lage gesetzt); jedes Oeffnen eines Ordners zaehlt ladeStand weiter
+    std::vector<char> geladen;
+    std::size_t ladeStand = 0;
+    // TEMPO6: die Zellen des letzten lagenSetzen (Schrifthoehe aus dem ImGui-Zusammenhang dort) - ein spaeter ankommendes Modell bekommt
+    // die Lage, die es dort bekommen haette
+    std::shared_ptr<karte::ModellZellen> lagenZellen;
     int ursprungZ = 0;                            // m_originZ (<= 0)
     bool ursprungUngueltig = true;                // m_originInvalid
     int aktuell = -1;                             // m_currentModelId
@@ -120,6 +131,7 @@ karte::ModellZellen zellen() {   // constructCellPos
 void lagenSetzen() {   // forEachModelInstance( models_set_transforms() )
     Zustand& s = z();
     const karte::ModellZellen zz = zellen();
+    s.lagenZellen = std::make_shared<karte::ModellZellen>(zz);   // TEMPO6: spaeter ankommende Modelle bekommen ihre Lage aus denselben Zellen
     s.lagen.assign(s.dateien.size(), karte::kEinheitsMatrix);
     for (std::size_t i = 0; i < s.dateien.size(); ++i) {
         if (i < s.grenzen.size() && karte::kastenGueltig(s.grenzen[i])) { s.lagen[i] = karte::modellInZelle(s.grenzen[i], zz, static_cast<int>(i)); }
@@ -146,7 +158,111 @@ void ursprungSetzen(int z0) {   // setOriginZ
 // Die Ansicht des Modells i (ModelNode::setModel: ohne Skin und _remap)
 karte::ModellAnsicht modellAnsicht(std::size_t i) { return kartenModellPfad(z().ordnerPfad + z().dateien[i]); }
 
-// TreeView_onRowActivated: die Modelle des Ordners laden
+// TEMPO6: ein Arbeitsfaden liest die Modelle eines Ordners nach und nach (kartenModellVorlesen: dieselben Leser ohne Ablage); der
+// Hauptfaden setzt sie je Bild in die Ablage (mit den Meldungen) und gibt ihnen Grenzen und Lage. Endet mit texturBilderAnhalten.
+struct LadeAuftrag {
+    std::size_t stand = 0;
+    std::size_t index = 0;
+    std::string pfad;
+    std::shared_ptr<Spielkontext> spiel;
+};
+struct LadeErgebnis {
+    std::size_t stand = 0;
+    std::size_t index = 0;
+    const void* spiel = nullptr;
+    ModellVorab vorab;
+};
+class ModellLader {
+public:
+    void anfordern(LadeAuftrag a) {
+        {
+            std::lock_guard<std::mutex> l(m_sperre);
+            if (m_ende) { return; }
+            m_auftraege.push_back(std::move(a));
+            ++m_arbeit;
+        }
+        if (!m_faden.joinable()) { m_faden = std::thread([this] { arbeiten(); }); }
+        m_cv.notify_one();
+    }
+    // Auftraege von frueher (anderer Ordner) muessen nicht mehr gelesen werden
+    void verwerfen(std::size_t stand) {
+        std::lock_guard<std::mutex> l(m_sperre);
+        const std::size_t vorher = m_auftraege.size();
+        m_auftraege.erase(std::remove_if(m_auftraege.begin(), m_auftraege.end(), [stand](const LadeAuftrag& a) { return a.stand != stand; }), m_auftraege.end());
+        m_arbeit -= vorher - m_auftraege.size();
+    }
+    std::vector<LadeErgebnis> abholen() {
+        std::vector<LadeErgebnis> v;
+        std::lock_guard<std::mutex> l(m_sperre);
+        v.swap(m_ergebnisse);
+        return v;
+    }
+    // Liest er noch, oder liegt Gelesenes zum Abholen bereit?
+    [[nodiscard]] bool laeuft() const {
+        std::lock_guard<std::mutex> l(m_sperre);
+        return m_arbeit > 0 || !m_ergebnisse.empty();
+    }
+    void anhalten() {
+        {
+            std::lock_guard<std::mutex> l(m_sperre);
+            m_ende = true;
+            m_auftraege.clear();
+        }
+        m_cv.notify_all();
+        if (m_faden.joinable()) { m_faden.join(); }
+    }
+
+private:
+    void arbeiten() {
+        for (;;) {
+            LadeAuftrag a;
+            {
+                std::unique_lock<std::mutex> l(m_sperre);
+                m_cv.wait(l, [this] { return m_ende || !m_auftraege.empty(); });
+                if (m_ende) { return; }
+                a = std::move(m_auftraege.front());
+                m_auftraege.pop_front();
+            }
+            LadeErgebnis r;
+            r.stand = a.stand;
+            r.index = a.index;
+            r.spiel = a.spiel.get();
+            r.vorab = kartenModellVorlesen(a.spiel, a.pfad);
+            a.spiel.reset();
+            std::lock_guard<std::mutex> l(m_sperre);
+            m_ergebnisse.push_back(std::move(r));
+            --m_arbeit;
+        }
+    }
+    mutable std::mutex m_sperre;
+    std::condition_variable m_cv;
+    std::deque<LadeAuftrag> m_auftraege;
+    std::vector<LadeErgebnis> m_ergebnisse;
+    std::size_t m_arbeit = 0;   // angefordert, noch nicht gelesen
+    bool m_ende = false;
+    std::thread m_faden;
+};
+ModellLader& lader() {
+    static ModellLader* const l = new ModellLader;   // ohne Abbau bei den statischen Variablen (endet in texturBilderAnhalten)
+    return *l;
+}
+
+// Die Lage eines Modells in seiner Zelle (der Schritt von lagenSetzen fuer ein Modell, mit dessen Zellen)
+void lageSetzen(std::size_t i) {
+    Zustand& s = z();
+    if (s.lagen.size() != s.dateien.size() || i >= s.lagen.size()) {
+        lagenSetzen();
+        return;
+    }
+    if (!s.lagenZellen) {
+        lagenSetzen();
+        return;
+    }
+    s.lagen[i] = i < s.grenzen.size() && karte::kastenGueltig(s.grenzen[i]) ? karte::modellInZelle(s.grenzen[i], *s.lagenZellen, static_cast<int>(i)) : karte::kEinheitsMatrix;
+}
+
+// TreeView_onRowActivated: die Modelle des Ordners laden. TEMPO6: die Zellen sofort, die Modelle aus dem Arbeitsfaden (was schon in der
+// Ablage ist, gleich); BHED_TEMPO6_VORHER=o laedt wie bisher (und NRC) alle nacheinander, bevor die Ansicht wieder zeichnet.
 void ordnerAktivieren(const std::string& pfad, const karte::ModellOrdner& o) {
     Zustand& s = z();
     s.ordnerDa = true;
@@ -156,8 +272,43 @@ void ordnerAktivieren(const std::string& pfad, const karte::ModellOrdner& o) {
     s.aktuell = -1;
     s.ursprungZ = 0;
     s.ursprungUngueltig = true;
-    for (std::size_t i = 0; i < s.dateien.size(); ++i) { s.grenzen.push_back(modellAnsicht(i).modell->grenzen); }
+    ++s.ladeStand;
+    lader().verwerfen(s.ladeStand);
+    tempo6::Zahlen& tz = tempo6::zahlen();
+    if (tempo6::vorher('o')) {
+        for (std::size_t i = 0; i < s.dateien.size(); ++i) { s.grenzen.push_back(modellAnsicht(i).modell->grenzen); }
+        s.geladen.assign(s.dateien.size(), 1);
+        tz.modellOrdnerSofort += s.dateien.size();
+    } else {
+        s.grenzen.assign(s.dateien.size(), karte::Kasten{});
+        s.geladen.assign(s.dateien.size(), 0);
+        const std::shared_ptr<Spielkontext> spiel = e().karteSpiel;
+        for (std::size_t i = 0; i < s.dateien.size(); ++i) {
+            const std::string p = s.ordnerPfad + s.dateien[i];
+            if (!spiel || kartenModellDa(p)) {   // ohne Spiel das leere Modell wie bisher, schon Geladenes gleich
+                s.grenzen[i] = modellAnsicht(i).modell->grenzen;
+                s.geladen[i] = 1;
+                ++tz.modellOrdnerSofort;
+                continue;
+            }
+            lader().anfordern(LadeAuftrag{s.ladeStand, i, p, spiel});
+            ++tz.modellImFaden;
+        }
+    }
     lagenSetzen();
+}
+
+// Je Bild: gelesene Modelle in die Ablage, Grenzen und Lage (nur die eigene Zelle - ein schon gedrehtes Modell bleibt gedreht)
+void modelleAbholen() {
+    Zustand& s = z();
+    for (LadeErgebnis& r : lader().abholen()) {
+        if (r.stand != s.ladeStand || r.spiel != e().karteSpiel.get() || r.index >= s.dateien.size()) { continue; }
+        kartenModellEinsetzen(std::move(r.vorab));
+        s.grenzen[r.index] = modellAnsicht(r.index).modell->grenzen;
+        s.geladen[r.index] = 1;
+        lageSetzen(r.index);
+        ++tempo6::zahlen().modellEingesetzt;
+    }
 }
 
 // Die Zeilen des Baums: (Pfad mit '/', Name, Tiefe, Ordner)
@@ -308,6 +459,7 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
                 bg[2],
                 static_cast<float>(s.ordnerDa ? 1 : 0),
                 static_cast<float>(s.dateien.size()),
+                static_cast<float>(std::count(s.geladen.begin(), s.geladen.end(), 1)),
                 static_cast<float>(ed.neuGeladen),
                 static_cast<float>(kameraBildAnkuenfte()),
                 static_cast<float>(kartegpu::geraetStand()),
@@ -356,11 +508,13 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
             };
             // TEMPO5: die Dreiecke je Modell und Flaeche einmal in ihre Zelle - dieselben Rechnungen wie bisher je Bild
             if (!vorher) {
-                std::vector<float> netzLage{static_cast<float>(ed.neuGeladen), static_cast<float>(s.dateien.size()), spielNr};
+                std::vector<float> netzLage{static_cast<float>(ed.neuGeladen), static_cast<float>(s.dateien.size()), spielNr,
+                                            static_cast<float>(std::count(s.geladen.begin(), s.geladen.end(), 1))};
                 for (const karte::Matrix4& m : s.lagen) { netzLage.insert(netzLage.end(), &m[0], &m[0] + 16); }
                 if (netzLage != s.netzLage || s.netzOrdner != s.ordnerPfad) {
                     s.netze.assign(s.dateien.size(), {});
                     for (std::size_t i = 0; i < s.dateien.size(); ++i) {
+                        if (i < s.geladen.size() && s.geladen[i] == 0) { continue; }   // TEMPO6: kommt noch aus dem Arbeitsfaden
                         const karte::ModellAnsicht an = modellAnsicht(i);
                         if (!an.modell || i >= s.lagen.size()) { continue; }
                         for (std::size_t fi = 0; fi < an.modell->flaechen.size(); ++fi) {
@@ -396,6 +550,7 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
                         }
                         continue;
                     }
+                    if (i < s.geladen.size() && s.geladen[i] == 0) { continue; }   // TEMPO6: kommt noch aus dem Arbeitsfaden
                     const karte::ModellAnsicht an = modellAnsicht(i);
                     if (!an.modell || i >= s.lagen.size()) { continue; }
                     for (std::size_t fi = 0; fi < an.modell->flaechen.size(); ++fi) {
@@ -529,6 +684,9 @@ void modellBrowserBaumBauen() {   // ModelBrowser_constructTree
     s.dateien.clear();
     s.lagen.clear();
     s.grenzen.clear();
+    s.geladen.clear();
+    ++s.ladeStand;   // TEMPO6: Gelesenes fuer den alten Baum gilt nicht mehr
+    lader().verwerfen(s.ladeStand);
     s.aktuell = -1;
 }
 
@@ -577,6 +735,8 @@ bool modellBrowserOrdnerZeigen(const std::string& pfad) {
 }
 
 std::string modellBrowserOrdner() { return z().ordnerDa ? z().ordnerPfad : std::string(); }
+bool modellBrowserLaedt() { return lader().laeuft(); }
+void modellBrowserAnhalten() { lader().anhalten(); }
 std::vector<std::string> modellBrowserDateien() { return z().dateien; }
 int modellBrowserAktuell() { return z().aktuell; }
 
@@ -589,6 +749,7 @@ void modellBrowserZeichnen(int breite, int hoehe) {
         baumNeuOrdnerBehalten();
     }
     texturBilderAbholen();   // die Bilder der Modelle kommen auch ohne Kamera an
+    modelleAbholen();        // TEMPO6: die Modelle des Ordners aus dem Arbeitsfaden
     const float sc = massstab();
     karte::Teiler& t = ed.modTeiler;
     if (t.kinder.size() != 2) {   // setStretchFactor( 0, 0 ) / ( 1, 1 ), addSplitter( { 100, 500 } )
