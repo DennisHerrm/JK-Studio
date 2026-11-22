@@ -1134,6 +1134,176 @@ void zugProbe(bool md) {
 }
 }  // namespace
 
+// --- KAMPF b1: Schuesse - SET_FIRE_WEAPON mit einer Schusswaffe (WeaponThink, PM_Weapon, ClientEvents -> FireWeapon) ---
+// Eine Sturmtruppe mit WP_BLASTER (ext_data/weapons.dat aus assets1: ammotype 2, energypershot 1, firetime 350, altenergypershot 2,
+// altfiretime 150), die ab Denkbild 0 feuert; die Muendung schreibt cgame (renderInfo.muzzlePoint).
+KampfFigurWerte schuetzeWerte(std::uint64_t saat) {
+    KampfFigurWerte w = figurWerte(saat);
+    w.nummer = 2;
+    w.klasse = "CLASS_STORMTROOPER";
+    w.rang = "crewman";
+    w.waffe = "WP_BLASTER";
+    w.schiesst = true;
+    w.kaempft = false;
+    w.waffenDaten = {{"weapontype", "WP_BLASTER"}, {"ammotype", "2"}, {"energypershot", "1"}, {"firetime", "350"},
+                     {"altenergypershot", "2"}, {"altfiretime", "150"}, {"muzzleeffect", "blaster/muzzle_flash"}};
+    return w;
+}
+struct SchussLauf {
+    std::vector<KampfTaktAusgabe> takte;
+    std::vector<int> schuesse;   // Denkbilder mit EV_FIRE_WEAPON / EV_ALT_FIRE
+    std::vector<std::string> unerwartet;
+};
+SchussLauf schussLauf(bool md, const KampfFigurWerte& w, int denkbilder, const std::map<int, std::vector<KampfWaffenBefehl>>& befehle = {},
+                      int feuerBis = 1 << 30) {
+    SchussLauf l;
+    const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+    if (!f) { return l; }
+    for (int i = 0; i < denkbilder; ++i) {
+        KampfTaktEingabe e;
+        e.zeit = 1000 + i * kKampfDenkMs;
+        e.feuer = i < feuerBis;
+        e.beine = "BOTH_STAND1";
+        e.klingeAn = false;
+        e.lageDa = true;
+        e.auge[2] = 36.0F;
+        e.muendungDa = true;
+        e.muendung[0] = 20.0F;
+        e.muendung[1] = 5.0F;
+        e.muendung[2] = 40.0F;
+        e.muendungRichtung[0] = 1.0F;
+        if (const auto it = befehle.find(i); it != befehle.end()) { e.waffeBefehle = it->second; }
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        for (const std::string& u : a.unerwartet) { l.unerwartet.push_back(u); }
+        if (a.feuerEreignis != 0) { l.schuesse.push_back(i); }
+        l.takte.push_back(std::move(a));
+    }
+    return l;
+}
+std::string abstaende(const std::vector<int>& s, std::size_t von, std::size_t bis) {
+    std::string t;
+    for (std::size_t i = von + 1; i < s.size() && i < bis; ++i) { t += std::to_string((s[i] - s[i - 1]) * kKampfDenkMs) + " "; }
+    return t;
+}
+std::string denkbilder(const std::vector<int>& s, std::size_t n) {
+    std::string t;
+    for (std::size_t i = 0; i < s.size() && i < n; ++i) { t += std::to_string(s[i]) + " "; }
+    return t;
+}
+void schussProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // ChangeWeapon WP_BLASTER mit g_spskill 2: burstSpacing 500 (NPC_combat.cpp:683 ff. OJ) bzw. 800 (:887 ff. MD), kein Feuerstoss
+    const int abstand = md ? 800 : 500;
+    const SchussLauf l = schussLauf(md, schuetzeWerte(11), 200);
+    if (l.takte.size() < 200 || l.schuesse.empty()) {
+        pruefe(false, r + "keine Schuesse" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+        return;
+    }
+    const KampfTaktAusgabe& a = l.takte[static_cast<std::size_t>(l.schuesse.front())];
+    // der erste Schuss im ersten Denkbild (shotTime 0 nach ChangeWeapon), ein Geschoss; PM_Weapon setzt den Oberkoerper: OpenJK
+    // BOTH_ATTACK3 (bg_pmove.cpp:13809-13810 OJ), Movie Duels in der dritten Person (cg.renderingThirdPerson - der Spieler mit dem Schwert)
+    // BOTH_ATTACK4 "from shoulder" (bg_pmove.cpp:32846-32880 MD)
+    const std::string anim = md ? "T:BOTH_ATTACK4" : "T:BOTH_ATTACK3";
+    pruefe(l.schuesse.front() == 0 && a.feuerEreignis == 1 && startsText(a).find(anim) != std::string::npos && a.schussPhase,
+           r + "der erste Schuss im ersten Denkbild, " + anim.substr(2) + " auf dem Oberkoerper (Denkbild " + std::to_string(l.schuesse.front()) +
+               ": " + startsText(a) + ")");
+    if (a.schuesse.size() != 1) {
+        pruefe(false, r + "FireWeapon schuf " + std::to_string(a.schuesse.size()) + " Geschosse statt 1");
+    } else {
+        const KampfSchuss& k = a.schuesse.front();
+        const float v = std::sqrt(k.geschw[0] * k.geschw[0] + k.geschw[1] * k.geschw[1] + k.geschw[2] * k.geschw[2]);
+        char t[300];
+        std::snprintf(t, sizeof(t), "%s %s am Ort %.1f/%.1f/%.1f, %.0f je Sekunde, Richtung x %.3f, Bahn %d ab %d, lebt bis %d, Schaden %d, %d Abpraller",
+                      k.waffe.c_str(), k.klasse.c_str(), static_cast<double>(k.ort[0]), static_cast<double>(k.ort[1]),
+                      static_cast<double>(k.ort[2]), static_cast<double>(v), static_cast<double>(v > 0.0F ? k.geschw[0] / v : 0.0F),
+                      k.bahn, k.bahnZeit, k.lebtBis, k.schaden, k.abpraller);
+        // WP_FireBlasterMissile: BLASTER_VELOCITY 2300 mal BLASTER_NPC_HARD_VEL_CUT, Lebensdauer 10000, bounceCount 8; die Streuung um
+        // die Blickrichtung (WP_FireBlaster)
+        pruefe(k.waffe == "WP_BLASTER" && k.klasse == "blaster_proj" && !k.alt && k.ort[0] == 20.0F && k.ort[2] == 40.0F && v > 1000.0F &&
+                   v < 2300.0F && k.geschw[0] / v > 0.97F && k.lebtBis == 1000 + 10000 && k.abpraller == 8 && k.bahnZeit == 1000 && k.bahn == 2,
+               r + "das Geschoss: " + t);
+    }
+    // der Takt: shotTime = level.time + burstSpacing + Q_irand(-150, 150) (ShootThink), gefeuert im ersten Denkbild danach
+    bool takt = l.schuesse.size() >= 8;
+    for (std::size_t i = 1; i < l.schuesse.size(); ++i) {
+        const int d = (l.schuesse[i] - l.schuesse[i - 1]) * kKampfDenkMs;
+        takt = takt && d >= abstand - 150 && d <= abstand + 150 + kKampfDenkMs;
+    }
+    pruefe(takt, r + std::to_string(l.schuesse.size()) + " Schuesse in 10 s, Abstand " + std::to_string(abstand) + " +-150 ms (" +
+                     abstaende(l.schuesse, 0, 12) + ")");
+    // gleiche Saat, gleiche Zeiten; eine andere Saat andere
+    {
+        const SchussLauf b = schussLauf(md, schuetzeWerte(11), 200);
+        const SchussLauf c = schussLauf(md, schuetzeWerte(12), 200);
+        pruefe(b.schuesse == l.schuesse && c.schuesse != l.schuesse, r + "der Takt haengt an der Saat (gleich wiederholbar)");
+    }
+    // nach dem "false" endet das Feuern
+    {
+        const SchussLauf aus = schussLauf(md, schuetzeWerte(11), 60, {}, 30);
+        bool spaet = false;
+        for (const int s : aus.schuesse) { spaet = spaet || s >= 30; }
+        pruefe(!aus.schuesse.empty() && !spaet, r + "SET_FIRE_WEAPON false: danach kein Schuss mehr");
+    }
+    // SET_ALT_FIRE "true" (Q3_SetAltFire: SCF_ALT_FIRE, ChangeWeapon): EV_ALT_FIRE, Feuerstoss von 3 (burstMin = burstMax = 3), dann
+    // burstSpacing 500 (OJ) bzw. 1000 (MD) +-150
+    {
+        std::map<int, std::vector<KampfWaffenBefehl>> b;
+        b[40].push_back({"ALT_FIRE", 1});
+        const SchussLauf alt = schussLauf(md, schuetzeWerte(11), 160, b);
+        std::vector<int> nach;
+        bool altGeschosse = true;
+        for (const int s : alt.schuesse) {
+            if (s < 40) { continue; }
+            nach.push_back(s);
+            const KampfTaktAusgabe& t = alt.takte[static_cast<std::size_t>(s)];
+            altGeschosse = altGeschosse && t.feuerEreignis == 2 && !t.schuesse.empty() && t.schuesse.front().alt;
+        }
+        // im Denkbild des Befehls: shotTime 0 (ChangeWeapon); ShootThink: burstCount = Q_irand(3, 3), dann je Schuss eins weniger ohne
+        // Pause - vier Schuesse in Folge (je 50 ms), dann die Pause
+        const bool stoss = nach.size() >= 6 && nach[0] == 40 && nach[1] == 41 && nach[2] == 42 && nach[3] == 43 &&
+                           nach[4] >= 43 + ((md ? 1000 : 500) - 150) / kKampfDenkMs;
+        pruefe(altGeschosse && stoss, r + "SET_ALT_FIRE: EV_ALT_FIRE im Feuerstoss (burstCount 3), Geschosse mit alt_fire (Denkbilder " + denkbilder(nach, 8) + ")");
+    }
+    // SET_SHOT_SPACING 2000 (Q3_SetShotSpacing): burstSpacing, kein Feuerstoss
+    {
+        std::map<int, std::vector<KampfWaffenBefehl>> b;
+        b[0].push_back({"SHOT_SPACING", 2000});
+        const SchussLauf lang = schussLauf(md, schuetzeWerte(11), 200, b);
+        bool ok = lang.schuesse.size() >= 4;
+        for (std::size_t i = 1; i < lang.schuesse.size(); ++i) {
+            const int d = (lang.schuesse[i] - lang.schuesse[i - 1]) * kKampfDenkMs;
+            ok = ok && d >= 1850 && d <= 2200;
+        }
+        pruefe(ok, r + "SET_SHOT_SPACING 2000: Abstand 2000 +-150 ms (" + abstaende(lang.schuesse, 0, 8) + ")");
+    }
+    if (md) {
+        // MD9 (02.11.2026): g_aiReload "1" - nach 30 Schuessen laedt der NPC nach (G_AIClipShot -> G_AIStartReload: BOTH_RELOAD,
+        // reload.mp3 auf CHAN_WEAPON, shotTime = level.time + Nachladezeit)
+        const SchussLauf lang = schussLauf(md, schuetzeWerte(11), 700);
+        int laden = -1;
+        bool klang = false;
+        for (std::size_t i = 0; i < lang.takte.size(); ++i) {
+            if (laden < 0 && startsText(lang.takte[i]).find("T:BOTH_RELOAD") != std::string::npos) { laden = static_cast<int>(i); }
+            for (const KampfMachtKlang& k : lang.takte[i].machtKlaenge) { klang = klang || k.datei == "sound/weapons/reload.mp3"; }
+        }
+        const bool dreissig = lang.schuesse.size() > 31 && laden == lang.schuesse[29];
+        const int pause = lang.schuesse.size() > 31 ? (lang.schuesse[30] - lang.schuesse[29]) * kKampfDenkMs : -1;
+        pruefe(dreissig && klang && pause > abstand + 150,
+               r + "nach 30 Schuessen BOTH_RELOAD und reload.mp3, die Pause bis zum 31. " + std::to_string(pause) + " ms (Denkbild " +
+                   std::to_string(laden) + ", " + std::to_string(lang.schuesse.size()) + " Schuesse)" +
+                   (lang.unerwartet.empty() ? std::string() : " - " + lang.unerwartet.front()));
+    }
+    pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Schiessen" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    // ohne Schusswaffe (schiesst false) kein Ereignis und kein Geschoss - die Kaempfer der Stufen 1-2 rechnen wie bisher
+    {
+        KampfFigurWerte w = schuetzeWerte(11);
+        w.schiesst = false;
+        const SchussLauf ohne = schussLauf(md, w, 40);
+        pruefe(ohne.schuesse.empty(), r + "ohne KampfFigurWerte::schiesst kein Schuss");
+    }
+}
+
 int main() {
     // --- der Zufall ---
     {
@@ -1175,6 +1345,8 @@ int main() {
     heilProbe(false);
     zugProbe(true);
     zugProbe(false);
+    schussProbe(true);   // KAMPF b1
+    schussProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

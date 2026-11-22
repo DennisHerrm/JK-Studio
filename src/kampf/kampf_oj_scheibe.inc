@@ -1,16 +1,20 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_oj_liste.txt (Pruefsumme 2cc957ae26b8f052)
+// Liste: kampf_oj_liste.txt (Pruefsumme ef103cece7590b9d)
 // Quelle: OpenJK, https://github.com/JACoders/OpenJK
 // Stand der Quelle: Commit 260c59c29071 vom 29.09.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
 // Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
 // Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_HazardTrooper.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp,
-//   G_Timer.cpp, NPC.cpp, NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp, NPC_utils.cpp,
-//   Q3_Interface.cpp, ai.h, anims.h, b_local.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h, bstate.h,
-//   cg_weapons.cpp, channels.h, g_active.cpp, g_combat.cpp, g_functions.cpp, g_functions.h, g_items.cpp, g_items.h,
-//   g_local.h, g_missile.cpp, g_public.h, g_shared.h, g_utils.cpp, g_vehicles.cpp, g_vehicles.h, ghoul2_shared.h,
-//   hitlocs.h, q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp,
-//   wp_saber.h, wp_saberLoad.cpp.
+//   FxSystem.h, G_Timer.cpp, NPC.cpp, NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp,
+//   NPC_utils.cpp, Q3_Interface.cpp, ai.h, anims.h, b_local.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp,
+//   bg_public.h, bstate.h, cg_weapons.cpp, channels.h, g_active.cpp, g_client.cpp, g_combat.cpp, g_functions.cpp,
+//   g_functions.h, g_items.cpp, g_items.h, g_local.h, g_missile.cpp, g_public.h, g_shared.h, g_utils.cpp,
+//   g_vehicles.cpp, g_vehicles.h, g_weapon.cpp, g_weaponLoad.cpp, ghoul2_shared.h, hitlocs.h, q_color.h, q_math.h,
+//   q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_atst.cpp, wp_blaster_pistol.cpp,
+//   wp_blaster_rifle.cpp, wp_bot_laser.cpp, wp_bowcaster.cpp, wp_concussion.cpp, wp_demp2.cpp, wp_det_pack.cpp,
+//   wp_disruptor.cpp, wp_emplaced_gun.cpp, wp_flechette.cpp, wp_melee.cpp, wp_noghri_stick.cpp, wp_repeater.cpp,
+//   wp_rocket_launcher.cpp, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_stun_baton.cpp, wp_thermal.cpp,
+//   wp_trip_mine.cpp, wp_tusken.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -5130,6 +5134,129 @@ typedef enum
 	SEX_FEMALE,
 	SEX_SHEMALE//what the Hell, ya never know...
 } sexType_t;
+// --- #define ATST_MAIN_DAMAGE: weapons.h:309
+#define ATST_MAIN_DAMAGE			25		//
+// --- #define ATST_MAIN_VEL: weapons.h:308
+#define ATST_MAIN_VEL				4000	//
+// --- #define ATST_SIDE_ALT_DAMAGE: weapons.h:325
+#define ATST_SIDE_ALT_DAMAGE				130
+// --- #define ATST_SIDE_MAIN_DAMAGE: weapons.h:314
+#define ATST_SIDE_MAIN_DAMAGE				75
+// --- #define BLASTER_ALT_SPREAD: weapons.h:178
+#define BLASTER_ALT_SPREAD			1.5f
+// --- #define BLASTER_DAMAGE: weapons.h:183
+#define BLASTER_DAMAGE				20
+// --- #define BLASTER_MAIN_SPREAD: weapons.h:177
+#define BLASTER_MAIN_SPREAD			0.5f
+// --- #define BLASTER_NPC_DAMAGE_EASY: weapons.h:184
+#define	BLASTER_NPC_DAMAGE_EASY		6
+// --- #define BLASTER_NPC_DAMAGE_HARD: weapons.h:186
+#define	BLASTER_NPC_DAMAGE_HARD		16 // 18
+// --- #define BLASTER_NPC_DAMAGE_NORMAL: weapons.h:185
+#define	BLASTER_NPC_DAMAGE_NORMAL	12 // 14
+// --- #define BLASTER_NPC_HARD_VEL_CUT: weapons.h:182
+#define BLASTER_NPC_HARD_VEL_CUT	0.7f
+// --- #define BLASTER_NPC_SPREAD: weapons.h:179
+#define BLASTER_NPC_SPREAD			0.5f
+// --- #define BLASTER_NPC_VEL_CUT: weapons.h:181
+#define BLASTER_NPC_VEL_CUT			0.5f
+// --- #define BLASTER_VELOCITY: weapons.h:180
+#define BLASTER_VELOCITY			2300
+// --- #define BOWCASTER_DAMAGE: weapons.h:204
+#define	BOWCASTER_DAMAGE			45
+// --- #define BRYAR_PISTOL_DAMAGE: weapons.h:172
+#define BRYAR_PISTOL_DAMAGE			14
+// --- #define CONC_ALT_DAMAGE: weapons.h:295
+#define CONC_ALT_DAMAGE				225//100
+// --- #define CONC_DAMAGE: weapons.h:287
+#define	CONC_DAMAGE					150
+// --- #define DAMAGE_DEATH_KNOCKBACK: g_local.h:475
+#define DAMAGE_DEATH_KNOCKBACK	0x00000080	// only does knockback on death of target
+// --- #define DEMP2_ALT_DAMAGE: weapons.h:245
+#define DEMP2_ALT_DAMAGE			15
+// --- #define DEMP2_DAMAGE: weapons.h:238
+#define	DEMP2_DAMAGE				15
+// --- #define DISRUPTOR_ALT_DAMAGE: weapons.h:195
+#define DISRUPTOR_ALT_DAMAGE			12
+// --- #define DISRUPTOR_MAIN_DAMAGE: weapons.h:190
+#define DISRUPTOR_MAIN_DAMAGE			14
+// --- #define EF_USE_ANGLEDELTA: bg_public.h:221
+#define EF_USE_ANGLEDELTA		0x00002000	// Not used.
+// --- #define EMPLACED_DAMAGE: weapons.h:303
+#define EMPLACED_DAMAGE				150		// and very damaging
+// --- #define FLECHETTE_ALT_DAMAGE: weapons.h:258
+#define FLECHETTE_ALT_DAMAGE		20
+// --- #define FLECHETTE_DAMAGE: weapons.h:254
+#define FLECHETTE_DAMAGE			15
+// --- #define FLECHETTE_MINE_DAMAGE: weapons.h:265
+#define FLECHETTE_MINE_DAMAGE			100
+// --- #define LT_DAMAGE: weapons.h:344
+#define LT_DAMAGE			150
+// --- #define MASK_SOLID: bg_public.h:715
+#define	MASK_SOLID				(CONTENTS_SOLID|CONTENTS_TERRAIN)
+// --- #define PMF_ATTACK_HELD: bg_public.h:121
+#define	PMF_ATTACK_HELD		(1<<15)//32768	// Holding down the attack button
+// --- #define REPEATER_ALT_DAMAGE: weapons.h:228
+#define	REPEATER_ALT_DAMAGE				60
+// --- #define REPEATER_DAMAGE: weapons.h:221
+#define	REPEATER_DAMAGE				8
+// --- #define ROCKET_DAMAGE: weapons.h:272
+#define	ROCKET_DAMAGE				100
+// --- #define SCF_FIRE_WEAPON_NO_ANIM: b_public.h:92
+#define	SCF_FIRE_WEAPON_NO_ANIM	0x40000000	//Fire weapon but don't play weapon firing anim
+// --- #define STUN_BATON_ALT_DAMAGE: weapons.h:339
+#define STUN_BATON_ALT_DAMAGE		22
+// --- #define STUN_BATON_DAMAGE: weapons.h:338
+#define STUN_BATON_DAMAGE			22
+// --- #define TD_ALT_DAMAGE: weapons.h:371
+#define TD_ALT_DAMAGE		100
+// --- #define TD_DAMAGE: weapons.h:360
+#define TD_DAMAGE			100
+// --- enum mit NEGATIVE_Y: q_shared.h:2692-2701
+enum Eorientations
+{
+	ORIGIN = 0,
+	POSITIVE_X,
+	POSITIVE_Z,
+	POSITIVE_Y,
+	NEGATIVE_X,
+	NEGATIVE_Z,
+	NEGATIVE_Y
+};
+// --- enum mit PERS_ACCURACY_SHOTS: bg_public.h:191-204
+typedef enum {
+	PERS_SCORE,						// !!! MUST NOT CHANGE, SERVER AND GAME BOTH REFERENCE !!!
+	PERS_HITS,						// total points damage inflicted so damage beeps can sound on change
+	PERS_TEAM,
+	PERS_SPAWN_COUNT,				// incremented every respawn
+//	PERS_REWARD_COUNT,				// incremented for each reward sound
+	PERS_ATTACKER,					// clientnum of last damage inflicter
+	PERS_KILLED,					// count of the number of times you died
+
+	PERS_ACCURACY_SHOTS,			// scoreboard - number of player shots
+	PERS_ACCURACY_HITS,				// scoreboard - number of player shots that hit an enemy
+	PERS_ENEMIES_KILLED,			// scoreboard - number of enemies player killed
+	PERS_TEAMMATES_KILLED			// scoreboard - number of teammates killed
+} persEnum_t;
+// --- #define flrand: FxSystem.h:34
+#define flrand	Q_flrand
+// --- #define STANDARD_VIEWHEIGHT_OFFSET: bg_public.h:63
+#define	STANDARD_VIEWHEIGHT_OFFSET -4
+// --- enum mit AMMO_MAX: weapons.h:90-103
+typedef enum //# ammo_e
+{
+	AMMO_NONE,
+	AMMO_FORCE,		// AMMO_PHASER
+	AMMO_BLASTER,	// AMMO_STARFLEET,
+	AMMO_POWERCELL,	// AMMO_ALIEN,
+	AMMO_METAL_BOLTS,
+	AMMO_ROCKETS,
+	AMMO_EMPLACED,
+	AMMO_THERMAL,
+	AMMO_TRIPMINE,
+	AMMO_DETPACK,
+	AMMO_MAX
+} ammo_t;
 // --- struct saberMoveData_t: wp_saber.h:452-464
 typedef struct
 {
@@ -5165,6 +5292,8 @@ static const struct { const char* name; int wert; } kKraftNamen[] = {
 	{"FP_SEE", FP_SEE},
 	{"NUM_FORCE_POWERS", NUM_FORCE_POWERS},
 };
+// --- #define QRAND_MAX: q_math.h:62
+#define QRAND_MAX 32768
 #endif
 #ifdef KAMPF_SCHEIBE_TEIL_B   // Tabellen und Funktionen - nach der Umgebung
 // --- Vorausdeklarationen der geschnittenen Funktionen
@@ -5650,7 +5779,7 @@ int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd
 void JET_FlyStart( gentity_t *self );
 // wp_saber.cpp:10516
 void ForceGrip( gentity_t *self );
-// NPC_combat.cpp:683 (Rumpf in der Umgebung)
+// NPC_combat.cpp:683
 void ChangeWeapon( gentity_t *ent, int newWeapon );
 // wp_saber.cpp:13307 (Rumpf in der Umgebung)
 void WP_ForceForceThrow( gentity_t *thrower );
@@ -5684,6 +5813,98 @@ static void Jedi_Aggression( gentity_t *self, int change );
 int FP_MaxForceHeal( gentity_t *self );
 // wp_saber.cpp:10191
 int FP_ForceHealInterval( gentity_t *self );
+// bg_pmove.cpp:13327
+static void PM_Weapon( void );
+// Q3_Interface.cpp:5066
+static void Q3_SetAltFire( int entID, qboolean add);
+// Q3_Interface.cpp:3606
+static void Q3_SetShotSpacing(int entID, int int_data);
+// g_weapon.cpp:1187
+void FireWeapon( gentity_t *ent, qboolean alt_fire );
+// g_weapon.cpp:449
+void CalcMuzzlePoint( gentity_t *const ent, vec3_t forwardVec, vec3_t right, vec3_t up, vec3_t muzzlePoint, float lead_in );
+// g_weapon.cpp:91
+void WP_TraceSetStart( const gentity_t *ent, vec3_t start, const vec3_t mins, const vec3_t maxs );
+// g_weapon.cpp:251
+bool WP_MissileTargetHint(gentity_t* shooter, vec3_t start, vec3_t out);
+// g_weapon.cpp:126
+gentity_t *CreateMissile( vec3_t org, vec3_t dir, float vel, int life, gentity_t *owner, qboolean altFire = qfalse );
+// wp_blaster_rifle.cpp:115
+void WP_FireBlaster( gentity_t *ent, qboolean alt_fire );
+// wp_blaster_rifle.cpp:35
+void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean altFire );
+// g_weapon.cpp:278
+void AddLeanOfs(const gentity_t *const ent, vec3_t point);
+// g_weapon.cpp:310
+void ViewHeightFix(const gentity_t *const ent);
+// bg_pmove.cpp:12893
+static bool PM_DoChargedWeapons( void );
+// bg_pmove.cpp:13077 (Rumpf in der Umgebung)
+static int PM_DoChargingAmmoUsage( int *amount );
+// bg_pmove.cpp:13270 (Rumpf in der Umgebung)
+void PM_WeaponWampa( void );
+// bg_pmove.cpp:11316 (Rumpf in der Umgebung)
+void PM_TryGrab( void );
+// g_client.cpp:1811 (Rumpf in der Umgebung)
+void G_RemoveWeaponModels( gentity_t *ent );
+// cg_weapons.cpp:2670 (Rumpf in der Umgebung)
+void CG_OutOfAmmoChange( void );
+// g_weapon.cpp:338 (Rumpf in der Umgebung)
+qboolean W_AccuracyLoggableWeapon( int weapon, qboolean alt_fire, int mod );
+// g_weapon.cpp:848 (Rumpf in der Umgebung)
+void FireVehicleWeapon( gentity_t *ent, qboolean alt_fire );
+// wp_blaster_pistol.cpp:34 (Rumpf in der Umgebung)
+void WP_FireBryarPistol( gentity_t *ent, qboolean alt_fire );
+// wp_disruptor.cpp:340 (Rumpf in der Umgebung)
+void WP_FireDisruptor( gentity_t *ent, qboolean alt_fire );
+// wp_bowcaster.cpp:191 (Rumpf in der Umgebung)
+void WP_FireBowcaster( gentity_t *ent, qboolean alt_fire );
+// wp_repeater.cpp:150 (Rumpf in der Umgebung)
+void WP_FireRepeater( gentity_t *ent, qboolean alt_fire );
+// wp_demp2.cpp:248 (Rumpf in der Umgebung)
+void WP_FireDEMP2( gentity_t *ent, qboolean alt_fire );
+// wp_flechette.cpp:277 (Rumpf in der Umgebung)
+void WP_FireFlechette( gentity_t *ent, qboolean alt_fire );
+// wp_rocket_launcher.cpp:173 (Rumpf in der Umgebung)
+void WP_FireRocket( gentity_t *ent, qboolean alt_fire );
+// wp_concussion.cpp:323 (Rumpf in der Umgebung)
+void WP_Concussion( gentity_t *ent, qboolean alt_fire );
+// wp_thermal.cpp:299 (Rumpf in der Umgebung)
+gentity_t *WP_FireThermalDetonator( gentity_t *ent, qboolean alt_fire );
+// wp_trip_mine.cpp:281 (Rumpf in der Umgebung)
+void WP_PlaceLaserTrap( gentity_t *ent, qboolean alt_fire );
+// wp_det_pack.cpp:107 (Rumpf in der Umgebung)
+void WP_FireDetPack( gentity_t *ent, qboolean alt_fire );
+// wp_bot_laser.cpp:28 (Rumpf in der Umgebung)
+void WP_BotLaser( gentity_t *ent );
+// wp_emplaced_gun.cpp:67 (Rumpf in der Umgebung)
+void WP_EmplacedFire( gentity_t *ent );
+// wp_melee.cpp:29 (Rumpf in der Umgebung)
+void WP_Melee( gentity_t *ent );
+// wp_atst.cpp:30 (Rumpf in der Umgebung)
+void WP_ATSTMainFire( gentity_t *ent );
+// wp_atst.cpp:124 (Rumpf in der Umgebung)
+void WP_ATSTSideFire( gentity_t *ent );
+// wp_atst.cpp:67 (Rumpf in der Umgebung)
+void WP_ATSTSideAltFire( gentity_t *ent );
+// wp_stun_baton.cpp:30 (Rumpf in der Umgebung)
+void WP_FireStunBaton( gentity_t *ent, qboolean alt_fire );
+// g_weapon.cpp:1127 (Rumpf in der Umgebung)
+void WP_FireScepter( gentity_t *ent, qboolean alt_fire );
+// wp_noghri_stick.cpp:29 (Rumpf in der Umgebung)
+void WP_FireNoghriStick( gentity_t *ent );
+// wp_tusken.cpp:30 (Rumpf in der Umgebung)
+void WP_FireTuskenRifle( gentity_t *ent );
+// g_utils.cpp:772 (Rumpf in der Umgebung)
+gentity_t *G_Spawn( void );
+// NPC_utils.cpp:49
+void CalcEntitySpot ( const gentity_t *ent, const spot_t spot, vec3_t point );
+// NPC_senses.cpp:758 (Rumpf in der Umgebung)
+void AddSoundEvent( gentity_t *owner, vec3_t position, float radius, alertEventLevel_e alertLevel, qboolean needLOS = qfalse, qboolean onGround = qfalse );
+// wp_saber.cpp:361 (Rumpf in der Umgebung)
+void G_CreateG2AttachedWeaponModel( gentity_t *ent, const char *psWeaponModel, int boltNum, int weaponNum );
+// g_weapon.cpp:294
+void SubtractLeanOfs(const gentity_t *const ent, vec3_t point);
 // --- Tabelle parryDebounce: wp_saber.cpp:323-329
 int parryDebounce[NUM_FORCE_POWER_LEVELS] =
 {
@@ -20597,6 +20818,348 @@ void ForceGrip( gentity_t *self )
 	//	}
 	}
 }
+// --- Funktion ChangeWeapon: NPC_combat.cpp:683-1023
+void ChangeWeapon( gentity_t *ent, int newWeapon )
+{
+	if ( !ent || !ent->client || !ent->NPC )
+	{
+		return;
+	}
+
+	ent->client->ps.weapon = newWeapon;
+	ent->NPC->shotTime = 0;
+	ent->NPC->burstCount = 0;
+	ent->NPC->attackHold = 0;
+	ent->NPC->currentAmmo = ent->client->ps.ammo[weaponData[newWeapon].ammoIndex];
+
+	switch ( newWeapon )
+	{
+	case WP_BRYAR_PISTOL://prifle
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		ent->NPC->burstSpacing = 1000;//attackdebounce
+		break;
+
+	case WP_BLASTER_PISTOL:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->weaponModel[1] > 0 )
+		{//commando
+			ent->NPC->aiFlags |= NPCAI_BURST_WEAPON;
+			ent->NPC->burstMin = 4;
+#ifdef BASE_SAVE_COMPAT
+			ent->NPC->burstMean = 8;
+#endif
+			ent->NPC->burstMax = 12;
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 600;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 400;//attack debounce
+			else
+				ent->NPC->burstSpacing = 250;//attack debounce
+		}
+		else if ( ent->client->NPC_class == CLASS_SABOTEUR )
+		{
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 900;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 600;//attack debounce
+			else
+				ent->NPC->burstSpacing = 400;//attack debounce
+		}
+		else
+		{
+		//	ent->NPC->burstSpacing = 1000;//attackdebounce
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 1000;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 750;//attack debounce
+			else
+				ent->NPC->burstSpacing = 500;//attack debounce
+		}
+		break;
+
+	case WP_BOT_LASER://probe attack
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	//	ent->NPC->burstSpacing = 600;//attackdebounce
+		if ( g_spskill->integer == 0 )
+			ent->NPC->burstSpacing = 600;//attack debounce
+		else if ( g_spskill->integer == 1 )
+			ent->NPC->burstSpacing = 400;//attack debounce
+		else
+			ent->NPC->burstSpacing = 200;//attack debounce
+		break;
+
+	case WP_SABER:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		ent->NPC->burstSpacing = 0;//attackdebounce
+		break;
+
+	case WP_DISRUPTOR:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			switch( g_spskill->integer )
+			{
+			case 0:
+				ent->NPC->burstSpacing = 2500;//attackdebounce
+				break;
+			case 1:
+				ent->NPC->burstSpacing = 2000;//attackdebounce
+				break;
+			case 2:
+				ent->NPC->burstSpacing = 1500;//attackdebounce
+				break;
+			}
+		}
+		else
+		{
+			ent->NPC->burstSpacing = 1000;//attackdebounce
+		}
+		break;
+
+	case WP_TUSKEN_RIFLE:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			switch( g_spskill->integer )
+			{
+			case 0:
+				ent->NPC->burstSpacing = 2500;//attackdebounce
+				break;
+			case 1:
+				ent->NPC->burstSpacing = 2000;//attackdebounce
+				break;
+			case 2:
+				ent->NPC->burstSpacing = 1500;//attackdebounce
+				break;
+			}
+		}
+		else
+		{
+			ent->NPC->burstSpacing = 1000;//attackdebounce
+		}
+		break;
+
+	case WP_BOWCASTER:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	//	ent->NPC->burstSpacing = 1000;//attackdebounce
+		if ( g_spskill->integer == 0 )
+			ent->NPC->burstSpacing = 1000;//attack debounce
+		else if ( g_spskill->integer == 1 )
+			ent->NPC->burstSpacing = 750;//attack debounce
+		else
+			ent->NPC->burstSpacing = 500;//attack debounce
+		break;
+
+	case WP_REPEATER:
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+			ent->NPC->burstSpacing = 2000;//attackdebounce
+		}
+		else
+		{
+			ent->NPC->aiFlags |= NPCAI_BURST_WEAPON;
+			ent->NPC->burstMin = 3;
+#ifdef BASE_SAVE_COMPAT
+			ent->NPC->burstMean = 6;
+#endif
+			ent->NPC->burstMax = 10;
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 1500;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 1000;//attack debounce
+			else
+				ent->NPC->burstSpacing = 500;//attack debounce
+		}
+		break;
+
+	case WP_DEMP2:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		ent->NPC->burstSpacing = 1000;//attackdebounce
+		break;
+
+	case WP_FLECHETTE:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			ent->NPC->burstSpacing = 2000;//attackdebounce
+		}
+		else
+		{
+			ent->NPC->burstSpacing = 1000;//attackdebounce
+		}
+		break;
+
+	case WP_ROCKET_LAUNCHER:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	//	ent->NPC->burstSpacing = 2500;//attackdebounce
+		if ( g_spskill->integer == 0 )
+			ent->NPC->burstSpacing = 2500;//attack debounce
+		else if ( g_spskill->integer == 1 )
+			ent->NPC->burstSpacing = 2000;//attack debounce
+		else
+			ent->NPC->burstSpacing = 1500;//attack debounce
+		break;
+
+	case WP_CONCUSSION:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{//beam
+			ent->NPC->burstSpacing = 1200;//attackdebounce
+		}
+		else
+		{//rocket
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 2300;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 1800;//attack debounce
+			else
+				ent->NPC->burstSpacing = 1200;//attack debounce
+		}
+		break;
+
+	case WP_THERMAL:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	//	ent->NPC->burstSpacing = 3000;//attackdebounce
+		if ( g_spskill->integer == 0 )
+//			ent->NPC->burstSpacing = 3000;//attack debounce
+			ent->NPC->burstSpacing = 4500;//attack debounce
+		else if ( g_spskill->integer == 1 )
+//			ent->NPC->burstSpacing = 2500;//attack debounce
+			ent->NPC->burstSpacing = 3000;//attack debounce
+		else
+			ent->NPC->burstSpacing = 2000;//attack debounce
+		break;
+
+	/*
+	case WP_SABER:
+		ent->NPC->aiFlags |= NPCAI_BURST_WEAPON;
+		ent->NPC->burstMin = 5;//0.5 sec
+		ent->NPC->burstMax = 20;//3 seconds
+		ent->NPC->burstSpacing = 2000;//2 seconds
+		ent->NPC->attackHold = 1000;//Hold attack button for a 1-second burst
+		break;
+	*/
+
+	case WP_BLASTER:
+		if ( ent->NPC->scriptFlags & SCF_ALT_FIRE )
+		{
+			ent->NPC->aiFlags |= NPCAI_BURST_WEAPON;
+			ent->NPC->burstMin = 3;
+#ifdef BASE_SAVE_COMPAT
+			ent->NPC->burstMean = 3;
+#endif
+			ent->NPC->burstMax = 3;
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 1500;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 1000;//attack debounce
+			else
+				ent->NPC->burstSpacing = 500;//attack debounce
+		}
+		else
+		{
+			ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 1000;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 750;//attack debounce
+			else
+				ent->NPC->burstSpacing = 500;//attack debounce
+		//	ent->NPC->burstSpacing = 1000;//attackdebounce
+		}
+		break;
+
+	case WP_MELEE:
+	case WP_TUSKEN_STAFF:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		ent->NPC->burstSpacing = 1000;//attackdebounce
+		break;
+
+	case WP_ATST_MAIN:
+	case WP_ATST_SIDE:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	//	ent->NPC->burstSpacing = 1000;//attackdebounce
+			if ( g_spskill->integer == 0 )
+				ent->NPC->burstSpacing = 1000;//attack debounce
+			else if ( g_spskill->integer == 1 )
+				ent->NPC->burstSpacing = 750;//attack debounce
+			else
+				ent->NPC->burstSpacing = 500;//attack debounce
+		break;
+
+	case WP_EMPLACED_GUN:
+		//FIXME: give some designer-control over this?
+		if ( ent->client && ent->client->NPC_class == CLASS_REELO )
+		{
+			ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+			ent->NPC->burstSpacing = 1000;//attack debounce
+	//		if ( g_spskill->integer == 0 )
+	//			ent->NPC->burstSpacing = 300;//attack debounce
+	//		else if ( g_spskill->integer == 1 )
+	//			ent->NPC->burstSpacing = 200;//attack debounce
+	//		else
+	//			ent->NPC->burstSpacing = 100;//attack debounce
+		}
+		else
+		{
+			ent->NPC->aiFlags |= NPCAI_BURST_WEAPON;
+			ent->NPC->burstMin = 2; // 3 shots, really
+#ifdef BASE_SAVE_COMPAT
+			ent->NPC->burstMean = 2;
+#endif
+			ent->NPC->burstMax = 2;
+
+			if ( ent->owner ) // if we have an owner, it should be the chair at this point...so query the chair for its shot debounce times, etc.
+			{
+				if ( g_spskill->integer == 0 )
+				{
+					ent->NPC->burstSpacing = ent->owner->wait + 400;//attack debounce
+					ent->NPC->burstMin = ent->NPC->burstMax = 1; // two shots
+				}
+				else if ( g_spskill->integer == 1 )
+				{
+					ent->NPC->burstSpacing = ent->owner->wait + 200;//attack debounce
+				}
+				else
+				{
+					ent->NPC->burstSpacing = ent->owner->wait;//attack debounce
+				}
+			}
+			else
+			{
+				if ( g_spskill->integer == 0 )
+				{
+					ent->NPC->burstSpacing = 1200;//attack debounce
+					ent->NPC->burstMin = ent->NPC->burstMax = 1; // two shots
+				}
+				else if ( g_spskill->integer == 1 )
+				{
+					ent->NPC->burstSpacing = 1000;//attack debounce
+				}
+				else
+				{
+					ent->NPC->burstSpacing = 800;//attack debounce
+				}
+			}
+		}
+		break;
+
+	case WP_NOGHRI_STICK:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		if ( g_spskill->integer == 0 )
+			ent->NPC->burstSpacing = 2250;//attack debounce
+		else if ( g_spskill->integer == 1 )
+			ent->NPC->burstSpacing = 1500;//attack debounce
+		else
+			ent->NPC->burstSpacing = 750;//attack debounce
+		break;
+
+	default:
+		ent->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+		break;
+	}
+}
 // --- Funktion Jedi_CultistDestroyer: AI_Jedi.cpp:157-171
 qboolean Jedi_CultistDestroyer( gentity_t *self )
 {
@@ -21113,6 +21676,1921 @@ int FP_MaxForceHeal( gentity_t *self )
 int FP_ForceHealInterval( gentity_t *self )
 {
 	return (self->client->ps.forcePowerLevel[FP_HEAL]>FORCE_LEVEL_2)?50:FORCE_HEAL_INTERVAL;
+}
+// --- Funktion PM_Weapon: bg_pmove.cpp:13327-14054
+static void PM_Weapon( void )
+{
+	int			addTime, amount, trueCount = 1;
+	qboolean	delayed_fire = qfalse;
+
+	if ( (pm->ps->eFlags&EF_HELD_BY_WAMPA) )
+	{
+		PM_WeaponWampa();
+		return;
+	}
+	if ( pm->ps->eFlags&EF_FORCE_DRAINED )
+	{//being drained
+		return;
+	}
+	if ( (pm->ps->forcePowersActive&(1<<FP_DRAIN))
+		&& pm->ps->forceDrainEntityNum < ENTITYNUM_WORLD )
+	{//draining
+		return;
+	}
+	if (pm->ps->weapon == WP_SABER && (cg.zoomMode==3||!cg.zoomMode||pm->ps->clientNum) )		// WP_LIGHTSABER
+	{	// Separate logic for lightsaber, but not for player when zoomed
+		PM_WeaponLightsaber();
+		if ( pm->gent && pm->gent->client && pm->ps->saber[0].Active() && pm->ps->saberInFlight )
+		{//FIXME: put saberTrail in playerState
+			if ( pm->gent->client->ps.saberEntityState == SES_RETURNING )
+			{//turn off the saber trail
+				pm->gent->client->ps.SaberDeactivateTrail( 75 );
+			}
+			else
+			{//turn on the saber trail
+				pm->gent->client->ps.SaberActivateTrail( 150 );
+			}
+		}
+		return;
+	}
+
+	if ( PM_InKnockDown( pm->ps ) || PM_InRoll( pm->ps ))
+	{//in knockdown
+		if ( pm->ps->weaponTime > 0 ) {
+			pm->ps->weaponTime -= pml.msec;
+			if ( pm->ps->weaponTime <= 0 )
+			{
+				pm->ps->weaponTime = 0;
+			}
+		}
+		return;
+	}
+
+	if( pm->gent && pm->gent->client )
+	{
+		if ( pm->gent->client->fireDelay > 0 )
+		{//FIXME: this is going to fire off one frame before you expect, actually
+			pm->gent->client->fireDelay -= pml.msec;
+			if(pm->gent->client->fireDelay <= 0)
+			{//just finished delay timer
+				if ( pm->ps->clientNum && pm->ps->weapon == WP_ROCKET_LAUNCHER )
+				{
+					G_SoundOnEnt( pm->gent, CHAN_WEAPON, "sound/weapons/rocket/lock.wav" );
+					pm->cmd.buttons |= BUTTON_ALT_ATTACK;
+				}
+				pm->gent->client->fireDelay = 0;
+				delayed_fire = qtrue;
+				if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer())
+					&& pm->ps->weapon == WP_THERMAL
+					&& pm->gent->alt_fire )
+				{
+					pm->cmd.buttons |= BUTTON_ALT_ATTACK;
+				}
+			}
+			else
+			{
+				if ( pm->ps->clientNum && pm->ps->weapon == WP_ROCKET_LAUNCHER && Q_irand( 0, 1 ) )
+				{
+					G_SoundOnEnt( pm->gent, CHAN_WEAPON, "sound/weapons/rocket/tick.wav" );
+				}
+			}
+		}
+	}
+
+   // don't allow attack until all buttons are up
+	if ( pm->ps->pm_flags & PMF_RESPAWNED ) {
+		return;
+	}
+
+	// check for dead player
+	if ( pm->ps->stats[STAT_HEALTH] <= 0 )
+	{
+		if ( pm->gent && pm->gent->client )
+		{
+			pm->ps->weapon = WP_NONE;
+		}
+
+		if ( pm->gent )
+		{
+			pm->gent->s.loopSound = 0;
+		}
+		return;
+	}
+
+	// make weapon function
+	if ( pm->ps->weaponTime > 0 ) {
+		pm->ps->weaponTime -= pml.msec;
+		if ( pm->ps->weaponTime <= 0 )
+		{
+			pm->ps->weaponTime = 0;
+		}
+	}
+
+	// check for weapon change
+	// can't change if weapon is firing, but can change again if lowering or raising
+	if ( (pm->ps->weaponTime <= 0 || pm->ps->weaponstate != WEAPON_FIRING)  && pm->ps->weaponstate != WEAPON_CHARGING_ALT && pm->ps->weaponstate != WEAPON_CHARGING) {
+		if ( pm->ps->weapon != pm->cmd.weapon && (!pm->ps->viewEntity || pm->ps->viewEntity >= ENTITYNUM_WORLD) && !PM_DoChargedWeapons()) {
+			PM_BeginWeaponChange( pm->cmd.weapon );
+		}
+	}
+
+	if ( pm->ps->weaponTime > 0 )
+	{
+		return;
+	}
+
+	// change weapon if time
+ 	if ( pm->ps->weaponstate == WEAPON_DROPPING ) {
+		PM_FinishWeaponChange();
+		return;
+	}
+
+	if ( pm->ps->weapon == WP_NONE )
+	{
+		return;
+	}
+
+	if ( pm->ps->weaponstate == WEAPON_RAISING )
+	{
+		//Just selected the weapon
+		pm->ps->weaponstate = WEAPON_IDLE;
+
+		if(pm->gent && (pm->gent->s.number<MAX_CLIENTS||G_ControlledByPlayer(pm->gent)))
+		{
+			PM_SetAnim(pm,SETANIM_TORSO,BOTH_STAND1,SETANIM_FLAG_NORMAL);
+		}
+		else
+		{
+			switch(pm->ps->weapon)
+			{
+			case WP_BRYAR_PISTOL:
+			case WP_BLASTER_PISTOL:
+				if ( pm->gent
+					&& pm->gent->weaponModel[1] > 0 )
+				{//dual pistols
+					//FIXME: should be a better way of detecting a dual-pistols user so it's not hardcoded to the saboteurcommando...
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_STAND1,SETANIM_FLAG_NORMAL);
+				}
+				else
+				{//single pistol
+					PM_SetAnim(pm,SETANIM_TORSO,TORSO_WEAPONIDLE2,SETANIM_FLAG_NORMAL);
+				}
+				break;
+			default:
+				PM_SetAnim(pm,SETANIM_TORSO,TORSO_WEAPONIDLE3,SETANIM_FLAG_NORMAL);
+				break;
+			}
+		}
+		return;
+	}
+
+	if ( pm->gent )
+	{//ready to throw thermal again, add it
+		if ( pm->ps->weapon == WP_THERMAL
+			&& pm->gent->weaponModel[0] == -1 )
+		{//add the thermal model back in our hand
+			// remove anything if we have anything already
+			G_RemoveWeaponModels( pm->gent );
+			if (weaponData[pm->ps->weapon].weaponMdl[0]) {	//might be NONE, so check if it has a model
+				G_CreateG2AttachedWeaponModel( pm->gent, weaponData[pm->ps->weapon].weaponMdl, pm->gent->handRBolt, 0 );
+				//make it sound like we took another one out from... uh.. somewhere...
+				if ( cg.time > 0 )
+				{//this way we don't get that annoying change weapon sound every time a map starts
+					PM_AddEvent( EV_CHANGE_WEAPON );
+				}
+			}
+		}
+	}
+
+	if ( !delayed_fire )
+	{//didn't just finish a fire delay
+		if ( PM_DoChargedWeapons())
+		{
+			// In some cases the charged weapon code may want us to short circuit the rest of the firing code
+			return;
+		}
+		else
+		{
+			if ( !pm->gent->client->fireDelay//not already waiting to fire
+				&& (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer())//player
+				&& pm->ps->weapon == WP_THERMAL//holding thermal
+				&& pm->gent//gent
+				&& pm->gent->client//client
+				&& (pm->cmd.buttons&(BUTTON_ATTACK|BUTTON_ALT_ATTACK)) )//holding fire
+			{//delay the actual firing of the missile until the anim has played some
+				if ( PM_StandingAnim( pm->ps->legsAnim )
+					|| pm->ps->legsAnim == BOTH_THERMAL_READY )
+				{
+					PM_SetAnim( pm, SETANIM_LEGS, BOTH_THERMAL_THROW, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+				}
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_THERMAL_THROW,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				pm->gent->client->fireDelay = 300;
+				pm->ps->weaponstate = WEAPON_FIRING;
+				pm->gent->alt_fire = (qboolean)(pm->cmd.buttons&BUTTON_ALT_ATTACK);
+				return;
+			}
+		}
+	}
+
+ 	if(!delayed_fire)
+	{
+		if ( pm->ps->weapon == WP_MELEE	&& (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
+		{//melee
+			if ( (pm->cmd.buttons&(BUTTON_ATTACK|BUTTON_ALT_ATTACK)) != (BUTTON_ATTACK|BUTTON_ALT_ATTACK) )
+			{//not holding both buttons
+				if ( (pm->cmd.buttons&BUTTON_ATTACK)&&(pm->ps->pm_flags&PMF_ATTACK_HELD) )
+				{//held button
+					//clear it
+					pm->cmd.buttons &= ~BUTTON_ATTACK;
+				}
+				if ( (pm->cmd.buttons&BUTTON_ALT_ATTACK)&&(pm->ps->pm_flags&PMF_ALT_ATTACK_HELD) )
+				{//held button
+					//clear it
+					pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
+				}
+			}
+		}
+		// check for fire
+		if ( !(pm->cmd.buttons & (BUTTON_ATTACK|BUTTON_ALT_ATTACK)) )
+		{
+			pm->ps->weaponTime = 0;
+
+			if ( pm->gent && pm->gent->client && pm->gent->client->fireDelay > 0 )
+			{//Still firing
+				pm->ps->weaponstate = WEAPON_FIRING;
+			}
+			else if ( pm->ps->weaponstate != WEAPON_READY )
+			{
+				if ( !pm->gent || !pm->gent->NPC || pm->gent->attackDebounceTime < level.time )
+				{
+					pm->ps->weaponstate = WEAPON_IDLE;
+				}
+			}
+
+			if ( pm->ps->weapon == WP_MELEE
+				&& (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer())
+				&& PM_KickMove( pm->ps->saberMove ) )
+			{//melee, not attacking, clear move
+				pm->ps->saberMove = LS_NONE;
+			}
+			return;
+		}
+		if (pm->gent->s.m_iVehicleNum!=0)
+		{
+			// No Anims if on Veh
+		}
+
+		// start the animation even if out of ammo
+		else if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_ROCKETTROOPER )
+		{
+			if ( pm->gent->client->moveType == MT_FLYSWIM )
+			{
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+			}
+			else
+			{
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+			}
+		}
+#ifndef BASE_SAVE_COMPAT
+		else if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_HAZARD_TROOPER )
+		{
+			// Kneel attack
+			//--------------
+			if( pm->cmd.upmove == -127 )
+			{
+				PM_SetAnim(pm,SETANIM_TORSO, BOTH_KNEELATTACK, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+			}
+			else
+			{
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+			}
+
+			// Standing attack
+			//-----------------
+		}
+#endif
+		else if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_ASSASSIN_DROID )
+		{
+			// Crouched Attack
+ 			if (PM_CrouchAnim(pm->gent->client->ps.legsAnim))
+			{
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLDLESS);
+			}
+
+			// Standing Attack
+			//-----------------
+			else
+			{
+			//	if (PM_StandingAnim(pm->gent->client->ps.legsAnim))
+			//	{
+			//		PM_SetAnim(pm,SETANIM_BOTH,BOTH_ATTACK3,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLDLESS);
+			//	}
+			//	else
+				{
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK3,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLDLESS);
+				}
+			}
+		}
+		else
+		{
+			switch(pm->ps->weapon)
+			{
+				/*
+			case WP_SABER://1 - handed
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				break;
+	*/
+			case WP_BRYAR_PISTOL://1-handed
+			case WP_BLASTER_PISTOL://1-handed
+				if ( pm->gent && pm->gent->weaponModel[1] > 0 )
+				{//dual pistols
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_GUNSIT1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				}
+				else
+				{//single pistol
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				}
+				break;
+
+			case WP_MELEE:
+
+				// since there's no RACE_BOTS, I listed all the droids that have might have melee attacks - dmv
+				if ( pm->gent && pm->gent->client )
+				{
+					if ( PM_DroidMelee( pm->gent->client->NPC_class ) )
+					{
+						if ( rand() & 1 )
+							PM_SetAnim(pm,SETANIM_BOTH,BOTH_MELEE1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD);
+						else
+							PM_SetAnim(pm,SETANIM_BOTH,BOTH_MELEE2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD);
+					}
+					else
+					{
+						int anim = -1;
+						if ( (pm->ps->clientNum < MAX_CLIENTS ||PM_ControlledByPlayer())
+							&& g_debugMelee->integer )
+						{
+							if ( (pm->cmd.buttons&BUTTON_ALT_ATTACK) )
+							{
+								if ( (pm->cmd.buttons&BUTTON_ATTACK) )
+								{
+									PM_TryGrab();
+								}
+								else if ( !(pm->ps->pm_flags&PMF_ALT_ATTACK_HELD) )
+								{
+									PM_CheckKick();
+								}
+							}
+							else if ( !(pm->ps->pm_flags&PMF_ATTACK_HELD) )
+							{
+								anim = PM_PickAnim( pm->gent, BOTH_MELEE1, BOTH_MELEE2 );
+							}
+						}
+						else
+						{
+							anim = PM_PickAnim( pm->gent, BOTH_MELEE1, BOTH_MELEE2 );
+						}
+						if ( anim != -1 )
+						{
+							if ( VectorCompare( pm->ps->velocity, vec3_origin ) && pm->cmd.upmove >= 0 )
+							{
+								PM_SetAnim( pm, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+							}
+							else
+							{
+								PM_SetAnim( pm, SETANIM_TORSO, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+							}
+						}
+					}
+				}
+				break;
+
+			case WP_TUSKEN_RIFLE:
+				if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+				{//shoot
+					//in alt-fire, sniper mode
+					PM_SetAnim( pm, SETANIM_TORSO, BOTH_ATTACK4, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+				}
+				else
+				{//melee
+					int anim = PM_PickAnim( pm->gent, BOTH_TUSKENATTACK1, BOTH_TUSKENATTACK3 );	// Rifle
+					if ( VectorCompare( pm->ps->velocity, vec3_origin ) && pm->cmd.upmove >= 0 )
+					{
+						PM_SetAnim( pm, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+					}
+					else
+					{
+						PM_SetAnim( pm, SETANIM_TORSO, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+					}
+				}
+				break;
+
+			case WP_TUSKEN_STAFF:
+
+				if ( pm->gent && pm->gent->client )
+				{
+					int anim;
+					int flags = (SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART);
+					if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
+					{//player
+						if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+						{
+							if ( pm->cmd.buttons & BUTTON_ATTACK )
+							{
+								anim = BOTH_TUSKENATTACK3;
+							}
+							else
+							{
+								anim = BOTH_TUSKENATTACK2;
+							}
+						}
+						else
+						{
+							anim = BOTH_TUSKENATTACK1;
+						}
+					}
+					else
+					{// npc
+						if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+						{
+							anim = BOTH_TUSKENLUNGE1;
+							if (pm->ps->torsoAnimTimer>0)
+							{
+								flags &= ~SETANIM_FLAG_RESTART;
+							}
+						}
+						else
+						{
+							anim = PM_PickAnim( pm->gent, BOTH_TUSKENATTACK1, BOTH_TUSKENATTACK3 );
+						}
+					}
+					if ( VectorCompare( pm->ps->velocity, vec3_origin ) && pm->cmd.upmove >= 0 )
+					{
+						PM_SetAnim( pm, SETANIM_BOTH, anim,  flags, 0);
+					}
+					else
+					{
+						PM_SetAnim( pm, SETANIM_TORSO, anim, flags, 0);
+					}
+				}
+				break;
+
+			case WP_NOGHRI_STICK:
+
+				if ( pm->gent && pm->gent->client )
+				{
+					int anim;
+					if ( pm->cmd.buttons & BUTTON_ATTACK )
+					{
+						anim = BOTH_ATTACK3;
+					}
+					else
+					{
+						anim = PM_PickAnim( pm->gent, BOTH_TUSKENATTACK1, BOTH_TUSKENATTACK3 );
+					}
+					if ( anim != BOTH_ATTACK3 && VectorCompare( pm->ps->velocity, vec3_origin ) && pm->cmd.upmove >= 0 )
+					{
+						PM_SetAnim( pm, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+					}
+					else
+					{
+						PM_SetAnim( pm, SETANIM_TORSO, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+					}
+				}
+				break;
+
+			case WP_BLASTER:
+				PM_SetAnim( pm, SETANIM_TORSO, BOTH_ATTACK3, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART);
+				break;
+
+			case WP_DISRUPTOR:
+				if ( ((pm->ps->clientNum >= MAX_CLIENTS&&!PM_ControlledByPlayer())&& pm->gent && pm->gent->NPC && (pm->gent->NPC->scriptFlags&SCF_ALT_FIRE)) ||
+					((pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.zoomMode == 2 ) )
+				{//NPC or player in alt-fire, sniper mode
+					PM_SetAnim( pm, SETANIM_TORSO, BOTH_ATTACK4, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+				}
+				else
+				{//in primary fire mode
+					PM_SetAnim( pm, SETANIM_TORSO, BOTH_ATTACK3, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART);
+				}
+				break;
+
+			case WP_BOT_LASER:
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				break;
+
+			case WP_THERMAL:
+				if ( (pm->ps->clientNum >= MAX_CLIENTS&&!PM_ControlledByPlayer()) )
+				{
+					if ( PM_StandingAnim( pm->ps->legsAnim ) )
+					{
+						PM_SetAnim( pm, SETANIM_LEGS, BOTH_ATTACK10, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+					}
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK10,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				}
+				else
+				{
+					if ( cg.renderingThirdPerson )
+					{
+						if ( PM_StandingAnim( pm->ps->legsAnim )
+							|| pm->ps->legsAnim == BOTH_THERMAL_READY )
+						{
+							PM_SetAnim( pm, SETANIM_LEGS, BOTH_THERMAL_THROW, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+						}
+						PM_SetAnim(pm,SETANIM_TORSO,BOTH_THERMAL_THROW,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD);//|SETANIM_FLAG_RESTART
+					}
+					else
+					{
+						PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+					}
+				}
+				break;
+
+			case WP_EMPLACED_GUN:
+				// Guess we don't play an attack animation?  Maybe we should have a custom one??
+				break;
+
+			case WP_NONE:
+				// no anim
+				break;
+
+			case WP_REPEATER:
+				if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_GALAKMECH )
+				{//
+					if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+					{
+						PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK3,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+					}
+					else
+					{
+						PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+					}
+				}
+				else
+				{
+					PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK3,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				}
+				break;
+
+			case WP_TRIP_MINE:
+			case WP_DET_PACK:
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK11,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				break;
+
+			default://2-handed heavy weapon
+				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK3,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
+				break;
+			}
+		}
+	}
+
+	if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+	{
+		amount = weaponData[pm->ps->weapon].altEnergyPerShot;
+	}
+	else
+	{
+		amount = weaponData[pm->ps->weapon].energyPerShot;
+	}
+
+	if ( (pm->ps->weaponstate == WEAPON_CHARGING) || (pm->ps->weaponstate == WEAPON_CHARGING_ALT) )
+	{
+		// charging weapons may want to do their own ammo logic.
+		trueCount = PM_DoChargingAmmoUsage( &amount );
+	}
+
+	pm->ps->weaponstate = WEAPON_FIRING;
+
+	// take an ammo away if not infinite
+	if ( pm->ps->ammo[ weaponData[pm->ps->weapon].ammoIndex ] != -1 )
+	{
+		// enough energy to fire this weapon?
+		if ((pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] - amount) >= 0)
+		{
+			pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] -= amount;
+		}
+		else	// Not enough energy
+		{
+			if ( !( pm->ps->eFlags & EF_LOCKED_TO_WEAPON ))
+			{
+				// Switch weapons
+				PM_AddEvent( EV_NOAMMO );
+				pm->ps->weaponTime += 500;
+			}
+			return;
+		}
+	}
+
+	if ( pm->gent && pm->gent->client && pm->gent->client->fireDelay > 0 )
+	{//FIXME: this is going to fire off one frame before you expect, actually
+		// Clear these out since we're not actually firing yet
+		pm->ps->eFlags &= ~EF_FIRING;
+		pm->ps->eFlags &= ~EF_ALT_FIRING;
+		return;
+	}
+
+	if ( pm->ps->weapon == WP_EMPLACED_GUN )
+	{
+		if ( pm->gent
+			&& pm->gent->owner
+			&& pm->gent->owner->e_UseFunc == useF_eweb_use )
+		{//eweb always shoots alt-fire, for proper effects and sounds
+			PM_AddEvent( EV_ALT_FIRE );
+			addTime = weaponData[pm->ps->weapon].altFireTime;
+		}
+		else
+		{//emplaced gun always shoots normal fire
+			PM_AddEvent( EV_FIRE_WEAPON );
+			addTime = weaponData[pm->ps->weapon].fireTime;
+		}
+	}
+	else if ( (pm->ps->weapon == WP_MELEE && (pm->ps->clientNum>=MAX_CLIENTS||!g_debugMelee->integer) )
+		|| pm->ps->weapon == WP_TUSKEN_STAFF
+		|| (pm->ps->weapon == WP_TUSKEN_RIFLE&&!(pm->cmd.buttons&BUTTON_ALT_ATTACK))  )
+	{
+		PM_AddEvent( EV_FIRE_WEAPON );
+		addTime = pm->ps->torsoAnimTimer;
+	}
+	else if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+	{
+		PM_AddEvent( EV_ALT_FIRE );
+		addTime = weaponData[pm->ps->weapon].altFireTime;
+		if ( pm->ps->weapon == WP_THERMAL )
+		{//threw our thermal
+			if ( pm->gent )
+			{// remove the thermal model if we had it.
+				G_RemoveWeaponModels( pm->gent );
+				if ( (pm->ps->clientNum >= MAX_CLIENTS&&!PM_ControlledByPlayer()) )
+				{//NPCs need to know when to put the thermal back in their hand
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer-500;
+				}
+			}
+		}
+	}
+	else
+	{
+		if ( pm->ps->clientNum //NPC
+			&& !PM_ControlledByPlayer() //not under player control
+			&& pm->ps->weapon == WP_THERMAL //using thermals
+			&& pm->ps->torsoAnim != BOTH_ATTACK10 )//not in the throw anim
+		{//oops, got knocked out of the anim, don't throw the thermal
+			return;
+		}
+		PM_AddEvent( EV_FIRE_WEAPON );
+		addTime = weaponData[pm->ps->weapon].fireTime;
+
+		switch( pm->ps->weapon)
+		{
+		case WP_REPEATER:
+			// repeater is supposed to do smoke after sustained bursts
+			pm->ps->weaponShotCount++;
+			break;
+		case WP_BOWCASTER:
+			addTime *= (( trueCount < 3 ) ? 0.35f : 1.0f );// if you only did a small charge shot with the bowcaster, use less time between shots
+			break;
+		case WP_THERMAL:
+			if ( pm->gent )
+			{// remove the thermal model if we had it.
+				G_RemoveWeaponModels( pm->gent );
+				if ( (pm->ps->clientNum >= MAX_CLIENTS&&!PM_ControlledByPlayer()) )
+				{//NPCs need to know when to put the thermal back in their hand
+					pm->ps->weaponTime = pm->ps->torsoAnimTimer-500;
+				}
+			}
+			break;
+		}
+	}
+
+
+	if(!PM_ControlledByPlayer())
+	{
+		if(pm->gent && pm->gent->NPC != NULL )
+		{//NPCs have their own refire logic
+			return;
+		}
+	}
+
+	if ( g_timescale != NULL )
+	{
+		if ( g_timescale->value < 1.0f )
+		{
+			if ( !MatrixMode )
+			{//Special test for Matrix Mode (tm)
+				if ( pm->ps->clientNum == 0 && !player_locked && (pm->ps->forcePowersActive&(1<<FP_SPEED)||pm->ps->forcePowersActive&(1<<FP_RAGE)) )
+				{//player always fires at normal speed
+					addTime *= g_timescale->value;
+				}
+				else if ( g_entities[pm->ps->clientNum].client
+					&& (pm->ps->forcePowersActive&(1<<FP_SPEED)||pm->ps->forcePowersActive&(1<<FP_RAGE)) )
+				{
+					addTime *= g_timescale->value;
+				}
+			}
+		}
+	}
+
+	pm->ps->weaponTime += addTime;
+	pm->ps->lastShotTime = level.time;//so we know when the last time we fired our gun is
+
+	// HACK!!!!!
+	if ( pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] <= 0 )
+	{
+		if ( pm->ps->weapon == WP_THERMAL || pm->ps->weapon == WP_TRIP_MINE )
+		{
+			// because these weapons have the ammo attached to the hand, we should switch weapons when the last one is thrown, otherwise it will look silly
+			//	NOTE: could also switch to an empty had version, but was told we aren't getting any new models at this point
+			CG_OutOfAmmoChange();
+			PM_SetAnim(pm,SETANIM_TORSO,TORSO_DROPWEAP1 + 2,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD); // hack weapon down!
+			pm->ps->weaponTime = 50;
+		}
+	}
+}
+// --- Funktion Q3_SetAltFire: Q3_Interface.cpp:5066-5093
+static void Q3_SetAltFire( int entID, qboolean add)
+{
+	gentity_t	*ent  = &g_entities[entID];
+
+	if ( !ent )
+	{
+		Quake3Game()->DebugPrint( IGameInterface::WL_WARNING, "Q3_SetAltFire: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !ent->NPC )
+	{
+		Quake3Game()->DebugPrint( IGameInterface::WL_ERROR, "Q3_SetAltFire: '%s' is not an NPC!\n", ent->targetname );
+		return;
+	}
+
+	if(add)
+	{
+		ent->NPC->scriptFlags |= SCF_ALT_FIRE;
+	}
+	else
+	{
+		ent->NPC->scriptFlags &= ~SCF_ALT_FIRE;
+	}
+
+	ChangeWeapon( ent, 	ent->client->ps.weapon );
+
+}
+// --- Funktion Q3_SetShotSpacing: Q3_Interface.cpp:3606-3624
+static void Q3_SetShotSpacing(int entID, int int_data)
+{
+	gentity_t	*self  = &g_entities[entID];
+
+	if ( !self )
+	{
+		Quake3Game()->DebugPrint( IGameInterface::WL_WARNING, "Q3_SetShotSpacing: invalid entID %d\n", entID);
+		return;
+	}
+
+	if ( !self->NPC )
+	{
+		Quake3Game()->DebugPrint( IGameInterface::WL_ERROR, "Q3_SetShotSpacing: '%s' is not an NPC!\n", self->targetname );
+		return;
+	}
+
+	self->NPC->aiFlags &= ~NPCAI_BURST_WEAPON;
+	self->NPC->burstSpacing = int_data;
+}
+// --- Funktion FireWeapon: g_weapon.cpp:1187-1573
+void FireWeapon( gentity_t *ent, qboolean alt_fire )
+//---------------------------------------------------------
+{
+	float alert = 256;
+	Vehicle_t *pVeh = NULL;
+
+	// track shots taken for accuracy tracking.
+	ent->client->ps.persistant[PERS_ACCURACY_SHOTS]++;
+
+	// If this is a vehicle, fire it's weapon and we're done.
+	if ( ent && ent->client && ent->client->NPC_class == CLASS_VEHICLE )
+	{
+		FireVehicleWeapon( ent, alt_fire );
+		return;
+	}
+
+	// set aiming directions
+	if ( ent->s.weapon == WP_DISRUPTOR && alt_fire )
+	{
+		if ( ent->NPC )
+		{
+			//snipers must use the angles they actually did their shot trace with
+			AngleVectors( ent->lastAngles, forwardVec, vrightVec, up );
+		}
+	}
+	else if ( ent->s.weapon == WP_ATST_SIDE || ent->s.weapon == WP_ATST_MAIN )
+	{
+		vec3_t	delta1, enemy_org1, muzzle1;
+		vec3_t	angleToEnemy1;
+
+		VectorCopy( ent->client->renderInfo.muzzlePoint, muzzle1 );
+
+		if ( !ent->s.number )
+		{//player driving an AT-ST
+			//SIGH... because we can't anticipate alt-fire, must calc muzzle here and now
+			mdxaBone_t		boltMatrix;
+			int				bolt;
+
+			if ( ent->client->ps.weapon == WP_ATST_MAIN )
+			{//FIXME: alt_fire should fire both barrels, but slower?
+				if ( ent->alt_fire )
+				{
+					bolt = ent->handRBolt;
+				}
+				else
+				{
+					bolt = ent->handLBolt;
+				}
+			}
+			else
+			{// ATST SIDE weapons
+				if ( ent->alt_fire )
+				{
+					if ( gi.G2API_GetSurfaceRenderStatus( &ent->ghoul2[ent->playerModel], "head_light_blaster_cann" ) )
+					{//don't have it!
+						return;
+					}
+					bolt = ent->genericBolt2;
+				}
+				else
+				{
+					if ( gi.G2API_GetSurfaceRenderStatus( &ent->ghoul2[ent->playerModel], "head_concussion_charger" ) )
+					{//don't have it!
+						return;
+					}
+					bolt = ent->genericBolt1;
+				}
+			}
+
+			vec3_t yawOnlyAngles = {0, ent->currentAngles[YAW], 0};
+			if ( ent->currentAngles[YAW] != ent->client->ps.legsYaw )
+			{
+				yawOnlyAngles[YAW] = ent->client->ps.legsYaw;
+			}
+			gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, bolt, &boltMatrix, yawOnlyAngles, ent->currentOrigin, (cg.time?cg.time:level.time), NULL, ent->s.modelScale );
+
+			// work the matrix axis stuff into the original axis and origins used.
+			gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, ent->client->renderInfo.muzzlePoint );
+			gi.G2API_GiveMeVectorFromMatrix( boltMatrix, NEGATIVE_Y, ent->client->renderInfo.muzzleDir );
+			ent->client->renderInfo.mPCalcTime = level.time;
+
+			AngleVectors( ent->client->ps.viewangles, forwardVec, vrightVec, up );
+			//CalcMuzzlePoint( ent, forwardVec, vrightVec, up, muzzle, 0 );
+		}
+		else if ( !ent->enemy )
+		{//an NPC with no enemy to auto-aim at
+			VectorCopy( ent->client->renderInfo.muzzleDir, forwardVec );
+		}
+		else
+		{//NPC, auto-aim at enemy
+			CalcEntitySpot( ent->enemy, SPOT_HEAD, enemy_org1 );
+
+			VectorSubtract (enemy_org1, muzzle1, delta1);
+
+			vectoangles ( delta1, angleToEnemy1 );
+			AngleVectors (angleToEnemy1, forwardVec, vrightVec, up);
+		}
+	}
+	else if ( ent->s.weapon == WP_BOT_LASER && ent->enemy )
+	{
+		vec3_t	delta1, enemy_org1, muzzle1;
+		vec3_t	angleToEnemy1;
+
+		CalcEntitySpot( ent->enemy, SPOT_HEAD, enemy_org1 );
+		CalcEntitySpot( ent, SPOT_WEAPON, muzzle1 );
+
+		VectorSubtract (enemy_org1, muzzle1, delta1);
+
+		vectoangles ( delta1, angleToEnemy1 );
+		AngleVectors (angleToEnemy1, forwardVec, vrightVec, up);
+	}
+	else
+	{
+  		if ( (pVeh = G_IsRidingVehicle( ent )) != NULL) //riding a vehicle
+		{//use our muzzleDir, can't use viewangles or vehicle m_vOrientation because we may be animated to shoot left or right...
+			if ((ent->s.eFlags&EF_NODRAW))//we're inside it
+			{
+				vec3_t	aimAngles;
+				VectorCopy( ent->client->renderInfo.muzzleDir, forwardVec );
+				vectoangles( forwardVec, aimAngles );
+				//we're only keeping the yaw
+				aimAngles[PITCH] = ent->client->ps.viewangles[PITCH];
+				aimAngles[ROLL] = 0;
+				AngleVectors( aimAngles, forwardVec, vrightVec, up );
+			}
+			else
+			{
+				vec3_t	actorRight;
+				vec3_t	actorFwd;
+
+				VectorCopy( ent->client->renderInfo.muzzlePoint, muzzle );
+				AngleVectors(ent->currentAngles, actorFwd, actorRight, 0);
+
+				// Aiming Left
+				//-------------
+				if (ent->client->ps.torsoAnim==BOTH_VT_ATL_G || ent->client->ps.torsoAnim==BOTH_VS_ATL_G)
+				{
+ 					VectorScale(actorRight, -1.0f, forwardVec);
+				}
+
+				// Aiming Right
+				//--------------
+				else if (ent->client->ps.torsoAnim==BOTH_VT_ATR_G || ent->client->ps.torsoAnim==BOTH_VS_ATR_G)
+				{
+ 					VectorCopy(actorRight, forwardVec);
+				}
+
+				// Aiming Forward
+				//----------------
+				else
+				{
+	 				VectorCopy(actorFwd, forwardVec);
+				}
+
+				// If We Have An Enemy, Fudge The Aim To Hit The Enemy
+				if (ent->enemy)
+				{
+					vec3_t	toEnemy;
+					VectorSubtract(ent->enemy->currentOrigin, ent->currentOrigin, toEnemy);
+					VectorNormalize(toEnemy);
+					if (DotProduct(toEnemy, forwardVec)>0.75f &&
+						((ent->s.number==0 && !Q_irand(0,2)) ||		// the player has a 1 in 3 chance
+						 (ent->s.number!=0 && !Q_irand(0,5))))		// other guys have a 1 in 6 chance
+					{
+						VectorCopy(toEnemy, forwardVec);
+					}
+					else
+					{
+						forwardVec[0] += Q_flrand(-0.1f, 0.1f);
+						forwardVec[1] += Q_flrand(-0.1f, 0.1f);
+						forwardVec[2] += Q_flrand(-0.1f, 0.1f);
+					}
+				}
+			}
+		}
+		else
+		{
+			AngleVectors( ent->client->ps.viewangles, forwardVec, vrightVec, up );
+		}
+	}
+
+	ent->alt_fire = alt_fire;
+	if (!pVeh)
+	{
+		if (ent->NPC && (ent->NPC->scriptFlags&SCF_FIRE_WEAPON_NO_ANIM))
+		{
+		 	VectorCopy( ent->client->renderInfo.muzzlePoint, muzzle );
+			VectorCopy( ent->client->renderInfo.muzzleDir, forwardVec );
+			MakeNormalVectors(forwardVec, vrightVec, up);
+		}
+		else
+		{
+			CalcMuzzlePoint ( ent, forwardVec, vrightVec, up, muzzle , 0);
+		}
+	}
+
+	// fire the specific weapon
+	switch( ent->s.weapon )
+	{
+	// Player weapons
+	//-----------------
+	case WP_SABER:
+		return;
+		break;
+
+	case WP_BRYAR_PISTOL:
+	case WP_BLASTER_PISTOL:
+		WP_FireBryarPistol( ent, alt_fire );
+		break;
+
+	case WP_BLASTER:
+		WP_FireBlaster( ent, alt_fire );
+		break;
+
+	case WP_TUSKEN_RIFLE:
+		if ( alt_fire )
+		{
+			WP_FireTuskenRifle( ent );
+		}
+		else
+		{
+			WP_Melee( ent );
+		}
+		break;
+
+	case WP_DISRUPTOR:
+		alert = 50; // if you want it to alert enemies, remove this
+		WP_FireDisruptor( ent, alt_fire );
+		break;
+
+	case WP_BOWCASTER:
+		WP_FireBowcaster( ent, alt_fire );
+		break;
+
+	case WP_REPEATER:
+		WP_FireRepeater( ent, alt_fire );
+		break;
+
+	case WP_DEMP2:
+		WP_FireDEMP2( ent, alt_fire );
+		break;
+
+	case WP_FLECHETTE:
+		WP_FireFlechette( ent, alt_fire );
+		break;
+
+	case WP_ROCKET_LAUNCHER:
+		WP_FireRocket( ent, alt_fire );
+		break;
+
+	case WP_CONCUSSION:
+		WP_Concussion( ent, alt_fire );
+		break;
+
+	case WP_THERMAL:
+		WP_FireThermalDetonator( ent, alt_fire );
+		break;
+
+	case WP_TRIP_MINE:
+		alert = 0; // if you want it to alert enemies, remove this
+		WP_PlaceLaserTrap( ent, alt_fire );
+		break;
+
+	case WP_DET_PACK:
+		alert = 0; // if you want it to alert enemies, remove this
+		WP_FireDetPack( ent, alt_fire );
+		break;
+
+	case WP_BOT_LASER:
+		WP_BotLaser( ent );
+		break;
+
+	case WP_EMPLACED_GUN:
+		// doesn't care about whether it's alt-fire or not.  We can do an alt-fire if needed
+		WP_EmplacedFire( ent );
+		break;
+
+	case WP_MELEE:
+		alert = 0; // if you want it to alert enemies, remove this
+		if ( !alt_fire || !g_debugMelee->integer )
+		{
+			WP_Melee( ent );
+		}
+		break;
+
+	case WP_ATST_MAIN:
+		WP_ATSTMainFire( ent );
+		break;
+
+	case WP_ATST_SIDE:
+
+		// TEMP
+		if ( alt_fire )
+		{
+//			WP_FireRocket( ent, qfalse );
+			WP_ATSTSideAltFire(ent);
+		}
+		else
+		{
+			// FIXME!
+		/*	if ( ent->s.number == 0
+				&& ent->client->NPC_class == CLASS_VEHICLE
+				&& vehicleData[((CVehicleNPC *)ent->NPC)->m_iVehicleTypeID].type == VH_FIGHTER )
+			{
+				WP_ATSTMainFire( ent );
+			}
+			else*/
+			{
+				WP_ATSTSideFire(ent);
+			}
+		}
+		break;
+
+	case WP_TIE_FIGHTER:
+		// TEMP
+		WP_EmplacedFire( ent );
+		break;
+
+	case WP_RAPID_FIRE_CONC:
+		// TEMP
+		if ( alt_fire )
+		{
+			WP_FireRepeater( ent, alt_fire );
+		}
+		else
+		{
+			WP_EmplacedFire( ent );
+		}
+		break;
+
+	case WP_STUN_BATON:
+		WP_FireStunBaton( ent, alt_fire );
+		break;
+
+//	case WP_BLASTER_PISTOL:
+	case WP_JAWA:
+		WP_FireBryarPistol( ent, qfalse ); // never an alt-fire?
+		break;
+
+	case WP_SCEPTER:
+		WP_FireScepter( ent, alt_fire );
+		break;
+
+	case WP_NOGHRI_STICK:
+		if ( !alt_fire )
+		{
+			WP_FireNoghriStick( ent );
+		}
+		//else does melee attack/damage/func
+		break;
+
+	case WP_TUSKEN_STAFF:
+	default:
+		return;
+		break;
+	}
+
+	if ( !ent->s.number )
+	{
+		if ( ent->s.weapon == WP_FLECHETTE || (ent->s.weapon == WP_BOWCASTER && !alt_fire) )
+		{//these can fire multiple shots, count them individually within the firing functions
+		}
+		else if ( W_AccuracyLoggableWeapon( ent->s.weapon, alt_fire, MOD_UNKNOWN ) )
+		{
+			ent->client->sess.missionStats.shotsFired++;
+		}
+	}
+	// We should probably just use this as a default behavior, in special cases, just set alert to false.
+	if ( ent->s.number == 0 && alert > 0 )
+	{
+		if ( ent->client->ps.groundEntityNum == ENTITYNUM_WORLD//FIXME: check for sand contents type?
+			&& ent->s.weapon != WP_STUN_BATON
+			&& ent->s.weapon != WP_MELEE
+			&& ent->s.weapon != WP_TUSKEN_STAFF
+			&& ent->s.weapon != WP_THERMAL
+			&& ent->s.weapon != WP_TRIP_MINE
+			&& ent->s.weapon != WP_DET_PACK )
+		{//the vibration of the shot carries through your feet into the ground
+			AddSoundEvent( ent, muzzle, alert, AEL_DISCOVERED, qfalse, qtrue );
+		}
+		else
+		{//an in-air alert
+			AddSoundEvent( ent, muzzle, alert, AEL_DISCOVERED );
+		}
+		AddSightEvent( ent, muzzle, alert*2, AEL_DISCOVERED, 20 );
+	}
+}
+// --- Funktion CalcMuzzlePoint: g_weapon.cpp:449-546
+void CalcMuzzlePoint( gentity_t *const ent, vec3_t forwardVec, vec3_t right, vec3_t up, vec3_t muzzlePoint, float lead_in )
+//---------------------------------------------------------
+{
+	vec3_t		org;
+	mdxaBone_t	boltMatrix;
+
+	if( !lead_in ) //&& ent->s.number != 0
+	{//Not players or melee
+		if( ent->client )
+		{
+			if ( ent->client->renderInfo.mPCalcTime >= level.time - FRAMETIME*2 )
+			{//Our muzz point was calced no more than 2 frames ago
+				VectorCopy(ent->client->renderInfo.muzzlePoint, muzzlePoint);
+				return;
+			}
+		}
+	}
+
+	VectorCopy( ent->currentOrigin, muzzlePoint );
+
+	switch( ent->s.weapon )
+	{
+	case WP_BRYAR_PISTOL:
+	case WP_BLASTER_PISTOL:
+		ViewHeightFix(ent);
+		muzzlePoint[2] += ent->client->ps.viewheight;//By eyes
+		muzzlePoint[2] -= 16;
+		VectorMA( muzzlePoint, 28, forwardVec, muzzlePoint );
+		VectorMA( muzzlePoint, 6, vrightVec, muzzlePoint );
+		break;
+
+	case WP_ROCKET_LAUNCHER:
+	case WP_CONCUSSION:
+	case WP_THERMAL:
+		ViewHeightFix(ent);
+		muzzlePoint[2] += ent->client->ps.viewheight;//By eyes
+		muzzlePoint[2] -= 2;
+		break;
+
+	case WP_BLASTER:
+		ViewHeightFix(ent);
+		muzzlePoint[2] += ent->client->ps.viewheight;//By eyes
+		muzzlePoint[2] -= 1;
+		if ( ent->s.number == 0 )
+			VectorMA( muzzlePoint, 12, forwardVec, muzzlePoint ); // player, don't set this any lower otherwise the projectile will impact immediately when your back is to a wall
+		else
+			VectorMA( muzzlePoint, 2, forwardVec, muzzlePoint ); // NPC, don't set too far forwardVec otherwise the projectile can go through doors
+
+		VectorMA( muzzlePoint, 1, vrightVec, muzzlePoint );
+		break;
+
+	case WP_SABER:
+		if(ent->NPC!=NULL &&
+			(ent->client->ps.torsoAnim == TORSO_WEAPONREADY2 ||
+			ent->client->ps.torsoAnim == BOTH_ATTACK2))//Sniper pose
+		{
+			ViewHeightFix(ent);
+			muzzle[2] += ent->client->ps.viewheight;//By eyes
+		}
+		else
+		{
+			muzzlePoint[2] += 16;
+		}
+		VectorMA( muzzlePoint, 8, forwardVec, muzzlePoint );
+		VectorMA( muzzlePoint, 16, vrightVec, muzzlePoint );
+		break;
+
+	case WP_BOT_LASER:
+		muzzlePoint[2] -= 16;	//
+		break;
+	case WP_ATST_MAIN:
+
+		if (ent->count > 0)
+		{
+			ent->count = 0;
+			gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel,
+						ent->handLBolt,
+						&boltMatrix, ent->s.angles, ent->s.origin, (cg.time?cg.time:level.time),
+						NULL, ent->s.modelScale );
+		}
+		else
+		{
+			ent->count = 1;
+			gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel,
+						ent->handRBolt,
+						&boltMatrix, ent->s.angles, ent->s.origin, (cg.time?cg.time:level.time),
+						NULL, ent->s.modelScale );
+		}
+
+		gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, org );
+
+		VectorCopy(org,muzzlePoint);
+
+		break;
+	}
+
+	AddLeanOfs(ent, muzzlePoint);
+}
+// --- Funktion WP_TraceSetStart: g_weapon.cpp:91-122
+void WP_TraceSetStart( const gentity_t *ent, vec3_t start, const vec3_t mins, const vec3_t maxs )
+//-----------------------------------------------------------------------------
+{
+	//make sure our start point isn't on the other side of a wall
+	trace_t	tr;
+	vec3_t	entMins, newstart;
+	vec3_t	entMaxs;
+
+	VectorSet( entMaxs, 5, 5, 5 );
+	VectorScale( entMaxs, -1, entMins );
+
+	if ( !ent->client )
+	{
+		return;
+	}
+
+	VectorCopy( ent->currentOrigin, newstart );
+	newstart[2] = start[2]; // force newstart to be on the same plane as the muzzle ( start )
+
+	gi.trace( &tr, newstart, entMins, entMaxs, start, ent->s.number, MASK_SOLID|CONTENTS_SHOTCLIP, (EG2_Collision)0, 0 );
+
+	if ( tr.startsolid || tr.allsolid )
+	{
+		// there is a problem here..
+		return;
+	}
+
+	if ( tr.fraction < 1.0f )
+	{
+		VectorCopy( tr.endpos, start );
+	}
+}
+// --- Funktion WP_MissileTargetHint: g_weapon.cpp:251-254
+bool WP_MissileTargetHint(gentity_t* shooter, vec3_t start, vec3_t out)
+{
+	return false;
+}
+// --- Funktion CreateMissile: g_weapon.cpp:126-157
+gentity_t *CreateMissile( vec3_t org, vec3_t dir, float vel, int life, gentity_t *owner, qboolean altFire )
+//-----------------------------------------------------------------------------
+{
+	gentity_t	*missile;
+
+	missile = G_Spawn();
+
+	missile->nextthink = level.time + life;
+	missile->e_ThinkFunc = thinkF_G_FreeEntity;
+	missile->s.eType = ET_MISSILE;
+	missile->owner = owner;
+
+	Vehicle_t*	pVeh = G_IsRidingVehicle(owner);
+
+	missile->alt_fire = altFire;
+
+	missile->s.pos.trType = TR_LINEAR;
+	missile->s.pos.trTime = level.time;// - 10;	// move a bit on the very first frame
+	VectorCopy( org, missile->s.pos.trBase );
+	VectorScale( dir, vel, missile->s.pos.trDelta );
+ 	if (pVeh)
+	{
+ 		missile->s.eFlags |= EF_USE_ANGLEDELTA;
+	 	vectoangles(missile->s.pos.trDelta, missile->s.angles);
+	  	VectorMA(missile->s.pos.trDelta, 2.0f, pVeh->m_pParentEntity->client->ps.velocity, missile->s.pos.trDelta);
+	}
+
+	VectorCopy( org, missile->currentOrigin);
+	gi.linkentity( missile );
+
+	return missile;
+}
+// --- Funktion WP_FireBlaster: wp_blaster_rifle.cpp:115-159
+void WP_FireBlaster( gentity_t *ent, qboolean alt_fire )
+//---------------------------------------------------------
+{
+	vec3_t	dir, angs;
+
+	vectoangles( forwardVec, angs );
+
+	if ( ent->client && ent->client->NPC_class == CLASS_VEHICLE )
+	{//no inherent aim screw up
+	}
+	else if ( !(ent->client->ps.forcePowersActive&(1<<FP_SEE))
+		|| ent->client->ps.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 )
+	{//force sight 2+ gives perfect aim
+		//FIXME: maybe force sight level 3 autoaims some?
+		if ( alt_fire )
+		{
+			// add some slop to the alt-fire direction
+			angs[PITCH] += Q_flrand(-1.0f, 1.0f) * BLASTER_ALT_SPREAD;
+			angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * BLASTER_ALT_SPREAD;
+		}
+		else
+		{
+			// Troopers use their aim values as well as the gun's inherent inaccuracy
+			// so check for all classes of stormtroopers and anyone else that has aim error
+			if ( ent->client && ent->NPC &&
+				( ent->client->NPC_class == CLASS_STORMTROOPER ||
+				ent->client->NPC_class == CLASS_SWAMPTROOPER ) )
+			{
+				angs[PITCH] += ( Q_flrand(-1.0f, 1.0f) * (BLASTER_NPC_SPREAD+(6-ent->NPC->currentAim)*0.25f));//was 0.5f
+				angs[YAW]	+= ( Q_flrand(-1.0f, 1.0f) * (BLASTER_NPC_SPREAD+(6-ent->NPC->currentAim)*0.25f));//was 0.5f
+			}
+			else
+			{
+				// add some slop to the main-fire direction
+				angs[PITCH] += Q_flrand(-1.0f, 1.0f) * BLASTER_MAIN_SPREAD;
+				angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * BLASTER_MAIN_SPREAD;
+			}
+		}
+	}
+
+	AngleVectors( angs, dir, NULL, NULL );
+
+	// FIXME: if temp_org does not have clear trace to inside the bbox, don't shoot!
+	WP_FireBlasterMissile( ent, muzzle, dir, alt_fire );
+}
+// --- Funktion WP_FireBlasterMissile: wp_blaster_rifle.cpp:35-112
+void WP_FireBlasterMissile( gentity_t *ent, vec3_t start, vec3_t dir, qboolean altFire )
+//---------------------------------------------------------
+{
+	int velocity	= BLASTER_VELOCITY;
+	int	damage		= altFire ? weaponData[WP_BLASTER].altDamage : weaponData[WP_BLASTER].damage;
+
+	if ( ent && ent->client && ent->client->NPC_class == CLASS_VEHICLE )
+	{
+		damage *= 3;
+		velocity = ATST_MAIN_VEL + ent->client->ps.speed;
+	}
+	else
+	{
+		// If an enemy is shooting at us, lower the velocity so you have a chance to evade
+		if ( ent->client && ent->client->ps.clientNum != 0 && ent->client->NPC_class != CLASS_BOBAFETT )
+		{
+			if ( g_spskill->integer < 2 )
+			{
+				velocity *= BLASTER_NPC_VEL_CUT;
+			}
+			else
+			{
+				velocity *= BLASTER_NPC_HARD_VEL_CUT;
+			}
+		}
+	}
+
+	WP_TraceSetStart( ent, start, vec3_origin, vec3_origin );//make sure our start point isn't on the other side of a wall
+
+	WP_MissileTargetHint(ent, start, dir);
+
+	gentity_t *missile = CreateMissile( start, dir, velocity, 10000, ent, altFire );
+
+	missile->classname = "blaster_proj";
+	missile->s.weapon = WP_BLASTER;
+
+	// Do the damages
+	if ( ent->s.number != 0 && ent->client->NPC_class != CLASS_BOBAFETT )
+	{
+		if ( g_spskill->integer == 0 )
+		{
+			damage = BLASTER_NPC_DAMAGE_EASY;
+		}
+		else if ( g_spskill->integer == 1 )
+		{
+			damage = BLASTER_NPC_DAMAGE_NORMAL;
+		}
+		else
+		{
+			damage = BLASTER_NPC_DAMAGE_HARD;
+		}
+	}
+
+//	if ( ent->client )
+//	{
+//		if ( ent->client->ps.powerups[PW_WEAPON_OVERCHARGE] > 0 && ent->client->ps.powerups[PW_WEAPON_OVERCHARGE] > cg.time )
+//		{
+//			// in overcharge mode, so doing double damage
+//			missile->flags |= FL_OVERCHARGED;
+//			damage *= 2;
+//		}
+//	}
+
+	missile->damage = damage;
+	missile->dflags = DAMAGE_DEATH_KNOCKBACK;
+	if ( altFire )
+	{
+		missile->methodOfDeath = MOD_BLASTER_ALT;
+	}
+	else
+	{
+		missile->methodOfDeath = MOD_BLASTER;
+	}
+	missile->clipmask = MASK_SHOT | CONTENTS_LIGHTSABER;
+
+	// we don't want it to bounce forever
+	missile->bounceCount = 8;
+}
+// --- Tabelle defaultDamage: g_weaponLoad.cpp:175-210
+const int defaultDamage[] = {
+	0,							// WP_NONE
+	0,							// WP_SABER				// handled elsewhere
+	BRYAR_PISTOL_DAMAGE,		// WP_BLASTER_PISTOL
+	BLASTER_DAMAGE,				// WP_BLASTER
+	DISRUPTOR_MAIN_DAMAGE,		// WP_DISRUPTOR
+	BOWCASTER_DAMAGE,			// WP_BOWCASTER
+	REPEATER_DAMAGE,			// WP_REPEATER
+	DEMP2_DAMAGE,				// WP_DEMP2
+	FLECHETTE_DAMAGE,			// WP_FLECHETTE
+	ROCKET_DAMAGE,				// WP_ROCKET_LAUNCHER
+	TD_DAMAGE,					// WP_THERMAL
+	LT_DAMAGE,					// WP_TRIP_MINE
+	FLECHETTE_MINE_DAMAGE,		// WP_DET_PACK			// HACK, this is what the code sez.
+	CONC_DAMAGE,				// WP_CONCUSSION
+
+	0,							// WP_MELEE				// handled by the melee attack function
+
+	ATST_MAIN_DAMAGE,			// WP_ATST_MAIN
+	ATST_SIDE_MAIN_DAMAGE,		// WP_ATST_SIDE
+
+	STUN_BATON_DAMAGE,			// WP_STUN_BATON
+
+	BRYAR_PISTOL_DAMAGE,		// WP_BRYAR_PISTOL
+	EMPLACED_DAMAGE,			// WP_EMPLACED_GUN
+	BRYAR_PISTOL_DAMAGE,		// WP_BOT_LASER
+	0,							// WP_TURRET			// handled elsewhere
+	EMPLACED_DAMAGE,			// WP_TIE_FIGHTER
+	EMPLACED_DAMAGE,			// WP_RAPID_FIRE_CONC,
+
+	BRYAR_PISTOL_DAMAGE,		// WP_JAWA
+	0,							// WP_TUSKEN_RIFLE
+	0,							// WP_TUSKEN_STAFF
+	0,							// WP_SCEPTER
+	0,							// WP_NOGHRI_STICK
+};
+// --- Tabelle defaultAltDamage: g_weaponLoad.cpp:212-247
+const int defaultAltDamage[] = {
+	0,						// WP_NONE
+	0,						// WP_SABER					// handled elsewhere
+	BRYAR_PISTOL_DAMAGE,	// WP_BLASTER_PISTOL
+	BLASTER_DAMAGE,			// WP_BLASTER
+	DISRUPTOR_ALT_DAMAGE,	// WP_DISRUPTOR
+	BOWCASTER_DAMAGE,		// WP_BOWCASTER
+	REPEATER_ALT_DAMAGE,	// WP_REPEATER
+	DEMP2_ALT_DAMAGE,		// WP_DEMP2
+	FLECHETTE_ALT_DAMAGE,	// WP_FLECHETTE
+	ROCKET_DAMAGE,			// WP_ROCKET_LAUNCHER
+	TD_ALT_DAMAGE,			// WP_THERMAL
+	LT_DAMAGE,				// WP_TRIP_MINE
+	FLECHETTE_MINE_DAMAGE,	// WP_DET_PACK				// HACK, this is what the code sez.
+	CONC_ALT_DAMAGE,		// WP_CONCUSION
+
+	0,						// WP_MELEE					// handled by the melee attack function
+
+	ATST_MAIN_DAMAGE,		// WP_ATST_MAIN
+	ATST_SIDE_ALT_DAMAGE,	// WP_ATST_SIDE
+
+	STUN_BATON_ALT_DAMAGE,	// WP_STUN_BATON
+
+	BRYAR_PISTOL_DAMAGE,	// WP_BRYAR_PISTOL
+	EMPLACED_DAMAGE,		// WP_EMPLACED_GUN
+	BRYAR_PISTOL_DAMAGE,	// WP_BOT_LASER
+	0,						// WP_TURRET				// handled elsewhere
+	EMPLACED_DAMAGE,		// WP_TIE_FIGHTER
+	0,						// WP_RAPID_FIRE_CONC		// repeater alt damage is used instead
+
+	BRYAR_PISTOL_DAMAGE,	// WP_JAWA
+	0,						// WP_TUSKEN_RIFLE
+	0,						// WP_TUSKEN_STAFF
+	0,						// WP_SCEPTER
+	0,						// WP_NOGHRI_STICK
+};
+// --- Funktion AddLeanOfs: g_weapon.cpp:278-291
+void AddLeanOfs(const gentity_t *const ent, vec3_t point)
+//---------------------------------------------------------
+{
+	if(ent->client)
+	{
+		if(ent->client->ps.leanofs)
+		{
+			vec3_t	right;
+			//add leaning offset
+			AngleVectors(ent->client->ps.viewangles, NULL, right, NULL);
+			VectorMA(point, (float)ent->client->ps.leanofs, right, point);
+		}
+	}
+}
+// --- Funktion ViewHeightFix: g_weapon.cpp:310-336
+void ViewHeightFix(const gentity_t *const ent)
+//---------------------------------------------------------
+{
+	//FIXME: this is hacky and doesn't need to be here.  Was only put here to make up
+	//for the times a crouch anim would be used but not actually crouching.
+	//When we start calcing eyepos (SPOT_HEAD) from the tag_eyes, we won't need
+	//this (or viewheight at all?)
+	if ( !ent )
+		return;
+
+	if ( !ent->client || !ent->NPC )
+		return;
+
+	if ( ent->client->ps.stats[STAT_HEALTH] <= 0 )
+		return;//dead
+
+	if ( ent->client->ps.legsAnim == BOTH_CROUCH1IDLE || ent->client->ps.legsAnim == BOTH_CROUCH1 || ent->client->ps.legsAnim == BOTH_CROUCH1WALK )
+	{
+		if ( ent->client->ps.viewheight!=ent->client->crouchheight + STANDARD_VIEWHEIGHT_OFFSET )
+			ent->client->ps.viewheight = ent->client->crouchheight + STANDARD_VIEWHEIGHT_OFFSET;
+	}
+	else
+	{
+		if ( ent->client->ps.viewheight!=ent->client->standheight + STANDARD_VIEWHEIGHT_OFFSET )
+			ent->client->ps.viewheight = ent->client->standheight + STANDARD_VIEWHEIGHT_OFFSET;
+	}
+}
+// --- Funktion PM_DoChargedWeapons: bg_pmove.cpp:12893-13066
+static bool PM_DoChargedWeapons( void )
+//---------------------------------------
+{
+	qboolean	charging = qfalse,
+				altFire = qfalse;
+
+	//FIXME: make jedi aware they're being aimed at with a charged-up weapon (strafe and be evasive?)
+	// If you want your weapon to be a charging weapon, just set this bit up
+	switch( pm->ps->weapon )
+	{
+	//------------------
+	case WP_BRYAR_PISTOL:
+	case WP_BLASTER_PISTOL:
+
+		// alt-fire charges the weapon
+		if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+		{
+			charging = qtrue;
+			altFire = qtrue;
+		}
+		break;
+
+	//------------------
+	case WP_DISRUPTOR:
+
+		// alt-fire charges the weapon...but due to zooming being controlled by the alt-button, the main button actually charges...but only when zoomed.
+		//	lovely, eh?
+		if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
+		{
+			if ( cg.zoomMode == 2 )
+			{
+				if ( pm->cmd.buttons & BUTTON_ATTACK )
+				{
+					charging = qtrue;
+					altFire = qtrue; // believe it or not, it really is an alt-fire in this case!
+				}
+			}
+		}
+		else if ( pm->gent && pm->gent->NPC )
+		{
+			if ( (pm->gent->NPC->scriptFlags&SCF_ALT_FIRE) )
+			{
+				if ( pm->gent->fly_sound_debounce_time > level.time )
+				{
+					charging = qtrue;
+					altFire = qtrue;
+				}
+			}
+		}
+		break;
+
+	//------------------
+	case WP_BOWCASTER:
+
+		// main-fire charges the weapon
+		if ( pm->cmd.buttons & BUTTON_ATTACK )
+		{
+			charging = qtrue;
+		}
+		break;
+
+	//------------------
+	case WP_DEMP2:
+
+		// alt-fire charges the weapon
+		if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+		{
+			charging = qtrue;
+			altFire = qtrue;
+		}
+		break;
+
+	//------------------
+	case WP_ROCKET_LAUNCHER:
+
+		// Not really a charge weapon, but we still want to delay fire until the button comes up so that we can
+		//	implement our alt-fire locking stuff
+		if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+		{
+			charging = qtrue;
+			altFire = qtrue;
+		}
+		break;
+
+	//------------------
+	case WP_THERMAL:
+		//			FIXME: Really should have a wind-up anim for player
+		//			as he holds down the fire button to throw, then play
+		//			the actual throw when he lets go...
+		if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
+		{
+			altFire = qtrue; // override default of not being an alt-fire
+			charging = qtrue;
+		}
+		else if ( pm->cmd.buttons & BUTTON_ATTACK )
+		{
+			charging = qtrue;
+		}
+		break;
+
+	} // end switch
+
+	// set up the appropriate weapon state based on the button that's down.
+	//	Note that we ALWAYS return if charging is set ( meaning the buttons are still down )
+	if ( charging )
+	{
+
+
+		if ( altFire )
+		{
+			if ( pm->ps->weaponstate != WEAPON_CHARGING_ALT && pm->ps->weaponstate != WEAPON_DROPPING )
+			{
+				if ( pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] <= 0)
+				{
+					PM_AddEvent( EV_NOAMMO );
+					pm->ps->weaponTime += 500;
+					return true;
+				}
+
+				// charge isn't started, so do it now
+				pm->ps->weaponstate = WEAPON_CHARGING_ALT;
+				pm->ps->weaponChargeTime = level.time;
+
+				if ( cg_weapons[pm->ps->weapon].altChargeSound )
+				{
+					G_SoundOnEnt( pm->gent, CHAN_WEAPON, weaponData[pm->ps->weapon].altChargeSnd );
+				}
+			}
+		}
+		else
+		{
+
+			if ( pm->ps->weaponstate != WEAPON_CHARGING && pm->ps->weaponstate != WEAPON_DROPPING )
+			{
+				if ( pm->ps->ammo[weaponData[pm->ps->weapon].ammoIndex] <= 0)
+				{
+					PM_AddEvent( EV_NOAMMO );
+					pm->ps->weaponTime += 500;
+					return true;
+				}
+
+				// charge isn't started, so do it now
+				pm->ps->weaponstate = WEAPON_CHARGING;
+				pm->ps->weaponChargeTime = level.time;
+
+				if ( cg_weapons[pm->ps->weapon].chargeSound && pm->gent && !pm->gent->NPC ) // HACK: !NPC mostly for bowcaster and weequay
+				{
+					G_SoundOnEnt( pm->gent, CHAN_WEAPON, weaponData[pm->ps->weapon].chargeSnd );
+				}
+			}
+		}
+
+		return true; // short-circuit rest of weapon code
+	}
+
+	// Only charging weapons should be able to set these states...so....
+	//	let's see which fire mode we need to set up now that the buttons are up
+	if ( pm->ps->weaponstate == WEAPON_CHARGING )
+	{
+		// weapon has a charge, so let us do an attack
+		// dumb, but since we shoot a charged weapon on button-up, we need to repress this button for now
+		pm->cmd.buttons |= BUTTON_ATTACK;
+		pm->ps->eFlags |= EF_FIRING;
+	}
+	else if ( pm->ps->weaponstate == WEAPON_CHARGING_ALT )
+	{
+		// weapon has a charge, so let us do an alt-attack
+		// dumb, but since we shoot a charged weapon on button-up, we need to repress this button for now
+		pm->cmd.buttons |= BUTTON_ALT_ATTACK;
+		pm->ps->eFlags |= (EF_FIRING|EF_ALT_FIRING);
+	}
+
+	return false; // continue with the rest of the weapon code
+}
+// --- Funktion CalcEntitySpot: NPC_utils.cpp:49-194
+void CalcEntitySpot ( const gentity_t *ent, const spot_t spot, vec3_t point )
+{
+	vec3_t	forward, up, right;
+	vec3_t	start, end;
+	trace_t	tr;
+
+	if ( !ent )
+	{
+		return;
+	}
+	ViewHeightFix(ent);
+	switch ( spot )
+	{
+	case SPOT_ORIGIN:
+		if(VectorCompare(ent->currentOrigin, vec3_origin))
+		{//brush
+			VectorSubtract(ent->absmax, ent->absmin, point);//size
+			VectorMA(ent->absmin, 0.5, point, point);
+		}
+		else
+		{
+			VectorCopy ( ent->currentOrigin, point );
+		}
+		break;
+
+	case SPOT_CHEST:
+	case SPOT_HEAD:
+		if ( ent->client && VectorLengthSquared( ent->client->renderInfo.eyePoint ) && (ent->client->ps.viewEntity <= 0 || ent->client->ps.viewEntity >= ENTITYNUM_WORLD) )
+		{//Actual tag_head eyespot!
+			//FIXME: Stasis aliens may have a problem here...
+			VectorCopy( ent->client->renderInfo.eyePoint, point );
+			if ( ent->client->NPC_class == CLASS_ATST )
+			{//adjust up some
+				point[2] += 28;//magic number :)
+			}
+			if ( ent->NPC )
+			{//always aim from the center of my bbox, so we don't wiggle when we lean forward or backwards
+				point[0] = ent->currentOrigin[0];
+				point[1] = ent->currentOrigin[1];
+			}
+			else if ( !ent->s.number )
+			{
+				SubtractLeanOfs( ent, point );
+			}
+		}
+		else
+		{
+			VectorCopy ( ent->currentOrigin, point );
+			if ( ent->client )
+			{
+				point[2] += ent->client->ps.viewheight;
+			}
+		}
+		if ( spot == SPOT_CHEST && ent->client )
+		{
+			if ( ent->client->NPC_class != CLASS_ATST )
+			{//adjust up some
+				point[2] -= ent->maxs[2]*0.2f;
+			}
+		}
+		break;
+
+	case SPOT_HEAD_LEAN:
+		if ( ent->client && VectorLengthSquared( ent->client->renderInfo.eyePoint ) && (ent->client->ps.viewEntity <= 0 || ent->client->ps.viewEntity >= ENTITYNUM_WORLD) )
+		{//Actual tag_head eyespot!
+			//FIXME: Stasis aliens may have a problem here...
+			VectorCopy( ent->client->renderInfo.eyePoint, point );
+			if ( ent->client->NPC_class == CLASS_ATST )
+			{//adjust up some
+				point[2] += 28;//magic number :)
+			}
+			if ( ent->NPC )
+			{//always aim from the center of my bbox, so we don't wiggle when we lean forward or backwards
+				point[0] = ent->currentOrigin[0];
+				point[1] = ent->currentOrigin[1];
+			}
+			else if ( !ent->s.number )
+			{
+				SubtractLeanOfs( ent, point );
+			}
+			//NOTE: automatically takes leaning into account!
+		}
+		else
+		{
+			VectorCopy ( ent->currentOrigin, point );
+			if ( ent->client )
+			{
+				point[2] += ent->client->ps.viewheight;
+			}
+			//AddLeanOfs ( ent, point );
+		}
+		break;
+
+	//FIXME: implement...
+	//case SPOT_CHEST:
+		//Returns point 3/4 from tag_torso to tag_head?
+		//break;
+
+	case SPOT_LEGS:
+		VectorCopy ( ent->currentOrigin, point );
+		point[2] += (ent->mins[2] * 0.5);
+		break;
+
+	case SPOT_WEAPON:
+		if( ent->NPC && !VectorCompare( ent->NPC->shootAngles, vec3_origin ) && !VectorCompare( ent->NPC->shootAngles, ent->client->ps.viewangles ))
+		{
+			AngleVectors( ent->NPC->shootAngles, forward, right, up );
+		}
+		else
+		{
+			AngleVectors( ent->client->ps.viewangles, forward, right, up );
+		}
+		CalcMuzzlePoint( (gentity_t*)ent, forward, right, up, point, 0 );
+		//NOTE: automatically takes leaning into account!
+		break;
+
+	case SPOT_GROUND:
+		// if entity is on the ground, just use it's absmin
+		if ( ent->s.groundEntityNum != -1 )
+		{
+			VectorCopy( ent->currentOrigin, point );
+			point[2] = ent->absmin[2];
+			break;
+		}
+
+		// if it is reasonably close to the ground, give the point underneath of it
+		VectorCopy( ent->currentOrigin, start );
+		start[2] = ent->absmin[2];
+		VectorCopy( start, end );
+		end[2] -= 64;
+		gi.trace( &tr, start, ent->mins, ent->maxs, end, ent->s.number, MASK_PLAYERSOLID, (EG2_Collision)0, 0 );
+		if ( tr.fraction < 1.0 )
+		{
+			VectorCopy( tr.endpos, point);
+			break;
+		}
+
+		// otherwise just use the origin
+		VectorCopy( ent->currentOrigin, point );
+		break;
+
+	default:
+		VectorCopy ( ent->currentOrigin, point );
+		break;
+	}
+}
+// --- Funktion SubtractLeanOfs: g_weapon.cpp:294-307
+void SubtractLeanOfs(const gentity_t *const ent, vec3_t point)
+//---------------------------------------------------------
+{
+	if(ent->client)
+	{
+		if(ent->client->ps.leanofs)
+		{
+			vec3_t	right;
+			//add leaning offset
+			AngleVectors( ent->client->ps.viewangles, NULL, right, NULL );
+			VectorMA( point, ent->client->ps.leanofs*-1, right, point );
+		}
+	}
 }
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden

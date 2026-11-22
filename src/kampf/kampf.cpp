@@ -60,6 +60,7 @@ struct PlanStand {
     std::string zugName;
     bool machtVorher = false;    // KAMPF a: die Machtphase im Denkbild davor
     std::string schleife;        // KAMPF a: s.loopSound im Denkbild davor
+    bool schussVorher = false;   // KAMPF b1: die Schussphase im Denkbild davor
 };
 // Ein Stueck aus einem Animationsstart zur Zeit t.
 KampfStueck stueckAus(const KampfAnimStart& s, int t, bool angriff, bool schlag, const std::string& zug) {
@@ -107,20 +108,26 @@ void planBild(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
     const KampfAnimStart* beine = nullptr;
     for (const KampfAnimStart& s : a.starts) { (s.torso ? torso : beine) = &s; }
     planMacht(p, z, t, a);
-    if (a.machtPhase || z.machtVorher) {
+    // KAMPF b1: EV_FIRE_WEAPON / EV_ALT_FIRE und die Geschosse aus FireWeapon
+    if (a.feuerEreignis != 0) { p.abschuesse.push_back({static_cast<double>(t), a.feuerEreignis == 2, std::move(a.schuesse)}); }
+    if (a.machtPhase || z.machtVorher || a.schussPhase || z.schussVorher) {
+        // KAMPF b1: die Schussphase wie die Machtphase - der Oberkoerper gehoert dem Plan, solange die Animation des Schusses haelt
+        const bool phase = a.machtPhase || a.schussPhase;
+        const char* art = a.schussPhase ? "Schuss" : "Macht";
         // KAMPF a: die Machtphase - Oberkoerper (und Beine) gehoeren dem Plan, solange eine Kraft laeuft oder ihre
         // Animation (PM_TorsoAnimation haelt sie, bg_panimate.cpp:5724 OJ); danach wieder der Vorschau.
         const bool letzteDa = !p.torso.empty() && !p.torso.back().anim.empty();
-        if (a.machtPhase && torso != nullptr && !torso->anim.empty() && torso->anim == a.torso) {
-            p.torso.push_back(stueckAus(*torso, t, false, false, "Macht"));
-        } else if (letzteDa && (!a.machtPhase || a.torso != p.torso.back().anim)) {
+        if (phase && torso != nullptr && !torso->anim.empty() && torso->anim == a.torso) {
+            p.torso.push_back(stueckAus(*torso, t, false, false, art));
+        } else if (letzteDa && (!phase || a.torso != p.torso.back().anim)) {
             KampfStueck k;
             k.abMs = static_cast<double>(t);
             k.blendMs = torso != nullptr ? static_cast<double>(torso->blendMs) : 100.0;
             p.torso.push_back(std::move(k));
         }
-        if (a.machtPhase && beine != nullptr && !beine->anim.empty()) { p.beine.push_back(stueckAus(*beine, t, false, false, "Macht")); }
+        if (phase && beine != nullptr && !beine->anim.empty()) { p.beine.push_back(stueckAus(*beine, t, false, false, art)); }
         z.machtVorher = a.machtPhase;
+        z.schussVorher = a.schussPhase;
         z.schlagVorher = a.schlag;
         z.zugName = a.zug;
         z.zugVorher = a.zugLaeuft;

@@ -79,6 +79,14 @@ static int Q_irand(int value1, int value2) {
     return w;
 }
 
+// Q_flrand (q_math.c:242 / flrand :231): 15 Bit Zufall, ((r * (max - min)) / QRAND_MAX) + min - der Wurf wie Q_irand.
+static float Q_flrand(float min, float max) {
+    const int r = kampfWurf(t_lauf.saat, t_lauf.zeit, t_lauf.wurf, 0, 32767);
+    ++t_lauf.wurf;
+    if (t_lauf.aus != nullptr) { ++t_lauf.aus->wuerfe; }
+    return ((static_cast<float>(r) * (max - min)) / static_cast<float>(QRAND_MAX)) + min;
+}
+
 // --- Die Zeiger der Engine -------------------------------------------------------
 static thread_local pmove_t* pm = nullptr;
 static thread_local gentity_t* NPC = nullptr;            // die Figur, die gerade denkt (NPC.cpp)
@@ -112,6 +120,10 @@ struct EntityFeld {
 static const EntityFeld g_entities;
 static thread_local int Next_Kill_Attack_Move_Check[kFigurenMax]; // bg_pmove.cpp:24426, je Figur gefuehrt (Zustand::killZeit)
 static weaponData_t weaponData[WP_NUM_WEAPONS];
+// KAMPF b1: die Richtungen und die Muendung des Schusses (g_weapon.cpp:37-38 OJ: "vec3_t forwardVec, vrightVec, up; vec3_t muzzle;")
+static thread_local vec3_t forwardVec, vrightVec, up;
+static thread_local vec3_t muzzle;
+static weaponInfo_t cg_weapons[WP_NUM_WEAPONS];   // KAMPF b1: keine Ladeklaenge registriert (cg_weapons.cpp:170-175: aus weapons.dat)
 
 // --- cvars mit ihren Vorgaben (g_main.cpp, cg_main.cpp) ----------------------------
 // g_spskill kommt je Denkbild aus der Vorschau.
@@ -237,6 +249,15 @@ struct GameImport {
     // KAMPF a5: WP_ForcePowerStop, Fall FP_HEAL - geheilt ueber ein Drittel, die Wunden am Modell verschwinden (Gore). Wunden zeichnet
     // die Vorschau nicht (Treffer am Koerper sind Teil c): ohne Wunden aendert der Aufruf nichts.
     static void G2API_ClearSkinGore(CGhoul2Info_v&) {}
+    // KAMPF b1: Bolzen am Modell fragt FireWeapon/CalcMuzzlePoint nur fuer AT-ST und Fahrzeuge (nicht erreichbar); die Muendung
+    // eines NPCs schreibt cgame (renderInfo.muzzlePoint, KampfTaktEingabe::muendung). linkentity: kein Gitter der Welt.
+    template <typename... T>
+    static qboolean G2API_GetBoltMatrix(T&&...) { unerwartet("G2API_GetBoltMatrix"); return qfalse; }
+    template <typename... T>
+    static void G2API_GiveMeVectorFromMatrix(T&&...) { unerwartet("G2API_GiveMeVectorFromMatrix"); }
+    template <typename... T>
+    static qboolean G2API_GetSurfaceRenderStatus(T&&...) { unerwartet("G2API_GetSurfaceRenderStatus"); return qfalse; }
+    static void linkentity(gentity_t*) {}
     // timescale fuer den Spieler (FP_SPEED, FP_RAGE mit s.number 0) - eine Figur der Vorschau ist nie der Spieler.
     static void cvar_set(const char*, const char*) { unerwartet("cvar_set"); }
 };
@@ -357,8 +378,14 @@ qboolean G_ControlledByPlayer(gentity_t*) { return qfalse; }
 Vehicle_t* PM_RidingVehicle(void) { return nullptr; }
 Vehicle_t* G_IsRidingVehicle(gentity_t*) { return nullptr; }
 // AddEventToPlayerstate: EV_FIRE_WEAPON/EV_ALT_FIRE am Ende von PM_WeaponLightsaber (ohne Wirkung beim Schwert),
-// EV_JUMP bei Sprungzuegen.
-void PM_AddEvent(int) {}
+// EV_JUMP bei Sprungzuegen. KAMPF b1: fuer eine Figur mit Schusswaffe gemerkt - ClientEvents ruft danach FireWeapon
+// (g_active.cpp:1795-1813 OJ), cgame setzt muzzleFlashTime (CG_FireWeapon).
+namespace {
+thread_local int* t_feuerEreignis = nullptr;
+}  // namespace
+void PM_AddEvent(int event) {
+    if (t_feuerEreignis != nullptr && (event == EV_FIRE_WEAPON || event == EV_ALT_FIRE)) { *t_feuerEreignis = event; }
+}
 // bg_pmove.cpp:11890: nur aus PM_InKnockDown/PM_InRoll erreichbar (bg_pmove.cpp:12069 ff.) - ein Kino-NPC wird in
 // Stufe 1 nicht umgeworfen.
 qboolean PM_NPCCheckAttackRoll(void) {
@@ -440,8 +467,13 @@ void G_SoundOnEnt(gentity_t* ent, soundChannel_t channel, const char* soundPath)
         t_macht->klaenge.push_back({ent->s.number, static_cast<int>(channel), soundPath});
     }
 }
-// g_items.cpp:190: Munition - beim Schwert ohne Wirkung.
-void Add_Ammo(gentity_t*, int, int) {}
+// g_items.cpp:139-163 (Add_Ammo): Munition dazu, hoechstens ammoData[].max. KAMPF b1: WeaponThink fuellt nach, sobald weniger da ist
+// als ein Schuss kostet (energyPerShot*10 bzw. altEnergyPerShot*5) - weit unter jedem Hoechstwert der weapons.dat.
+void Add_Ammo(gentity_t* ent, int weapon, int count) {
+    if (ent == nullptr || ent->client == nullptr || weapon < 0 || weapon >= WP_NUM_WEAPONS) { return; }
+    const int art = weaponData[weapon].ammoIndex;
+    if (art >= 0 && art < 16) { ent->client->ps.ammo[art] += count; }
+}
 // AI_AssassinDroid.cpp:51: nur CLASS_ASSASSIN_DROID.
 void BubbleShield_TurnOn() { unerwartet("BubbleShield_TurnOn"); }
 // bg_panimate.cpp:5114-5121: Wind am Oberkoerper nur fuer den Spieler (s.number < MAX_CLIENTS oder gesteuert).
@@ -587,8 +619,58 @@ void G_AddVoiceEvent(gentity_t* self, int event, int) {
 // ist Stufe 4; in BS_CINEMATIC reagiert keine Figur der Vorschau darauf.
 void G_AngerAlert(gentity_t*) {}
 // KAMPF a4: was der Griff nur in Faellen tut, die eine Figur der Vorschau nicht erreicht.
-// g_weapon.cpp: Boba Fett steckt die Waffe weg (ForceGrip, wp_saber.cpp:10796) - nur diese Klasse.
-void ChangeWeapon(gentity_t*, int) { unerwartet("ChangeWeapon"); }
+// KAMPF b1: ChangeWeapon (NPC_combat.cpp:683) ist geschnitten - NPC_Begin und Q3_SetAltFire rufen es (Boba Fett im Griff ebenso).
+// --- KAMPF b1: was PM_Weapon und FireWeapon nur fuer andere Waffen, den Spieler, Fahrzeuge oder AT-ST erreichen (Teil b4) ---
+int PM_DoChargingAmmoUsage(int*) { unerwartet("PM_DoChargingAmmoUsage"); return 1; }   // nur WEAPON_CHARGING (Bowcaster, Bryar ...)
+void PM_WeaponWampa(void) { unerwartet("PM_WeaponWampa"); }
+void PM_TryGrab(void) { unerwartet("PM_TryGrab"); }
+void G_RemoveWeaponModels(gentity_t*) { unerwartet("G_RemoveWeaponModels"); }     // nur der Thermaldetonator
+void G_CreateG2AttachedWeaponModel(gentity_t*, const char*, int, int) { unerwartet("G_CreateG2AttachedWeaponModel"); }   // ebenso
+// AddSoundEvent (NPC_senses.cpp:758): FireWeapon meldet den Schuss nur fuer den Spieler (s.number == 0, g_weapon.cpp:1559 OJ)
+void AddSoundEvent(gentity_t*, vec3_t, float, alertEventLevel_e, qboolean, qboolean) { unerwartet("AddSoundEvent"); }
+void CG_OutOfAmmoChange(void) { unerwartet("CG_OutOfAmmoChange"); }
+qboolean W_AccuracyLoggableWeapon(int, qboolean, int) { unerwartet("W_AccuracyLoggableWeapon"); return qfalse; }   // nur der Spieler
+void FireVehicleWeapon(gentity_t*, qboolean) { unerwartet("FireVehicleWeapon"); }
+void WP_FireBryarPistol(gentity_t*, qboolean) { unerwartet("WP_FireBryarPistol"); }
+void WP_FireDisruptor(gentity_t*, qboolean) { unerwartet("WP_FireDisruptor"); }
+void WP_FireBowcaster(gentity_t*, qboolean) { unerwartet("WP_FireBowcaster"); }
+void WP_FireRepeater(gentity_t*, qboolean) { unerwartet("WP_FireRepeater"); }
+void WP_FireDEMP2(gentity_t*, qboolean) { unerwartet("WP_FireDEMP2"); }
+void WP_FireFlechette(gentity_t*, qboolean) { unerwartet("WP_FireFlechette"); }
+void WP_FireRocket(gentity_t*, qboolean) { unerwartet("WP_FireRocket"); }
+void WP_Concussion(gentity_t*, qboolean) { unerwartet("WP_Concussion"); }
+gentity_t* WP_FireThermalDetonator(gentity_t*, qboolean) { unerwartet("WP_FireThermalDetonator"); return nullptr; }
+void WP_PlaceLaserTrap(gentity_t*, qboolean) { unerwartet("WP_PlaceLaserTrap"); }
+void WP_FireDetPack(gentity_t*, qboolean) { unerwartet("WP_FireDetPack"); }
+void WP_BotLaser(gentity_t*) { unerwartet("WP_BotLaser"); }
+void WP_EmplacedFire(gentity_t*) { unerwartet("WP_EmplacedFire"); }
+void WP_Melee(gentity_t*) { unerwartet("WP_Melee"); }
+void WP_ATSTMainFire(gentity_t*) { unerwartet("WP_ATSTMainFire"); }
+void WP_ATSTSideFire(gentity_t*) { unerwartet("WP_ATSTSideFire"); }
+void WP_ATSTSideAltFire(gentity_t*) { unerwartet("WP_ATSTSideAltFire"); }
+void WP_FireStunBaton(gentity_t*, qboolean) { unerwartet("WP_FireStunBaton"); }
+void WP_FireScepter(gentity_t*, qboolean) { unerwartet("WP_FireScepter"); }
+void WP_FireNoghriStick(gentity_t*) { unerwartet("WP_FireNoghriStick"); }
+void WP_FireTuskenRifle(gentity_t*) { unerwartet("WP_FireTuskenRifle"); }
+// G_Spawn (g_utils.cpp:772): ein freies Entity fuer das Geschoss (CreateMissile) - die Geschosse dieses Denkbilds stehen in
+// t_geschosse; KampfSchuss traegt sie hinaus (G_RunMissile ist Teil b2).
+namespace {
+thread_local std::vector<gentity_t>* t_geschosse = nullptr;
+}  // namespace
+gentity_t* G_Spawn(void) {
+    static thread_local gentity_t ersatz;
+    if (t_geschosse == nullptr || t_geschosse->size() >= 16) {
+        unerwartet("G_Spawn");
+        ersatz = gentity_t{};
+        return &ersatz;
+    }
+    t_geschosse->emplace_back();
+    gentity_t& g = t_geschosse->back();
+    g.s.number = kSchwertAb + 256 + static_cast<int>(t_geschosse->size());   // irgendeine Nummer ohne Figur
+    g.classname = "noclass";
+    g.inuse = qtrue;
+    return &g;
+}
 // wp_saber.cpp: ein gegriffener Jedi stoesst sich frei (WP_ForcePowerRun, :13551) - nur wer Kraefte kennt (forcePowersKnown);
 // dann stoesst das Ziel selbst (ForceThrow mit dem Ziel als Werfer) - das braucht das Ziel als eigene Figur.
 void WP_ForceForceThrow(gentity_t*) { unerwartet("WP_ForceForceThrow"); }
@@ -888,6 +970,43 @@ const std::unordered_map<std::string, int>& waffenTafel() {
     static const std::unordered_map<std::string, int> m = tafelVon(kWaffenNamen);
     return m;
 }
+// KAMPF b1: der Name einer Waffe (wp_* aus kWaffenNamen), leer wenn unbekannt
+std::string waffenName(int nummer) {
+    for (const auto& e : kWaffenNamen) {
+        if (e.wert == nummer) { return e.name; }
+    }
+    return "";
+}
+// KAMPF b1: weaponData[waffe] aus dem Block der weapons.dat (WP_ParseParms, g_weaponLoad.cpp:1438 ff.): die Schaeden beginnen bei
+// defaultDamage/defaultAltDamage (:1480-1481); was gelesen wird, pruefen WPN_AmmoType (:605: AMMO_NONE..AMMO_MAX-1), WPN_FireTime und
+// WPN_AltFireTime (:778/:836: 0..10000), WPN_EnergyPerShot/WPN_AltEnergyPerShot (:817/:875: 0..1000), WPN_Damage/WPN_AltDamage
+// (:1349/:1364) - ein Wert ausserhalb bleibt ungelesen. Die Schluessel sind klein (KampfFigurWerte::waffenDaten).
+void waffenDatenSetzen(int waffe, const std::map<std::string, std::string>& d, weaponData_t& w) {
+    w = weaponData_t{};
+    if (waffe >= 0 && waffe < static_cast<int>(sizeof(defaultDamage) / sizeof(defaultDamage[0]))) { w.damage = defaultDamage[waffe]; }
+    if (waffe >= 0 && waffe < static_cast<int>(sizeof(defaultAltDamage) / sizeof(defaultAltDamage[0]))) { w.altDamage = defaultAltDamage[waffe]; }
+    const auto zahl = [&d](const char* k, int lo, int hi, int& ziel) {
+        const auto it = d.find(k);
+        if (it == d.end()) { return; }
+        const int v = std::atoi(it->second.c_str());
+        if (v >= lo && v <= hi) { ziel = v; }
+    };
+    zahl("ammotype", AMMO_NONE, AMMO_MAX - 1, w.ammoIndex);
+    zahl("firetime", 0, 10000, w.fireTime);
+    zahl("altfiretime", 0, 10000, w.altFireTime);
+    zahl("energypershot", 0, 1000, w.energyPerShot);
+    zahl("altenergypershot", 0, 1000, w.altEnergyPerShot);
+    zahl("damage", -1000000, 1000000, w.damage);
+    zahl("altdamage", -1000000, 1000000, w.altDamage);
+    const auto text = [&d](const char* k, char* ziel, std::size_t n) {
+        const auto it = d.find(k);
+        if (it == d.end() || n == 0) { return; }
+        std::snprintf(ziel, n, "%s", it->second.c_str());
+    };
+    text("weaponmodel", w.weaponMdl, sizeof(w.weaponMdl));
+    text("chargesound", w.chargeSnd, sizeof(w.chargeSnd));
+    text("altchargesound", w.altChargeSnd, sizeof(w.altChargeSnd));
+}
 const std::unordered_map<std::string, int>& teamTafel() {
     static const std::unordered_map<std::string, int> m = tafelVon(kTeamNamen);
     return m;
@@ -1009,6 +1128,16 @@ public:
         if (w.kraefte.find("FP_SABER_DEFENSE") == w.kraefte.end()) { ps.forcePowerLevel[FP_SABER_DEFENSE] = w.saberAbwehr; }
         macht_ = w.macht;
         kaempft_ = w.kaempft;
+        // KAMPF b1: eine Schusswaffe - weaponData[] wie WP_LoadWeaponParms sie aus der weapons.dat setzt, die Munition wie
+        // NPC_SetWeapons (NPC_spawn.cpp:934: 100), die Hoehen wie NPC_ParseParms (ViewHeightFix)
+        schiesst_ = w.schiesst && ps.weapon != WP_SABER && ps.weapon != WP_NONE;
+        if (schiesst_) {
+            waffenDatenSetzen(ps.weapon, w.waffenDaten, waffe_);
+            client_.standheight = static_cast<int>(w.standHoehe);
+            client_.crouchheight = static_cast<int>(w.hockHoehe);
+            if (waffe_.ammoIndex >= 0 && waffe_.ammoIndex < 16) { ps.ammo[waffe_.ammoIndex] = 100; }
+            gent_.contents = CONTENTS_BODY;   // NPC_Begin
+        }
         if (macht_ && ps.forcePowersKnown != 0) {
             ps.forcePowerMax = 100;   // FORCE_POWER_MAX
             ps.forcePowerRegenRate = 100;
@@ -1019,7 +1148,8 @@ public:
     Figur(const Figur& o, int)
         : regeln_(o.regeln_), saat_(o.saat_), animStilAn_(o.animStilAn_), nummer_(o.nummer_), anims_(o.anims_), client_(o.client_), npc_(o.npc_),
           gent_(o.gent_), timer_(o.timer_), schwung_(o.schwung_), killZeit_(o.killZeit_), erster_(o.erster_),
-          beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_), macht_(o.macht_), kaempft_(o.kaempft_), zielAnims_(o.zielAnims_) {}
+          beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_), macht_(o.macht_), kaempft_(o.kaempft_), zielAnims_(o.zielAnims_),
+          schiesst_(o.schiesst_), waffe_(o.waffe_), waffeBegonnen_(o.waffeBegonnen_), schussAnim_(o.schussAnim_) {}
 
     [[nodiscard]] std::unique_ptr<KampfFigur> kopie() const override { return std::make_unique<Figur>(*this, 0); }
 
@@ -1216,6 +1346,37 @@ public:
             client_.playerTeam = e.team.empty() ? TEAM_FREE : nummerVon(teamTafel(), e.team, TEAM_FREE);
             gent_.contents = CONTENTS_BODY;   // NPC_Begin (KAMPF a3: die Spuren der Ziele treffen auch den Werfer)
         }
+        // --- KAMPF b1: die Schusswaffe - weaponData[ps.weapon] dieser Figur, NPC_Begin ruft ChangeWeapon (NPC_spawn.cpp:1281), dann die
+        // Befehle des Skripts aus dem Denkbild davor (ICARUS am Ende von NPC_Think), und was cgame und der Server von der Figur wissen ---
+        if (schiesst_) {
+            weaponData[ps.weapon] = waffe_;
+            if (!waffeBegonnen_) {
+                ChangeWeapon(&gent_, ps.weapon);
+                waffeBegonnen_ = true;
+            }
+            for (const KampfWaffenBefehl& b : e.waffeBefehle) {
+                if (b.befehl == "ALT_FIRE") {
+                    Q3_SetAltFire(nummer_, b.wert != 0 ? qtrue : qfalse);   // Q3_Interface.cpp:5066
+                } else if (b.befehl == "SHOT_SPACING") {
+                    Q3_SetShotSpacing(nummer_, b.wert);                      // Q3_Interface.cpp:3606
+                }
+            }
+            if (e.lageDa && !macht_) {
+                for (int i = 0; i < 3; ++i) {
+                    gent_.currentOrigin[i] = e.ort[i];
+                    gent_.currentAngles[i] = e.winkel[i];
+                    ps.viewangles[i] = e.winkel[i];
+                    client_.renderInfo.eyePoint[i] = e.auge[i];
+                }
+                VectorAdd(gent_.currentOrigin, gent_.mins, gent_.absmin);
+                VectorAdd(gent_.currentOrigin, gent_.maxs, gent_.absmax);
+            }
+            if (e.muendungDa) {
+                VectorCopy(e.muendung, client_.renderInfo.muzzlePoint);
+                VectorCopy(e.muendungRichtung, client_.renderInfo.muzzleDir);
+                client_.renderInfo.mPCalcTime = e.zeit;   // cg.time des letzten Clientbilds vor diesem Serverbild
+            }
+        }
         // --- was die Vorschau in diesem Denkbild von der Figur weiss ---
         ps.groundEntityNum = e.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
         if (e.amBoden) { ps.lastOnGround = e.zeit; }
@@ -1268,7 +1429,8 @@ public:
         ucmd.upmove = static_cast<signed char>(std::clamp(e.hoch, -127, 127));
         ucmd.weapon = static_cast<byte>(ps.weapon);
         // ChangeWeapon WP_SABER: burstSpacing 0 (NPC_combat.cpp:960-963); SET_SHOT_SPACING ueberschreibt (Q3_Interface.cpp)
-        npc_.burstSpacing = e.schussAbstand >= 0 ? e.schussAbstand : 0;
+        // KAMPF b1: bei einer Schusswaffe setzen ChangeWeapon und SET_SHOT_SPACING burstSpacing (oben)
+        if (!schiesst_) { npc_.burstSpacing = e.schussAbstand >= 0 ? e.schussAbstand : 0; }
         if (e.feuer) {
             npc_.scriptFlags |= SCF_FIRE_WEAPON;
             WeaponThink(qtrue);   // NPC_BSCinematic (NPC_behavior.cpp:237-240)
@@ -1281,7 +1443,11 @@ public:
         // NPC.cpp:2596-2616: Waffe bereit halten, solange attackDebounceTime laeuft (beim Schwert 0, NPC_combat.cpp:2165-2172)
         if (!(ucmd.buttons & BUTTON_ATTACK) && gent_.attackDebounceTime > level.time && ps.weapon == WP_SABER) {
             NPC_SetAnim(&gent_, SETANIM_TORSO, TORSO_WEAPONREADY1, SETANIM_FLAG_NORMAL);
+        } else if (schiesst_ && !(ucmd.buttons & BUTTON_ATTACK) && gent_.attackDebounceTime > level.time && ps.weapon == WP_BRYAR_PISTOL) {
+            NPC_SetAnim(&gent_, SETANIM_TORSO, TORSO_WEAPONREADY3, SETANIM_FLAG_NORMAL);   // KAMPF b1: NPC.cpp:2257-2261 (Scharfschuetze)
         }
+        // KAMPF b1: NPC_ApplyScriptFlags (NPC.cpp:1023-1026): SCF_ALT_FIRE macht aus dem Feuern das Alt-Feuer
+        if ((npc_.scriptFlags & SCF_ALT_FIRE) && (ucmd.buttons & BUTTON_ATTACK)) { ucmd.buttons |= BUTTON_ALT_ATTACK; }
         // NPC_ApplyScriptFlags (NPC.cpp:913 ff.): SCF_WALKING -> BUTTON_WALKING
         if (e.gehTaste) { ucmd.buttons |= BUTTON_WALKING; }
         ucmd.serverTime = level.time - 50;   // NPC.cpp:2626
@@ -1323,7 +1489,15 @@ public:
         }
         const bool phase = macht_ && machtPhase();
         PM_DropTimers();
-        if (kaempft_) {
+        int feuerEreignis = 0;   // KAMPF b1
+        if (schiesst_) {
+            // KAMPF b1: PM_Weapon, Zweig der Schusswaffen (bg_pmove.cpp:13327 ff.); ein NPC kehrt vor weaponTime += addTime zurueck
+            // (:14008 "NPCs have their own refire logic"). PM_TorsoAnimation laeuft nicht: den Oberkoerper ohne Schuss zeichnet die Vorschau.
+            t_feuerEreignis = &feuerEreignis;
+            PM_Weapon();
+            t_feuerEreignis = nullptr;
+            if (feuerEreignis != 0) { schussAnim_ = ps.torsoAnim; }
+        } else if (kaempft_) {
             PM_WeaponLightsaber();   // PM_Weapon: beim Schwert nur das (bg_pmove.cpp:31858-31877)
             PM_TorsoAnimation();
         } else if (phase) {
@@ -1332,6 +1506,34 @@ public:
             if (ps.weapon == WP_SABER) { PM_WeaponLightsaber(); }
             PM_TorsoAnimation();
         }
+        // --- KAMPF b1: ClientEvents nach dem Pmove (g_active.cpp:1795-1813): EV_FIRE_WEAPON / EV_ALT_FIRE -> FireWeapon ---
+        if (feuerEreignis != 0) {
+            std::vector<gentity_t> geschosse;
+            geschosse.reserve(16);
+            t_geschosse = &geschosse;
+            t_eingabe = &e;   // die Spuren (WP_TraceSetStart) gegen die Welt der Vorschau
+            FireWeapon(&gent_, feuerEreignis == EV_ALT_FIRE ? qtrue : qfalse);
+            t_eingabe = nullptr;
+            t_geschosse = nullptr;
+            for (const gentity_t& g : geschosse) {
+                KampfSchuss k;
+                k.waffe = waffenName(g.s.weapon);
+                k.klasse = g.classname != nullptr ? g.classname : "";
+                k.alt = g.alt_fire != qfalse;
+                k.bahn = g.s.pos.trType;
+                k.bahnZeit = g.s.pos.trTime;
+                VectorCopy(g.s.pos.trBase, k.ort);
+                VectorCopy(g.s.pos.trDelta, k.geschw);
+                k.lebtBis = g.nextthink;
+                k.schaden = g.damage;
+                k.art = g.methodOfDeath;
+                k.abpraller = g.bounceCount;
+                k.maske = g.clipmask;
+                a.schuesse.push_back(std::move(k));
+            }
+            a.feuerEreignis = feuerEreignis == EV_ALT_FIRE ? 2 : 1;
+        }
+        a.schussPhase = schiesst_ && schussAnim_ >= 0 && ps.torsoAnim == schussAnim_ && ps.torsoAnimTimer > 0;
         // --- KAMPF a3: ICARUS am Ende von NPC_Think, nach ClientThink (NPC.cpp:2529-2531): Befehle, die sofort wirken ---
         if (macht_) {
             for (const KampfMachtBefehl& b : e.machtSofort) {
@@ -1634,6 +1836,13 @@ private:
     bool kaempft_ = true;    // SET_FIRE_WEAPON mit dem Schwert (Stufe 1)
     // KAMPF a: die Animationstafeln der Ziele (je s.number), einmal gebaut
     std::map<int, std::shared_ptr<const std::vector<animation_t>>> zielAnims_;
+    // KAMPF b1: SET_FIRE_WEAPON mit einer Schusswaffe (KampfFigurWerte::schiesst), weaponData[ps.weapon] aus der weapons.dat, ob
+    // NPC_Begin schon ChangeWeapon rief, und die Animation des letzten Schusses (PM_Weapon) - solange sie mit Timer laeuft, gehoert der
+    // Oberkoerper dem Plan (KampfTaktAusgabe::schussPhase)
+    bool schiesst_ = false;
+    weaponData_t waffe_{};
+    bool waffeBegonnen_ = false;
+    int schussAnim_ = -1;
 };
 
 }  // namespace

@@ -65,6 +65,10 @@ struct entityState_t {
     trajectory_t apos;
     vec3_t origin{};
     int groundEntityNum = 0;   // KAMPF a3: ForceJump (s.groundEntityNum)
+    // KAMPF b1: CreateMissile (Fahrzeuge: EF_USE_ANGLEDELTA mit s.angles), PM_Weapon (m_iVehicleNum), CalcMuzzlePoint (ATST: modelScale)
+    vec3_t angles{};
+    int m_iVehicleNum = 0;
+    vec3_t modelScale{1.0F, 1.0F, 1.0F};
 };
 
 // --- saberInfo_t (q_shared.h) --------------------------------------------------
@@ -291,6 +295,14 @@ struct playerState_t {
     }
     void SaberActivateTrail(float) {}
     void SaberDeactivateTrail(float) {}
+    // KAMPF b1: FireWeapon (persistant[PERS_ACCURACY_SHOTS], legsYaw beim AT-ST, weaponfiredelaytime), CalcMuzzlePoint/ViewHeightFix
+    // (viewheight: DEFAULT_VIEWHEIGHT 26), PM_Weapon (weaponShotCount, weaponChargeTime)
+    float legsYaw = 0.0F;
+    int persistant[16]{};
+    int viewheight = 26;
+    int weaponShotCount = 0;
+    int weaponChargeTime = 0;
+    int weaponfiredelaytime = 0;
 };
 
 // --- Ghoul2: die Knochenanimationen, wie PM_SetAnimFinal sie setzt und abfragt ----------------------
@@ -345,6 +357,10 @@ struct gNPC_t {
         int aggression = 3;       // KAMPF a5: jedi_aggression (Vorgabe NPC_stats.cpp:2351 MD) - nur fuer die KI
     } stats;
     int nextBStateThink = 0;
+    int combatPoint = -1;     // KAMPF b1: G_AIStartReload (nur mit Feind)
+    int currentAim = 0;       // KAMPF b1: WP_NPCAimsGun (nur die Kampf-KI aendert ihn)
+    int burstMean = 0;        // KAMPF b1: ChangeWeapon setzt ihn bei Feuerstoss-Waffen (NPC_combat.cpp:887 ff. MD)
+    vec3_t shootAngles{};     // KAMPF b1: CalcEntitySpot (SPOT_WEAPON)
 };
 struct gentity_t;
 struct gclient_t {
@@ -363,6 +379,7 @@ struct gclient_t {
     struct {
         struct {
             int forceUsed[128]{};
+            int shotsFired = 0;   // KAMPF b1 (FireWeapon, nur der Spieler)
         } missionStats;
     } sess;
     int fireDelay = 0;
@@ -387,11 +404,22 @@ struct gclient_t {
         float torsoFpsMod = 1.0F;
         float legsFpsMod = 1.0F;
         int renderFlags = 0;   // KAMPF a4: RF_LOCKEDANGLE (NPC_UpdateAngles)
+        int mPCalcTime = -100000;   // KAMPF b1: wann cgame muzzlePoint/muzzleDir zuletzt schrieb (CalcMuzzlePoint, g_weapon.cpp:528 MD)
     } renderInfo;
     qboolean IsAiming = qfalse;
     bool noclip = false;   // KAMPF a3: jedi_waiting_ambush
     int charNoKnockback = 0;   // KAMPF a3: .npc "noKnockback" (NPC_stats.cpp:4160-4168 MD; jedi_is_kick_resistant)
     int MassiveBounceAnimTime = 0;   // KAMPF a3: G_HandleMassiveBounce
+    // KAMPF b1: ViewHeightFix (g_weapon.cpp:334 MD) - NPC_ParseParms: standheight DEFAULT_MAXS_2 40, crouchheight CROUCH_MAXS_2 16;
+    // FireWeapon zaehlt Schuesse fuer das Ueberhitzen (nur Spieler, G_AddBlasterAttackChainCount :1444 kehrt fuer NPCs zurueck);
+    // charKOTORWeapons (.npc, PM_Weapon beim Thermaldetonator)
+    int standheight = 40;
+    int crouchheight = 16;
+    int reloadTime = 0;       // ClientEvents: kein Schuss, solange > 0 (g_active.cpp:2436 MD)
+    int BoltsFired = 0;
+    int DekaFired = 0;
+    int cloneFired = 0;
+    int charKOTORWeapons = 0;
 };
 struct gentity_t {
     entityState_t s;
@@ -460,6 +488,19 @@ struct gentity_t {
     int forcePuller = 0;
     int max_health = 100;
     int clipmask = 0x00000121;   // MASK_NPCSOLID (NPC_Begin) - G_CheckForLedge
+    // KAMPF b1: was CreateMissile und die WP_Fire<Waffe> an einem Geschoss setzen und FireWeapon an der Figur liest
+    int bounceCount = 0;
+    int dflags = 0;
+    int count = 0;
+    float wait = 0.0F;
+    int genericBolt1 = -1;
+    int genericBolt2 = -1;
+    vec3_t lastAngles{};
+    int fly_sound_debounce_time = 0;
+    int reloadTime = 0;
+    int weaponfiredelaytime = 0;
+    int aiClipShots = 0;      // KAMPF b1: G_AIClipShot (g_weapon.cpp:1795 MD) - Schuesse aus dem Magazin
+    int aiClipWeapon = 0;
 };
 // gitem_t (bg_public.h): nur die Felder, die ForceThrow_JKA fuer Gegenstaende liest (nicht erreichbar: keine Gegenstaende).
 struct gitem_t {
@@ -486,6 +527,11 @@ struct animFileSet_t;
 struct level_locals_t {
     int time = 0;
     animFileSet_t* knownAnimFileSets = nullptr;
+    // KAMPF b1: G_AIStartReload sucht Deckungspunkte nur mit Feind - die Vorschau kennt keine (numCombatPoints 0)
+    int numCombatPoints = 0;
+    struct {
+        vec3_t origin{};
+    } combatPoints[1];
 };
 struct cg_t {
     int time = 0;
@@ -506,6 +552,7 @@ struct vehicleInfo_t {
     void Eject(Vehicle_t*, gentity_t*, qboolean) {}
 };
 struct Vehicle_t {
+    gentity_t* m_pParentEntity = nullptr;   // KAMPF b1 (CreateMissile)
     vehicleInfo_t* m_pVehicleInfo = nullptr;
     gentity_t* m_pPilot = nullptr;   // KAMPF a4
 };
@@ -518,6 +565,23 @@ struct weaponData_t {
     int ammoIndex = 0;
     int energyPerShot = 0;
     int altEnergyPerShot = 0;
+    // KAMPF b1 (weapons.h MD): was PM_Weapon, FireWeapon und WP_Fire<Waffe> lesen - aus ext_data/weapons.dat (WP_LoadWeaponParms,
+    // g_weaponLoad.cpp), die Schaeden mit den Vorgaben defaultDamage/defaultAltDamage
+    char weaponMdl[64]{};
+    char altweaponMdl[64]{};
+    char chargeSnd[64]{};
+    char altChargeSnd[64]{};
+    int damage = 0;
+    int altDamage = 0;
+};
+// KAMPF b1: cg_weapons[] (cg_local.h weaponInfo_t) - PM_DoChargedWeapons fragt nur, ob ein Ladeklang da ist
+struct weaponInfo_t {
+    int chargeSound = 0;
+    int altChargeSound = 0;
+};
+// KAMPF b1: mdxaBone_t (Ghoul2) - nur in den Zweigen fuer AT-ST und Fahrzeuge (nicht erreichbar)
+struct mdxaBone_t {
+    float matrix[3][4]{};
 };
 
 // --- Rechnen (q_math.c) ---------------------------------------------------------

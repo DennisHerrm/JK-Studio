@@ -131,6 +131,15 @@ struct KampfFigurWerte {
     std::map<std::string, int> kraefte;
     bool macht = false;          // das Skript loest Kraefte aus (KampfTaktEingabe::macht) - nur dann laeuft WP_ForcePowersUpdate
     bool kaempft = true;         // SET_FIRE_WEAPON mit dem Schwert (Stufe 1); false: nur Kraefte
+    // KAMPF b1: SET_FIRE_WEAPON mit einer Schusswaffe - je Denkbild WeaponThink, PM_Weapon (der Zweig der Schusswaffen) und
+    // ClientEvents -> FireWeapon (g_active.cpp, g_weapon.cpp:1187 OJ / :1830 MD). waffenDaten: der Block von ps.weapon aus
+    // ext_data/weapons.dat (Schluessel klein, Werte wie gelesen) - WP_LoadWeaponParms (g_weaponLoad.cpp) setzt daraus weaponData[].
+    bool schiesst = false;
+    std::map<std::string, std::string> waffenDaten;
+    // client->standheight / crouchheight (NPC_ParseParms: maxs[2] aus .npc "height", Vorgabe DEFAULT_MAXS_2 40 bzw. CROUCH_MAXS_2 16) -
+    // ViewHeightFix setzt daraus ps.viewheight (CalcMuzzlePoint ohne gezeichnete Muendung, CalcEntitySpot)
+    float standHoehe = 40.0F;
+    float hockHoehe = 16.0F;
     // Die Animationen der Figur. Fehlt der Rueckruf, hat sie keine (dann kein Zug).
     std::function<KampfAnimMass(const std::string& anim)> anim;
     std::uint64_t saat = 0;      // Saat der Szene, schon mit der Figur verknuepft
@@ -192,6 +201,37 @@ struct KampfTaktEingabe {
     // gegen ihre Kaesten. Fehlt sie: frei. weltSicht: gi.inPVS (fehlt sie: sichtbar).
     std::function<struct KampfSpur(const float* start, const float* mins, const float* maxs, const float* end, int maske)> weltSpur;
     std::function<bool(const float* a, const float* b)> weltSicht;
+    // --- KAMPF b1: Schuesse ---
+    // Die Befehle des Skripts seit dem letzten Denkbild, die die Waffe stellen, in ihrer Reihenfolge: "ALT_FIRE" (Q3_SetAltFire:
+    // SCF_ALT_FIRE, dann ChangeWeapon - Q3_Interface.cpp:5066 OJ / :5392 MD) und "SHOT_SPACING" (Q3_SetShotSpacing: burstSpacing,
+    // NPCAI_BURST_WEAPON aus - :3606 OJ / :3839 MD).
+    std::vector<struct KampfWaffenBefehl> waffeBefehle;
+    // renderInfo.muzzlePoint/muzzleDir, wie cgame sie im letzten Clientbild aus dem Bolzen 0 des Waffenmodells schrieb
+    // (cg_players.cpp:7700-7714 OJ, mPCalcTime = cg.time); muendungDa false: nicht gezeichnet (CalcMuzzlePoint rechnet dann selbst).
+    bool muendungDa = false;
+    float muendung[3]{};
+    float muendungRichtung[3]{};
+};
+// KAMPF b1: ein Befehl des Skripts an die Waffe (SET_ALT_FIRE "true"/"false", SET_SHOT_SPACING n).
+struct KampfWaffenBefehl {
+    std::string befehl;          // "ALT_FIRE", "SHOT_SPACING"
+    int wert = 0;
+};
+// KAMPF b1: ein Geschoss, das FireWeapon in diesem Denkbild schuf (CreateMissile, g_weapon.cpp:126 OJ / MD) - so, wie es G_RunMissile
+// danach fliegen laesst (Teil b2).
+struct KampfSchuss {
+    std::string waffe;           // missile->s.weapon ("WP_BLASTER")
+    std::string klasse;          // classname ("blaster_proj")
+    bool alt = false;            // alt_fire
+    int bahn = 2;                // s.pos.trType (trType_t: TR_STATIONARY 0, TR_INTERPOLATE 1, TR_LINEAR 2, ... TR_GRAVITY)
+    int bahnZeit = 0;            // s.pos.trTime
+    float ort[3]{};              // s.pos.trBase
+    float geschw[3]{};           // s.pos.trDelta
+    int lebtBis = 0;             // nextthink (G_FreeEntity), level.time-Zeit
+    int schaden = 0;             // damage
+    int art = 0;                 // methodOfDeath
+    int abpraller = 0;           // bounceCount
+    int maske = 0;               // clipmask
 };
 // KAMPF a3: das Ergebnis einer Spur gegen die Welt (trace_t ohne Ebene).
 struct KampfSpur {
@@ -356,6 +396,14 @@ struct KampfTaktAusgabe {
     // fullbodyelectric2 (cg_players.cpp:4916-4936 OJ, :6941-6958 MD); FP_HEAL ist aktiv.
     bool wut = false;
     bool heilen = false;
+    // KAMPF b1: PM_Weapon gab in diesem Denkbild EV_FIRE_WEAPON (1) bzw. EV_ALT_FIRE (2) - cgame setzt damit muzzleFlashTime und altFire
+    // (CG_FireWeapon, cg_weapons.cpp:2743 OJ) und spielt im naechsten Bild mMuzzleEffect bzw. mAltMuzzleEffect an der Muendung;
+    // ClientEvents rief FireWeapon, die Geschosse stehen in `schuesse`.
+    int feuerEreignis = 0;
+    std::vector<KampfSchuss> schuesse;
+    // KAMPF b1: die Schussphase - die Animation des letzten Schusses (PM_Weapon: BOTH_ATTACK3 ... mit SETANIM_FLAG_HOLD) laeuft noch
+    // mit Timer. Solange gehoert der Oberkoerper dem Plan; danach wieder der Vorschau.
+    bool schussPhase = false;
     // Stellen der Scheibe, die fuer einen Kino-NPC nicht erreichbar sein duerfen,
     // wurden doch erreicht (Name der Funktion) - dann stimmt eine Annahme der
     // Umgebung nicht. Leer im Normalfall; die Tests pruefen das.
@@ -496,6 +544,13 @@ struct KampfPlan {
     std::vector<std::uint8_t> griff;
     // KAMPF a5: je Denkbild ab abMs - FP_RAGE (1) bzw. FP_HEAL (2) aktiv (Bits)
     std::vector<std::uint8_t> wut;
+    // KAMPF b1: je EV_FIRE_WEAPON / EV_ALT_FIRE das Denkbild und die Geschosse, die FireWeapon dabei schuf
+    struct Abschuss {
+        double ms = 0.0;
+        bool alt = false;
+        std::vector<KampfSchuss> geschosse;
+    };
+    std::vector<Abschuss> abschuesse;
     int wuerfe = 0;
     std::vector<std::string> unerwartet;
     [[nodiscard]] bool leer() const noexcept { return torso.empty() && beine.empty(); }
