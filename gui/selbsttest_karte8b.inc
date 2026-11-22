@@ -1528,6 +1528,57 @@ std::vector<Schritt> modellindex() {
         return l.indexNeu == 0 && l.indexModelle == erster->indexModelle && l.kandidaten == erster->kandidaten && l.treffer == erster->treffer &&
                l.sekunden < erster->sekunden;
     }));
+    // PRUEF5: der Index wird ueber sicherSchreiben ersetzt - scheitert das (hier beim Schliessen), bleibt der alte, die Konsole sagt
+    // es, die Rueckgewinnung laeuft weiter. Bis PRUEF5 schrieb ein ofstream mit trunc ungeprueft: eine halbe letzte Zeile mit
+    // abgeschnittenem Shader galt beim naechsten Mal als gueltiger Eintrag.
+    auto kurz = std::make_shared<std::string>();
+    add(tu("Index ohne das letzte Modell, Fehler beim Schliessen des Index einbauen, File > Open .bsp", [kurz] {
+        const std::string voll = dateiInhalt(ke::modellIndexPfad());
+        const std::size_t p = voll.rfind("\nM\t");
+        if (p == std::string::npos) {
+            meldeFehler("Stufe 8b/8: kein Modell im Index");
+            return;
+        }
+        *kurz = voll.substr(0, p + 1);
+        std::ofstream(std::filesystem::path(ke::modellIndexPfad()), std::ios::binary | std::ios::trunc) << *kurz;
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, std::filesystem::path(ke::modellIndexPfad()).filename().string());
+        ke::editor().bspRueckLetzt = ke::Editor::BspRueckLetzt{};
+        (void)ke::bspOeffnenDatei(miKarte());
+    }));
+    add(stufe8::warteSek("Rueckgewinnung (ein Modell neu im Index) fertig", [] {
+        return !std::filesystem::exists(std::filesystem::path(miKarte())) || (ke::bspRueckStand().stand == 0 && ke::editor().bspRueckLetzt.sekunden > 0);
+    }, 600));
+    add(pruefe("Index nicht schreibbar: ein Modell neu geladen, der alte Index bleibt, Konsole \"writing ... failure\", dieselben Treffer", [erster, kurz] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const auto& l = ke::editor().bspRueckLetzt;
+        const std::string jetzt = dateiInhalt(ke::modellIndexPfad());
+        const std::string name = std::filesystem::path(ke::modellIndexPfad()).filename().string();
+        const bool gemeldet = konsoleText().find(name + " failure") != std::string::npos;
+        diag::detail("Knopftest: Stufe 8b/8 Index nicht schreibbar: neu " + std::to_string(l.indexNeu) + ", Treffer " + std::to_string(l.treffer) + ", Index " +
+                     (jetzt == *kurz ? "alt" : std::to_string(jetzt.size()) + " Byte (alt " + std::to_string(kurz->size()) + ")") + ", gemeldet " +
+                     std::to_string(gemeldet));
+        return l.indexNeu == 1 && !kurz->empty() && jetzt == *kurz && gemeldet && l.treffer == erster->treffer;
+    }));
+    // Die Liste der Kandidaten fuer bhed_q3map2 (<stamm>_modelle.txt): scheitert sie, bricht die Rueckgewinnung mit einer Meldung ab -
+    // bis PRUEF5 lud bhed_q3map2 still nur die Modelle der halben Liste
+    add(tu("Fehler beim Schliessen der Kandidatenliste t2_trip_modelle.txt einbauen, File > Open .bsp", [] {
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, "t2_trip_modelle.txt");
+        ke::editor().bspRueckLetzt = ke::Editor::BspRueckLetzt{};
+        (void)ke::bspOeffnenDatei(miKarte());
+    }));
+    add(stufe8::warteSek("Rueckgewinnung beendet (Fehler oder fertig)", [] {
+        return !std::filesystem::exists(std::filesystem::path(miKarte())) ||
+               (ke::bspRueckStand().stand == 0 &&
+                (ke::editor().bspRueckLetzt.sekunden > 0 || konsoleText().find("t2_trip_modelle.txt failure") != std::string::npos));
+    }, 600));
+    add(pruefe("Kandidatenliste nicht schreibbar: Fehler \"writing ...t2_trip_modelle.txt failure\", keine Rueckgewinnung", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const auto& l = ke::editor().bspRueckLetzt;
+        diag::detail("Knopftest: Stufe 8b/8 Kandidatenliste nicht schreibbar: Treffer " + std::to_string(l.treffer) + ", " + std::to_string(l.sekunden) + " s");
+        return konsoleText().find("t2_trip_modelle.txt failure") != std::string::npos && l.sekunden == 0;
+    }));
     add(tu("Rueckgewinnung zuruecksetzen", [] { ke::editor().bspRueck = ke::Editor::BspRueckEinstellungen{}; }));
     return s;
 }

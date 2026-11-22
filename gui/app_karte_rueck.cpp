@@ -29,6 +29,7 @@
 #include "bhed/karte/modellrueck.h"
 #include "bhed/karte/pinsel.h"
 #include "bhed/regelwerk.h"
+#include "bhed/sicherschreiben.h"
 
 #include <atomic>
 #include <chrono>
@@ -77,6 +78,7 @@ struct Rueck {
     bool mitModellen = true;
     bool mitLichtern = false;
     std::string fehlerText;
+    std::string indexFehler;            // PRUEF5: der Index liess sich nicht schreiben (Warnung), unter sperre
     std::string karteDatei;             // die geoeffnete Karte (Ergebnis nur fuer sie)
     std::size_t kandidaten = 0;
     std::size_t modelleGeladen = 0;
@@ -156,6 +158,10 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
     g_r.abbrechen = false;
     g_r.karteDatei = karteDatei;
     g_r.fehlerText.clear();
+    {
+        std::lock_guard<std::mutex> l(g_r.sperre);
+        g_r.indexFehler.clear();
+    }
     g_r.start = std::chrono::steady_clock::now();
     // Kandidaten (Hauptfaden: das Dateisystem des Editors)
     std::vector<std::string> pfade;
@@ -205,8 +211,14 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
     const std::string indexListe = mitSchraeg(ordner) + "/" + stamm + "_modellindex.txt";
     const std::string indexAus = mitSchraeg(ordner) + "/" + stamm + "_modellindex.bhmd";
     if (!fehlend.empty()) {
-        std::ofstream f(pfadVon(indexListe), std::ios::binary | std::ios::trunc);
-        for (const auto& fe : fehlend) { f << fe.first << "\t0\n"; }
+        // PRUEF5: die Listen fuer bhed_q3map2 ueber sicherSchreiben - bis PRUEF5 ungeprueft (eine halbe Liste lud still weniger Modelle)
+        std::string inhalt;
+        for (const auto& fe : fehlend) { inhalt += fe.first + "\t0\n"; }
+        if (!bhed::sicherSchreiben(indexListe, inhalt)) {
+            g_r.fehlerText = "writing " + indexListe + " failure";
+            g_r.stand = 4;
+            return;
+        }
     }
     karte::Q3map2Aufruf a;
     std::string programm = mitSchraeg(platform::executableDirectory());
@@ -280,8 +292,15 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
                 const auto it = stempel.find(m.pfad);
                 index.push_back(karte::modellIndexEintrag(m, it != stempel.end() ? it->second : std::string("?")));
             }
-            std::ofstream f(pfadVon(indexPfad), std::ios::binary | std::ios::trunc);
-            f << karte::modellIndexSchreiben(index);
+            // PRUEF5: ueber sicherSchreiben - scheitert es, bleibt der alte Index (die neuen Eintraege kommen beim naechsten Mal noch
+            // einmal), die Konsole sagt es. Bis PRUEF5 trunc ohne Pruefung: eine halbe letzte Zeile mit abgeschnittenem Shader galt
+            // beim naechsten Oeffnen als gueltiger Eintrag.
+            std::string warum;
+            if (!bhed::sicherSchreiben(indexPfad, karte::modellIndexSchreiben(index), &warum)) {
+                diag::detail("Karten-Editor: Modell-Index nicht geschrieben - " + warum);
+                std::lock_guard<std::mutex> l(g_r.sperre);
+                g_r.indexFehler = "writing " + indexPfad + " failure";
+            }
             g_r.indexSekunden = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         }
         // Die Kandidaten: Ordnerregel und Index
@@ -290,8 +309,14 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
             const std::vector<std::string> kand = karte::modellKandidatenMitIndex(pfade, mk, index);
             g_r.kandidatenOrdner = karte::modellKandidaten(pfade, mk.shader).size();
             g_r.kandidaten = kand.size();
-            std::ofstream f(pfadVon(liste), std::ios::binary | std::ios::trunc);
-            for (const std::string& k : kand) { f << k << "\t0\n"; }
+            std::string inhalt;
+            for (const std::string& k : kand) { inhalt += k + "\t0\n"; }
+            if (!bhed::sicherSchreiben(liste, inhalt)) {   // PRUEF5
+                std::lock_guard<std::mutex> l(g_r.sperre);
+                g_r.fehlerText = "writing " + liste + " failure";
+                g_r.stand = 4;
+                return;
+            }
         }
         bauplattform::Prozess p;
         p.niedrigePrioritaet(true);
@@ -348,9 +373,21 @@ void bspRueckBeenden() { fadenWeg(); }
 namespace {
 
 // Im Hauptfaden: das Ergebnis in die Karte (ein Rueckgaengig-Schritt)
+// PRUEF5: der Index liess sich nicht schreiben - eine Warnung; die Rueckgewinnung selbst lief weiter
+void indexFehlerMelden() {
+    std::string t;
+    {
+        std::lock_guard<std::mutex> l(g_r.sperre);
+        t = std::move(g_r.indexFehler);
+        g_r.indexFehler.clear();
+    }
+    if (!t.empty()) { warnung(t); }
+}
+
 void ergebnisAnwenden() {
     Editor& ed = e();
     if (g_r.faden.joinable()) { g_r.faden.join(); }
+    indexFehlerMelden();
     g_r.sekunden = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_r.start).count();
     karte::RueckErgebnis erg;
     std::vector<karte::GeschaetztesLicht> lichter;
@@ -472,6 +509,7 @@ void bspRueckSchritt() {
     }
     if (st == 4 || st == 5) {
         if (g_r.faden.joinable()) { g_r.faden.join(); }
+        indexFehlerMelden();
         if (st == 4) {
             std::lock_guard<std::mutex> l(g_r.sperre);
             fehler(g_r.fehlerText);
