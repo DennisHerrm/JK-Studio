@@ -655,6 +655,7 @@ enum class KampfFlugEnde : std::uint8_t {
     Einschlag,       // G_MissileImpacted: EV_MISSILE_MISS (keine Figur) - cgame spielt CG_MissileHitWall
     Lebenszeit,      // G_RunThink: nextthink -> G_FreeEntity
     OhneEinschlag,   // SURF_NOIMPACT ("never explode or bounce on sky"): G_FreeEntity
+    Treffer,         // KAMPF b2b1: G_MissileImpacted mit other->takedamage && other->client: EV_MISSILE_HIT - cgame spielt CG_MissileHitPlayer
 };
 struct KampfFlug {
     std::vector<KampfFlugBahn> bahnen;   // die erste aus CreateMissile, jede weitere nach G_BounceMissile
@@ -665,12 +666,27 @@ struct KampfFlug {
     float normale[3]{0.0F, 0.0F, 1.0F};  // pos1 (plane.normal; ohne Ebene -trDelta normiert)
     int getroffen = kKampfSpurKeine;     // trace->entityNum
     int spuren = 0;                      // gerechnete Spuren
+    // KAMPF b2b1: was das Spiel an dieser Figur noch pruefen wuerde und die Vorschau erst mit Teil b3 kann (leer: nichts) - die Abwehr mit
+    // dem Schwert (WP_SaberMustBoltBlockJKAMode MD, die Kaesten CONTENTS_LIGHTSABER) und die Ruestung (G_IsBeskarDeflect, G_IsBobaDeflect MD)
+    std::string offen;
 };
 // gi.trace(start, mins, maxs, end, passEntityNum, clipmask, G2_COLLIDE, 10) im Serverbild `zeit`.
 using KampfFlugSpur = std::function<KampfSpur(int zeit, const float von[3], const float mins[3], const float maxs[3], const float bis[3],
                                               int ohne, int maske)>;
-// Den Flug Serverbild fuer Serverbild rechnen, bis er endet (spaetestens im ersten Bild ab lebtBis). Ohne Spur: Fliegt.
-[[nodiscard]] KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur);
+// KAMPF b2b1: was G_MissileImpact an der getroffenen Entity liest (other = &g_entities[trace->entityNum], g_missile.cpp:635-863 OJ,
+// G_MissileImpactJKA :2822-3157 MD). Die Welt und Entities ohne Antwort: kein client, kein takedamage.
+struct KampfGetroffen {
+    bool client = false;         // other->client: eine Figur (der Spieler oder ein NPC)
+    bool takedamage = false;     // other->takedamage (NPC_Begin qtrue, NPC_spawn.cpp:1134 OJ; ClientSpawn g_client.cpp:2226 OJ)
+    bool npc = false;            // other->NPC (im Abprall: G_Damage mit DAMAGE_NO_DAMAGE - Teil c1)
+    bool geschirmt = false;      // other->flags & FL_SHIELDED: prallt ab wie an SURF_FORCEFIELD
+    bool schwertAn = false;      // die Figur fuehrt ein brennendes Schwert in der Hand - die Abwehr ist Teil b3 (KampfFlug::offen)
+    bool ruestung = false;       // Movie Duels: flags & (FL_DINDJARIN | FL_BOBAFETT) - der Abprall an der Ruestung ist Teil b3
+};
+using KampfFlugZiel = std::function<KampfGetroffen(int entity, int zeit)>;
+// Den Flug Serverbild fuer Serverbild rechnen, bis er endet (spaetestens im ersten Bild ab lebtBis). Ohne Spur: Fliegt. KAMPF b2b1: mit
+// `getroffen` die Zweige von G_MissileImpact fuer Figuren (EV_MISSILE_HIT); ohne ist jede getroffene Entity wie die Welt (b2a).
+[[nodiscard]] KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur, const KampfFlugZiel& getroffen = {});
 // Was CG_Missile im Clientbild cg.time zeigt. cg.time laeuft dem neuesten Serverbild nach (CL_SetCGameTime, cl_cgame.cpp:1643-1656 OJ):
 // cg.snap ist das Serverbild floor(cg.time / 50) * 50, das naechste ist schon gerechnet. Das Geschoss steht in cg.snap, solange es
 // ET_MISSILE ist (vom Bild des Abschusses bis vor endeZeit). CG_CalcEntityLerpPositions (cg_ents.cpp:1757-1778 OJ) liest den LEBENDEN
@@ -701,6 +717,11 @@ inline constexpr int kKampfClientMs = 8;   // com_maxfps 125 (shared/sys/sys_mai
 [[nodiscard]] std::string kampfAbprallEffekt(const std::string& waffe, bool movieDuels);
 // BHED_KAMPF_B2=0: Flug und Einschlag wie in b1 (Rot-Lauf).
 [[nodiscard]] bool kampfB2An() noexcept;
+// KAMPF b2b1: CG_MissileHitPlayer (cg_weapons.cpp:3043 OJ, :6086 MD) - der Effekt des Treffers an einer Figur (FX_BlasterWeaponHitPlayer:
+// "blaster/flesh_impact", FX_CloneWeaponHitPlayer: "clone/flesh_impact"). Leer: Teil b4 (oder keiner).
+[[nodiscard]] std::string kampfKoerperEffekt(const std::string& waffe, bool alt, bool movieDuels);
+// BHED_KAMPF_B2B=0: die Spur der Kampf-Geschosse ohne Figuren wie in b2a (Rot-Lauf).
+[[nodiscard]] bool kampfB2bAn() noexcept;
 
 }  // namespace bhed
 

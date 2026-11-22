@@ -1,5 +1,6 @@
 // kampf_flug.cpp - KAMPF b2a (22.11.2026): ein Geschoss im Flug - der Server laesst es in jedem Serverbild fliegen (G_RunMissile) und
 // einschlagen (G_MissileImpact, der Zweig ohne Figur), cgame zeichnet es je Clientbild (CG_Missile mit der Denkfunktion aus funcs[]).
+// KAMPF b2b1: dazu die Zweige fuer Figuren - EV_MISSILE_HIT, cgame spielt CG_MissileHitPlayer (noch ohne Schaden: Teil c1).
 // Beide Regelwerke: OpenJK code/game/g_missile.cpp, Movie Duels 9 code/game/g_missile.cpp (G_MissileImpactJKA - g_SerenityJediEngineMode
 // ist ab Werk "0", g_main.cpp:929 MD, in der Zwischensequenz ohnehin aus: G_SetSJEModeScope, g_active.cpp:12154 MD). Der Ablauf fuer
 // TR_LINEAR ohne Figuren ist in beiden derselbe; die Unterschiede stehen bei den Effekten (kampfWandEffekt, kampfFlugEffekt).
@@ -65,7 +66,7 @@ int abwaertsAuf(int t, int raster) {   // floor(t / raster) * raster, auch fuer 
 
 }  // namespace
 
-KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur) {
+KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur, const KampfFlugZiel& getroffen) {
     KampfFlug f;
     KampfFlugBahn b;
     b.abZeit = k.bahnZeit;
@@ -115,20 +116,26 @@ KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur) {
             for (int q = 0; q < 3; ++q) { f.endeOrt[q] = cur[q]; }
             return f;
         }
-        // --- G_MissileImpact (g_missile.cpp:635-860 OJ, G_MissileImpactJKA :2822-3085 MD), der Zweig ohne Figur ---
+        // --- G_MissileImpact (g_missile.cpp:635-863 OJ, G_MissileImpactJKA :2822-3157 MD) ---
         if (tr.normale[0] == 0.0F && tr.normale[1] == 0.0F && tr.normale[2] == 0.0F) {
             // "model moved into missile in flight probably..."
             const float minus[3] = {-bahn.geschw[0], -bahn.geschw[1], -bahn.geschw[2]};
             (void)normiert(minus, tr.normale);
         }
-        // Die Welt und die Brush-Entities nehmen hier keinen Schaden (takedamage der Figuren, func_breakable ...: Teil b2b/c); FL_SHIELDED
-        // setzt nur misc_ion_cannon (offen).
-        const bool nimmtSchaden = false;
+        // other = &g_entities[trace->entityNum] - KAMPF b2b1: die Figuren (client, takedamage); die Welt und die Brush-Entities nehmen hier
+        // keinen Schaden (func_breakable, misc_model_breakable ...: Teil c1). FL_SHIELDED setzen sonst nur misc_ion_cannon und die KI (offen).
+        const KampfGetroffen z = (getroffen && tr.entity != kKampfSpurWelt && tr.entity != kKampfSpurKeine) ? getroffen(tr.entity, zeit) : KampfGetroffen{};
+        const bool nimmtSchaden = z.takedamage;
         const bool kraftfeld = (tr.flaechen & kSurfForcefield) != 0U;
         const bool ohneSplash = k.splashSchaden == 0 && k.splashWeite == 0;
-        bool abprall = (!nimmtSchaden && (flags & (kEfBounce | kEfBounceHalf)) != 0) || (kraftfeld && ohneSplash && k.waffe != "WP_NOGHRI_STICK");
+        bool abprall = (!nimmtSchaden && (flags & (kEfBounce | kEfBounceHalf)) != 0) ||
+                       ((kraftfeld || z.geschirmt) && ohneSplash && k.waffe != "WP_NOGHRI_STICK");
         if ((k.dflags & kDamageHeavyWeapClass) != 0) { abprall = false; }   // "heavy class missiles generally never bounce"
         if (k.waffe == "WP_DEMP2") { abprall = false; }                       // (das Alt-Feuer der DEMP2: Teil b4)
+        // Movie Duels prueft an Figuren noch G_IsBeskarDeflect / G_IsBobaDeflect (g_missile.cpp:2864-2949 MD) und vor G_MissileImpacted
+        // WP_SaberMustBoltBlockJKAMode (:3046 MD, wp_saber.cpp:18206); OpenJK die Kaesten CONTENTS_LIGHTSABER in der Spur - alles Teil b3.
+        if (z.client && z.ruestung && (k.dflags & kDamageHeavyWeapClass) == 0 && k.waffe != "WP_DEMP2") { f.offen = "b3: Ruestung"; }
+        if (z.client && z.schwertAn && f.offen.empty()) { f.offen = "b3: Abwehr mit dem Schwert"; }
         const bool zweiter = !abprall && ((!nimmtSchaden && (flags & kEfBounceShrapnel) != 0) || (kraftfeld && ohneSplash));
         if (abprall || zweiter) {
             if (abprall) {
@@ -168,8 +175,10 @@ KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur) {
             f.abpraller.push_back(a);
             continue;
         }
-        // G_MissileImpacted (g_missile.cpp:501-633 OJ, :2073-2297 MD): kein Client -> EV_MISSILE_MISS, pos1 = normal, G_SetOrigin(impact_pos)
-        f.ende = KampfFlugEnde::Einschlag;
+        // G_MissileImpacted (g_missile.cpp:501-633 OJ, :2073-2297 MD): other->takedamage && other->client -> EV_MISSILE_HIT, sonst
+        // EV_MISSILE_MISS (g_missile.cpp:565-574 OJ, :2231-2241 MD); pos1 = normal, G_SetOrigin(impact_pos). Den Schaden (G_Damage) rechnet
+        // Teil c1.
+        f.ende = z.takedamage && z.client ? KampfFlugEnde::Treffer : KampfFlugEnde::Einschlag;
         f.endeZeit = zeit;
         f.getroffen = tr.entity;
         for (int q = 0; q < 3; ++q) {
@@ -192,7 +201,8 @@ KampfFlugBild kampfGeschossBild(const KampfFlug& f, int cgZeit) {
     int trZeit = 0;
     float delta[3]{};
     if (geendet && naechstes >= f.endeZeit) {
-        if (f.ende != KampfFlugEnde::Einschlag) { return bild; }   // CG_Missile: "if (!cent->gent->inuse) return"
+        // CG_Missile: "if (!cent->gent->inuse) return" - nach G_MissileImpacted (EV_MISSILE_MISS wie KAMPF b2b1 EV_MISSILE_HIT) lebt es noch
+        if (f.ende != KampfFlugEnde::Einschlag && f.ende != KampfFlugEnde::Treffer) { return bild; }
         // G_SetOrigin: TR_STATIONARY -> lerpOrigin = currentOrigin; trTime 0, trDelta 0 -> forward aus cent->currentState (cg.snap)
         for (int q = 0; q < 3; ++q) { bild.ort[q] = f.endeOrt[q]; }
         const KampfFlugBahn& s = bahnNach(f, schnapp);
@@ -267,6 +277,35 @@ std::string kampfAbprallEffekt(const std::string& waffe, bool movieDuels) {
         return "blaster/deflect";
     }
     return {};
+}
+
+std::string kampfKoerperEffekt(const std::string& waffe, bool alt, bool movieDuels) {
+    // FX_BlasterWeaponHitPlayer: PlayEffect( cgs.effects.blasterFleshImpactEffect = "blaster/flesh_impact" ) (FX_Blaster.cpp:106-116,
+    // cg_weapons.cpp:405 OJ; FX_Blaster.cpp:106-127, cg_weapons.cpp:935 MD); FX_CloneWeaponHitPlayer: cgs.effects.cloneFleshImpactEffect =
+    // "clone/flesh_impact" (FX_Clone.cpp:141-162, cg_weapons.cpp:973 MD). Die Brandmarke am Koerper davor (CG_AddGhoul2Mark) zeichnet die
+    // Vorschau nicht (offen).
+    if (waffe == "WP_BLASTER") { return "blaster/flesh_impact"; }   // cg_weapons.cpp:3080-3082 OJ, :6130-6132 MD
+    if (!movieDuels) { return {}; }
+    // cg_weapons.cpp:6246-6295 MD
+    if (waffe == "WP_BATTLEDROID" || waffe == "WP_THEFIRSTORDER" || waffe == "WP_REBELBLASTER" || waffe == "WP_REBELRIFLE" || waffe == "WP_JANGO" ||
+        waffe == "WP_DUAL_PISTOL" || waffe == "WP_DROIDEKA" || waffe == "WP_BOBA") {
+        return "blaster/flesh_impact";
+    }
+    if (waffe == "WP_CLONECARBINE" || waffe == "WP_CLONERIFLE" || waffe == "WP_CLONECOMMANDO" || waffe == "WP_Z6_ROTARY_CANNON" ||
+        waffe == "WP_WRIST_BLASTER") {
+        return "clone/flesh_impact";
+    }
+    // cg_weapons.cpp:6297-6307 MD: das Alt-Feuer der Klonpistolen spielt FX_CloneAltHitPlayer (Teil b4)
+    if ((waffe == "WP_CLONEPISTOL" || waffe == "WP_DUAL_CLONEPISTOL") && !alt) { return "clone/flesh_impact"; }
+    return {};
+}
+
+bool kampfB2bAn() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_B2B");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
 }
 
 bool kampfB2An() noexcept {

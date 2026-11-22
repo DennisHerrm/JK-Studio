@@ -1447,6 +1447,81 @@ void flugProbe() {
            "b2a: G_MissileBounceEffect (sonst EV_GRENADE_BOUNCE)");
 }
 
+// --- KAMPF b2b1: das Geschoss endet am Koerper (G_MissileImpact fuer Figuren, CG_MissileHitPlayer) ------------------------------------
+// Eine Figur als Ebene x = 500 (Entity 5); die Spur meldet, welche Entity sie ausnimmt (passEntityNum).
+KampfFlugSpur figurSpur(int entity, std::uint32_t flaechen, std::vector<int>* ohne = nullptr) {
+    const KampfFlugSpur welt = ebenenSpur(500.0F, flaechen);
+    return [=](int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int o, int maske) {
+        if (ohne != nullptr) { ohne->push_back(o); }
+        KampfSpur t = welt(zeit, von, mins, maxs, bis, o, maske);
+        if (t.fraction < 1.0F) { t.entity = entity; }
+        return t;
+    };
+}
+void koerperProbe() {
+    constexpr std::uint32_t kKraftfeld = 0x00010000U;   // SURF_FORCEFIELD (surfaceflags.h:84)
+    const KampfGetroffen figur{true, true, true, false, false, false};
+    const auto zielFigur = [&](int e, int) { return e == 5 ? figur : KampfGetroffen{}; };
+    {
+        // EV_MISSILE_HIT: other->takedamage && other->client (g_missile.cpp:565-574 OJ, :2231-2241 MD) - im Serverbild der Spur, an endpos
+        std::vector<int> ohne;
+        const KampfFlug f = kampfGeschossFlug(bolzen(), figurSpur(5, 0U, &ohne), zielFigur);
+        bool pass = !ohne.empty();
+        for (const int o : ohne) { pass = pass && o == 2; }
+        pruefe(f.ende == KampfFlugEnde::Treffer && f.endeZeit == 1350 && f.getroffen == 5 && nah(f.endeOrt[0], 500.0F) && f.normale[0] == -1.0F &&
+                   f.offen.empty() && pass && !kampfGeschossBild(f, 1352).sichtbar && kampfGeschossBild(f, 1304).sichtbar &&
+                   nah(kampfGeschossBild(f, 1304).ort[0], 500.0F),
+               "b2b1: ein Bolzen an einer Figur endet im Serverbild 1350 an ihr (EV_MISSILE_HIT), die Spur nimmt den Schuetzen (2) aus");
+    }
+    {
+        // ohne Antwort ist die Entity wie die Welt (b2a), ein Entity mit takedamage ohne client: EV_MISSILE_MISS
+        const KampfFlug f = kampfGeschossFlug(bolzen(), figurSpur(5, 0U));
+        const KampfFlug g = kampfGeschossFlug(bolzen(), figurSpur(5, 0U), [](int, int) { return KampfGetroffen{false, true, false, false, false, false}; });
+        pruefe(f.ende == KampfFlugEnde::Einschlag && g.ende == KampfFlugEnde::Einschlag && g.endeZeit == 1350,
+               "b2b1: ohne client (func_breakable) bleibt es EV_MISSILE_MISS");
+    }
+    {
+        // FL_SHIELDED prallt ab wie SURF_FORCEFIELD (g_missile.cpp:676 OJ, :2864-2866 MD), dann ohne passEntityNum - mit Splash nicht
+        std::vector<int> ohne;
+        const KampfFlug f = kampfGeschossFlug(bolzen(), figurSpur(5, 0U, &ohne), [](int e, int) {
+            return e == 5 ? KampfGetroffen{true, true, true, true, false, false} : KampfGetroffen{};
+        });
+        KampfSchuss mitSplash = bolzen();
+        mitSplash.splashSchaden = 10;
+        mitSplash.splashWeite = 64;
+        const KampfFlug g = kampfGeschossFlug(mitSplash, figurSpur(5, 0U), [](int e, int) {
+            return e == 5 ? KampfGetroffen{true, true, true, true, false, false} : KampfGetroffen{};
+        });
+        const bool danachKeiner = ohne.size() > 8 && ohne[7] == kKampfSpurKeine && ohne[6] == 2;
+        pruefe(f.abpraller.size() == 1 && f.abpraller.front().zeit == 1350 && f.ende == KampfFlugEnde::Lebenszeit && danachKeiner &&
+                   g.ende == KampfFlugEnde::Treffer,
+               "b2b1: FL_SHIELDED prallt ab, danach nimmt die Spur niemanden mehr aus (owner = NULL); mit Splash ein Treffer");
+    }
+    {
+        // eine Figur an SURF_FORCEFIELD: der zweite Zweig prallt ab (other->contents ist kein CONTENTS_LIGHTSABER)
+        const KampfFlug f = kampfGeschossFlug(bolzen(), figurSpur(5, kKraftfeld), zielFigur);
+        pruefe(f.abpraller.size() == 1 && f.ende != KampfFlugEnde::Treffer, "b2b1: an SURF_FORCEFIELD prallt es auch an einer Figur ab");
+    }
+    {
+        // was erst Teil b3 kann: das Schwert in der Hand, die Ruestung - der Treffer steht, KampfFlug::offen sagt es
+        const KampfFlug f = kampfGeschossFlug(bolzen(), figurSpur(5, 0U), [](int e, int) {
+            return e == 5 ? KampfGetroffen{true, true, true, false, true, false} : KampfGetroffen{};
+        });
+        const KampfFlug g = kampfGeschossFlug(bolzen(), figurSpur(5, 0U), [](int e, int) {
+            return e == 5 ? KampfGetroffen{true, true, true, false, false, true} : KampfGetroffen{};
+        });
+        pruefe(f.ende == KampfFlugEnde::Treffer && f.offen.find("Schwert") != std::string::npos && g.ende == KampfFlugEnde::Treffer &&
+                   g.offen.find("Ruestung") != std::string::npos,
+               "b2b1: Schwert und Ruestung (Teil b3) - offen");
+    }
+    // CG_MissileHitPlayer je Waffe und Regelwerk
+    pruefe(kampfKoerperEffekt("WP_BLASTER", false, false) == "blaster/flesh_impact" &&
+               kampfKoerperEffekt("WP_BATTLEDROID", false, true) == "blaster/flesh_impact" &&
+               kampfKoerperEffekt("WP_CLONECARBINE", true, true) == "clone/flesh_impact" && kampfKoerperEffekt("WP_BATTLEDROID", false, false).empty() &&
+               kampfKoerperEffekt("WP_CLONEPISTOL", true, true).empty() && kampfKoerperEffekt("WP_CLONEPISTOL", false, true) == "clone/flesh_impact",
+           "b2b1: CG_MissileHitPlayer je Waffe und Regelwerk (blaster/flesh_impact, clone/flesh_impact)");
+}
+
 int main() {
     // --- der Zufall ---
     {
@@ -1491,6 +1566,7 @@ int main() {
     schussProbe(true);   // KAMPF b1
     schussProbe(false);
     flugProbe();         // KAMPF b2a
+    koerperProbe();      // KAMPF b2b1
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }
