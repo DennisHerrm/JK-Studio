@@ -1,0 +1,630 @@
+// karteobjbrush_messen.inc - OBJBRUSH2 (21.11.2026): "karteobjbrush messen <datei> [Optionen]" misst die Umwandlung einer Datei von
+// aussen, wie "Convert model to brushes" (ein Modell aus dem Spiel, ueber --basis) bzw. "Import geometry as brushes" (.obj, .fbx, .glb,
+// .gltf) sie rechnen. Kein Test haengt an der Datei.
+//   --basis <ordner>   Spielordner (base) mit den .pk3 fuer Modellpfade wie models/map_objects/.../x.md3
+//   --skala <s>        Massstab (Vorgabe 1)
+//   --art auto|pinsel|clip   wie "Alle Teile als" (Vorgabe auto)
+//   --raster <n>       Strahlen je Richtung und Achse (Vorgabe 400, 42 Richtungen)
+//   --teile            je Teil eine Zeile
+//   --alt              das Verfahren bis rc613 (ZerlegOptionen::volumen aus: offene Teile je Flaeche ein Prisma)
+//   --kollision <datei>  die Spielkollision (kollisionAusKarte, CM_BoxTrace) von aussen: 2000 Spuren als Punkt und als Figur, die
+//                      Entfernungen in die Datei; --gegen <datei> vergleicht mit einer frueheren Messung (spaeter = Loch, frueher)
+//   --map <datei>      die Karte mit den Brushes, einem strukturellen caulk-Raum darum und info_player_start (fuer q3map2)
+// Gemessen: Brushes, Innenbrushes (kein Strahl von aussen trifft sie zuerst), duenne (schmalste Breite unter 1) und winzige (Volumen
+// unter 1) Brushes, die Netzflaeche ohne Brush dahinter (Loch) bzw. mit Brush davor (vergraben), Strahlen von aussen: trifft das
+// Netz, aber den Brush erst spaeter (Loch der Kollision) bzw. den Brush deutlich vorher (Brush ragt heraus); Netzflaeche, die kein
+// Strahl von aussen sieht (Innenflaechen der Datei), doppelte Dreiecke, Zeit.
+namespace mess {
+
+struct P {
+    double x = 0, y = 0, z = 0;
+};
+P operator+(P a, P b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+P operator*(P a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+double dot(P a, P b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+P cross(P a, P b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+double len(P a) { return std::sqrt(dot(a, a)); }
+P norm(P a) {
+    const double l = len(a);
+    return l > 1e-300 ? a * (1.0 / l) : P{};
+}
+P vonI(const ImportPunkt& p) { return {p.x, p.y, p.z}; }
+
+struct Koerper {
+    const ImportPinsel* quelle = nullptr;
+    std::vector<P> n;
+    std::vector<double> d;
+    std::vector<std::vector<P>> fl;
+    P mn{1e30, 1e30, 1e30}, mx{-1e30, -1e30, -1e30};
+    double volumen = 0, breite = 0;
+    bool offen = false;   // die Seiten schliessen den Brush nicht (eine Ecke im Unendlichen): ungueltig
+};
+
+std::vector<P> klippen(const std::vector<P>& w, P n, double d) {   // die Seite hinter n.x = d behalten
+    std::vector<P> r;
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        const P a = w[i], b = w[(i + 1) % w.size()];
+        const double da = dot(n, a) - d, db = dot(n, b) - d;
+        if (da <= 1e-6) { r.push_back(a); }
+        if ((da > 1e-6 && db < -1e-6) || (da < -1e-6 && db > 1e-6)) { r.push_back(a + (b - a) * (da / (da - db))); }
+    }
+    return r;
+}
+
+Koerper koerperAus(const ImportPinsel& b) {
+    Koerper k;
+    k.quelle = &b;
+    for (const ImportSeite& s : b.seiten) {
+        const P a = vonI(s.p[0]), p1 = vonI(s.p[1]), p2 = vonI(s.p[2]);
+        const P n = norm(cross(p2 - a, p1 - a));
+        k.n.push_back(n);
+        k.d.push_back(dot(n, a));
+    }
+    std::vector<P> ecken;
+    for (std::size_t i = 0; i < k.n.size(); ++i) {
+        const P n = k.n[i];
+        const P hilf = std::fabs(n.z) < 0.9 ? P{0, 0, 1} : P{1, 0, 0};
+        const P u = norm(cross(n, hilf)) * 1e5, v = norm(cross(n, u)) * 1e5;
+        const P o = n * k.d[i];
+        std::vector<P> w = {o - u - v, o + u - v, o + u + v, o - u + v};
+        for (std::size_t j = 0; j < k.n.size() && w.size() >= 3; ++j) {
+            if (j != i) { w = klippen(w, k.n[j], k.d[j]); }
+        }
+        if (w.size() < 3) { w.clear(); }
+        for (const P& q : w) {
+            k.offen = k.offen || std::fabs(q.x) > 5e4 || std::fabs(q.y) > 5e4 || std::fabs(q.z) > 5e4;
+            ecken.push_back(q);
+            k.mn = {std::min(k.mn.x, q.x), std::min(k.mn.y, q.y), std::min(k.mn.z, q.z)};
+            k.mx = {std::max(k.mx.x, q.x), std::max(k.mx.y, q.y), std::max(k.mx.z, q.z)};
+        }
+        k.fl.push_back(std::move(w));
+    }
+    if (ecken.empty()) { return k; }
+    P c{};
+    for (const P& q : ecken) { c = c + q; }
+    c = c * (1.0 / static_cast<double>(ecken.size()));
+    k.breite = 1e30;
+    for (std::size_t i = 0; i < k.n.size(); ++i) {
+        P s{};
+        for (std::size_t j = 1; j + 1 < k.fl[i].size(); ++j) { s = s + cross(k.fl[i][j] - k.fl[i][0], k.fl[i][j + 1] - k.fl[i][0]); }
+        k.volumen += 0.5 * len(s) * (k.d[i] - dot(k.n[i], c)) / 3.0;
+        if (k.fl[i].empty()) { continue; }
+        double lo = 1e30, hi = -1e30;
+        for (const P& q : ecken) {
+            lo = std::min(lo, dot(k.n[i], q));
+            hi = std::max(hi, dot(k.n[i], q));
+        }
+        k.breite = std::min(k.breite, hi - lo);
+    }
+    return k;
+}
+
+bool drin(const Koerper& k, P q) {
+    for (std::size_t i = 0; i < k.n.size(); ++i) {
+        if (dot(k.n[i], q) - k.d[i] > -1e-3) { return false; }
+    }
+    return true;
+}
+
+// Strahl o + t r gegen den Brush: t beim Eintritt (1e30: verfehlt)
+double strahlKoerper(const Koerper& k, P o, P r) {
+    double ein = -1e30, aus = 1e30;
+    for (std::size_t i = 0; i < k.n.size(); ++i) {
+        const double nen = dot(k.n[i], r), ab = dot(k.n[i], o) - k.d[i];
+        if (std::fabs(nen) < 1e-12) {
+            if (ab > 0) { return 1e30; }
+            continue;
+        }
+        const double t = -ab / nen;
+        if (nen < 0) {
+            ein = std::max(ein, t);
+        } else {
+            aus = std::min(aus, t);
+        }
+        if (ein > aus) { return 1e30; }
+    }
+    return aus >= 0 && ein > -1e29 ? ein : 1e30;
+}
+
+double strahlDreieck(const std::array<P, 3>& d, P o, P r) {   // Moeller-Trumbore, beidseitig
+    const P e1 = d[1] - d[0], e2 = d[2] - d[0];
+    const P h = cross(r, e2);
+    const double a = dot(e1, h);
+    if (std::fabs(a) < 1e-12) { return 1e30; }
+    const double f = 1.0 / a;
+    const P s = o - d[0];
+    const double u = f * dot(s, h);
+    if (u < -1e-9 || u > 1 + 1e-9) { return 1e30; }
+    const P q = cross(s, e1);
+    const double v = f * dot(r, q);
+    if (v < -1e-9 || u + v > 1 + 1e-9) { return 1e30; }
+    const double t = f * dot(e2, q);
+    return t > 0 ? t : 1e30;
+}
+
+std::vector<P> richtungen() {   // Ikosaeder: 12 Ecken + 30 Kantenmitten
+    const double g = (1 + std::sqrt(5.0)) / 2;
+    std::vector<P> e = {{-1, g, 0}, {1, g, 0}, {-1, -g, 0}, {1, -g, 0}, {0, -1, g}, {0, 1, g}, {0, -1, -g}, {0, 1, -g}, {g, 0, -1}, {g, 0, 1}, {-g, 0, -1}, {-g, 0, 1}};
+    std::vector<P> r;
+    for (const P& p : e) { r.push_back(norm(p)); }
+    const double kante = len(e[0] - e[1]);
+    for (std::size_t i = 0; i < e.size(); ++i) {
+        for (std::size_t j = i + 1; j < e.size(); ++j) {
+            if (std::fabs(len(e[i] - e[j]) - kante) < 1e-6) { r.push_back(norm(e[i] + e[j])); }
+        }
+    }
+    return r;
+}
+
+struct Ergebnis {
+    std::size_t teile = 0, geschlossen = 0, dreiecke = 0, pinsel = 0, seiten = 0, innen = 0, duenn = 0, winzig = 0, doppelt = 0, offen = 0;
+    std::size_t strahlNetz = 0, strahlLoch = 0, strahlAussen = 0, strahlDaneben = 0, strahlRueck = 0;
+    double flaeche = 0, loch = 0, vergraben = 0, netzInnen = 0, ms = 0, caulk = 0, stFalsch = 0, ohneSeite = 0;
+    std::size_t artPinsel = 0, artClip = 0;
+};
+
+// Punkt q im konvexen Vieleck w (Normale n)?
+bool imVieleck(const std::vector<P>& w, P n, P q) {
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        if (dot(cross(w[(i + 1) % w.size()] - w[i], q - w[i]), n) < -1e-6) { return false; }
+    }
+    return w.size() >= 3;
+}
+
+// st affin aus drei Punkten mit st (auf derselben Ebene) an q
+std::array<double, 2> stAus(const std::array<P, 3>& p, const std::array<std::array<double, 2>, 3>& st, P q) {
+    const P e0 = p[1] - p[0], e1 = p[2] - p[0], e2 = q - p[0];
+    const double d00 = dot(e0, e0), d01 = dot(e0, e1), d11 = dot(e1, e1), d20 = dot(e2, e0), d21 = dot(e2, e1);
+    const double den = d00 * d11 - d01 * d01;
+    if (std::fabs(den) < 1e-18) { return st[0]; }
+    const double v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den, u = 1 - v - w;
+    return {u * st[0][0] + v * st[1][0] + w * st[2][0], u * st[0][1] + v * st[1][1] + w * st[2][1]};
+}
+
+using NetzUv = std::vector<std::array<std::array<double, 2>, 3>>;
+
+Ergebnis auswerten(const std::vector<std::array<P, 3>>& netz, const std::vector<ImportPinsel>& pinsel, int raster, const NetzUv* uv = nullptr) {
+    Ergebnis e;
+    std::vector<Koerper> k;
+    k.reserve(pinsel.size());
+    P mn{1e30, 1e30, 1e30}, mx{-1e30, -1e30, -1e30};
+    const auto dazu = [&](P q) {
+        mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
+        mx = {std::max(mx.x, q.x), std::max(mx.y, q.y), std::max(mx.z, q.z)};
+    };
+    for (const ImportPinsel& b : pinsel) {
+        k.push_back(koerperAus(b));
+        e.seiten += b.seiten.size();
+        if (k.back().offen) {   // nicht in den Kasten, nicht in die Strahlen
+            ++e.offen;
+            k.back().fl.clear();
+            k.back().mn = {1e30, 1e30, 1e30};
+            k.back().mx = {-1e30, -1e30, -1e30};
+            continue;
+        }
+        if (k.back().breite < 1.0) { ++e.duenn; }
+        if (k.back().volumen < 1.0) { ++e.winzig; }
+        if (k.back().mn.x < 1e29) {
+            dazu(k.back().mn);
+            dazu(k.back().mx);
+        }
+    }
+    for (const auto& d : netz) {
+        for (const P& q : d) { dazu(q); }
+    }
+    e.pinsel = pinsel.size();
+    e.dreiecke = netz.size();
+    if (mn.x > mx.x) { return e; }
+    // doppelte Dreiecke (dieselben drei Lagen, egal welcher Umlauf)
+    {
+        std::map<std::array<long long, 9>, int> gesehen;
+        for (const auto& d : netz) {
+            std::array<std::array<long long, 3>, 3> s{};
+            for (std::size_t i = 0; i < 3; ++i) { s[i] = {std::llround(d[i].x * 100), std::llround(d[i].y * 100), std::llround(d[i].z * 100)}; }
+            std::sort(s.begin(), s.end());
+            std::array<long long, 9> key{};
+            for (std::size_t i = 0; i < 9; ++i) { key[i] = s[i / 3][i % 3]; }
+            if (++gesehen[key] == 2) { ++e.doppelt; }
+        }
+    }
+    // Loch und vergraben: je Dreieck vier Proben knapp hinter bzw. vor der Flaeche (3D-Raster der Brushes)
+    const P ausd = mx - mn;
+    const double zelle = std::max({ausd.x, ausd.y, ausd.z, 1.0}) / 64.0;
+    const int gx = static_cast<int>(ausd.x / zelle) + 1, gy = static_cast<int>(ausd.y / zelle) + 1, gz = static_cast<int>(ausd.z / zelle) + 1;
+    std::vector<std::vector<std::uint32_t>> raum(static_cast<std::size_t>(gx) * static_cast<std::size_t>(gy) * static_cast<std::size_t>(gz));
+    const auto zi = [&](double v, double lo, int g) { return std::clamp(static_cast<int>((v - lo) / zelle), 0, g - 1); };
+    for (std::size_t i = 0; i < k.size(); ++i) {
+        if (k[i].mn.x > 1e29) { continue; }
+        // ein wenig weiter als der Kasten: ein Punkt auf der Seite eines Brushs, genau auf einer Grenze des Rasters, findet ihn auch
+        for (int x = zi(k[i].mn.x - 0.2, mn.x, gx); x <= zi(k[i].mx.x + 0.2, mn.x, gx); ++x) {
+            for (int y = zi(k[i].mn.y - 0.2, mn.y, gy); y <= zi(k[i].mx.y + 0.2, mn.y, gy); ++y) {
+                for (int z = zi(k[i].mn.z - 0.2, mn.z, gz); z <= zi(k[i].mx.z + 0.2, mn.z, gz); ++z) {
+                    raum[(static_cast<std::size_t>(z) * static_cast<std::size_t>(gy) + static_cast<std::size_t>(y)) * static_cast<std::size_t>(gx) + static_cast<std::size_t>(x)].push_back(static_cast<std::uint32_t>(i));
+                }
+            }
+        }
+    }
+    const auto fest = [&](P q) {
+        const std::size_t c = (static_cast<std::size_t>(zi(q.z, mn.z, gz)) * static_cast<std::size_t>(gy) + static_cast<std::size_t>(zi(q.y, mn.y, gy))) * static_cast<std::size_t>(gx) +
+                              static_cast<std::size_t>(zi(q.x, mn.x, gx));
+        for (const std::uint32_t i : raum[c]) {
+            if (drin(k[i], q)) { return true; }
+        }
+        return false;
+    };
+    // die Seite eines Brushs, die q auf der Flaeche (Normale n) zeigt: Shader und st
+    const auto seiteAn = [&](P q, P n, const ImportSeite** seite, std::array<P, 3>& pp) {
+        const std::size_t c = (static_cast<std::size_t>(zi(q.z, mn.z, gz)) * static_cast<std::size_t>(gy) + static_cast<std::size_t>(zi(q.y, mn.y, gy))) * static_cast<std::size_t>(gx) +
+                              static_cast<std::size_t>(zi(q.x, mn.x, gx));
+        for (const std::uint32_t i : raum[c]) {
+            for (std::size_t j = 0; j < k[i].n.size(); ++j) {
+                if (dot(k[i].n[j], n) < 0.99 || std::fabs(dot(k[i].n[j], q) - k[i].d[j]) > 0.05 || !imVieleck(k[i].fl[j], k[i].n[j], q)) { continue; }
+                *seite = &k[i].quelle->seiten[j];
+                for (std::size_t m = 0; m < 3; ++m) { pp[m] = vonI((*seite)->p[m]); }
+                return true;
+            }
+        }
+        return false;
+    };
+    for (std::size_t di = 0; di < netz.size(); ++di) {
+        const auto& d = netz[di];
+        const P nn = cross(d[1] - d[0], d[2] - d[0]);
+        const double a = 0.5 * len(nn);
+        if (a < 1e-9) { continue; }
+        const P n = norm(nn);
+        e.flaeche += a;
+        const double w[4][3] = {{1.0 / 3, 1.0 / 3, 1.0 / 3}, {4.0 / 6, 1.0 / 6, 1.0 / 6}, {1.0 / 6, 4.0 / 6, 1.0 / 6}, {1.0 / 6, 1.0 / 6, 4.0 / 6}};
+        for (const auto& b : w) {
+            const P q = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
+            const bool vorn = fest(q + n * 0.1), hinten = fest(q - n * 0.1);
+            if (vorn) {
+                e.vergraben += a / 4;
+            } else if (!hinten) {
+                e.loch += a / 4;
+            } else {
+                const ImportSeite* seite = nullptr;
+                std::array<P, 3> pp{};
+                if (!seiteAn(q, n, &seite, pp)) {
+                    e.ohneSeite += a / 4;
+                    static int gezeigt = 0;   // die ersten Stellen nennen (O2_ZEIGEN gesetzt)
+                    if (std::getenv("O2_ZEIGEN") != nullptr && gezeigt++ < 3) {
+                        std::printf("  ohne Seite bei %.2f %.2f %.2f, Normale %.2f %.2f %.2f\n", q.x, q.y, q.z, n.x, n.y, n.z);
+                        for (const Koerper& kk : k) {
+                            if (!drin(kk, q - n * 0.1)) { continue; }
+                            for (std::size_t j = 0; j < kk.n.size(); ++j) {
+                                std::printf("    Ebene %.3f %.3f %.3f | %.3f, Ecken %zu, Abstand %.4f, drin %d\n", kk.n[j].x, kk.n[j].y, kk.n[j].z, kk.d[j], kk.fl[j].size(),
+                                            dot(kk.n[j], q) - kk.d[j], imVieleck(kk.fl[j], kk.n[j], q) ? 1 : 0);
+                            }
+                        }
+                    }
+                } else if (seite->shader.find("caulk") != std::string::npos) {
+                    e.caulk += a / 4;
+                } else if (uv != nullptr && seite->uvGesetzt && (*uv)[di][0][0] < 1e29) {
+                    const auto& u = (*uv)[di];
+                    const std::array<double, 2> soll = stAus(d, u, q);
+                    const std::array<std::array<double, 2>, 3> stSeite = {std::array<double, 2>{seite->st[0].x, seite->st[0].y}, std::array<double, 2>{seite->st[1].x, seite->st[1].y},
+                                                                          std::array<double, 2>{seite->st[2].x, seite->st[2].y}};
+                    const std::array<double, 2> ist = stAus(pp, stSeite, q);
+                    const double ds = ist[0] - soll[0] - std::round(ist[0] - soll[0]), dt = ist[1] - soll[1] - std::round(ist[1] - soll[1]);
+                    if (std::max(std::fabs(ds), std::fabs(dt)) > 0.01) { e.stFalsch += a / 4; }
+                }
+            }
+        }
+    }
+    // Strahlen von aussen: je Richtung ein Raster, Brushes und Dreiecke in 2D-Faecher
+    const P mitte = (mn + mx) * 0.5;
+    const double rad = std::max(0.5 * len(ausd), 1.0);
+    const double schritt = 2 * rad / raster;
+    const int fach = 8;   // Strahlen je Fach und Achse
+    const int nf = (raster + fach - 1) / fach;
+    std::vector<char> pinselGesehen(k.size(), 0), netzGesehen(netz.size(), 0);
+    for (const P& r : richtungen()) {
+        const P hilf = std::fabs(r.z) < 0.9 ? P{0, 0, 1} : P{1, 0, 0};
+        const P u = norm(cross(r, hilf)), v = norm(cross(r, u));
+        std::vector<std::vector<std::uint32_t>> fk(static_cast<std::size_t>(nf * nf)), fd(static_cast<std::size_t>(nf * nf));
+        const auto einordnen = [&](std::vector<std::vector<std::uint32_t>>& f, std::uint32_t id, const std::vector<P>& pkt) {
+            double u0 = 1e30, u1 = -1e30, v0 = 1e30, v1 = -1e30;
+            for (const P& q : pkt) {
+                const double a = dot(q - mitte, u) + rad, b = dot(q - mitte, v) + rad;
+                u0 = std::min(u0, a);
+                u1 = std::max(u1, a);
+                v0 = std::min(v0, b);
+                v1 = std::max(v1, b);
+            }
+            const auto fi = [&](double x) { return std::clamp(static_cast<int>(x / (schritt * fach)), 0, nf - 1); };
+            for (int y = fi(v0); y <= fi(v1); ++y) {
+                for (int x = fi(u0); x <= fi(u1); ++x) { f[static_cast<std::size_t>(y * nf + x)].push_back(id); }
+            }
+        };
+        for (std::size_t i = 0; i < k.size(); ++i) {
+            std::vector<P> pkt;
+            for (const auto& f : k[i].fl) { pkt.insert(pkt.end(), f.begin(), f.end()); }
+            if (!pkt.empty()) { einordnen(fk, static_cast<std::uint32_t>(i), pkt); }
+        }
+        for (std::size_t i = 0; i < netz.size(); ++i) { einordnen(fd, static_cast<std::uint32_t>(i), {netz[i][0], netz[i][1], netz[i][2]}); }
+        for (int y = 0; y < raster; ++y) {
+            for (int x = 0; x < raster; ++x) {
+                const double a = (x + 0.5) * schritt, b = (y + 0.5) * schritt;
+                const P o = mitte - r * (2 * rad) + u * (a - rad) + v * (b - rad);
+                const std::size_t f = static_cast<std::size_t>((y / fach) * nf + x / fach);
+                double tk = 1e30, tn = 1e30;
+                std::uint32_t bk = 0, bn = 0;
+                for (const std::uint32_t i : fk[f]) {
+                    const double t = strahlKoerper(k[i], o, r);
+                    if (t < tk) {
+                        tk = t;
+                        bk = i;
+                    }
+                }
+                for (const std::uint32_t i : fd[f]) {
+                    const double t = strahlDreieck(netz[i], o, r);
+                    if (t < tn) {
+                        tn = t;
+                        bn = i;
+                    }
+                }
+                if (tk < 1e29) { pinselGesehen[bk] = 1; }
+                // Loch und heraus nur, wo der Strahl die Vorderseite des Netzes trifft (ein offenes Modell sieht man von hinten hinein)
+                const bool vorderseite = tn < 1e29 && dot(cross(netz[bn][1] - netz[bn][0], netz[bn][2] - netz[bn][0]), r) < 0;
+                if (tn < 1e29 && !vorderseite) {
+                    netzGesehen[bn] = 1;
+                    ++e.strahlRueck;
+                } else if (tn < 1e29) {
+                    netzGesehen[bn] = 1;
+                    ++e.strahlNetz;
+                    if (tk > tn + 0.5) {
+                        ++e.strahlLoch;
+                    } else if (tk < tn - 0.5) {
+                        ++e.strahlAussen;
+                    }
+                } else if (tk < 1e29) {
+                    ++e.strahlDaneben;
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < k.size(); ++i) { e.innen += pinselGesehen[i] == 0 && !k[i].offen ? 1 : 0; }
+    for (std::size_t i = 0; i < netz.size(); ++i) {
+        if (netzGesehen[i] == 0) { e.netzInnen += 0.5 * len(cross(netz[i][1] - netz[i][0], netz[i][2] - netz[i][0])); }
+    }
+    return e;
+}
+
+// Ein Quader als Brush (caulk, strukturell)
+ImportPinsel quader(P a, P b) {
+    ImportPinsel q;
+    const auto seite = [&](P p0, P p1, P p2) {
+        ImportSeite s;
+        s.p = {ImportPunkt{p0.x, p0.y, p0.z}, ImportPunkt{p1.x, p1.y, p1.z}, ImportPunkt{p2.x, p2.y, p2.z}};
+        s.shader = "textures/system/caulk";
+        q.seiten.push_back(s);
+    };
+    seite({b.x, a.y, a.z}, {b.x, a.y, b.z}, {b.x, b.y, a.z});
+    seite({a.x, a.y, a.z}, {a.x, b.y, a.z}, {a.x, a.y, b.z});
+    seite({a.x, b.y, a.z}, {b.x, b.y, a.z}, {a.x, b.y, b.z});
+    seite({a.x, a.y, a.z}, {a.x, a.y, b.z}, {b.x, a.y, a.z});
+    seite({a.x, a.y, b.z}, {a.x, b.y, b.z}, {b.x, a.y, b.z});
+    seite({a.x, a.y, a.z}, {b.x, a.y, a.z}, {a.x, b.y, a.z});
+    return q;
+}
+
+// Die Spielkollision der Karte von aussen: Spuren von einer Kugel um das Netz zu Zielen in seinem Kasten und darueber hinaus, als
+// Punkt und als Figur (-15 -15 -24 .. 15 15 40); je Spur die Entfernung bis zum ersten Treffer
+// netzLoch/netzFrueh: Punktspuren, die das Netz auf einer Vorderseite treffen, die Kollision aber mehr als 1 spaeter bzw. frueher
+std::vector<float> kollisionsProbe(const Karte& k, P mn, P mx, int zahl, const std::vector<std::array<P, 3>>& netz, std::size_t& netzSpuren,
+                                   std::size_t& netzLoch, std::size_t& netzFrueh) {
+    netzSpuren = netzLoch = netzFrueh = 0;
+    bhed::KollisionsKarte koll;
+    (void)kollisionAusKarte(k, [](const std::string&) { return std::vector<std::string>{}; }, true, koll);
+    std::vector<float> r;
+    std::mt19937 zufall(4711);
+    std::uniform_real_distribution<double> g(0.0, 1.0);
+    const P mitte = (mn + mx) * 0.5;
+    const double rad = 0.5 * len(mx - mn) + 80.0;
+    for (int i = 0; i < zahl; ++i) {
+        const double z = 2 * g(zufall) - 1, phi = 2 * 3.14159265358979323846 * g(zufall), q = std::sqrt(std::max(0.0, 1 - z * z));
+        const P a = mitte + P{q * std::cos(phi), q * std::sin(phi), z} * rad;
+        const P b{mn.x + (mx.x - mn.x) * g(zufall), mn.y + (mx.y - mn.y) * g(zufall), mn.z + (mx.z - mn.z) * g(zufall)};
+        const P e = a + (b - a) * 2.0;
+        const float start[3] = {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z)};
+        const float ende[3] = {static_cast<float>(e.x), static_cast<float>(e.y), static_cast<float>(e.z)};
+        const float pmi[3] = {0, 0, 0}, fmi[3] = {-15, -15, -24}, fma[3] = {15, 15, 40};
+        const bhed::KollisionsSpur sp = kollisionsSpur(koll, start, pmi, pmi, ende, bhed::kNavMaskPlayerSolid);
+        const bhed::KollisionsSpur sf = kollisionsSpur(koll, start, fmi, fma, ende, bhed::kNavMaskPlayerSolid);
+        r.push_back(sp.fraction * static_cast<float>(len(e - a)));
+        r.push_back(sf.fraction * static_cast<float>(len(e - a)));
+        // der erste Treffer auf dem Netz (die Punktspur gegen das Netz)
+        const P dir = norm(e - a);
+        double tn = 1e30;
+        std::size_t bn = 0;
+        for (std::size_t j = 0; j < netz.size(); ++j) {
+            const double t = strahlDreieck(netz[j], a, dir);
+            if (t < tn) {
+                tn = t;
+                bn = j;
+            }
+        }
+        if (tn > len(e - a) || dot(cross(netz[bn][1] - netz[bn][0], netz[bn][2] - netz[bn][0]), dir) >= 0) { continue; }
+        ++netzSpuren;
+        const double tk = static_cast<double>(sp.fraction) * len(e - a);
+        if (tk > tn + 1.0) { ++netzLoch; }
+        if (tk < tn - 1.0) { ++netzFrueh; }
+    }
+    return r;
+}
+
+int messen(int argc, char** argv) {
+    std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei;
+    double skala = 1.0;
+    int raster = 400;
+    bool jeTeil = false, alt = false;
+    TeilArt wahl = TeilArt::Auto;
+    for (int i = 3; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--basis" && i + 1 < argc) {
+            basis = argv[++i];
+        } else if (a == "--skala" && i + 1 < argc) {
+            skala = std::atof(argv[++i]);
+        } else if (a == "--raster" && i + 1 < argc) {
+            raster = std::max(16, std::atoi(argv[++i]));
+        } else if (a == "--art" && i + 1 < argc) {
+            const std::string w = argv[++i];
+            wahl = w == "pinsel" ? TeilArt::Pinsel : w == "clip" ? TeilArt::ModellClip : TeilArt::Auto;
+        } else if (a == "--teile") {
+            jeTeil = true;
+        } else if (a == "--alt") {
+            alt = true;
+        } else if (a == "--kollision" && i + 1 < argc) {
+            kollDatei = argv[++i];
+        } else if (a == "--gegen" && i + 1 < argc) {
+            gegenDatei = argv[++i];
+        } else if (a == "--map" && i + 1 < argc) {
+            mapDatei = argv[++i];
+        }
+    }
+    ImportNetz netz;
+    std::string fehler;
+    const std::string x = datei.size() > 4 ? datei.substr(datei.find_last_of('.') + 1) : "";
+    std::string xk = x;
+    for (char& c : xk) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    if (xk == "obj" || xk == "fbx" || xk == "glb" || xk == "gltf") {
+        // wie geoImportLaden: von der Platte, Umlauf erkennen
+        NetzOptionen no;
+        no.skala = skala;
+        if (!netzLesenDatei(datei, no, netz, &fehler)) {
+            std::printf("nicht lesbar: %s\n", fehler.c_str());
+            return 1;
+        }
+        if (umlaufRichtung(netz) < 0) { umlaufUmdrehen(netz); }
+    } else {
+        // wie modellZuBrushesOeffnen: das Modell wie q3map2 (misc_model am Ursprung), je Koerper ein Teil
+        Dateisystem fs;
+        if (!basis.empty()) { fs.ordnerHinzufuegen(basis, "ja"); }
+        const ModellDateiLeser leser = [&fs](const std::string& p, std::string& b) { return fs.dateiLesen(p, b); };
+        Modell m;
+        if (!modellWieQ3map2(datei, leser, m, &fehler)) {
+            std::printf("nicht lesbar: %s\n", fehler.c_str());
+            return 1;
+        }
+        netz = nachKoerpern(netzVonModell(m, nullptr, nullptr));
+        for (ImportTeil& t : netz.teile) {
+            for (ImportPunkt& p : t.punkte) { p = {p.x * skala, p.y * skala, p.z * skala}; }
+        }
+    }
+    ZerlegOptionen opt;
+    opt.umgebung = importUmgebung(netz);
+    opt.shaderVorsatz = "textures/import/";
+    opt.volumen = !alt;
+    std::vector<ImportPinsel> alle;
+    std::vector<std::array<P, 3>> dreiecke;
+    NetzUv uvs;
+    Ergebnis summe;
+    const auto t0 = Uhr::now();
+    std::vector<TeilErgebnis> erg;
+    for (const ImportTeil& t : netz.teile) { erg.push_back(teilUmwandeln(t, wahl, opt)); }
+    summe.ms = msSeit(t0);
+    for (std::size_t i = 0; i < netz.teile.size(); ++i) {
+        const ImportTeil& t = netz.teile[i];
+        const TeilErgebnis& r = erg[i];
+        std::vector<std::array<P, 3>> nt;
+        NetzUv nu;
+        const bool stPruefen = t.hatUv && r.art == TeilArt::Pinsel;   // Modell+Clip: keine Abbildung
+        for (const auto& d : t.dreiecke) {
+            if (d[0] >= t.punkte.size() || d[1] >= t.punkte.size() || d[2] >= t.punkte.size()) { continue; }
+            nt.push_back({vonI(t.punkte[d[0]]), vonI(t.punkte[d[1]]), vonI(t.punkte[d[2]])});
+            std::array<std::array<double, 2>, 3> u{};
+            for (std::size_t m = 0; m < 3; ++m) { u[m] = d[m] < t.uv.size() ? t.uv[d[m]] : std::array<double, 2>{0, 0}; }
+            if (!stPruefen) { u[0][0] = 1e30; }
+            nu.push_back(u);
+        }
+        ++summe.teile;
+        summe.geschlossen += r.geschlossen ? 1 : 0;
+        (r.art == TeilArt::Pinsel ? summe.artPinsel : summe.artClip) += 1;
+        if (jeTeil) {
+            const Ergebnis e = auswerten(nt, r.pinsel, std::max(64, raster / 4), &nu);
+            std::printf("  Teil %zu %s: Dreiecke %zu, Ebenen %zu, geschlossen %d, %s, Brushes %zu, innen %zu, duenn %zu, winzig %zu, Loch %.1f %%, vergraben %.1f %% | "
+                        "Zellen fest %zu, ausgelaufen %zu, in anderen %zu, verworfen %zu, Splitter %zu%s\n",
+                        i, t.name.c_str(), r.dreiecke, r.ebenen, r.geschlossen ? 1 : 0, r.art == TeilArt::Pinsel ? "Brushes" : "Modell+Clip", e.pinsel, e.innen, e.duenn,
+                        e.winzig, e.flaeche > 0 ? 100 * e.loch / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.vergraben / e.flaeche : 0.0, r.zellen.fest, r.zellen.ausgelaufen,
+                        r.zellen.inAnderen, r.zellen.verworfen, r.zellen.splitter, r.zellen.prismenGewaehlt ? ", Prismen gewaehlt" : "");
+        }
+        alle.insert(alle.end(), r.pinsel.begin(), r.pinsel.end());
+        dreiecke.insert(dreiecke.end(), nt.begin(), nt.end());
+        uvs.insert(uvs.end(), nu.begin(), nu.end());
+    }
+    const auto t1 = Uhr::now();
+    Ergebnis e = auswerten(dreiecke, alle, raster, &uvs);
+    const double msMess = msSeit(t1);
+    const std::string name = datei.substr(datei.find_last_of("/\\") + 1);
+    std::printf("MESSUNG %s | Teile %zu (geschlossen %zu, Brushes %zu, Modell+Clip %zu) | Dreiecke %zu (doppelt %zu) | Brushes %zu, Seiten %zu, offen %zu | innen %zu (%.1f %%) | "
+                "duenn %zu | winzig %zu | Loch %.2f %% | vergraben %.2f %% | caulk %.2f %% | st falsch %.2f %% | ohne Seite %.2f %% | Netz innen %.1f %% | Strahlen auf die Vorderseite %zu: Loch %.2f %%, heraus %.2f %%, daneben %zu, Rueckseite %zu | %.0f ms (Messung %.0f ms)\n",
+                name.c_str(), summe.teile, summe.geschlossen, summe.artPinsel, summe.artClip, e.dreiecke, e.doppelt, e.pinsel, e.seiten, e.offen, e.innen,
+                e.pinsel > 0 ? 100.0 * static_cast<double>(e.innen) / static_cast<double>(e.pinsel) : 0.0, e.duenn, e.winzig, e.flaeche > 0 ? 100 * e.loch / e.flaeche : 0.0,
+                e.flaeche > 0 ? 100 * e.vergraben / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.caulk / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.stFalsch / e.flaeche : 0.0,
+                e.flaeche > 0 ? 100 * e.ohneSeite / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.netzInnen / e.flaeche : 0.0, e.strahlNetz,
+                e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlLoch) / static_cast<double>(e.strahlNetz) : 0.0,
+                e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlAussen) / static_cast<double>(e.strahlNetz) : 0.0, e.strahlDaneben, e.strahlRueck, summe.ms, msMess);
+    if (kollDatei.empty() && mapDatei.empty()) { return 0; }
+    // die Brushes in eine Karte wie Insert (ohne misc_model), dann die Spielkollision und die .map
+    Karte k;
+    (void)karteLesen("{\n\"classname\" \"worldspawn\"\n}\n", k);
+    k.anmelden();
+    (void)importEinfuegen(k, erg, "", {}, -1, nullptr);
+    P nmn{1e30, 1e30, 1e30}, nmx{-1e30, -1e30, -1e30};
+    for (const auto& d : dreiecke) {
+        for (const P& q : d) {
+            nmn = {std::min(nmn.x, q.x), std::min(nmn.y, q.y), std::min(nmn.z, q.z)};
+            nmx = {std::max(nmx.x, q.x), std::max(nmx.y, q.y), std::max(nmx.z, q.z)};
+        }
+    }
+    if (!kollDatei.empty() && nmn.x <= nmx.x) {
+        std::size_t netzSpuren = 0, netzLoch = 0, netzFrueh = 0;
+        const std::vector<float> neu = kollisionsProbe(k, nmn, nmx, 2000, dreiecke, netzSpuren, netzLoch, netzFrueh);
+        if (FILE* f = std::fopen(kollDatei.c_str(), "wb")) {
+            (void)std::fwrite(neu.data(), sizeof(float), neu.size(), f);
+            std::fclose(f);
+        }
+        std::size_t treffer[2] = {0, 0};
+        for (std::size_t i = 0; i < neu.size(); ++i) { treffer[i % 2] += neu[i] < 1e6F && neu[i] < static_cast<float>(4 * len(nmx - nmn) + 400) ? 1 : 0; }
+        std::printf("KOLLISION %s | Spuren %zu | Treffer Punkt %zu, Figur %zu | gegen das Netz (Vorderseite) %zu: Loch %zu, frueher %zu", name.c_str(),
+                    neu.size() / 2, treffer[0], treffer[1], netzSpuren, netzLoch, netzFrueh);
+        if (!gegenDatei.empty()) {
+            std::vector<float> vorher(neu.size(), 0.0F);
+            if (FILE* f = std::fopen(gegenDatei.c_str(), "rb")) {
+                vorher.resize(std::fread(vorher.data(), sizeof(float), vorher.size(), f));
+                std::fclose(f);
+            }
+            std::size_t spaeter[2] = {0, 0}, frueher[2] = {0, 0};
+            for (std::size_t i = 0; i < std::min(vorher.size(), neu.size()); ++i) {
+                if (neu[i] > vorher[i] + 1.0F) { ++spaeter[i % 2]; }
+                if (neu[i] < vorher[i] - 1.0F) { ++frueher[i % 2]; }
+            }
+            std::printf(" | gegen vorher: spaeter Punkt %zu, Figur %zu; frueher Punkt %zu, Figur %zu", spaeter[0], spaeter[1], frueher[0], frueher[1]);
+        }
+        std::printf("\n");
+    }
+    if (!mapDatei.empty() && nmn.x <= nmx.x) {
+        // ein strukturelles caulk-Zimmer 64 Einheiten um das Netz (q3map2 braucht strukturelle Brushes und eine Entitaet im Freien)
+        const P a = nmn - P{64, 64, 64}, b = nmx + P{64, 64, 64};
+        TeilErgebnis raum;
+        raum.pinsel = {quader(a - P{16, 16, 16}, P{b.x + 16, b.y + 16, a.z}), quader(P{a.x - 16, a.y - 16, b.z}, b + P{16, 16, 16}),
+                       quader(P{a.x - 16, a.y - 16, a.z}, P{a.x, b.y + 16, b.z}), quader(P{b.x, a.y - 16, a.z}, P{b.x + 16, b.y + 16, b.z}),
+                       quader(P{a.x, a.y - 16, a.z}, P{b.x, a.y, b.z}), quader(P{a.x, b.y, a.z}, P{b.x, b.y + 16, b.z})};
+        (void)importEinfuegen(k, {raum}, "", {}, -1, nullptr);
+        auto ent = k.neueEntitaet("info_player_start", false);
+        char o[96];
+        std::snprintf(o, sizeof(o), "%.0f %.0f %.0f", a.x + 32, a.y + 32, a.z + 32);
+        ent->setzen("origin", o);
+        k.entitaetEinfuegen(ent);
+        const std::string text = karteSchreiben(k);
+        if (FILE* f = std::fopen(mapDatei.c_str(), "wb")) {
+            (void)std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
+        std::printf("MAP %s geschrieben (%zu Bytes)\n", mapDatei.c_str(), text.size());
+    }
+    return 0;
+}
+
+}  // namespace mess

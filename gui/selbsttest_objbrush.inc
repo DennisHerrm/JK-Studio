@@ -1405,6 +1405,43 @@ std::vector<Schritt> schritte() {
     add(tu("OBJBRUSH: Undo", [] { (void)ke::ausfuehren("Undo"); }));
     add(pause(0.3));
     add(pruefe("OBJBRUSH: ein Undo nimmt alle Brushes zurueck", [=] { return tutgeo::weltPinsel().size() == *vorher; }));
+    // OBJBRUSH2: eine Kiste ohne Boden (wie die Kisten der Modelle des Spiels) - mit "Fill volumes" (Vorgabe) ein Brush, der sie fuellt;
+    // ausgeschaltet wie bis rc613 je Flaeche ein Prisma
+    const auto summe = [] {
+        std::size_t n = 0;
+        for (const karte::TeilErgebnis& r : ke::editor().geoImport.vorschau) { n += r.pinsel.size(); }
+        return n;
+    };
+    add(tu("OBJBRUSH2: kiste_offen.obj (fuenf Seiten, kein Boden) schreiben und oeffnen, alles als Brushes", [] {
+        neueKarte(1);
+        Schreiber k;
+        k.text += "o KisteOffen\nusemtl Stein\n";
+        const double a = 0, b = 64, c = 0, d = 64;
+        k.viereck({{{a, c, 0}, {b, c, 0}, {b, c, 64}, {a, c, 64}}}, 2);
+        k.viereck({{{b, d, 0}, {a, d, 0}, {a, d, 64}, {b, d, 64}}}, 2);
+        k.viereck({{{b, c, 0}, {b, d, 0}, {b, d, 64}, {b, c, 64}}}, 2);
+        k.viereck({{{a, d, 0}, {a, c, 0}, {a, c, 64}, {a, d, 64}}}, 2);
+        k.viereck({{{a, c, 64}, {b, c, 64}, {b, d, 64}, {a, d, 64}}}, 2);
+        stufe2::testDateiSchreiben(ordner() + "\\kiste_offen.obj", k.text);
+        ke::editor().geoImport.skala = 1.0F;
+        (void)ke::geoImportLaden(ordner() + "\\kiste_offen.obj");
+        for (int& w : ke::editor().geoImport.wahl) { w = static_cast<int>(karte::TeilArt::Pinsel); }
+        ke::editor().geoImport.neu = true;
+    }));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH2: Fill volumes an (Vorgabe) - die Kiste ohne Boden ist ein Brush (vorher fuenf Prismen)", [=] {
+        diag::detail("Knopftest: OBJBRUSH2 - an: " + std::to_string(summe()) + " Brushes");
+        return ke::editor().geoImport.volumen && ke::editor().geoImport.vorschau.size() == 1 && summe() == 1;
+    }));
+    add(klick(std::string(ke::trK(Str::KeOb2Volumen)) + "##givolumen", "###geoimport"));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH2: Fill volumes aus - wie bis rc613 je Flaeche ein Prisma (5 Brushes)", [=] {
+        diag::detail("Knopftest: OBJBRUSH2 - aus: " + std::to_string(summe()) + " Brushes");
+        return !ke::editor().geoImport.volumen && summe() == 5;
+    }));
+    add(klick(std::string(ke::trK(Str::KeOb2Volumen)) + "##givolumen", "###geoimport"));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH2: wieder an - ein Brush", [=] { return ke::editor().geoImport.volumen && summe() == 1; }));
     add(tu("OBJBRUSH: Ende - neue Karte, Import und Brush-Typ wie vorher", [=] {
         neueKarte(*typVorher);
         ke::editor().geoImport = ke::GeoImportZustand{};

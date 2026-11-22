@@ -5,7 +5,11 @@
 // Feld des Bilds - an der gemeinsamen Kante springt die Abbildung).
 //
 // "karteobjbrush tempo <n> [loecher]" misst nur die Umwandlung eines Bodens aus n x n Kacheln (fuer den Vergleich vorher/nachher).
+// "karteobjbrush messen <datei> [--basis <ordner>] [--skala s] [--art auto|pinsel|clip] [--raster n] [--teile]" misst eine Datei von
+// aussen (OBJBRUSH2, karteobjbrush_messen.inc).
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -13,14 +17,22 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <random>
 #include <string>
 #include <vector>
 
 #include "bhed/image.h"
+#include "bhed/kollision.h"
+#include "bhed/navlauf.h"
 #include "bhed/karte/geometrieimport.h"
 #include "bhed/karte/karte.h"
 #include "bhed/karte/kartenformat.h"
+#include "bhed/karte/modell.h"
+#include "bhed/karte/modellimport.h"
 #include "bhed/karte/pinsel.h"
+#include "bhed/karte/spielkollision.h"
+#include "bhed/karte/texturen.h"
 
 namespace {
 int g_fehler = 0;
@@ -150,6 +162,101 @@ double fehlerInKarte(PinselFormat format, bool spaeter = false) {
     return groesster;
 }
 
+// OBJBRUSH2: ein Teil aus Vierecken (je zwei Dreiecke, gegen den Uhrzeiger von aussen); uv aus der Lage, projiziert auf die Ebene
+// quer zur groessten Achse der Normale (je 64 Einheiten ein Bild)
+using Viereck = std::array<std::array<double, 3>, 4>;
+ImportTeil ausVierecken(const std::vector<Viereck>& q, const char* material) {
+    ImportTeil t;
+    t.name = material;
+    t.material = material;
+    t.hatUv = true;
+    for (const Viereck& v : q) {
+        const auto basis = static_cast<std::uint32_t>(t.punkte.size());
+        const double ux = v[1][0] - v[0][0], uy = v[1][1] - v[0][1], uz = v[1][2] - v[0][2];
+        const double wx = v[2][0] - v[0][0], wy = v[2][1] - v[0][1], wz = v[2][2] - v[0][2];
+        const double nx = std::fabs(uy * wz - uz * wy), ny = std::fabs(uz * wx - ux * wz), nz = std::fabs(ux * wy - uy * wx);
+        for (const auto& e : v) {
+            t.punkte.push_back({e[0], e[1], e[2]});
+            if (nz >= nx && nz >= ny) {
+                t.uv.push_back({e[0] / 64.0, e[1] / 64.0});
+            } else if (ny >= nx) {
+                t.uv.push_back({e[0] / 64.0, e[2] / 64.0});
+            } else {
+                t.uv.push_back({e[1] / 64.0, e[2] / 64.0});
+            }
+        }
+        t.dreiecke.push_back({basis, basis + 1, basis + 2});
+        t.dreiecke.push_back({basis, basis + 2, basis + 3});
+    }
+    return t;
+}
+
+// Die Seiten eines Kastens [0, b] x [0, b] x [z0, z1] (gegen den Uhrzeiger von aussen); boden: mit Unterseite
+std::vector<Viereck> kastenSeiten(double b, double z0, double z1, bool boden) {
+    std::vector<Viereck> v = {
+        {{{0, 0, z1}, {b, 0, z1}, {b, b, z1}, {0, b, z1}}},   // oben
+        {{{0, 0, z0}, {b, 0, z0}, {b, 0, z1}, {0, 0, z1}}},   // -y
+        {{{b, b, z0}, {0, b, z0}, {0, b, z1}, {b, b, z1}}},   // +y
+        {{{0, b, z0}, {0, 0, z0}, {0, 0, z1}, {0, b, z1}}},   // -x
+        {{{b, 0, z0}, {b, b, z0}, {b, b, z1}, {b, 0, z1}}},   // +x
+    };
+    if (boden) { v.push_back({{{0, 0, z0}, {0, b, z0}, {b, b, z0}, {b, 0, z0}}}); }
+    return v;
+}
+
+// Wie viele Brushes enthalten q?
+int brushesAn(const std::vector<ImportPinsel>& v, double x, double y, double z) {
+    int n = 0;
+    for (const ImportPinsel& b : v) { n += imPinsel(b, x, y, z) ? 1 : 0; }
+    return n;
+}
+
+// Die Huelle: Dreiecke, hinter deren Mitte kein Brush liegt und davor auch keiner (das Netz hat dort ein Loch in den Brushes)
+int huellenLoecher(const ImportTeil& t, const std::vector<ImportPinsel>& v) {
+    int loecher = 0;
+    for (const auto& d : t.dreiecke) {
+        const ImportPunkt& a = t.punkte[d[0]];
+        const ImportPunkt& b = t.punkte[d[1]];
+        const ImportPunkt& c = t.punkte[d[2]];
+        const V3 u = minus(b, a), w = minus(c, a);
+        double nx = u.y * w.z - u.z * w.y, ny = u.z * w.x - u.x * w.z, nz = u.x * w.y - u.y * w.x;
+        const double l = std::sqrt(nx * nx + ny * ny + nz * nz);
+        nx /= l;
+        ny /= l;
+        nz /= l;
+        const double mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3;
+        if (brushesAn(v, mx - nx * 0.1, my - ny * 0.1, mz - nz * 0.1) == 0 && brushesAn(v, mx + nx * 0.1, my + ny * 0.1, mz + nz * 0.1) == 0) { ++loecher; }
+    }
+    return loecher;
+}
+
+// Shader, die eine Seite der Brushes traegt
+bool shaderSichtbar(const std::vector<ImportPinsel>& v, const std::string& shader) {
+    for (const ImportPinsel& b : v) {
+        for (const ImportSeite& s : b.seiten) {
+            if (s.shader == shader) { return true; }
+        }
+    }
+    return false;
+}
+
+// Die st, die die Oberseite in Hoehe 64 am Punkt (x, y) zeigt (wie stOben)
+int stOben64(const std::vector<ImportPinsel>& v, double x, double y, double& s, double& t) {
+    int n = 0;
+    for (const ImportPinsel& b : v) {
+        const ImportSeite* o = oberseite(b);
+        if (o == nullptr || !o->uvGesetzt || std::fabs(o->p[0].z - 64) > 1e-6 || !imPinsel(b, x, y, 63.5)) { continue; }
+        if (++n > 1) { continue; }
+        const double ax = o->p[1].x - o->p[0].x, ay = o->p[1].y - o->p[0].y, bx = o->p[2].x - o->p[0].x, by = o->p[2].y - o->p[0].y;
+        const double det = ax * by - ay * bx;
+        const double u = ((x - o->p[0].x) * by - (y - o->p[0].y) * bx) / det;
+        const double w = (ax * (y - o->p[0].y) - ay * (x - o->p[0].x)) / det;
+        s = o->st[0].x + u * (o->st[1].x - o->st[0].x) + w * (o->st[2].x - o->st[0].x);
+        t = o->st[0].y + u * (o->st[1].y - o->st[0].y) + w * (o->st[2].y - o->st[0].y);
+    }
+    return n;
+}
+
 int tempo(int n, bool loecher) {
     const ImportTeil t = kachelboden(n, n, 64.0, false, loecher);
     ZerlegOptionen opt;
@@ -160,12 +267,17 @@ int tempo(int n, bool loecher) {
                 r.pinsel.size(), msSeit(t0));
     return 0;
 }
+
+#include "karteobjbrush_messen.inc"
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc > 2 && std::strcmp(argv[1], "tempo") == 0) { return tempo(std::atoi(argv[2]), argc > 3); }
+    if (argc > 2 && std::strcmp(argv[1], "messen") == 0) { return mess::messen(argc, argv); }
     ZerlegOptionen opt;
     opt.shaderVorsatz = "textures/import/";
+    // OBJBRUSH2: "karteobjbrush alt" - dieselben Pruefungen mit dem Verfahren bis rc613 (Prismen statt Zellen): die Faelle von OBJBRUSH2 rot
+    if (argc > 1 && std::strcmp(argv[1], "alt") == 0) { opt.volumen = false; }
 
     std::printf("--- Tempo: ein Boden aus 80 x 80 Kacheln (12800 Dreiecke in einer Ebene) ---\n");
     {
@@ -420,6 +532,100 @@ int main(int argc, char** argv) {
         expect("axiale Projektion (Quake3): wie die Datei", ap >= 0.0 && ap < 1e-4);
         expect("Brush Primitives (Vorgabe neuer Karten): wie die Datei", bp >= 0.0 && bp < 1e-4);
         expect("Valve 220: wie die Datei", valve >= 0.0 && valve < 1e-4);
+    }
+
+    // OBJBRUSH2 (21.11.2026): "Convert model to brushes" machte aus Modellen des Spiels bis zu 2000 Brushes mit Innenteilen - jede
+    // ebene Flaeche eines offenen Teils wurde ein Prisma (8 tief nach innen). Modelle haben selten einen Boden, duenne Teile sind
+    // duenner als das Prisma, Flaechen im Inneren bekamen eigene Brushes.
+    std::printf("--- OBJBRUSH2: eine Kiste ohne Boden (wie die Kisten des Spiels) ist ein Brush ---\n");
+    {
+        const ImportTeil t = ausVierecken(kastenSeiten(64, 0, 64, false), "kiste");
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Mitte in %d, unter dem Boden in %d, Loecher der Huelle %d\n", r.pinsel.size(), brushesAn(r.pinsel, 32, 32, 32),
+                    brushesAn(r.pinsel, 32, 32, -2), huellenLoecher(t, r.pinsel));
+        expect("ein Brush (vorher fuenf Prismen)", r.pinsel.size() == 1);
+        expect("die Kiste ist voll: ihre Mitte liegt in einem Brush (vorher hohl)", brushesAn(r.pinsel, 32, 32, 32) == 1);
+        expect("nichts unter der Unterkante", brushesAn(r.pinsel, 32, 32, -2) == 0);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
+    }
+    std::printf("--- OBJBRUSH2: eine duenne Platte ohne Unterseite (4 hoch) - nichts ragt unten heraus ---\n");
+    {
+        const ImportTeil t = ausVierecken(kastenSeiten(64, 0, 4, false), "platte");
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, unter der Platte in %d, Loecher der Huelle %d\n", r.pinsel.size(), brushesAn(r.pinsel, 32, 32, -2), huellenLoecher(t, r.pinsel));
+        expect("ein Brush", r.pinsel.size() == 1);
+        expect("das Prisma der Oberseite (8 tief) ragt nicht mehr unten heraus", brushesAn(r.pinsel, 32, 32, -2) == 0 && brushesAn(r.pinsel, 32, 32, -6) == 0);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
+    }
+    std::printf("--- OBJBRUSH2: ein Regalboden im Inneren der Kiste (beidseitig) bekommt keinen Brush ---\n");
+    {
+        ImportTeil t = ausVierecken(kastenSeiten(64, 0, 64, false), "kiste");
+        const ImportTeil innen = ausVierecken({{{{0, 0, 32}, {64, 0, 32}, {64, 64, 32}, {0, 64, 32}}}, {{{0, 0, 32}, {0, 64, 32}, {64, 64, 32}, {64, 0, 32}}}}, "regal");
+        const auto basis = static_cast<std::uint32_t>(t.punkte.size());
+        for (std::size_t i = 0; i < innen.punkte.size(); ++i) {
+            t.punkte.push_back(innen.punkte[i]);
+            t.uv.push_back(innen.uv[i]);
+        }
+        for (const auto& d : innen.dreiecke) { t.dreiecke.push_back({basis + d[0], basis + d[1], basis + d[2]}); }
+        t.dreieckShader.assign(10, "textures/import/kiste");
+        t.dreieckShader.resize(14, "textures/import/regal");
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Regal sichtbar %d\n", r.pinsel.size(), shaderSichtbar(r.pinsel, "textures/import/regal") ? 1 : 0);
+        expect("ein Brush (vorher sieben: fuenf Prismen und zwei fuer das Regal)", r.pinsel.size() == 1);
+        expect("keine Seite zeigt das Regal (es liegt innen)", !shaderSichtbar(r.pinsel, "textures/import/regal"));
+    }
+    std::printf("--- OBJBRUSH2: eine Saeule (16 Seiten und Deckel, ohne Boden) ist ein Brush ---\n");
+    {
+        std::vector<Viereck> v;
+        ImportTeil t;
+        for (int i = 0; i < 16; ++i) {
+            const double a0 = i * 3.14159265358979323846 / 8, a1 = (i + 1) * 3.14159265358979323846 / 8;
+            v.push_back({{{32 * std::cos(a0), 32 * std::sin(a0), 0}, {32 * std::cos(a1), 32 * std::sin(a1), 0}, {32 * std::cos(a1), 32 * std::sin(a1), 128},
+                          {32 * std::cos(a0), 32 * std::sin(a0), 128}}});
+        }
+        t = ausVierecken(v, "saeule");
+        const auto mitte = static_cast<std::uint32_t>(t.punkte.size());
+        t.punkte.push_back({0, 0, 128});
+        t.uv.push_back({0, 0});
+        for (int i = 0; i < 16; ++i) {
+            const auto a = static_cast<std::uint32_t>(t.punkte.size());
+            const double a0 = i * 3.14159265358979323846 / 8, a1 = (i + 1) * 3.14159265358979323846 / 8;
+            t.punkte.push_back({32 * std::cos(a0), 32 * std::sin(a0), 128});
+            t.punkte.push_back({32 * std::cos(a1), 32 * std::sin(a1), 128});
+            t.uv.push_back({std::cos(a0) / 2, std::sin(a0) / 2});
+            t.uv.push_back({std::cos(a1) / 2, std::sin(a1) / 2});
+            t.dreiecke.push_back({mitte, a, a + 1});
+        }
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Achse in %d, Loecher der Huelle %d\n", r.pinsel.size(), brushesAn(r.pinsel, 0, 0, 64), huellenLoecher(t, r.pinsel));
+        expect("ein Brush (vorher 17 Prismen)", r.pinsel.size() == 1);
+        expect("die Achse liegt im Brush", brushesAn(r.pinsel, 0, 0, 64) == 1);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
+    }
+    std::printf("--- OBJBRUSH2: zwei Felder eines Atlas auf dem Deckel - die Zelle wird geteilt, jede Seite zeigt ihr Feld ---\n");
+    {
+        ImportTeil t = ausVierecken(kastenSeiten(64, 0, 64, false), "kiste");
+        // das zweite Dreieck des Deckels (0, 2, 3) nutzt ein anderes Feld: uv um 0,5 verschoben
+        const auto basis = static_cast<std::uint32_t>(t.punkte.size());
+        for (const std::uint32_t k : {0U, 2U, 3U}) {
+            t.punkte.push_back(t.punkte[k]);
+            t.uv.push_back({t.uv[k][0] + 0.5, t.uv[k][1]});
+        }
+        t.dreiecke[1] = {basis, basis + 1, basis + 2};
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        double s1 = 0, t1 = 0, s2 = 0, t2 = 0;
+        const int n1 = stOben64(r.pinsel, 48, 16, s1, t1), n2 = stOben64(r.pinsel, 16, 48, s2, t2);
+        const double f1 = std::max(std::fabs(s1 - 48.0 / 64), std::fabs(t1 - 16.0 / 64)), f2 = std::max(std::fabs(s2 - 16.0 / 64 - 0.5), std::fabs(t2 - 48.0 / 64));
+        std::printf("      %zu Brushes, Fehler der st auf Feld 1 %.4f, Feld 2 %.4f\n", r.pinsel.size(), f1, f2);
+        expect("hoechstens zwei Brushes", r.pinsel.size() <= 2);
+        expect("jedes Dreieck des Deckels zeigt sein Feld", n1 == 1 && n2 == 1 && f1 < 1e-6 && f2 < 1e-6);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
+    }
+    std::printf("--- OBJBRUSH2: eine einzelne Flaeche bleibt ein Prisma ---\n");
+    {
+        const ImportTeil t = ausVierecken({{{{0, 0, 0}, {64, 0, 0}, {64, 64, 0}, {0, 64, 0}}}}, "blatt");
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        expect("ein Brush, 8 tief unter der Flaeche", r.pinsel.size() == 1 && brushesAn(r.pinsel, 32, 32, -4) == 1 && brushesAn(r.pinsel, 32, 32, -9) == 0);
     }
 
     std::printf("%s (%d Fehler)\n", g_fehler == 0 ? "OK" : "FEHLER", g_fehler);
