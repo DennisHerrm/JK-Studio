@@ -2878,6 +2878,27 @@ std::vector<Schritt> autocaulk() {
         const auto unten = boden ? flaecheMitNormale(boden, 0, 0, -1) : nullptr;
         return unten && unten->shader() == "textures/test/boden";
     }));
+    // PRUEF5: scheitert das Schreiben von raum_ac.map beim Schliessen, sagt F4 es ("writing ... failure" wie beim Oeffnen) und
+    // caulkt nichts - bis PRUEF5 lief q3map2 mit der halben Karte, und AutoCaulk caulkte nach ihr
+    auto acVorher = std::make_shared<std::string>();
+    add(tu("Fehler beim Schliessen von raum_ac.map einbauen, Konsole leeren", [stamm, acVorher] {
+        *acVorher = dateiInhalt(stamm + "_ac.map");
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, "raum_ac.map");
+    }));
+    add(tasteKombi(ImGuiKey_F4, "F4"));
+    add(pause(0.3));
+    add(pruefe("F4 mit Schreibfehler: \"writing ...raum_ac.map failure\" rot, raum_ac.map die alte, kein neuer Rueckgaengig-Schritt", [stamm, acVorher] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const std::string u = ke::editor().karte.undo.undoName();
+        const bool gleich = !acVorher->empty() && dateiInhalt(stamm + "_ac.map") == *acVorher;
+        diag::detail("Knopftest: Stufe 3/6 Schreibfehler: Rueckgaengig \"" + u + "\", raum_ac.map " + (gleich ? "alt" : "neu") + " / Konsole: " +
+                     konsoleText().substr(0, 200));
+        return konsoleArtMit(ke::KonsolenZeile::Art::Fehler, "raum_ac.map failure") && gleich && u.rfind("AutoCaulk ", 0) != 0;
+    }));
+    add(tu("Schreibfehler: falls doch gecaulkt (alter Stand), zurueck", [] {
+        if (ke::editor().karte.undo.undoName().rfind("AutoCaulk ", 0) == 0) { (void)ke::editor().karte.undo.undo(); }
+    }));
     // Fehler wie NRC
     add(tu("Kamera weit weg (5000 5000 5000), Konsole leeren", [] {
         ke::editor().kamera.setzeUrsprung(karte::Vektor3f(5000, 5000, 5000));

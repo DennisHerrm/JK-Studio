@@ -3400,9 +3400,9 @@ void autoCaulkAuswahl() {
         if (!w.empty()) { warnung(w); }
         const std::string text = karte::autocaulkKarteSchreiben(ed.karte, liste, konst, spawn,
                                                                 [&](const karte::Entitaet& en) { return karte::autocaulkPunktEntitaet(ed.karte, en); });
-        std::ofstream f(pfadAus(datei), std::ios::binary | std::ios::trunc);   // TextFileOutputStream ("wt")
-        const std::string roh2 = karte::textmodusSchreiben(text);
-        if (!f || !f.write(roh2.data(), static_cast<std::streamsize>(roh2.size()))) {
+        // TextFileOutputStream ("wt"). PRUEF5: ueber sicherSchreiben - NRC prueft nur das Oeffnen; ein Fehler beim Schliessen liess
+        // eine halbe .map zurueck, nach der bhed_q3map2 caulkte (keinen NRC-Fehler uebernehmen)
+        if (!bhed::sicherSchreiben(datei, karte::textmodusSchreiben(text))) {
             fehler("writing " + datei + " failure");
             return;
         }
