@@ -210,6 +210,8 @@ struct playerState_t {
     int forceUpperAnimTimer = 0;
     int m_iVehicleNum = 0;
     int forceRageRecoveryTime = 0;
+    int forceRageDrainTime = 0;         // KAMPF a5: der Fall FP_RAGE zieht alle 100-500 ms 2 Gesundheit ab
+    int forceAllowDeactivateTime = 0;   // KAMPF a5: WP_DebounceForceDeactivateTime (ForceRage)
     float forceLowerAnimSpeed = 0.0F;
     float forceUpperAnimSpeed = 0.0F;
     int lastOnGround = 0;
@@ -302,6 +304,7 @@ struct CGhoul2Info {
 };
 struct CGhoul2Info_v {
     CGhoul2Info info;
+    [[nodiscard]] int size() const { return 1; }   // KAMPF a5: WP_StartForceHealEffects (die Figur hat ihr Modell)
     CGhoul2Info& operator[](int) { return info; }
     const CGhoul2Info& operator[](int) const { return info; }
 };
@@ -334,6 +337,8 @@ struct gNPC_t {
     struct {
         int evasion = 0;          // .npc "evasion" (Jedi, der sich frei stoesst)
         float yawSpeed = 90.0F;   // .npc "yawSpeed" bzw. SET_YAWSPEED (NPC_ParseParms: Vorgabe 90)
+        int aggression = 3;       // KAMPF a5: Jedi_Aggression (Vorgabe NPC_ParseParms) - nur fuer die KI
+        int sex = SEX_MALE;       // KAMPF a5: der Fall FP_HEAL (Klang "heal<n>_m"); Vorgabe NPC_ParseParms, .npc "sex"
     } stats;
     int blockedSpeechDebounceTime = 0;
 };
@@ -422,6 +427,7 @@ struct gentity_t {
     int painDebounceTime = 0;
     int aimDebounceTime = 0;
     int chestBolt = -1;
+    int headBolt = -1;             // KAMPF a5: G2API_AddBolt("*head_eyes") (g_client.cpp:1171)
     int nextthink = 0;
     int e_ThinkFunc = 0;
     // KAMPF a3: was ForceThrow an Entities liest und schreibt (g_shared.h:1034-1281 OJ); die Felder fuer Gegenstaende, Mover

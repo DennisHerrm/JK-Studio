@@ -971,6 +971,167 @@ void griffProbe(bool md) {
                r + "ohne FP_GRIP kein Griff; das Ziel hinter dem Werfer wird nicht gegriffen (die Taste bleibt gehalten)");
     }
 }
+// --- KAMPF a5: Rage, Heilen, Ziehen ---------------------------------------------------------------------------------------------
+// Eine Figur mit der Kraft `kraft` der Stufe `stufe`; in Denkbild `an` setzt das Skript SET_FORCE_<Kraft> "true".
+MachtLauf kraftLauf(bool md, const std::string& kraft, int stufe, int denkbilder, int an, int gesundheit, int maxGesundheit,
+                    const std::string& waffe = "WP_NONE", const std::vector<KampfZiel>& ziele = {}) {
+    MachtLauf l;
+    KampfFigurWerte w = werferWerte(0, waffe);
+    w.kraefte.clear();
+    if (stufe > 0) { w.kraefte[kraft] = stufe; }
+    w.gesundheit = gesundheit;
+    w.maxGesundheit = maxGesundheit;
+    const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+    if (!f) { return l; }
+    for (int i = 0; i < denkbilder; ++i) {
+        KampfTaktEingabe e = stehend(1000 + i * kKampfDenkMs);
+        if (i == an) { e.macht.push_back({kraft, false, 1}); }
+        e.ziele = ziele;
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        for (const std::string& u : a.unerwartet) { l.unerwartet.push_back(u); }
+        l.takte.push_back(std::move(a));
+    }
+    return l;
+}
+std::string klangText(const KampfTaktAusgabe& a) {
+    std::string s;
+    for (const KampfMachtKlang& k : a.machtKlaenge) { s += std::to_string(k.figur) + ":" + k.datei + "@" + std::to_string(k.kanal) + " "; }
+    return s;
+}
+int effektZahl(const MachtLauf& l, const std::string& datei, const std::string& bolzen, bool stopp, int* dauer = nullptr, int* ab = nullptr) {
+    int n = 0;
+    for (std::size_t i = 0; i < l.takte.size(); ++i) {
+        for (const KampfMachtEffekt& e : l.takte[i].machtEffekte) {
+            if (e.datei != datei || e.bolzen != bolzen || e.stopp != stopp || e.figur != 3) { continue; }
+            if (n == 0 && dauer != nullptr) { *dauer = e.dauer; }
+            if (n == 0 && ab != nullptr) { *ab = static_cast<int>(i); }
+            ++n;
+        }
+    }
+    return n;
+}
+
+void wutProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // Stufe 3 (md_wote/cin3: SET_FORCE_RAGE_LEVEL 3), Schwert in der Hand, Gesundheit 100
+    const MachtLauf l = kraftLauf(md, "FP_RAGE", 3, 115, 2, 100, 100, "WP_SABER");
+    if (l.takte.size() < 115) {
+        pruefe(false, r + "keine Figur fuer die Rage");
+        return;
+    }
+    // SET_FORCE_RAGE "true": WP_CheckForcedPowers ruft im Denkbild des Befehls einmal ForceRage (wp_saber.cpp:14218 OJ, :48755 MD)
+    // -> WP_ForcePowerStart: FP_RAGE aktiv, rage.mp3 auf CHAN_ITEM, s.loopSound rageloop.wav (:12708-12717 OJ, :45844-45856 MD)
+    const KampfTaktAusgabe& a = l.takte[2];
+    pruefe(!l.takte[1].wut && a.wut && a.machtPhase && klangText(a).find("3:sound/weapons/force/rage.mp3") != std::string::npos &&
+               a.schleife == "sound/weapons/force/rageloop.wav",
+           r + "SET_FORCE_RAGE: ForceRage im Denkbild des Befehls, rage.mp3, Schleife rageloop.wav (" + klangText(a) + "; " + a.schleife + ")");
+    // Stufe 3: keine Animation (ForceRage animiert nur unter FORCE_LEVEL_3, :12280 OJ)
+    pruefe(!hatStart(l, "BOTH_FORCE_RAGE"), r + "Stufe 3 setzt keine Animation (" + startsText(a) + ")");
+    // force/rage2 an chestBolt ("thoracic") mit iLoopTime = FORCE_RAGE_DURATION * forceSpeedValue[2] = 5000
+    int dauer = -1;
+    int ab = -1;
+    const int rage2 = effektZahl(l, "force/rage2", "thoracic", false, &dauer, &ab);
+    pruefe(rage2 == 1 && dauer == 5000 && ab == 2, r + "force/rage2 an der Brust, 5000 ms Schleife (" + std::to_string(rage2) + " mal, " +
+                                                       std::to_string(dauer) + " ms, Denkbild " + std::to_string(ab) + ")");
+    if (md) {
+        // Movie Duels: CG_PlayEffectBolted("misc/breath.efx", headBolt) am Ende von ForceRage (wp_saber.cpp:42542)
+        pruefe(effektZahl(l, "misc/breath.efx", "*head_eyes", false) == 1, r + "misc/breath am Kopf (CG_PlayEffectBolted)");
+    }
+    // die Dauer: 5000 ms nach dem Start (forcePowerDuration) stoppt WP_ForcePowersUpdate die Kraft - WP_ForcePowerStop:
+    // s.loopSound 0, G_StopEffect force/rage2 (:13175-13202 OJ, :46540-46570 MD)
+    int letzte = -1;
+    for (std::size_t i = 0; i < l.takte.size(); ++i) {
+        if (l.takte[i].wut) { letzte = static_cast<int>(i); }
+    }
+    int stoppAb = -1;
+    const int stopp = effektZahl(l, "force/rage2", "thoracic", true, nullptr, &stoppAb);
+    const std::string schleifeDanach = letzte >= 0 && letzte + 1 < static_cast<int>(l.takte.size()) ? l.takte[static_cast<std::size_t>(letzte) + 1].schleife : "?";
+    pruefe(letzte >= 100 && letzte <= 102 && stopp == 1 && stoppAb == letzte + 1 && schleifeDanach.empty(),
+           r + "die Rage endet nach 5000 ms (letztes Denkbild " + std::to_string(letzte) + ", G_StopEffect in " + std::to_string(stoppAb) +
+               ", Schleife danach \"" + schleifeDanach + "\")");
+    pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares bei der Rage" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    // Stufe 1: die ganze Figur steht fuer die Animation (BOTH_FORCE_RAGE mit SETANIM_BOTH, :12283 OJ); unter 10 Gesundheit keine Rage
+    {
+        const MachtLauf s1 = kraftLauf(md, "FP_RAGE", 1, 6, 2, 100, 100);
+        bool beine = false;
+        for (const KampfAnimStart& s : s1.takte.size() > 2 ? s1.takte[2].starts : std::vector<KampfAnimStart>{}) {
+            beine = beine || (!s.torso && s.anim == "BOTH_FORCE_RAGE");
+        }
+        const MachtLauf schwach = kraftLauf(md, "FP_RAGE", 3, 6, 2, 9, 100);
+        bool wutSchwach = false;
+        for (const KampfTaktAusgabe& t : schwach.takte) { wutSchwach = wutSchwach || t.wut; }
+        const MachtLauf ohne = kraftLauf(md, "FP_RAGE", 0, 6, 2, 100, 100);
+        bool wutOhne = false;
+        for (const KampfTaktAusgabe& t : ohne.takte) { wutOhne = wutOhne || t.wut; }
+        pruefe(s1.takte.size() == 6 && hatStart(s1, "BOTH_FORCE_RAGE", 2) && beine && !wutSchwach && !wutOhne,
+               r + "Stufe 1: BOTH_FORCE_RAGE am ganzen Koerper; mit 9 Gesundheit und ohne FP_RAGE der .npc keine Rage");
+    }
+}
+
+void heilProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // volle Gesundheit: ForceHeal kehrt sofort zurueck (stats[STAT_MAX_HEALTH] <= health, wp_saber.cpp:10198 OJ, :35141 MD) - so in
+    // der Vorschau, solange niemand Schaden nimmt (Teil c)
+    {
+        const MachtLauf v = kraftLauf(md, "FP_HEAL", 2, 6, 2, 100, 100);
+        bool heilt = false;
+        for (const KampfTaktAusgabe& t : v.takte) { heilt = heilt || t.heilen || !t.machtKlaenge.empty(); }
+        pruefe(v.takte.size() == 6 && !heilt && v.unerwartet.empty(), r + "SET_FORCE_HEAL bei voller Gesundheit: nichts geschieht");
+    }
+    // Stufe 2, 60 von 100: WP_ForcePowerStart (FP_HEAL aktiv, force/heal2 an der Brust, 3000 ms), heal.mp3 auf CHAN_ITEM; der Fall FP_HEAL
+    // heilt alle FORCE_HEAL_INTERVAL ms, bis die Gesundheit voll ist, dann WP_ForcePowerStop mit G_StopEffect force/heal2
+    const MachtLauf l = kraftLauf(md, "FP_HEAL", 2, 260, 2, 60, 100);
+    if (l.takte.size() < 260) {
+        pruefe(false, r + "keine Figur zum Heilen");
+        return;
+    }
+    const KampfTaktAusgabe& a = l.takte[2];
+    int dauer = -1;
+    pruefe(a.heilen && klangText(a).find("3:sound/weapons/force/heal.mp3") != std::string::npos &&
+               effektZahl(l, "force/heal2", "thoracic", false, &dauer) == 1 && dauer == 3000,
+           r + "ForceHeal bei 60 von 100: FP_HEAL aktiv, heal.mp3, force/heal2 an der Brust (" + klangText(a) + ")");
+    int letzte = -1;
+    for (std::size_t i = 0; i < l.takte.size(); ++i) {
+        if (l.takte[i].heilen) { letzte = static_cast<int>(i); }
+    }
+    pruefe(letzte > 2 && letzte + 1 < static_cast<int>(l.takte.size()) && effektZahl(l, "force/heal2", "thoracic", true) == 1,
+           r + "das Heilen endet (Denkbild " + std::to_string(letzte) + ") mit G_StopEffect force/heal2");
+    // Stufe 1: meditieren - BOTH_FORCEHEAL_START am ganzen Koerper (:10235-10242 OJ, :35170 ff. MD)
+    {
+        const MachtLauf s1 = kraftLauf(md, "FP_HEAL", 1, 6, 2, 60, 100);
+        pruefe(s1.takte.size() == 6 && hatStart(s1, "BOTH_FORCEHEAL_START", 2),
+               r + "Stufe 1: BOTH_FORCEHEAL_START (" + (s1.takte.size() > 2 ? startsText(s1.takte[2]) : std::string()) + ")");
+    }
+    pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Heilen" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+}
+
+void zugProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    // SET_FORCE_PULL "true": WP_CheckForcedPowers ruft einmal ForceThrow( self, qtrue ) (wp_saber.cpp:14186 OJ; Movie Duels im Kameramodus
+    // ForceThrow_JKA, :48703 ff.) - BOTH_FORCEPULL, pull.wav bzw. pull.mp3, das Ziel vorn wird zum Werfer gezogen
+    const KampfZiel z = zielVor(7, 120.0F, 0.0F);
+    const MachtLauf l = kraftLauf(md, "FP_PULL", 3, 20, 2, 100, 100, "WP_NONE", {z});
+    if (l.takte.size() < 20) {
+        pruefe(false, r + "keine Figur zum Ziehen");
+        return;
+    }
+    const KampfTaktAusgabe& a = l.takte[2];
+    // beide Regelwerke: pull.wav (wp_saber.cpp:9031 OJ; ForceThrow_JKA :26969 ff. MD - nur der Stoss hat .mp3)
+    const std::string datei = "sound/weapons/force/pull.wav";
+    bool gezogen = false;
+    float wx = 0.0F;
+    for (const KampfZielFolge& f : a.ziele) {
+        if (f.nummer == 7 && f.geworfen) {
+            gezogen = true;
+            wx = f.wurf[0];
+        }
+    }
+    pruefe(a.stossBis > 0 && hatStart(l, "BOTH_FORCEPULL", 2) && klangText(a).find(datei) != std::string::npos,
+           r + "SET_FORCE_PULL: ForceThrow mit pull im Denkbild des Befehls, BOTH_FORCEPULL, " + datei + " (" + klangText(a) + ")");
+    pruefe(gezogen && wx < 0.0F, r + "das Ziel vorn wird zum Werfer gezogen (ps.velocity x " + std::to_string(wx) + ")");
+    pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Ziehen" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+}
 }  // namespace
 
 int main() {
@@ -1008,6 +1169,12 @@ int main() {
     stossProbe(false);
     griffProbe(true);    // KAMPF a4
     griffProbe(false);
+    wutProbe(true);     // KAMPF a5
+    wutProbe(false);
+    heilProbe(true);
+    heilProbe(false);
+    zugProbe(true);
+    zugProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

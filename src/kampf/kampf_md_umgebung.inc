@@ -211,6 +211,8 @@ struct playerState_t {
     int forceUpperAnimTimer = 0;
     int m_iVehicleNum = 0;
     int forceRageRecoveryTime = 0;
+    int forceRageDrainTime = 0;         // KAMPF a5: der Fall FP_RAGE zieht alle 100-500 ms 2 Gesundheit ab
+    int forceAllowDeactivateTime = 0;   // KAMPF a5: WP_DebounceForceDeactivateTime (ForceRage)
     float forceLowerAnimSpeed = 0.0F;
     float forceUpperAnimSpeed = 0.0F;
     int lastOnGround = 0;
@@ -340,6 +342,7 @@ struct gNPC_t {
     struct {
         int evasion = 0;          // .npc "evasion" (Jedi, der sich frei stoesst)
         float yawSpeed = 90.0F;   // .npc "yawSpeed" bzw. SET_YAWSPEED (NPC_ParseParms: Vorgabe 90)
+        int aggression = 3;       // KAMPF a5: jedi_aggression (Vorgabe NPC_stats.cpp:2351 MD) - nur fuer die KI
     } stats;
     int nextBStateThink = 0;
 };
@@ -417,6 +420,7 @@ struct gentity_t {
     CGhoul2Info_v ghoul2;
     int playerModel = 0;
     int cervicalBolt = -1;                   // KAMPF a4: G2API_AddBolt("cervical") (g_client.cpp), Ort von force/grip_neck
+    int headBolt = -1;                       // KAMPF a5: G2API_AddBolt("*head_eyes") (g_client.cpp:1681 MD), misc/breath (ForceRage)
     struct Vehicle_t* m_pVehicle = nullptr;  // KAMPF a4: kein Fahrzeug in der Vorschau
     int rootBone = 0;
     int lowerLumbarBone = 1;

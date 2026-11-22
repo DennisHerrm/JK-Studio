@@ -132,6 +132,9 @@ static cvar_t* const g_saberRealisticCombat = &c_null;    // "0"
 static cvar_t* const g_speederControlScheme = &c_null;    // nur Fahrzeuge
 static cvar_t* const g_debugMelee = &c_null;              // "0" (g_main.cpp:673)
 static cvar_t* const g_saberRestrictForce = &c_null;      // "0" (g_main.cpp:674) - KAMPF a, WP_ForcePowerUsable
+// KAMPF a5: "sex" "f" (g_main.cpp:630) - der Fall FP_HEAL liest sie nur fuer den Spieler (s.number < MAX_CLIENTS)
+cvar_t c_sexF{"f", 0.0F, 0};
+static cvar_t* const g_sex = &c_sexF;
 // KAMPF a3 (G_Throw, ForceThrow): g_gravity "800" (g_main.cpp:628; gelesen wird nur, ob sie groesser 0 ist), g_knockback
 // "1000" (g_main.cpp:632)
 cvar_t c_achthundert{"800", 800.0F, 800};
@@ -231,8 +234,10 @@ struct GameImport {
     // KAMPF a: SV_AreaEntities - die Entities, deren absmin/absmax den Kasten beruehren (ForceShootLightning).
     static int EntitiesInBox(const vec3_t mins, const vec3_t maxs, gentity_t** liste, int max) { return machtImKasten(mins, maxs, liste, max); }
     static qboolean inPVS(const vec3_t a, const vec3_t b) { return machtSicht(a, b) ? qtrue : qfalse; }
-    // Nur in den Faellen anderer Kraefte (FP_HEAL, FP_SPEED) erreichbar.
-    static void G2API_ClearSkinGore(CGhoul2Info_v&) { unerwartet("G2API_ClearSkinGore"); }
+    // KAMPF a5: WP_ForcePowerStop, Fall FP_HEAL - geheilt ueber ein Drittel, die Wunden am Modell verschwinden (Gore). Wunden zeichnet
+    // die Vorschau nicht (Treffer am Koerper sind Teil c): ohne Wunden aendert der Aufruf nichts.
+    static void G2API_ClearSkinGore(CGhoul2Info_v&) {}
+    // timescale fuer den Spieler (FP_SPEED, FP_RAGE mit s.number 0) - eine Figur der Vorschau ist nie der Spieler.
     static void cvar_set(const char*, const char*) { unerwartet("cvar_set"); }
 };
 }  // namespace
@@ -286,6 +291,10 @@ struct ZielEntity {
 // KAMPF a4: eine Marke fuer "NPC_UpdateAngles hat last_ucmd nicht beschrieben" und die Nummer des Bolzens "cervical".
 constexpr int kKeinWinkel = 0x7fffffff;
 constexpr int kHalsBolzen = 4001;
+// KAMPF a5: chestBolt "thoracic" und headBolt "*head_eyes" der Figur (G_SetG2PlayerModelInfo fuer ein Standard-Skelett,
+// g_client.cpp:1171-1180) - force/rage2 und force/heal2 an der Brust.
+constexpr int kBrustBolzen = 4002;
+constexpr int kKopfBolzen = 4003;
 thread_local std::vector<ZielEntity>* t_ziele = nullptr;
 thread_local const KampfTaktEingabe* t_eingabe = nullptr;
 // KAMPF a4: welche Kraft gerade in WP_ForcePowerRun laeuft (-1: keine). Die Spuren von handLPoint beantwortet die Vorschau
@@ -319,9 +328,9 @@ static thread_local qboolean missionInfo_Updated = qfalse;
 static thread_local vmCvar_t cg_updatedDataPadForcePower1;
 static thread_local vmCvar_t cg_updatedDataPadForcePower2;
 static thread_local vmCvar_t cg_updatedDataPadForcePower3;
-// g_utils.cpp:237: nur fuer FP_RAGE (WP_ForcePowerStop) - in diesem Teil kommt nur der Blitz aus dem Skript.
-static void G_StopEffect(int, int, int, int) { unerwartet("G_StopEffect"); }
-static void G_StopEffect(const char*, int, int, int) { unerwartet("G_StopEffect"); }
+// g_utils.cpp:237 (KAMPF a5): G_StopEffect steht bei G_PlayEffect (gemeldet).
+void G_StopEffect(int fxID, int modelIndex, int boltIndex, int entNum);
+void G_StopEffect(const char* name, int modelIndex, int boltIndex, int entNum);
 // q_shared.cpp:661 (va): eine Zeichenkette nach Format, in einem von zwei Puffern.
 static const char* va(const char* format, ...) {
     static thread_local char puffer[2][1024];
@@ -501,12 +510,59 @@ int G_SoundIndex(const char* name) {
     g_klangTafel.emplace_back(name);
     return static_cast<int>(g_klangTafel.size() - 1);
 }
-// g_utils.cpp:107: nur fuer FP_RAGE (WP_ForcePowerStart) - in diesem Teil kommt nur der Blitz aus dem Skript.
-int G_EffectIndex(const char*) {
-    unerwartet("G_EffectIndex");
-    return 0;
+// g_utils.cpp:107 (KAMPF a5): die Nummer eines Effekts (CS_EFFECTS) - eine Tafel wie bei den Klaengen.
+std::vector<std::string> g_effektTafel{""};
+int G_EffectIndex(const char* name) {
+    if (name == nullptr || name[0] == 0) { return 0; }
+    const std::lock_guard<std::mutex> sperre(g_klangTafelSperre);
+    for (std::size_t i = 1; i < g_effektTafel.size(); ++i) {
+        if (g_effektTafel[i] == name) { return static_cast<int>(i); }
+    }
+    g_effektTafel.emplace_back(name);
+    return static_cast<int>(g_effektTafel.size() - 1);
 }
-void G_PlayEffect(int, int, int, int, const vec3_t, int, qboolean) { unerwartet("G_PlayEffect"); }
+std::string effektName(int nummer) {
+    const std::lock_guard<std::mutex> sperre(g_klangTafelSperre);
+    return (nummer > 0 && static_cast<std::size_t>(nummer) < g_effektTafel.size()) ? g_effektTafel[static_cast<std::size_t>(nummer)] : std::string();
+}
+std::string bolzenName(const gentity_t* g, int bolzen) {
+    if (g == nullptr) { return std::string(); }
+    if (bolzen == kHalsBolzen && g->cervicalBolt == kHalsBolzen) { return "cervical"; }
+    if (bolzen == kBrustBolzen && g->chestBolt == kBrustBolzen) { return "thoracic"; }
+    if (bolzen == kKopfBolzen && g->headBolt == kKopfBolzen) { return "*head_eyes"; }
+    return std::string();
+}
+// g_utils.cpp:213-235 (KAMPF a5): EV_PLAY_EFFECT_ID an einem Bolzen - force/rage2 (WP_ForcePowerStart, FP_RAGE) und force/heal2
+// (WP_StartForceHealEffects) an der Brust, mit iLoopTime als Schleife in cgame.
+void G_PlayEffect(int fxID, int, int boltIndex, int entNum, const vec3_t origin, int iLoopTime, qboolean) {
+    if (t_macht == nullptr) {
+        unerwartet("G_PlayEffect");
+        return;
+    }
+    KampfMachtEffekt e;
+    e.datei = effektName(fxID);
+    e.figur = entNum;
+    e.bolzen = bolzenName((entNum >= 0 && entNum < kEntities) ? t_feld[entNum] : nullptr, boltIndex);
+    for (int i = 0; i < 3; ++i) { e.ort[i] = origin[i]; }
+    e.dauer = iLoopTime;
+    t_macht->effekte.push_back(std::move(e));
+}
+// g_utils.cpp:237-262 (KAMPF a5): EV_STOP_EFFECT - WP_ForcePowerStop beendet force/rage2, WP_StopForceHealEffects force/heal2.
+void G_StopEffect(int fxID, int, int boltIndex, int entNum) {
+    if (t_macht == nullptr) {
+        unerwartet("G_StopEffect");
+        return;
+    }
+    KampfMachtEffekt e;
+    e.datei = effektName(fxID);
+    e.figur = entNum;
+    e.bolzen = bolzenName((entNum >= 0 && entNum < kEntities) ? t_feld[entNum] : nullptr, boltIndex);
+    e.stopp = true;
+    t_macht->effekte.push_back(std::move(e));
+}
+void G_StopEffect(const char* name, int modelIndex, int boltIndex, int entNum) {
+    G_StopEffect(G_EffectIndex(name), modelIndex, boltIndex, entNum);
+}
 // g_utils.cpp:1162 (G_Sound): EV_GENERAL_SOUND am Ort der Entity - gemeldet (der Klang des Treffers am Ziel, wp_saber.cpp:11126).
 void G_Sound(gentity_t* ent, int soundIndex) {
     if (t_macht != nullptr && ent != nullptr) { t_macht->klaenge.push_back({ent->s.number, 0, klangName(soundIndex)}); }
@@ -527,7 +583,6 @@ qboolean Jedi_DodgeEvasion(gentity_t*, gentity_t*, trace_t*, int) {
 void G_AddVoiceEvent(gentity_t* self, int event, int) {
     if (t_macht != nullptr && self != nullptr) { t_macht->klaenge.push_back({self->s.number, -1, "voice:" + std::to_string(event)}); }
 }
-void Jedi_RageStop(gentity_t*) { unerwartet("Jedi_RageStop"); }
 // NPC_reactions.cpp (KAMPF a4): ein NPC, den der Griff losliess, weckt die anderen (WP_ForcePowerStop) - die Feindwahl der KI
 // ist Stufe 4; in BS_CINEMATIC reagiert keine Figur der Vorschau darauf.
 void G_AngerAlert(gentity_t*) {}
@@ -557,12 +612,8 @@ qboolean ForceDrain2(gentity_t*) {
     unerwartet("ForceDrain2");
     return qtrue;
 }
-void WP_StartForceHealEffects(gentity_t*) { unerwartet("WP_StartForceHealEffects"); }
-void WP_StopForceHealEffects(gentity_t*) { unerwartet("WP_StopForceHealEffects"); }
-void ForceHeal(gentity_t*) { unerwartet("ForceHeal"); }
 void ForceProtect(gentity_t*) { unerwartet("ForceProtect"); }
 void ForceAbsorb(gentity_t*) { unerwartet("ForceAbsorb"); }
-void ForceRage(gentity_t*) { unerwartet("ForceRage"); }
 void ForceTelepathy(gentity_t*) { unerwartet("ForceTelepathy"); }
 // --- KAMPF a3: was der Stoss (ForceThrow, WP_ForceKnockdown) an Stellen ruft, die keine Figur betreffen ---
 // Geschuetze, Gegenstaende, Tueren und Hazard Trooper sind keine Ziele der Vorschau (sie gibt die Figuren der Szene): gemeldet.
@@ -591,7 +642,8 @@ void GEntity_PainFunc(gentity_t* self, gentity_t*, gentity_t*, const vec3_t, int
 // wp_saber.cpp:13343 (WP_ForcePowerRun, 817 Zeilen): je laufender Kraft ein Fall. Woertlich eingebunden sind die Faelle der
 // Kraefte, die das Skript in diesem Teil ausloest; ein anderer Fall meldet sich.
 static void WP_ForcePowerRun(gentity_t* self, forcePowers_t forcePower, usercmd_t* cmd) {
-    // KAMPF a4: die oertlichen Variablen der Quelle (wp_saber.cpp:13345-13348), die der Fall FP_GRIP braucht
+    // KAMPF a4: die oertlichen Variablen der Quelle (wp_saber.cpp:13345-13348), die der Fall FP_GRIP braucht (a5: FP_RAGE speed)
+    float speed = 0.0f, newSpeed = 0.0f;
     gentity_t *gripEnt = nullptr;
     vec3_t angles, dir, gripOrg, gripEntOrg;
     float dist = 0.0f;
@@ -603,6 +655,15 @@ static void WP_ForcePowerRun(gentity_t* self, forcePowers_t forcePower, usercmd_
 #define KAMPF_SCHEIBE_ABSCHNITT_griffLauf
 #include "kampf_oj_scheibe.inc"
 #undef KAMPF_SCHEIBE_ABSCHNITT_griffLauf
+#define KAMPF_SCHEIBE_ABSCHNITT_rageLauf
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_rageLauf
+#define KAMPF_SCHEIBE_ABSCHNITT_heilLauf
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_heilLauf
+#define KAMPF_SCHEIBE_ABSCHNITT_zugLauf
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_zugLauf
     default:
         unerwartet("WP_ForcePowerRun");
         break;
@@ -892,7 +953,8 @@ public:
         ps.forcePowerLevel[FP_SABER_OFFENSE] = w.saberAngriff;
         ps.forcePowerLevel[FP_SABER_DEFENSE] = w.saberAbwehr;
         ps.forcePower = w.machtPunkte;
-        ps.stats[STAT_HEALTH] = 100;
+        ps.stats[STAT_HEALTH] = w.gesundheit;
+        ps.stats[STAT_MAX_HEALTH] = w.maxGesundheit;   // KAMPF a5: NPC_ParseParms "health" - ForceHeal liest sie
         ps.groundEntityNum = ENTITYNUM_WORLD;
         ps.dualSabers = w.zweiSchwerter ? qtrue : qfalse;
         for (int s = 0; s < 2; ++s) {
@@ -924,7 +986,10 @@ public:
         npc_.behaviorState = BS_CINEMATIC;
         gent_.s.number = nummer_;
         gent_.s.weapon = ps.weapon;
-        gent_.health = 100;
+        gent_.health = w.gesundheit;
+        // KAMPF a5: die Bolzen eines Standard-Skeletts (G_SetG2PlayerModelInfo, g_client.cpp:1171-1180)
+        gent_.chestBolt = kBrustBolzen;
+        gent_.headBolt = kKopfBolzen;
         // KAMPF a: die Kraefte der .npc (NPC_ParseParms, NPC_stats.cpp:3565-3585) und WP_InitForcePowers (NPC_spawn.cpp:386,
         // wp_saber.cpp:14404 ff.: forcePowerMax 100, Regeneration alle 100 ms, voll)
         for (const auto& [name, stufe] : w.kraefte) {
@@ -1285,6 +1350,8 @@ public:
             // KAMPF a4: der Griff (WP_CheckForcedPowers haelt BUTTON_FORCEGRIP; FP_GRIP aktiv mit forceGripEntityNum)
             a.griff = (client_.ps.forcePowersActive & (1 << FP_GRIP)) != 0 ? 2 : (client_.ps.forcePowersForced & (1 << FP_GRIP)) != 0 ? 1 : 0;
             a.griffZiel = a.griff == 2 ? client_.ps.forceGripEntityNum : -1;
+            a.wut = (client_.ps.forcePowersActive & (1 << FP_RAGE)) != 0;      // KAMPF a5
+            a.heilen = (client_.ps.forcePowersActive & (1 << FP_HEAL)) != 0;
             t_ziele = nullptr;
             t_eingabe = nullptr;
             t_macht = nullptr;

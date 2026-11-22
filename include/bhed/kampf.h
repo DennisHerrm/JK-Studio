@@ -117,6 +117,10 @@ struct KampfFigurWerte {
     int saberAngriff = 0;        // forcePowerLevel[FP_SABER_OFFENSE]
     int saberAbwehr = 0;         // forcePowerLevel[FP_SABER_DEFENSE]
     int machtPunkte = 100;       // ps.forcePower
+    // KAMPF a5: health und stats[STAT_MAX_HEALTH] (NPC_ParseParms "health" setzt beide; ForceHeal heilt nur darunter, ForceRage
+    // braucht mindestens 10) - die Vorschau zieht keinen Schaden ab (Teil c), beide bleiben gleich.
+    int gesundheit = 100;
+    int maxGesundheit = 100;
     std::string animStil;        // Movie Duels: animationstyle der .npc ("CS_ANAKIN"), leer = CS_DEFAULT
     bool animStilAn = false;     // g_ActivateAnimationStyle (Vorgabe 0, g_main.cpp:1077 MD)
     bool zweiSchwerter = false;  // ps.dualSabers
@@ -272,6 +276,10 @@ struct KampfMachtEffekt {
     float ort[3]{};
     float richtung[3]{0.0F, 0.0F, 1.0F};
     int dauer = 0;               // iLoopTime
+    // KAMPF a5: G_StopEffect (EV_STOP_EFFECT) - die Schleifen dieses Effekts an diesem Bolzen enden (WP_ForcePowerStop: force/rage2,
+    // WP_StopForceHealEffects: force/heal2)
+    bool stopp = false;
+    bool client = false;         // KAMPF a5: CG_PlayEffectBolted - cgame direkt aus dem Spielcode (Movie Duels: misc/breath bei ForceRage)
 };
 // Schaden aus einer Kraft (G_Damage) - nur gemeldet; Treffer am Koerper sind Teil c (2.6).
 struct KampfMachtSchaden {
@@ -344,6 +352,10 @@ struct KampfTaktAusgabe {
     // 2 FP_GRIP ist aktiv (forcePowersActive) und haelt griffZiel (ps.forceGripEntityNum).
     int griff = 0;
     int griffZiel = -1;
+    // KAMPF a5: FP_RAGE ist aktiv (forcePowersActive) - cgame zeichnet die Figur noch einmal rot mit gfx/misc/electric bzw.
+    // fullbodyelectric2 (cg_players.cpp:4916-4936 OJ, :6941-6958 MD); FP_HEAL ist aktiv.
+    bool wut = false;
+    bool heilen = false;
     // Stellen der Scheibe, die fuer einen Kino-NPC nicht erreichbar sein duerfen,
     // wurden doch erreicht (Name der Funktion) - dann stimmt eine Annahme der
     // Umgebung nicht. Leer im Normalfall; die Tests pruefen das.
@@ -482,12 +494,15 @@ struct KampfPlan {
     std::vector<std::pair<double, double>> stossBild;   // ps.powerups[PW_FORCE_PUSH]: von (Denkbild) bis (ms)
     // KAMPF a4: je Denkbild ab abMs - KampfTaktAusgabe::griff
     std::vector<std::uint8_t> griff;
+    // KAMPF a5: je Denkbild ab abMs - FP_RAGE (1) bzw. FP_HEAL (2) aktiv (Bits)
+    std::vector<std::uint8_t> wut;
     int wuerfe = 0;
     std::vector<std::string> unerwartet;
     [[nodiscard]] bool leer() const noexcept { return torso.empty() && beine.empty(); }
     [[nodiscard]] bool hatMacht() const noexcept {
         return !machtKlaenge.empty() || !schleife.empty() || !zielFolgen.empty() || !machtEffekte.empty() || !stossBild.empty() ||
                std::find_if(griff.begin(), griff.end(), [](std::uint8_t g) { return g != 0; }) != griff.end() ||
+               std::find_if(wut.begin(), wut.end(), [](std::uint8_t g) { return g != 0; }) != wut.end() ||
                std::find_if(blitz.begin(), blitz.end(), [](std::uint8_t b) { return b != 0; }) != blitz.end();
     }
 };

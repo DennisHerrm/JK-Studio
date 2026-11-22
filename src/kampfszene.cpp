@@ -97,9 +97,19 @@ bool kampfGriffAn() noexcept {
     }();
     return an;
 }
+// KAMPF a5: BHED_KAMPF_A5=0 laesst SET_FORCE_RAGE, SET_FORCE_HEAL und SET_FORCE_PULL aus (der Stand vor a5, Rot-Lauf).
+bool kampfA5An() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_A5");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
 bool machtImTeil(const ActorStep& s) {
     if (s.kind != ActorStep::Kind::Macht && s.kind != ActorStep::Kind::MachtStufe) { return false; }
     if (s.text == "FP_GRIP") { return kampfGriffAn(); }   // KAMPF a4
+    // KAMPF a5: Rage (ForceRage, der Fall FP_RAGE), Heilen (ForceHeal, der Fall FP_HEAL), Ziehen (ForceThrow mit pull)
+    if (s.text == "FP_RAGE" || s.text == "FP_HEAL" || s.text == "FP_PULL") { return kampfA5An(); }
     return s.text == "FP_LIGHTNING" || s.text == "FP_PUSH" || s.text == "PUSH_FAKE";
 }
 // KAMPF a3: SET_FORCE_PUSH_FAKE ruft ForceThrow sofort, im Denkbild des Befehls nach ClientThink (ICARUS am Ende von
@@ -276,6 +286,12 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         }
         w.animStil = gross(a.animStil);
         w.animStilAn = animStilAktiv();
+        // KAMPF a5: health und stats[STAT_MAX_HEALTH] wie NPC_Begin (Karte, .npc, Schwierigkeit: Actor::gesundheitStart) - fuer
+        // Figuren mit Kraeften (ForceRage braucht 10, ForceHeal heilt nur darunter); die Kaempfer der Stufe 1 und 2 rechnen wie bisher.
+        if (macht && a.gesundheitStart > 0) {
+            w.gesundheit = a.gesundheitStart;
+            w.maxGesundheit = a.gesundheitStart;
+        }
         w.zweiSchwerter = anfang.dualSabers;
         for (std::size_t n = 0; n < 2; ++n) {
             const int art = anfang.saber[n].art;

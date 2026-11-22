@@ -82,6 +82,7 @@ void planMacht(KampfPlan& p, PlanStand& z, int t, KampfTaktAusgabe& a) {
     p.blitz.push_back(static_cast<std::uint8_t>(a.blitz));
     p.stoss.push_back(a.stossBis > 0 ? 1 : 0);   // KAMPF a3
     p.griff.push_back(static_cast<std::uint8_t>(a.griff));   // KAMPF a4
+    p.wut.push_back(static_cast<std::uint8_t>((a.wut ? 1 : 0) | (a.heilen ? 2 : 0)));   // KAMPF a5
     if (a.stossBis > 0) { p.stossBild.emplace_back(static_cast<double>(t), static_cast<double>(a.stossBis)); }
     for (KampfMachtKlang& k : a.machtKlaenge) { p.machtKlaenge.push_back({static_cast<double>(t), std::move(k)}); }
     if (a.schleife != z.schleife) {

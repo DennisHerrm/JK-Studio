@@ -1,5 +1,5 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_oj_liste.txt (Pruefsumme 9aab43edbfb9e481)
+// Liste: kampf_oj_liste.txt (Pruefsumme 2cc957ae26b8f052)
 // Quelle: OpenJK, https://github.com/JACoders/OpenJK
 // Stand der Quelle: Commit 260c59c29071 vom 29.09.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
@@ -5114,6 +5114,22 @@ typedef enum
 	VH_FLIER,		//animal you ride on top of that flies, like a giant mynoc?
 	VH_NUM_VEHICLES
 } vehicleType_t;
+// --- #define FORCE_HEAL_INTERVAL: wp_saber.h:110
+#define	FORCE_HEAL_INTERVAL	200//FIXME: maybe level 1 is slower or level 2 is faster?
+// --- #define MAX_FORCE_HEAL_EASY: wp_saber.h:109
+#define	MAX_FORCE_HEAL_EASY		75
+// --- #define MAX_FORCE_HEAL_HARD: wp_saber.h:107
+#define	MAX_FORCE_HEAL_HARD		25
+// --- #define MAX_FORCE_HEAL_MEDIUM: wp_saber.h:108
+#define	MAX_FORCE_HEAL_MEDIUM	50
+// --- enum mit SEX_MALE: b_public.h:126-132
+typedef enum
+{
+	SEX_NEUTRAL = 0,
+	SEX_MALE,
+	SEX_FEMALE,
+	SEX_SHEMALE//what the Hell, ya never know...
+} sexType_t;
 // --- struct saberMoveData_t: wp_saber.h:452-464
 typedef struct
 {
@@ -5530,7 +5546,7 @@ void G_Sound( gentity_t *ent, int soundIndex );
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const vec3_t dir, const vec3_t point, int damage, int dflags, int mod, int hitLoc=HL_NONE );
 // AI_Jedi.cpp:2092 (Rumpf in der Umgebung)
 qboolean Jedi_DodgeEvasion( gentity_t *self, gentity_t *shooter, trace_t *tr, int hitLoc );
-// AI_Jedi.cpp:740 (Rumpf in der Umgebung)
+// AI_Jedi.cpp:740
 void Jedi_RageStop( gentity_t *self );
 // NPC_combat.cpp:78 (Rumpf in der Umgebung)
 void G_AngerAlert( gentity_t *self );
@@ -5548,17 +5564,17 @@ void ForceSpeed( gentity_t *self, int duration = 0 );
 void ForceDrain( gentity_t *self, qboolean triedDrain2 );
 // wp_saber.cpp:11337 (Rumpf in der Umgebung)
 qboolean ForceDrain2( gentity_t *self );
-// wp_saber.cpp:10080 (Rumpf in der Umgebung)
+// wp_saber.cpp:10080
 void WP_StartForceHealEffects( gentity_t *self );
-// wp_saber.cpp:10125 (Rumpf in der Umgebung)
+// wp_saber.cpp:10125
 void WP_StopForceHealEffects( gentity_t *self );
-// wp_saber.cpp:10196 (Rumpf in der Umgebung)
+// wp_saber.cpp:10196
 void ForceHeal( gentity_t *self );
 // wp_saber.cpp:12068 (Rumpf in der Umgebung)
 void ForceProtect( gentity_t *self );
 // wp_saber.cpp:12144 (Rumpf in der Umgebung)
 void ForceAbsorb( gentity_t *self );
-// wp_saber.cpp:12225 (Rumpf in der Umgebung)
+// wp_saber.cpp:12225
 void ForceRage( gentity_t *self );
 // wp_saber.cpp:10309 (Rumpf in der Umgebung)
 void ForceTelepathy( gentity_t *self );
@@ -5660,6 +5676,14 @@ void TIMER_Set( gentity_t *ent, const char *identifier, int duration );
 void WP_DeactivateSaber( gentity_t *self, qboolean clearLength = qfalse );
 // g_utils.cpp:283 (Rumpf in der Umgebung)
 void G_SoundIndexOnEnt( gentity_t *ent, soundChannel_t channel, int index );
+// wp_saber.cpp:10027
+void WP_DebounceForceDeactivateTime( gentity_t *self );
+// AI_Jedi.cpp:638
+static void Jedi_Aggression( gentity_t *self, int change );
+// wp_saber.cpp:10170
+int FP_MaxForceHeal( gentity_t *self );
+// wp_saber.cpp:10191
+int FP_ForceHealInterval( gentity_t *self );
 // --- Tabelle parryDebounce: wp_saber.cpp:323-329
 int parryDebounce[NUM_FORCE_POWER_LEVELS] =
 {
@@ -17403,6 +17427,259 @@ qboolean PM_ForceUsingSaberAnim( int anim )
 	}
 	return qfalse;
 }
+// --- Funktion Jedi_RageStop: AI_Jedi.cpp:740-747
+void Jedi_RageStop( gentity_t *self )
+{
+	if ( self->NPC )
+	{//calm down and back off
+		TIMER_Set( self, "roamTime", 0 );
+		Jedi_Aggression( self, Q_irand( -5, 0 ) );
+	}
+}
+// --- Funktion WP_StartForceHealEffects: wp_saber.cpp:10080-10123
+void WP_StartForceHealEffects( gentity_t *self )
+{
+	if ( self->ghoul2.size() )
+	{
+		if ( self->chestBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal2" ), self->playerModel, self->chestBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		/*
+		if ( self->headBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->headBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->cervicalBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->cervicalBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->chestBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->chestBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->gutBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->gutBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->kneeLBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->kneeLBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->kneeRBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->kneeRBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->elbowLBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->elbowLBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		if ( self->elbowRBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->elbowRBolt, self->s.number, self->currentOrigin, 3000, qtrue );
+		}
+		*/
+	}
+}
+// --- Funktion WP_StopForceHealEffects: wp_saber.cpp:10125-10168
+void WP_StopForceHealEffects( gentity_t *self )
+{
+	if ( self->ghoul2.size() )
+	{
+		if ( self->chestBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal2" ), self->playerModel, self->chestBolt, self->s.number );
+		}
+		/*
+		if ( self->headBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->headBolt, self->s.number );
+		}
+		if ( self->cervicalBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->cervicalBolt, self->s.number );
+		}
+		if ( self->chestBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->chestBolt, self->s.number );
+		}
+		if ( self->gutBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->gutBolt, self->s.number );
+		}
+		if ( self->kneeLBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->kneeLBolt, self->s.number );
+		}
+		if ( self->kneeRBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->kneeRBolt, self->s.number );
+		}
+		if ( self->elbowLBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->elbowLBolt, self->s.number );
+		}
+		if ( self->elbowRBolt != -1 )
+		{
+			G_StopEffect( G_EffectIndex( "force/heal_joint" ), self->playerModel, self->elbowRBolt, self->s.number );
+		}
+		*/
+	}
+}
+// --- Funktion ForceHeal: wp_saber.cpp:10196-10263
+void ForceHeal( gentity_t *self )
+{
+	if ( self->health <= 0 || self->client->ps.stats[STAT_MAX_HEALTH] <= self->health )
+	{
+		return;
+	}
+
+	if ( !WP_ForcePowerUsable( self, FP_HEAL, 20 ) )
+	{//must have enough force power for at least 5 points of health
+		return;
+	}
+
+	if ( self->painDebounceTime > level.time || (self->client->ps.weaponTime&&self->client->ps.weapon!=WP_NONE) )
+	{//can't initiate a heal while taking pain or attacking
+		return;
+	}
+
+	if ( self->client->ps.saberLockTime > level.time )
+	{//FIXME: can this be a way to break out?
+		return;
+	}
+	/*
+	if ( self->client->ps.forcePowerLevel[FP_HEAL] > FORCE_LEVEL_2 )
+	{//instant heal
+		//no more than available force power
+		int max = self->client->ps.forcePower;
+		if ( max > MAX_FORCE_HEAL )
+		{//no more than max allowed
+			max = MAX_FORCE_HEAL;
+		}
+		if ( max > self->client->ps.stats[STAT_MAX_HEALTH] - self->health )
+		{//no more than what's missing
+			max = self->client->ps.stats[STAT_MAX_HEALTH] - self->health;
+		}
+		self->health += max;
+		WP_ForcePowerDrain( self, FP_HEAL, max );
+		G_SoundOnEnt( self, CHAN_VOICE, va( "sound/weapons/force/heal%d.mp3", Q_irand( 1, 4 ) ) );
+	}
+	else
+	*/
+	{
+		//start health going up
+		//NPC_SetAnim( self, SETANIM_TORSO, ?, SETANIM_FLAG_OVERRIDE );
+		WP_ForcePowerStart( self, FP_HEAL, 0 );
+		if ( self->client->ps.forcePowerLevel[FP_HEAL] < FORCE_LEVEL_2 )
+		{//must meditate
+			//FIXME: holster weapon (select WP_NONE?)
+			//FIXME: BOTH_FORCEHEAL_START
+			NPC_SetAnim( self, SETANIM_BOTH, BOTH_FORCEHEAL_START, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+			self->client->ps.saberBlocked = BLOCKED_NONE;
+			self->client->ps.torsoAnimTimer = self->client->ps.legsAnimTimer = FP_ForceHealInterval(self)*FP_MaxForceHeal(self) + 2000;//???
+			WP_DeactivateSaber( self );//turn off saber when meditating
+		}
+		else
+		{//just a quick gesture
+			/*
+			//Can't get an anim that looks good...
+			NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCEHEAL_QUICK, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+			self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+			self->client->ps.saberBlocked = BLOCKED_NONE;
+			*/
+		}
+	}
+
+	//FIXME: always play healing effect
+	G_SoundOnEnt( self, CHAN_ITEM, "sound/weapons/force/heal.mp3" );
+}
+// --- Funktion ForceRage: wp_saber.cpp:12225-12308
+void ForceRage( gentity_t *self )
+{
+	if ( self->health <= 0 )
+	{
+		return;
+	}
+
+	//FIXME: prevent them from using any other force powers when raging?
+
+	if (self->client->ps.forceAllowDeactivateTime < level.time &&
+		(self->client->ps.forcePowersActive & (1 << FP_RAGE)) )
+	{
+		WP_ForcePowerStop( self, FP_RAGE );
+		return;
+	}
+
+	if ( !WP_ForcePowerUsable( self, FP_RAGE, 0 ) )
+	{
+		return;
+	}
+
+	if (self->client->ps.forceRageRecoveryTime >= level.time)
+	{
+		return;
+	}
+
+	if ( self->s.number < MAX_CLIENTS
+		&& self->health < 25 )
+	{//have to have at least 25 health to start it
+		return;
+	}
+
+	if (self->health < 10)
+	{
+		return;
+	}
+
+	// Make sure to turn off Force Protection and Force Absorb.
+	if (self->client->ps.forcePowersActive & (1 << FP_PROTECT) )
+	{
+		WP_ForcePowerStop( self, FP_PROTECT );
+	}
+	if (self->client->ps.forcePowersActive & (1 << FP_ABSORB) )
+	{
+		WP_ForcePowerStop( self, FP_ABSORB );
+	}
+
+	WP_DebounceForceDeactivateTime( self );
+
+	WP_ForcePowerStart( self, FP_RAGE, 0 );
+
+	if ( self->client->ps.saberLockTime < level.time )
+	{
+		if ( self->client->ps.forcePowerLevel[FP_RAGE] < FORCE_LEVEL_3 )
+		{//must animate
+			if ( self->client->ps.forcePowerLevel[FP_RAGE] < FORCE_LEVEL_2 )
+			{//have to stand still for whole length of anim
+				//FIXME: if in air, only do on torso?
+				NPC_SetAnim( self, SETANIM_BOTH, BOTH_FORCE_RAGE, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+				//don't attack during this anim
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
+				self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+				self->client->ps.pm_time = self->client->ps.torsoAnimTimer;
+				if ( self->s.number )
+				{//NPC
+					self->painDebounceTime = level.time + self->client->ps.torsoAnimTimer;
+				}
+				else
+				{//player
+					self->aimDebounceTime = level.time + self->client->ps.torsoAnimTimer;
+				}
+			}
+			else
+			{
+				NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCE_RAGE, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+				//don't attack during this anim
+				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
+			}
+			//stop saber
+			self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+			self->client->ps.saberBlocked = BLOCKED_NONE;
+		}
+	}
+}
 // --- Funktion WP_ForcePowerRegenerate: wp_saber.cpp:12613-12635
 void WP_ForcePowerRegenerate( gentity_t *self, int overrideAmt )
 {
@@ -20752,6 +21029,91 @@ void WP_DeactivateSaber( gentity_t *self, qboolean clearLength )
 		G_SoundIndexOnEnt( self, CHAN_WEAPON, self->client->ps.saber[0].soundOff );
 	}
 }
+// --- Funktion WP_DebounceForceDeactivateTime: wp_saber.cpp:10027-10047
+void WP_DebounceForceDeactivateTime( gentity_t *self )
+{
+	//FIXME: if these are interruptable, should they also drain power at a constant rate
+	//		rather than just taking one lump sum of force power upfront?
+	if ( self && self->client )
+	{
+		if ( self->client->ps.forcePowersActive&(1<<FP_SPEED)
+			|| self->client->ps.forcePowersActive&(1<<FP_PROTECT)
+			|| self->client->ps.forcePowersActive&(1<<FP_ABSORB)
+			|| self->client->ps.forcePowersActive&(1<<FP_RAGE)
+			|| self->client->ps.forcePowersActive&(1<<FP_SEE) )
+		{//already running another power that can be manually, stopped don't debounce so long
+			self->client->ps.forceAllowDeactivateTime = level.time + 500;
+		}
+		else
+		{//not running one of the interruptable powers
+			//FIXME: this should be shorter for force speed and rage (because of timescaling)
+			self->client->ps.forceAllowDeactivateTime = level.time + 1500;
+		}
+	}
+}
+// --- Funktion Jedi_Aggression: AI_Jedi.cpp:638-673
+static void Jedi_Aggression( gentity_t *self, int change )
+{
+	int	upper_threshold, lower_threshold;
+
+	self->NPC->stats.aggression += change;
+
+	//FIXME: base this on initial NPC stats
+	if ( self->client->playerTeam == TEAM_PLAYER )
+	{//good guys are less aggressive
+		upper_threshold = 7;
+		lower_threshold = 1;
+	}
+	else
+	{//bad guys are more aggressive
+		if ( self->client->NPC_class == CLASS_DESANN )
+		{
+			upper_threshold = 20;
+			lower_threshold = 5;
+		}
+		else
+		{
+			upper_threshold = 10;
+			lower_threshold = 3;
+		}
+	}
+
+	if ( self->NPC->stats.aggression > upper_threshold )
+	{
+		self->NPC->stats.aggression = upper_threshold;
+	}
+	else if ( self->NPC->stats.aggression < lower_threshold )
+	{
+		self->NPC->stats.aggression = lower_threshold;
+	}
+	//Com_Printf( "(%d) %s agg %d change: %d\n", level.time, self->NPC_type, self->NPC->stats.aggression, change );
+}
+// --- Funktion FP_MaxForceHeal: wp_saber.cpp:10170-10189
+int FP_MaxForceHeal( gentity_t *self )
+{
+	if ( self->s.number >= MAX_CLIENTS )
+	{
+		return MAX_FORCE_HEAL_HARD;
+	}
+	switch ( g_spskill->integer )
+	{
+	case 0://easy
+		return MAX_FORCE_HEAL_EASY;
+		break;
+	case 1://medium
+		return MAX_FORCE_HEAL_MEDIUM;
+		break;
+	case 2://hard
+	default:
+		return MAX_FORCE_HEAL_HARD;
+		break;
+	}
+}
+// --- Funktion FP_ForceHealInterval: wp_saber.cpp:10191-10194
+int FP_ForceHealInterval( gentity_t *self )
+{
+	return (self->client->ps.forcePowerLevel[FP_HEAL]>FORCE_LEVEL_2)?50:FORCE_HEAL_INTERVAL;
+}
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
 // --- Abschnitt schaden aus WP_SaberDamageTrace: wp_saber.cpp:4575-4905
@@ -22093,6 +22455,147 @@ void WP_DeactivateSaber( gentity_t *self, qboolean clearLength )
 				}
 			}
 		}
+		break;
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_rageLauf   // Stueck aus WP_ForcePowerRun - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt rageLauf aus WP_ForcePowerRun: wp_saber.cpp:13876-13931
+	case FP_RAGE:
+		if (self->health < 1)
+		{
+			WP_ForcePowerStop(self, forcePower);
+			break;
+		}
+		if (self->client->ps.forceRageDrainTime < level.time)
+		{
+			int addTime = 400;
+
+			self->health -= 2;
+
+			if (self->client->ps.forcePowerLevel[FP_RAGE] == FORCE_LEVEL_1)
+			{
+				addTime = 100;
+			}
+			else if (self->client->ps.forcePowerLevel[FP_RAGE] == FORCE_LEVEL_2)
+			{
+				addTime = 250;
+			}
+			else if (self->client->ps.forcePowerLevel[FP_RAGE] == FORCE_LEVEL_3)
+			{
+				addTime = 500;
+			}
+			self->client->ps.forceRageDrainTime = level.time + addTime;
+		}
+
+		if ( self->health < 1 )
+		{
+			self->health = 1;
+			//WP_ForcePowerStop( self, forcePower );
+		}
+		else
+		{
+			self->client->ps.stats[STAT_HEALTH] = self->health;
+
+			speed = forceSpeedValue[self->client->ps.forcePowerLevel[FP_RAGE]-1];
+			if ( !self->s.number )
+			{//player using force rage
+				if ( !(self->client->ps.forcePowersActive&(1<<FP_SPEED))
+					|| self->client->ps.forcePowerLevel[FP_RAGE] > self->client->ps.forcePowerLevel[FP_SPEED]+1 )
+				{//either not using speed or speed is at a lower level than rage
+					gi.cvar_set("timescale", va("%4.2f", speed));
+					if ( g_timescale->value > speed )
+					{
+						newSpeed = g_timescale->value - 0.05;
+						if ( newSpeed < speed )
+						{
+							newSpeed = speed;
+						}
+						gi.cvar_set("timescale", va("%4.2f", newSpeed));
+					}
+				}
+			}
+		}
+		break;
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_heilLauf   // Stueck aus WP_ForcePowerRun - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt heilLauf aus WP_ForcePowerRun: wp_saber.cpp:13353-13426
+	case FP_HEAL:
+		if ( self->client->ps.forceHealCount >= FP_MaxForceHeal(self) || self->health >= self->client->ps.stats[STAT_MAX_HEALTH] )
+		{//fully healed or used up all 25
+			if ( !Q3_TaskIDPending( self, TID_CHAN_VOICE ) )
+			{
+				int index = Q_irand( 1, 4 );
+				if ( self->s.number < MAX_CLIENTS )
+				{
+					G_SoundOnEnt( self, CHAN_VOICE, va( "sound/weapons/force/heal%d_%c.mp3", index, g_sex->string[0] ) );
+				}
+				else if ( self->NPC )
+				{
+					if ( self->NPC->blockedSpeechDebounceTime <= level.time )
+					{//enough time has passed since our last speech
+						if ( Q3_TaskIDPending( self, TID_CHAN_VOICE ) )
+						{//not playing a scripted line
+							//say "Ahhh...."
+							if ( self->NPC->stats.sex == SEX_MALE
+								|| self->NPC->stats.sex == SEX_NEUTRAL )
+							{
+								G_SoundOnEnt( self, CHAN_VOICE, va( "sound/weapons/force/heal%d_m.mp3", index ) );
+							}
+							else//all other sexes use female sounds
+							{
+								G_SoundOnEnt( self, CHAN_VOICE, va( "sound/weapons/force/heal%d_f.mp3", index ) );
+							}
+						}
+					}
+				}
+			}
+			WP_ForcePowerStop( self, forcePower );
+		}
+		else if ( self->client->ps.forcePowerLevel[FP_HEAL] < FORCE_LEVEL_3 && ( (cmd->buttons&BUTTON_ATTACK) || (cmd->buttons&BUTTON_ALT_ATTACK) || self->painDebounceTime > level.time || (self->client->ps.weaponTime&&self->client->ps.weapon!=WP_NONE) ) )
+		{//attacked or was hit while healing...
+			//stop healing
+			WP_ForcePowerStop( self, forcePower );
+		}
+		else if ( self->client->ps.forcePowerLevel[FP_HEAL] < FORCE_LEVEL_2 && ( cmd->rightmove || cmd->forwardmove || cmd->upmove > 0 ) )
+		{//moved while healing... FIXME: also, in WP_ForcePowerStart, stop healing if any other force power is used
+			//stop healing
+			WP_ForcePowerStop( self, forcePower );
+		}
+		else if ( self->client->ps.forcePowerDebounce[FP_HEAL] < level.time )
+		{//time to heal again
+			if ( WP_ForcePowerAvailable( self, forcePower, 4 ) )
+			{//have available power
+				int healInterval = FP_ForceHealInterval( self );
+				int	healAmount = 1;//hard, normal healing rate
+				if ( self->s.number < MAX_CLIENTS )
+				{
+					if ( g_spskill->integer == 1 )
+					{//medium, heal twice as fast
+						healAmount *= 2;
+					}
+					else if ( g_spskill->integer == 0 )
+					{//easy, heal 3 times as fast...
+						healAmount *= 3;
+					}
+				}
+				if ( self->health + healAmount > self->client->ps.stats[STAT_MAX_HEALTH] )
+				{
+					healAmount = self->client->ps.stats[STAT_MAX_HEALTH] - self->health;
+				}
+				self->health += healAmount;
+				self->client->ps.forceHealCount += healAmount;
+				self->client->ps.forcePowerDebounce[FP_HEAL] = level.time + healInterval;
+				WP_ForcePowerDrain( self, forcePower, 4 );
+			}
+			else
+			{//stop
+				WP_ForcePowerStop( self, forcePower );
+			}
+		}
+		break;
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_zugLauf   // Stueck aus WP_ForcePowerRun - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt zugLauf aus WP_ForcePowerRun: wp_saber.cpp:13486-13487
+	case FP_PULL:
 		break;
 #endif
 // clang-format on

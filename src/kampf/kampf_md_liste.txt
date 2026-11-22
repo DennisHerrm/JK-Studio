@@ -263,6 +263,11 @@ define RF_LOCKEDANGLE
 enum VH_ANIMAL
 define SCF_NO_GROUPS
 define SHORT2ANGLE
+define BLOCKPOINTS_MISSILE
+define FORCE_HEAL_INTERVAL
+define MAX_FORCE_HEAL_EASY
+define MAX_FORCE_HEAL_HARD
+define MAX_FORCE_HEAL_MEDIUM
 struct saber_moveData_t
 struct animFlags_t
 struct TorsoMapEntry
@@ -562,7 +567,7 @@ kopf G_Sound
 kopf G_Damage
 kopf G_PlayEffect
 kopf jedi_dodge_evasion
-kopf jedi_rage_stop
+funktion jedi_rage_stop
 kopf G_AngerAlert
 kopf G_AddVoiceEvent
 kopf G_KnockOver
@@ -582,12 +587,12 @@ kopf ForceSpeedDash
 kopf ForceSpeedHop
 kopf ForceDrain
 kopf ForceDrain2
-kopf WP_StartForceHealEffects
-kopf WP_StopForceHealEffects
-kopf ForceHeal
+funktion WP_StartForceHealEffects
+funktion WP_StopForceHealEffects
+funktion ForceHeal
 kopf ForceProtect
 kopf ForceAbsorb
-kopf ForceRage
+funktion ForceRage
 kopf ForceTelepathy
 kopf ForceGrasp
 kopf ForceThrow_MD
@@ -678,3 +683,14 @@ tabelle forceGripDamage
 funktion WP_GraspChokeAnim
 funktion NPC_IsTrooper
 kopf TIMER_Set
+# KAMPF a5 (22.11.): Rage - SET_FORCE_RAGE ruft ueber WP_CheckForcedPowers einmal ForceRage (wp_saber.cpp:48755-48759),
+# solange FP_RAGE aktiv ist, laeuft der Fall FP_RAGE aus wp_force_power_run; Heilen - ForceHeal und der Fall FP_HEAL;
+# Ziehen - SET_FORCE_PULL ruft ForceThrow_JKA( self, qtrue ) (:48703 ff., schon geschnitten)
+abschnitt wp_force_power_run rageLauf case FP_RAGE: ||| case FP_DRAIN:
+abschnitt wp_force_power_run heilLauf case FP_HEAL: ||| case FP_LEVITATION:
+funktion WP_DebounceForceDeactivateTime
+funktion jedi_aggression
+funktion FP_MaxForceHeal
+funktion FP_ForceHealInterval
+funktion npc_is_sith_lord
+abschnitt wp_force_power_run zugLauf case FP_PULL: ||| case FP_TELEPATHY:
