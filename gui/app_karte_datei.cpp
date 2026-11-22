@@ -497,9 +497,18 @@ void autosaveJedeSekunde() {   // EverySecondTimer -> QE_CheckAutoSave
     Editor& ed = e();
     if (!ed.gezeichnet) { return; }   // Map_Valid: der Editor hat eine Karte
     // Stufe 9 Punkt 12: der Name der offenen Karte in der Sitzungsdatei (beim Beenden geloescht)
+    // PRUEF5: eingetragen erst, wenn die Datei geschrieben ist - sonst eine Sekunde spaeter noch einmal (bis PRUEF5 galt sie nach
+    // dem ersten Versuch als geschrieben)
     if (ed.sitzungKarte != ed.name) {
-        karte::sitzungSchreiben(sitzungsPfad(), ed.name, static_cast<unsigned long>(_getpid()));
-        ed.sitzungKarte = ed.name;
+        static double naechsterVersuch = 0.0;
+        const double t = ImGui::GetTime();
+        if (t >= naechsterVersuch) {
+            if (karte::sitzungSchreiben(sitzungsPfad(), ed.name, static_cast<unsigned long>(_getpid()))) {
+                ed.sitzungKarte = ed.name;
+            } else {
+                naechsterVersuch = t + 1.0;
+            }
+        }
     }
     const double jetzt = ImGui::GetTime();
     if (jetzt - ed.autosaveTakt < 1.0) { return; }

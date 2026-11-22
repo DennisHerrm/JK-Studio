@@ -1088,6 +1088,22 @@ std::vector<Schritt> schritte() {
         for (const auto& en : ke::editor().karte.entitaeten()) { da = da || en->wert("targetname") == "st9wieder"; }
         return !da && ke::editor().name == *whName && !ke::geaendert();
     }));
+    // PRUEF5: laesst sich die Sitzungsdatei nicht schreiben (hier liegt ein Ordner an ihrer Stelle), versucht der Editor es wieder,
+    // bis es geht - bis PRUEF5 galt sie nach dem ersten Versuch als geschrieben, und nach einem Absturz kam keine Frage
+    add(tu("Sitzungsdatei: ein Ordner an ihrer Stelle, die offene Karte noch nicht eingetragen", [] {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(ke::sitzungsPfad()), ec);
+        std::filesystem::create_directory(std::filesystem::path(ke::sitzungsPfad()), ec);
+        ke::editor().sitzungKarte.clear();
+    }));
+    add(pause(1.5));
+    add(tu("Sitzungsdatei: den Ordner wieder weg", [] {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(ke::sitzungsPfad()), ec);
+    }));
+    add(stufe8::warteSek("Sitzungsdatei: nennt die Karte, sobald sie sich schreiben laesst", [] {
+        return dateiInhalt(ke::sitzungsPfad()).rfind(ke::editor().name + "\n", 0) == 0;
+    }, 5));
     add(tu("Geometrie: Ende - Import-Ordner weg (spaetere Befehlsvergleiche ohne -fs_pakpath)", [] {
         karteDialogeZu();
         ke::konsoleLeeren();

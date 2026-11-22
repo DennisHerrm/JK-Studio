@@ -11,6 +11,7 @@
 #include "bhed/karte/wiederherstellen.h"
 
 #include "bhed/karte/kartendatei.h"
+#include "bhed/sicherschreiben.h"
 
 #include <filesystem>
 #include <fstream>
@@ -42,9 +43,10 @@ Wiederherstellung wiederherstellungPruefen(const std::string& sitzungsPfad, cons
     return w;
 }
 
-void sitzungSchreiben(const std::string& sitzungsPfad, const std::string& karte, unsigned long prozess) {
-    std::ofstream f(pfadVon(sitzungsPfad), std::ios::binary | std::ios::trunc);
-    f << karte << "\n" << prozess << "\n";
+// PRUEF5: ueber sicherSchreiben - bis PRUEF5 trunc und ungeprueft: ein Fehler liess die Datei leer, und der Editor versuchte es
+// nicht wieder (nach einem Absturz kam keine Frage)
+bool sitzungSchreiben(const std::string& sitzungsPfad, const std::string& karte, unsigned long prozess) {
+    return bhed::sicherSchreiben(sitzungsPfad, karte + "\n" + std::to_string(prozess) + "\n");
 }
 
 void sitzungLoeschen(const std::string& sitzungsPfad) {

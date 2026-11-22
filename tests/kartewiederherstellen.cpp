@@ -12,6 +12,7 @@
 
 #include "bhed/karte/kartendatei.h"
 #include "bhed/karte/wiederherstellen.h"
+#include "bhed/sicherschreiben.h"
 
 namespace {
 int g_fehler = 0;
@@ -55,6 +56,18 @@ int main() {
     schreiben(o / "autosave.map", "{\n}\n");
     w = wiederherstellungPruefen(sitzung, unbenannt, 2);
     expect("ohne Namen: das Autosave im Benutzerordner", w.anbieten && w.autosave == unbenannt);
+    // PRUEF5: sitzungSchreiben ueber bhed::sicherSchreiben - scheitert das Schreiben (hier beim Schliessen), false, und die alte
+    // Sitzungsdatei bleibt ganz (bis PRUEF5: abgeschnitten, ungeprueft; der Editor versuchte es nie wieder)
+    {
+        expect("Sitzung raum.map geschrieben", sitzungSchreiben(sitzung, karte, 1));
+        bhed::sicherSchreibenFehlerEinbauen(2, kSitzungsDatei);
+        const bool ok = sitzungSchreiben(sitzung, text(o / "andere.map"), 1);
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        std::ifstream f(fs::path(std::u8string(sitzung.begin(), sitzung.end())), std::ios::binary);
+        std::string erste;
+        std::getline(f, erste);
+        expect("Schreibfehler beim Schliessen: false, die Sitzungsdatei nennt weiter raum.map", !ok && erste == karte);
+    }
     sitzungLoeschen(sitzung);
     expect("sauber beendet (Sitzungsdatei geloescht): nichts", !wiederherstellungPruefen(sitzung, unbenannt, 2).anbieten);
     fs::remove_all(o, ec);
