@@ -2281,4 +2281,15 @@ void modellExplorerTauschen(ModellFachZeiger& f) {
     g_zeigen = false;
 }
 
+// B19/B25 (PRUEF7): Teile kamen aus der Mitte weg oder dazu (Remove bolt, Rueckgaengig) - die Schneeflocken gehen mit ihren Teilen
+void modellExplorerTeileUmordnen(const std::vector<int>& altVonNeu) {
+    std::vector<char> frost(altVonNeu.size(), 0);
+    for (std::size_t i = 0; i < altVonNeu.size(); ++i) {
+        const int a = altVonNeu[i];
+        if (a >= 0 && static_cast<std::size_t>(a) < g_z.frostTeil.size()) { frost[i] = g_z.frostTeil[static_cast<std::size_t>(a)]; }
+    }
+    g_z.frostTeil = std::move(frost);
+    g_anker = -1;
+}
+
 }  // namespace bhed::gui

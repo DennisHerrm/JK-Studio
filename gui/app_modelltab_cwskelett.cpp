@@ -276,6 +276,9 @@ bool modellBoltEntfernen() {
         ++x.netzStand;
     });
     c.boltGewaehlt = -1;
+    // B19/B25 (PRUEF7): gleich die Flaechen und die Zustaende je Teilnummer nach (nicht erst im naechsten Bild - der Explorer kuerzt seine
+    // Listen sonst vorher hinten)
+    modellTeileUmordnen(modellFlaechenAbgleichen());
     g_app->modelDirty = true;
     return true;
 }

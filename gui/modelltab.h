@@ -794,7 +794,13 @@ void modellMeshUebernehmen(bool weiter);
 void modellMeshAbbrechen();
 // pfix H1: Strg+Z / Strg+Y bei offenem Werkzeugkaestchen, Regler oder Zug - erst dieses abbrechen (true: es war etwas offen)
 bool modellOffenesAbbrechen();
-void modellFlaechenAbgleichen();   // pfix H2: die Flaechen des gezeichneten Modells nach den Teilen des Dokuments
+// pfix H2: die Flaechen des gezeichneten Modells nach den Teilen des Dokuments; B19/B25 (PRUEF7): nach dem Namen, Rueckgabe je neuer Teilnummer
+// die alte (-1 neu; leer: nichts geaendert)
+std::vector<int> modellFlaechenAbgleichen();
+// B19/B25 (PRUEF7): nach Teilen, die weg- oder dazukamen, die Zustaende je Teilnummer (altVonNeu: je neuer Nummer die alte, -1 neu)
+void modellTeileUmordnen(const std::vector<int>& altVonNeu);          // gui/wof/app_modelltab_mesh.cpp
+void modellExplorerTeileUmordnen(const std::vector<int>& altVonNeu);  // app_modelltab_explorer.cpp (Schneeflocken)
+void modellEnt3aTeileUmordnen(const std::vector<int>& altVonNeu);     // app_modelltab_ent3a.cpp (Edit-Poly-Auge)
 void modellKvOffenesAbbrechen();   // Kurven-Regler und Zug im Dopesheet/Kurveneditor
 void modellUvZugAbbrechen();       // Zug im UV-Editor
 void modellMeshVorschau();                  // nach einer Aenderung der Werte des Kaestchens

@@ -344,6 +344,7 @@ bool modellRueckgaengig() {
     // P4: im Bereich Painting nie auf das Modelldokument durchfallen (das Netz aenderte sich sonst unter den Leinwaenden)
     if (mt().bereich == ModellBereich::Painting) { return modellMalenRueckgaengig(); }
     if (!mt().dok.rueckgaengig()) { return false; }
+    if (mt().dok.inhalt().teile.size() != g_app->model.surfaces.size()) { modellTeileUmordnen(modellFlaechenAbgleichen()); }   // B19/B25 (PRUEF7): wie nach Remove bolt
     g_app->modelDirty = true;
     return true;
 }
@@ -353,6 +354,7 @@ bool modellWiederholen() {
     if (modellAnsichtOffenesAbbrechen(false)) { return true; }   // FIX612B P2-10: Strich, Verlauf, Gizmo-Zug nur beenden
     if (mt().bereich == ModellBereich::Painting) { return modellMalenWiederholen(); }   // Modell-Block 1c, P4 wie Rueckgaengig
     if (!mt().dok.wiederholen()) { return false; }
+    if (mt().dok.inhalt().teile.size() != g_app->model.surfaces.size()) { modellTeileUmordnen(modellFlaechenAbgleichen()); }   // B19/B25 (PRUEF7)
     g_app->modelDirty = true;
     return true;
 }

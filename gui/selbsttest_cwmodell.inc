@@ -282,6 +282,93 @@ std::vector<Schritt> boltSchritte() {
         const bool b = mtab().dok.rueckgaengig();
         return a && b && mtab().dok.inhalt().teilIndex("*driver") < 0;
     }));
+    // B19/B25 (PRUEF7): "Remove bolt" nimmt einen Teil aus der Mitte der Liste (ein Tag der Datei; neue Bolts haengen hinten an). Was je
+    // Teilnummer gilt, rutschte danach um eins: die Bilder der gezeichneten Flaechen (modellFlaechenAbgleichen schnitt die Flaechen des
+    // gezeichneten Modells hinten ab - jede Flaeche nach dem Tag trug das Bild ihres Vorgaengers), das Auge und die Schneeflocke im
+    // Explorer (je Teilnummer). Probe: der erste Tag mit Flaechen dahinter, eine Flaeche dahinter ausgeblendet; Remove bolt, dann
+    // Rueckgaengig - je Name dieselben Bilder, dieselben ausgeblendeten und eingefrorenen Teile wie vorher.
+    struct B19 {
+        int tag = -1;
+        std::string tagName;
+        std::vector<std::pair<std::string, std::string>> bild;   // Name und Bild jeder Flaeche (ohne Tags), in der Reihenfolge der Liste
+        std::vector<std::string> versteckt;
+        std::vector<std::string> gefroren;
+        bool entfernt = false;
+        bool nachEntfernen = false;
+        bool nachZurueck = false;
+    };
+    auto b19 = std::make_shared<B19>();
+    const auto b19Stand = [](const B19& b, const char* wann) {
+        const modell::Inhalt& in = mtab().dok.inhalt();
+        const GlmModel& a = mtab().anzeige;
+        std::vector<std::pair<std::string, std::string>> bild;
+        std::vector<std::string> versteckt;
+        std::vector<std::string> gefroren;
+        for (std::size_t i = 0; i < in.teile.size(); ++i) {
+            if (!in.teile[i].istTag()) { bild.emplace_back(in.teile[i].name, i < a.surfaces.size() ? a.surfaces[i].texture : std::string("?")); }
+            if (modellTeilVersteckt(static_cast<int>(i))) { versteckt.push_back(in.teile[i].name); }
+            if (modellTeilEingefroren(static_cast<int>(i))) { gefroren.push_back(in.teile[i].name); }
+        }
+        int anders = 0;
+        std::string erstes;
+        for (std::size_t i = 0; i < bild.size() || i < b.bild.size(); ++i) {
+            if (i < bild.size() && i < b.bild.size() && bild[i] == b.bild[i]) { continue; }
+            ++anders;
+            if (erstes.empty()) {
+                erstes = (i < bild.size() ? bild[i].first + " " + bild[i].second : std::string("-")) + " statt " +
+                         (i < b.bild.size() ? b.bild[i].first + " " + b.bild[i].second : std::string("-"));
+            }
+        }
+        std::string v;
+        for (const std::string& x : versteckt) { v += x + " "; }
+        std::string g;
+        for (const std::string& x : gefroren) { g += x + " "; }
+        melde(std::string("B19 ") + wann + ": " + std::to_string(in.teile.size()) + " Teile, Bilder anders " + std::to_string(anders) +
+              (erstes.empty() ? std::string() : " (zuerst " + erstes + ")") + ", ausgeblendet " + v + "| eingefroren " + g);
+        return anders == 0 && versteckt == b.versteckt && gefroren == b.gefroren;
+    };
+    add(tu("CW-MODELL Bolts: B19 der erste Tag der Datei mit Flaechen dahinter, eine Flaeche dahinter ausgeblendet", [b19] {
+        const modell::Inhalt& in = mtab().dok.inhalt();
+        int flaeche = -1;
+        for (std::size_t i = 0; i < in.teile.size() && flaeche < 0; ++i) {
+            if (in.teile[i].istTag()) {
+                if (b19->tag < 0) { b19->tag = static_cast<int>(i); }
+            } else if (b19->tag >= 0 && in.teile[i].kinder.empty() && !modellTeilEingefroren(static_cast<int>(i))) {
+                flaeche = static_cast<int>(i);
+            }
+        }
+        if (b19->tag < 0 || flaeche < 0) {
+            meldeFehler("CW-MODELL Bolts: B19 kein Tag mit einer Flaeche dahinter");
+            return;
+        }
+        b19->tagName = in.teile[static_cast<std::size_t>(b19->tag)].name;
+        modellTeilAuge(flaeche, false);
+    }));
+    add(pause(0.5));
+    add(tu("CW-MODELL Bolts: B19 Remove bolt", [b19, b19Stand] {
+        const modell::Inhalt& in = mtab().dok.inhalt();
+        const GlmModel& a = mtab().anzeige;
+        for (std::size_t i = 0; i < in.teile.size(); ++i) {
+            if (!in.teile[i].istTag()) { b19->bild.emplace_back(in.teile[i].name, i < a.surfaces.size() ? a.surfaces[i].texture : std::string("?")); }
+            if (modellTeilVersteckt(static_cast<int>(i))) { b19->versteckt.push_back(in.teile[i].name); }
+            if (modellTeilEingefroren(static_cast<int>(i))) { b19->gefroren.push_back(in.teile[i].name); }
+        }
+        (void)b19Stand(*b19, "vorher");
+        modellCw().boltGewaehlt = b19->tag;
+        b19->entfernt = modellBoltEntfernen() && mtab().dok.inhalt().teilIndex(b19->tagName) < 0;
+        melde("B19 Remove bolt " + b19->tagName + " (Teil " + std::to_string(b19->tag) + "): " + (b19->entfernt ? "ja" : "nein"));
+    }));
+    add(pause(0.5));
+    add(tu("CW-MODELL Bolts: B19 nach Remove bolt", [b19, b19Stand] { b19->nachEntfernen = b19Stand(*b19, "nach Remove bolt"); }));
+    add(tu("CW-MODELL Bolts: B19 Rueckgaengig (Strg+Z)", [] { (void)modellRueckgaengig(); }));
+    add(pause(0.5));
+    add(tu("CW-MODELL Bolts: B19 nach Rueckgaengig", [b19, b19Stand] {
+        b19->nachZurueck = mtab().dok.inhalt().teilIndex(b19->tagName) == b19->tag && b19Stand(*b19, "nach Rueckgaengig");
+        modellAllesEinblenden();
+    }));
+    add(pruefe("CW-MODELL Bolts: B19 nach Remove bolt eines Tags aus der Mitte tragen die Flaechen ihre Bilder, Auge und Schneeflocke bleiben an "
+               "denselben Teilen", [b19] { return b19->entfernt && b19->nachEntfernen; }));
+    add(pruefe("CW-MODELL Bolts: B19 nach Rueckgaengig ebenso", [b19] { return b19->nachZurueck; }));
     return s;
 }
 

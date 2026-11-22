@@ -280,4 +280,16 @@ void modellEnt3aTauschen(ModellFachZeiger& f) {
     ++g_e.ansichtStand;   // die Ansicht posiert und zeichnet neu
 }
 
+// B19/B25 (PRUEF7): Teile kamen aus der Mitte weg oder dazu - "Edit Poly aus" geht mit seiner Flaeche
+void modellEnt3aTeileUmordnen(const std::vector<int>& altVonNeu) {
+    if (g_e.polyAus.empty()) { return; }
+    std::vector<char> aus(altVonNeu.size(), 0);
+    for (std::size_t i = 0; i < altVonNeu.size(); ++i) {
+        const int a = altVonNeu[i];
+        if (a >= 0 && static_cast<std::size_t>(a) < g_e.polyAus.size()) { aus[i] = g_e.polyAus[static_cast<std::size_t>(a)]; }
+    }
+    g_e.polyAus = std::move(aus);
+    ++g_e.ansichtStand;
+}
+
 }  // namespace bhed::gui

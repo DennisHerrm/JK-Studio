@@ -478,40 +478,95 @@ void md3TexturenAbgleichen() {
     loadModelTextures();
 }
 
-// pfix H2: eine .glm behaelt Haut und Flaechen der Datei; neue Teile des Dokuments kommen hinten dazu (mit dem Bild der
-// Flaeche, von der sie stammen: neuerTeil nennt sie nach ihr), zurueckgenommene fallen hinten weg
-void modellFlaechenAbgleichen() {
+// pfix H2: eine .glm behaelt Haut und Flaechen der Datei; neue Teile des Dokuments kommen dazu (mit dem Bild der Flaeche, von der
+// sie stammen: neuerTeil nennt sie nach ihr), zurueckgenommene fallen weg.
+// B19/B25 (PRUEF7): die Flaechen gehoeren den Teilen nach dem Namen (gleiche Namen der Reihe nach, Movie Duels imperial: zwei "hips").
+// "Remove bolt" nimmt einen Teil aus der Mitte (einen Tag der Datei), Rueckgaengig setzt ihn dort wieder ein - bis hier wurde hinten
+// abgeschnitten bzw. angehaengt, und jede Flaeche danach trug Bild und Haut ihres Vorgaengers; die Zustaende je Teilnummer (Auge, Auswahl,
+// Schneeflocke, Edit-Poly-Auge) galten danach dem Nachbarn. Neue Teile hinten (Detach, Grundkoerper) ergeben dasselbe wie bisher.
+std::vector<int> modellFlaechenAbgleichen() {
     const modell::Inhalt& in = mt().dok.inhalt();
     if (in.herkunft != modell::Herkunft::Glm) {
         md3TexturenAbgleichen();
-        return;
+        return {};
     }
     std::vector<GlmSurface>& f = g_app->model.surfaces;
-    if (f.size() == in.teile.size()) { return; }
-    if (f.size() > in.teile.size()) {
-        f.resize(in.teile.size());
-    } else {
+    if (f.size() == in.teile.size() || mt().dokModell != g_app->modelPath) { return {}; }
+    std::vector<int> altVonNeu(in.teile.size(), -1);
+    std::vector<char> vergeben(f.size(), 0);
+    for (std::size_t i = 0; i < in.teile.size(); ++i) {
+        for (std::size_t j = 0; j < f.size(); ++j) {
+            if (vergeben[j] == 0 && f[j].name == in.teile[i].name) {
+                altVonNeu[i] = static_cast<int>(j);
+                vergeben[j] = 1;
+                break;
+            }
+        }
+    }
+    std::vector<GlmSurface> neu(in.teile.size());
+    if (std::find(altVonNeu.begin(), altVonNeu.end(), -1) != altVonNeu.end()) {
         const GlmModel gm = modell::zuGlm(in, 0);
-        for (std::size_t i = f.size(); i < in.teile.size() && i < gm.surfaces.size(); ++i) {
+        for (std::size_t i = 0; i < in.teile.size() && i < gm.surfaces.size(); ++i) {
+            if (altVonNeu[i] >= 0) { continue; }
             GlmSurface s = gm.surfaces[i];
             // AP11: eine aus einem anderen Modell eingefuegte Flaeche bringt ihr Bild mit (Teil::hautBild)
             if (!in.teile[i].hautBild.empty()) {
                 s.texture = in.teile[i].hautBild;
-                f.push_back(std::move(s));
+                neu[i] = std::move(s);
                 continue;
             }
+            // das Bild der Flaeche mit dem laengsten Namen, mit dem dieser beginnt (die alten und die schon neuen davor, wie bisher)
             std::size_t laenge = 0;
-            for (const GlmSurface& v : f) {
+            const auto vorbild = [&](const GlmSurface& v) {
                 if (!v.name.empty() && v.name.size() > laenge && s.name.rfind(v.name, 0) == 0) {
                     s.texture = v.texture;
                     laenge = v.name.size();
                 }
+            };
+            for (const GlmSurface& v : f) { vorbild(v); }
+            for (std::size_t k = 0; k < i; ++k) {
+                if (altVonNeu[k] < 0) { vorbild(neu[k]); }
             }
-            f.push_back(std::move(s));
+            neu[i] = std::move(s);
         }
     }
+    for (std::size_t i = 0; i < in.teile.size(); ++i) {
+        if (altVonNeu[i] >= 0) { neu[i] = std::move(f[static_cast<std::size_t>(altVonNeu[i])]); }
+    }
+    f = std::move(neu);
     mt().anzeigeSchluessel.clear();
     loadModelTextures();
+    return altVonNeu;
+}
+
+// B19/B25 (PRUEF7): die Zustaende je Teilnummer zu den Teilen, nachdem Teile weg- oder dazugekommen sind (altVonNeu: je neuer Nummer die
+// alte, -1 fuer einen neuen Teil; leer: nichts zu tun). Nur gleich nach der Aenderung (Remove bolt, Strg+Z, Strg+Y), solange alle Nummern
+// noch die alten sind - Einfuegen, Detach und Grundkoerper waehlen den neuen Teil schon mit seiner neuen Nummer.
+void modellTeileUmordnen(const std::vector<int>& altVonNeu) {
+    if (altVonNeu.empty()) { return; }
+    ModellTab& t = mt();
+    std::vector<int> neuVonAlt;
+    for (std::size_t i = 0; i < altVonNeu.size(); ++i) {
+        const int a = altVonNeu[i];
+        if (a < 0) { continue; }
+        if (uz(a) >= neuVonAlt.size()) { neuVonAlt.resize(uz(a) + 1U, -1); }
+        neuVonAlt[uz(a)] = static_cast<int>(i);
+    }
+    std::vector<char> versteckt(altVonNeu.size(), 0);
+    for (std::size_t i = 0; i < altVonNeu.size(); ++i) {
+        const int a = altVonNeu[i];
+        if (a >= 0 && uz(a) < t.verstecktTeil.size()) { versteckt[i] = t.verstecktTeil[uz(a)]; }
+    }
+    t.verstecktTeil = std::move(versteckt);
+    ++t.verstecktStand;
+    std::vector<int> auswahl;
+    for (const int a : t.auswahl) {
+        if (a >= 0 && uz(a) < neuVonAlt.size() && neuVonAlt[uz(a)] >= 0) { auswahl.push_back(neuVonAlt[uz(a)]); }
+    }
+    t.auswahl = std::move(auswahl);
+    t.tagWahl = t.tagWahl >= 0 && uz(t.tagWahl) < neuVonAlt.size() ? neuVonAlt[uz(t.tagWahl)] : -1;
+    modellExplorerTeileUmordnen(altVonNeu);
+    modellEnt3aTeileUmordnen(altVonNeu);
 }
 
 void modellMeshNetzAktualisieren() {
