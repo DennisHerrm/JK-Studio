@@ -3359,34 +3359,15 @@ void* bildAnlegen(const unsigned char* rgba, int breite, int hoehe, int mipStufe
         t.height = hoehe;
         t.rgba.schreiben().assign(rgba, rgba + static_cast<std::size_t>(breite) * static_cast<std::size_t>(hoehe) * 4U);
         t.buildMips();
-        std::vector<D3D11_SUBRESOURCE_DATA> daten(t.mips.size() + 1U);
-        daten[0].pSysMem = t.rgba.data();
-        daten[0].SysMemPitch = static_cast<UINT>(breite) * 4U;
-        for (std::size_t i = 0; i < t.mips.size(); ++i) {
-            daten[i + 1U].pSysMem = t.mips[i].rgba.data();
-            daten[i + 1U].SysMemPitch = static_cast<UINT>(t.mips[i].width) * 4U;
+        std::vector<const unsigned char*> px{t.rgba.data()};
+        std::vector<int> br{breite};
+        std::vector<int> ho{hoehe};
+        for (const TextureSet::Tex::Mip& m : t.mips) {
+            px.push_back(m.rgba.data());
+            br.push_back(m.width);
+            ho.push_back(m.height);
         }
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = static_cast<UINT>(breite);
-        td.Height = static_cast<UINT>(hoehe);
-        td.MipLevels = static_cast<UINT>(daten.size());
-        td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_IMMUTABLE;
-        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        ID3D11Texture2D* tex = nullptr;
-        if (FAILED(d->CreateTexture2D(&td, daten.data(), &tex))) { return nullptr; }
-        const int basis = karte::mipBasis(mipStufe, breite, hoehe);
-        D3D11_SHADER_RESOURCE_VIEW_DESC sv{};   // GL_TEXTURE_BASE_LEVEL
-        sv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-        sv.Texture2D.MostDetailedMip = static_cast<UINT>(std::max(0, basis));
-        sv.Texture2D.MipLevels = static_cast<UINT>(-1);
-        ID3D11ShaderResourceView* srv = nullptr;
-        ::bhed::render::sichtAnlegen(d, tex, basis > 0 ? &sv : nullptr, &srv);
-        tex->Release();
-        return srv;
+        return bildAnlegenStufen(px.data(), br.data(), ho.data(), static_cast<int>(px.size()), mipStufe);
     }
     // GL_GENERATE_MIPMAP: alle Stufen aus der ersten
     D3D11_TEXTURE2D_DESC td{};
@@ -3420,6 +3401,42 @@ void* bildAnlegen(const unsigned char* rgba, int breite, int hoehe, int mipStufe
     ::bhed::render::sichtAnlegen(d, tex, &sv, &srv);
     tex->Release();
     return srv;
+}
+
+// TEMPO6: der Teil von bildAnlegen mit mipsWieSpiel, der die fertigen Stufen hochlaedt (das Bildlager rechnet sie im Arbeitsfaden)
+void* bildAnlegenStufen(const unsigned char* const* stufen, const int* breiten, const int* hoehen, int anzahl, int mipStufe) {
+    if (!bereit() || stufen == nullptr || anzahl <= 0 || breiten[0] <= 0 || hoehen[0] <= 0) { return nullptr; }
+    ID3D11Device* d = geraet();
+    const int breite = breiten[0];
+    const int hoehe = hoehen[0];
+    {
+        std::vector<D3D11_SUBRESOURCE_DATA> daten(static_cast<std::size_t>(anzahl));
+        for (std::size_t i = 0; i < daten.size(); ++i) {
+            daten[i].pSysMem = stufen[i];
+            daten[i].SysMemPitch = static_cast<UINT>(breiten[i]) * 4U;
+        }
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = static_cast<UINT>(breite);
+        td.Height = static_cast<UINT>(hoehe);
+        td.MipLevels = static_cast<UINT>(daten.size());
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_IMMUTABLE;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        ID3D11Texture2D* tex = nullptr;
+        if (FAILED(d->CreateTexture2D(&td, daten.data(), &tex))) { return nullptr; }
+        const int basis = karte::mipBasis(mipStufe, breite, hoehe);
+        D3D11_SHADER_RESOURCE_VIEW_DESC sv{};   // GL_TEXTURE_BASE_LEVEL
+        sv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        sv.Texture2D.MostDetailedMip = static_cast<UINT>(std::max(0, basis));
+        sv.Texture2D.MipLevels = static_cast<UINT>(-1);
+        ID3D11ShaderResourceView* srv = nullptr;
+        ::bhed::render::sichtAnlegen(d, tex, basis > 0 ? &sv : nullptr, &srv);
+        tex->Release();
+        return srv;
+    }
 }
 
 const void* bildRessource(void* bild) {

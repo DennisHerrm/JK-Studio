@@ -249,6 +249,9 @@ void konstantenImmerHochladen(bool an);
 // BHED_KARTE_MIPS=treiber.
 void mipsWieSpiel(bool an);
 [[nodiscard]] bool mipsWieSpiel();
+// TEMPO6: bildAnlegen mit mipsWieSpiel aus fertigen Stufen (Stufe 0 und die von TextureSet::Tex::buildMips) - das Bildlager rechnet sie im
+// Arbeitsfaden; dieselbe Textur wie bildAnlegen(rgba, breite, hoehe, mipStufe).
+[[nodiscard]] void* bildAnlegenStufen(const unsigned char* const* stufen, const int* breiten, const int* hoehen, int anzahl, int mipStufe);
 // MR7 P40: ein Bild mit fertigen Mip-Stufen (Echtzeit-Licht unter JKA/JK2-Regeln: die Stufen wie Upload32), ohne Gamma und
 // Basisstufe des Editors - wie die Vorschau (gpumap ladeMitStufen).
 // MR8 Punkt 2 (Selbsttest): die Ressource hinter einem Bild (Adresse), nullptr ohne Bild.

@@ -30,6 +30,7 @@
 #include "karteneditor.h"
 
 #include "app_internal.h"
+#include "karte_tempo6.h"   // TEMPO6: Schalter und Zaehler (Bildlager)
 #include "bhed/efxvorrat.h"   // EFXGRENZE Teil 4 (app_karte_echtfx.inc)
 #include "bhed/grasflaechen.h"
 #include "bhed/himmelbox.h"
@@ -142,6 +143,11 @@ struct Auftrag {
     bool spiel = false;     // P57: die Fassung des Spiels (Pyramide wie Upload32, ohne Gamma und Basisstufe des Editors)
     bool dxt = false;       // MR7 P40: ... und jede Stufe DXT5 unter JKA/JK2 (spielLaden)
     bool keinMip = false;   // MR8 Punkt 1: in der Fassung des Spiels nur Stufe 0 (der Erste lud das Bild mit nomipmaps)
+    // TEMPO6: die Fassung des Editors bereitet der Arbeitsfaden vor (Gamma der Einstellung, mit mipsWieSpiel die Stufen) - mit den
+    // Einstellungen beim Anfordern; abholen prueft sie und fordert neu an, wenn sie sich inzwischen geaendert haben
+    bool vorbereiten = false;
+    float gamma = 1.0F;
+    bool mipsSelbst = false;
 };
 
 struct Ergebnis {
@@ -153,6 +159,11 @@ struct Ergebnis {
     std::array<std::vector<unsigned char>, 6> seiten;
     bool ersatz = false;
     TextureSet::Tex stufen;   // MR7 P40 / P57: in der Fassung des Spiels die fertigen Stufen (stufenWieUpload32), sonst leer
+    // TEMPO6: die Fassung des Editors, im Arbeitsfaden vorbereitet: bild mit Gamma, mit mipsSelbst die Stufen in editorStufen
+    bool vorbereitet = false;
+    TextureSet::Tex editorStufen;
+    Auftrag auftrag;                       // zum neu Anfordern, wenn sich Gamma oder mipsWieSpiel geaendert haben
+    std::vector<unsigned char> probeRoh;   // BHED_TEMPO5_PROBE=1: das Bild vor dem Gamma (Vergleich mit dem Weg im Hauptfaden)
 };
 
 // MR7 P40: das Echtzeit-Licht zeichnet die Karte wie das Spiel - unter Jedi Academy / Jedi Outcast geht jedes Bild einer Stufe
@@ -351,6 +362,9 @@ public:
         if (spiel) { a.spielDateien = textureCandidates(a.bildName); }
         a.dxt = dxt;
         a.keinMip = keinMip;
+        a.vorbereiten = !spiel && !tempo6::vorher('b');
+        a.gamma = ed.texQual.gamma;
+        a.mipsSelbst = kartegpu::mipsWieSpiel();
         {
             std::lock_guard<std::mutex> l(m_sperre);
             a.generation = m_generation;
@@ -411,8 +425,40 @@ public:
                 }
                 b.srv = kartegpu::bildStufenAnlegen(px.data(), br.data(), ho.data(), static_cast<int>(px.size()));
                 for (std::size_t i = 0; i < br.size(); ++i) { b.bytes += static_cast<std::size_t>(br[i]) * static_cast<std::size_t>(ho[i]) * 4U; }
+            } else if (r.vorbereitet) {   // TEMPO6: Gamma und Stufen aus dem Arbeitsfaden - dieselbe Rechnung wie unten
+                const Editor& ed = e();
+                if (r.auftrag.gamma != ed.texQual.gamma || r.auftrag.mipsSelbst != kartegpu::mipsWieSpiel()) {
+                    // inzwischen andere Einstellungen (unten gilt die von jetzt): neu anfordern, das Bild bleibt bis dahin offen
+                    Auftrag neu = std::move(r.auftrag);
+                    neu.gamma = ed.texQual.gamma;
+                    neu.mipsSelbst = kartegpu::mipsWieSpiel();
+                    ++tempo6::zahlen().bildlagerNeuAngefordert;
+                    {
+                        std::lock_guard<std::mutex> l(m_sperre);
+                        m_auftraege.push_back(std::move(neu));
+                    }
+                    m_cv.notify_one();
+                    continue;
+                }
+                if (r.auftrag.mipsSelbst) {
+                    std::vector<const unsigned char*> px{r.editorStufen.rgba.data()};
+                    std::vector<int> br{r.editorStufen.width};
+                    std::vector<int> ho{r.editorStufen.height};
+                    for (const TextureSet::Tex::Mip& m : r.editorStufen.mips) {
+                        px.push_back(m.rgba.data());
+                        br.push_back(m.width);
+                        ho.push_back(m.height);
+                    }
+                    b.srv = kartegpu::bildAnlegenStufen(px.data(), br.data(), ho.data(), static_cast<int>(px.size()), ed.texQual.mipStufe);
+                    ++tempo6::zahlen().bildlagerStufenFaden;
+                } else {
+                    b.srv = kartegpu::bildAnlegen(r.bild.rgba.data(), r.bild.width, r.bild.height, ed.texQual.mipStufe);
+                }
+                b.bytes = static_cast<std::size_t>(r.bild.width) * static_cast<std::size_t>(r.bild.height) * 4U;
+                if (!r.probeRoh.empty()) { probeVergleichen(b.srv, std::move(r.probeRoh), r.bild.width, r.bild.height); }
             } else if (r.bild.ok) {   // LoadTextureRGBA: Gamma der Einstellung, GL_TEXTURE_BASE_LEVEL
                 const Editor& ed = e();
+                if (kartegpu::mipsWieSpiel()) { ++tempo6::zahlen().bildlagerStufenHaupt; }
                 if (ed.texQual.gamma != 1.0F) {
                     const auto tabelle = karte::gammaTabelle(ed.texQual.gamma);
                     auto& p = r.bild.rgba;
@@ -439,6 +485,9 @@ public:
         std::lock_guard<std::mutex> l(m_sperre);
         return m_offen == 0;
     }
+
+    // TEMPO6: zaehlt jedes Vergessen aller Bilder (pruefen: anderes Spiel, Geraet, neu laden) - solange gleich, gelten Zeiger aus holen()
+    [[nodiscard]] unsigned generation() const { return m_generation; }
 
     // REST2 P3 (Messung): die Eintraege des Editors und die der Fassung des Spiels (Schluessel mit "\n"), fertig, mit Bildpunkten
     void zaehlen(std::size_t& editor, std::size_t& editorBytes, std::size_t& spiel, std::size_t& spielBytes) const {
@@ -469,6 +518,34 @@ public:
     }
 
 private:
+    // TEMPO6 (BHED_TEMPO5_PROBE=1): dasselbe Bild auf dem Weg wie bis TEMPO6 anlegen (Gamma hier, kartegpu::bildAnlegen) und jede Stufe
+    // mit der aus dem Arbeitsfaden vergleichen - die ersten 48 Bilder (jedes Lesen wartet auf die Grafikkarte)
+    void probeVergleichen(void* srv, std::vector<unsigned char> roh, int breite, int hoehe) {
+        tempo6::Zahlen& z = tempo6::zahlen();
+        if (z.bildlagerProbe >= 48) { return; }
+        const Editor& ed = e();
+        if (ed.texQual.gamma != 1.0F) {
+            const auto tabelle = karte::gammaTabelle(ed.texQual.gamma);
+            for (std::size_t i = 0; i + 3 < roh.size(); i += 4) {
+                for (std::size_t j = 0; j < 3; ++j) { roh[i + j] = tabelle[roh[i + j]]; }
+            }
+        }
+        void* alt = kartegpu::bildAnlegen(roh.data(), breite, hoehe, ed.texQual.mipStufe);
+        ++z.bildlagerProbe;
+        bool gleich = alt != nullptr && srv != nullptr;
+        for (int s = 0; gleich; ++s) {
+            std::vector<unsigned char> pa;
+            std::vector<unsigned char> pn;
+            int ab = 0, ah = 0, as = 0, nb = 0, nh = 0, ns = 0;
+            const bool la = kartegpu::texturLesen(alt, s, pa, ab, ah, as);
+            const bool ln = kartegpu::texturLesen(srv, s, pn, nb, nh, ns);
+            gleich = la == ln && (!la || (pa == pn && ab == nb && ah == nh && as == ns));
+            if (!la || s + 1 >= as) { break; }
+        }
+        if (!gleich) { ++z.bildlagerProbeAbweichungen; }
+        kartegpu::bildFreigeben(alt);
+    }
+
     // Neues Spiel oder neues Grafikgeraet: alles vergessen.
     void pruefen() {
         Editor& ed = e();
@@ -534,6 +611,30 @@ private:
                         for (std::size_t j = 0; j < 3; ++j) { summe[j] += r.bild.rgba[(i * 4) + j]; }
                     }
                     for (std::size_t j = 0; j < 3; ++j) { r.farbe[j] = static_cast<float>(summe[j] / (static_cast<double>(n) * 255.0)); }
+                }
+                // TEMPO6: die Fassung des Editors hier vorbereiten wie bisher abholen im Hauptfaden (LoadTextureRGBA: Gamma der
+                // Einstellung; mit mipsWieSpiel die Stufen wie kartegpu::bildAnlegen, TextureSet::Tex::buildMips)
+                if (a.vorbereiten && r.bild.ok) {
+                    static const bool probe = [] {
+                        const char* p = std::getenv("BHED_TEMPO5_PROBE");
+                        return p != nullptr && p[0] == '1';
+                    }();
+                    if (probe) { r.probeRoh = r.bild.rgba; }
+                    if (a.gamma != 1.0F) {
+                        const auto tabelle = karte::gammaTabelle(a.gamma);
+                        auto& p = r.bild.rgba;
+                        for (std::size_t i = 0; i + 3 < p.size(); i += 4) {
+                            for (std::size_t j = 0; j < 3; ++j) { p[i + j] = tabelle[p[i + j]]; }
+                        }
+                    }
+                    if (a.mipsSelbst) {
+                        r.editorStufen.width = r.bild.width;
+                        r.editorStufen.height = r.bild.height;
+                        r.editorStufen.rgba = std::move(r.bild.rgba);
+                        r.editorStufen.buildMips();
+                    }
+                    r.vorbereitet = true;
+                    r.auftrag = a;
                 }
                 // MR7 P40 / P57: im Arbeitsfaden die Stufen wie Upload32 (das Ersatzbild ist kein Bild des Spiels). P55: das Bild
                 // wandert in die Stufen (abholen braucht r.bild dann nicht mehr), DXT ohne die gemeinsame Mannschaft - die
@@ -609,7 +710,11 @@ Bildlager& lager() {
 
 // P56: die Faeden des Bildlagers enden, bevor wWinMain zurueckkehrt - nicht erst im Destruktor der statischen Variable, nach
 // Mannschaft (bhed/arbeiter.h) und Laufzeitresten, die in umgekehrter Anlagereihenfolge abgebaut werden.
-void texturBilderAnhalten() { lager().anhalten(); }
+void texturBilderAnhalten() {
+    lager().anhalten();
+    assetVorschauAnhalten();   // TEMPO6: der Faden der Vorschauen des Asset-Browsers
+    modellBrowserAnhalten();   // TEMPO6: der Faden, der die Modelle eines Ordners liest
+}
 
 namespace {
 
@@ -639,6 +744,14 @@ struct Stapel3 {
     std::size_t transforms = 0;
     int nebelZwang = -1;          // NEBEL2 Punkt E: karte::KameraStapel::nebelZwang
     bool welt = true;             // ECHTGLOW: !karte::KameraStapel::laufzeit (stufenFarbe) - die bewegten Teile sind Entities
+    // TEMPO6: Shaderdefinition und Bild des Editors, gemerkt fuer alle Durchgaenge und Bilder, solange Spiel, Bildlager (Generation:
+    // anderes Spiel, Geraet, RefreshShaders) und Shader (neuGeladen) dieselben sind - bis TEMPO6 je Stapel, Durchgang und Bild gesucht
+    mutable const karte::ShaderEintrag* merkSe = nullptr;
+    mutable const Bild* merkBild = nullptr;
+    mutable const void* merkSpiel = nullptr;
+    mutable unsigned merkGeneration = ~0U;
+    mutable std::size_t merkNeuGeladen = static_cast<std::size_t>(-1);
+    mutable bool merkSeDa = false;
 };
 
 struct Szene3 {
@@ -1432,7 +1545,8 @@ void kameraTastenLoslassen() {
 
 bool kameraBrauchtBilder() {
     const Editor& ed = e();
-    return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig();
+    // TEMPO6: auch, solange der Asset-Browser Vorschauen im Arbeitsfaden liest (wie die Bilder: fertige kommen je Bild herein)
+    return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig() || assetVorschauLaeuft() || modellBrowserLaedt();
 }
 
 bool kameraBilderFertig() {
@@ -1924,8 +2038,61 @@ void kameraZeichnen() {
         ed.echtLicht.wolkenStufen = 0;   // TESTER1811
         ed.echtLicht.gluehAufrufe = 0;
         ed.echtLicht.gluehNebel = 0;   // ECHTGLOW
-        const auto shaderZiehen = [&](const Szene3& q, const Stapel3& st, bool durchsichtig) {
+        // TEMPO6: Shaderdefinition und Bild des Editors je Stapel gemerkt (Stapel3::merk*), solange Spiel, Bildlager und Shader dieselben
+        // sind; BHED_TEMPO6_VORHER=k sucht wie bisher je Stapel, Durchgang und Bild, BHED_TEMPO5_PROBE=1 vergleicht das Gemerkte
+        static const bool kVorher = tempo6::vorher('k');
+        static const bool kProbe = [] {
+            const char* p = std::getenv("BHED_TEMPO5_PROBE");
+            return p != nullptr && p[0] == '1';
+        }();
+        const auto merkGueltig = [&ed](const Stapel3& st) {
+            return !kVorher && st.merkSpiel == ed.karteSpiel.get() && st.merkGeneration == lager().generation() && st.merkNeuGeladen == ed.neuGeladen;
+        };
+        const auto merkStand = [&ed](const Stapel3& st) {
+            if (st.merkSpiel != ed.karteSpiel.get() || st.merkGeneration != lager().generation() || st.merkNeuGeladen != ed.neuGeladen) {
+                st.merkSeDa = false;
+                st.merkBild = nullptr;
+            }
+            st.merkSpiel = ed.karteSpiel.get();
+            st.merkGeneration = lager().generation();
+            st.merkNeuGeladen = ed.neuGeladen;
+        };
+        const auto shaderSuchen = [&](const Stapel3& st) -> const karte::ShaderEintrag* {
+            tempo6::Zahlen& tz = tempo6::zahlen();
+            if (merkGueltig(st) && st.merkSeDa) {
+                ++tz.kameraShaderGemerkt;
+                if (kProbe) {
+                    ++tz.kameraProbe;
+                    if (st.merkSe != (ed.karteSpiel ? ed.karteSpiel->inventar.shaderFinden(st.shader) : nullptr)) { ++tz.kameraProbeAbweichungen; }
+                }
+                return st.merkSe;
+            }
+            ++tz.kameraShaderGesucht;
             const karte::ShaderEintrag* se = ed.karteSpiel ? ed.karteSpiel->inventar.shaderFinden(st.shader) : nullptr;
+            if (!kVorher) {
+                merkStand(st);
+                st.merkSe = se;
+                st.merkSeDa = true;
+            }
+            return se;
+        };
+        const auto bildHolen = [&](const Stapel3& st) -> const Bild* {
+            if (merkGueltig(st) && st.merkBild != nullptr) {
+                if (kProbe) {
+                    ++tempo6::zahlen().kameraProbe;
+                    if (st.merkBild != lager().holen(st.shader)) { ++tempo6::zahlen().kameraProbeAbweichungen; }
+                }
+                return st.merkBild;
+            }
+            const Bild* b = lager().holen(st.shader);
+            if (!kVorher && b != nullptr) {
+                merkStand(st);
+                st.merkBild = b;
+            }
+            return b;
+        };
+        const auto shaderZiehen = [&](const Szene3& q, const Stapel3& st, bool durchsichtig) {
+            const karte::ShaderEintrag* se = shaderSuchen(st);
             const unsigned flags = se != nullptr ? se->flags : 0U;
             static const SpielDarstellung kOhneSpielbild;
             const SpielDarstellung& sd = spielBild ? spielDarstellung(st.shader) : kOhneSpielbild;
@@ -1942,7 +2109,7 @@ void kameraZeichnen() {
                 if (sb->ersatz || sb->srv == nullptr) { sb = nullptr; }
             }
             if (sb == nullptr) {
-                b = lager().holen(st.shader);
+                b = bildHolen(st);
                 if (b == nullptr || !b->fertig) { return; }
             }
             if (sd.unsichtbar) { return; }
