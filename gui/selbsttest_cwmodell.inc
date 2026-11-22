@@ -228,6 +228,38 @@ std::vector<Schritt> md3Schritte() {
         const bool ok = readMd3(dateiLesen(d + "/ship_part03_1.md3"), m1) && readMd3(dateiLesen(d + "/ship_part03_2.md3"), m2);
         return ok && modell::stufenZahlen(m1).ecken == stufenEcken(1) && modell::stufenZahlen(m2).ecken == stufenEcken(2) && !g_app->mtab.frageSichtbar;
     }));
+    // B20 (PRUEF7): die Dateien name_1.md3 / name_2.md3 neben einer .md3 von der Platte merkte sich die Tabelle der LODs je Modellpfad und
+    // Ladestand. Speichern mit erzeugten LODs schreibt sie neu - nach "Remove LODs" zeigte die Ansicht den Stand von vor dem Speichern
+    // (hier: keine Dateien, also auch keine Gruppe LODs), bis das Modell neu geladen wurde.
+    add(pruefe("CW-MODELL MD3: B20 eine .md3 von der Platte - nach Erzeugen, Speichern und Remove LODs nennt die Gruppe LODs die neuen _1/_2", [] {
+        std::error_code ec;
+        const std::filesystem::path ordner = std::filesystem::absolute(::bhed::utf8Pfad(laufOrdner() + "/b20"), ec);
+        std::filesystem::remove_all(ordner, ec);
+        std::filesystem::create_directories(ordner, ec);
+        const std::u8string u = (ordner / "ship_part03.md3").u8string();
+        const std::string p(reinterpret_cast<const char*>(u.c_str()), u.size());
+        std::string bytes;
+        (void)readFromArchives("models/map_objects/danger/ship_part03.md3", bytes);
+        std::ofstream(::bhed::utf8Pfad(p), std::ios::binary) << bytes;
+        std::string fehler;
+        if (bytes.empty() || !modellMd3Oeffnen(dateiLesen(p), p, &fehler)) {
+            melde("B20: " + p + " nicht geoeffnet: " + fehler);
+            return false;
+        }
+        const bool vorher = modellLodGruppeDa();   // so fragt das Feld in jedem Bild (noch keine Dateien daneben: keine Gruppe)
+        const bool erzeugt = modellLodErzeugen();
+        speichernNach(p);
+        const bool da1 = std::filesystem::exists(::bhed::utf8Pfad(modell::md3StufenPfad(p, 1)), ec);
+        const bool da2 = std::filesystem::exists(::bhed::utf8Pfad(modell::md3StufenPfad(p, 2)), ec);
+        const bool entfernt = modellLodEntfernen();
+        const bool nachher = modellLodGruppeDa();
+        std::string namen;
+        for (const std::string& n : modellLod().md3Namen) { namen += n + " "; }
+        melde("B20: Modell " + g_app->modelPath + ", Gruppe vorher " + (vorher ? "ja" : "nein") + ", erzeugt " + (erzeugt ? "ja" : "nein") + ", _1 " +
+              (da1 ? "da" : "fehlt") + ", _2 " + (da2 ? "da" : "fehlt") + ", entfernt " + (entfernt ? "ja" : "nein") + ", Gruppe nachher " +
+              (nachher ? "ja" : "nein") + ", Dateien in der Tabelle: " + namen);
+        return !vorher && erzeugt && da1 && da2 && entfernt && mtab().dok.inhalt().stufenZahl == 1 && nachher && modellLod().md3Namen.size() == 2U;
+    }));
     return s;
 }
 

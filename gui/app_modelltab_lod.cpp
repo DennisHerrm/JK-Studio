@@ -288,6 +288,9 @@ std::string modellLodMd3Schreiben(const std::string& ziel, const modell::Inhalt&
         if (!sicherSchreiben(pfad, bytes, &fehler)) { return format(Str::LodMd3Fehler, fileName(pfad).c_str(), fehler.c_str()); }
         ++geschrieben;
         m += (m.empty() ? "" : ", ") + fileName(pfad);
+        // B20 (PRUEF7): die Dateien daneben sind neu - die Anzeige der LODs (md3DateienAbgleichen, Schluessel Modellpfad und Ladestand)
+        // liest sie beim naechsten Mal neu, statt den Stand von vor dem Speichern zu zeigen
+        g_lod.md3Fuer.clear();
     }
     // eine aeltere name_2.md3 neben nur zwei Stufen: das Spiel laedt sie als Stufe 3 (RE_RegisterModel)
     std::error_code ec;
