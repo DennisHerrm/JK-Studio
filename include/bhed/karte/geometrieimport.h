@@ -149,6 +149,10 @@ struct ZerlegOptionen {
     // OBJBRUSH2: Volumen fuellen - die Teile werden in Zellen geteilt, die das Netz umschliesst (ein Brush je Zelle, Flaechen im Inneren
     // ohne Brush); nur was kein Volumen umschliesst, wird ein Prisma. false: wie bis rc613 (offene Teile: je Flaeche ein Prisma)
     bool volumen = true;
+    // OBJBRUSH3 T2a: mit volumen - ebene, konvexe Oeffnungen eines offenen Teils (ein Rand aus Kanten mit nur einem Dreieck, alle Punkte
+    // in einer Ebene) bekommen einen unsichtbaren Deckel (caulk), damit das Volumen dahinter gefuellt wird; nur wenn das nicht mehr
+    // Brushes ergibt und keine Flaeche dadurch verdeckt wird, die vorher von aussen zu sehen war. false: ohne Deckel
+    bool deckel = true;
 };
 
 struct TeilErgebnis {
@@ -163,6 +167,10 @@ struct TeilErgebnis {
     struct Zellen {
         std::size_t fest = 0, ausgelaufen = 0, inAnderen = 0, verworfen = 0, splitter = 0;
         bool prismenGewaehlt = false;
+        // OBJBRUSH3 T2a: Raender (Schleifen aus Kanten mit nur einem Dreieck), davon eben und konvex (Deckel moeglich), Deckel genommen;
+        // warum nicht: 1 mehr Brushes, 2 eine vorher sichtbare Flaeche waere verdeckt, 3 eine sichtbare Seite laege ueber dem Deckel
+        std::size_t raender = 0, ebenKonvex = 0, deckel = 0;
+        int deckelNicht = 0;
     } zellen;
 };
 

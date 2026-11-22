@@ -74,6 +74,10 @@ constexpr int kFest = 1;
 constexpr int kGemischt = 2;
 constexpr int kAusgelaufen = 3;   // war fest, ist ueber eine offene Seite nach aussen ausgelaufen (zaehlt wie leer)
 constexpr double kZellProbe = 0.03;
+// OBJBRUSH3 T2a: die Probe jenseits einer Seite beim Auslaufen (auslaufen)
+constexpr double kAuslaufProbe = 0.001;
+// OBJBRUSH3 T2a: ein Dreieck einer anderen Ebene gilt als in einer Ebene, wenn jede Ecke hoechstens so weit von ihr liegt
+constexpr double kNahe = 0.06;
 // OBJBRUSH2: Teile mit mehr Dreiecken bleiben bei Prismen bzw. bsp (Zeit und Zahl der Zellen)
 constexpr std::size_t kZellenHoechstens = 6000;
 
@@ -219,6 +223,113 @@ bool geschlossenDaten(const Daten& d) {
         if (g == kanten.end() || g->second != 1) { return false; }
     }
     return true;
+}
+
+// OBJBRUSH3 T2a: die Deckel eines offenen Teils. Ein Rand ist eine Schleife aus Kanten, die nur ein Dreieck haben (geschweisst, ohne
+// Gegenkante); laeuft durch einen Punkt mehr als ein Rand oder hat eine Kante mehrere Dreiecke, bleibt die Stelle offen. Liegt ein Rand in
+// einer Ebene (hoechstens kDeckelEben daneben) und ist er konvex (jede Ecke knickt gleich herum, zusammen eine Umdrehung), schliesst ihn ein
+// Faecher aus Dreiecken mit umgekehrtem Umlauf - dieselbe Richtung nach aussen wie das Netz. Die Deckel-Dreiecke haengen hinten an den
+// Dreiecken des Teils (dieselben Punkte und uv), ihr Shader ist caulk.
+constexpr double kDeckelEben = 0.05;
+struct Deckel {
+    ImportTeil t;                 // der Teil mit den Deckel-Dreiecken hinten
+    std::size_t raender = 0;      // Schleifen
+    std::size_t ebenKonvex = 0;   // davon mit Deckel
+};
+Deckel deckelSuchen(const Daten& d, const ImportTeil& t, const std::string& caulk) {
+    Deckel r;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> kanten;
+    std::vector<std::uint32_t> quelle(d.p.size(), 0);   // geschweisster Punkt -> ein Punkt des Teils (Lage und uv)
+    for (std::size_t i = 0; i < d.tri.size(); ++i) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            ++kanten[{d.tri[i][k], d.tri[i][(k + 1) % 3]}];
+            quelle[d.tri[i][k]] = d.triUv[i][k];
+        }
+    }
+    std::map<std::uint32_t, std::vector<std::uint32_t>> raus;   // Randkanten je Anfangspunkt
+    std::vector<char> mehrfach(d.p.size(), 0);   // eine Kante mit mehreren Dreiecken beruehrt den Punkt
+    for (const auto& [k, n] : kanten) {
+        const auto g = kanten.find({k.second, k.first});
+        const int gegen = g == kanten.end() ? 0 : g->second;
+        if (n > 1 || gegen > 1) {
+            mehrfach[k.first] = 1;
+            mehrfach[k.second] = 1;
+            continue;
+        }
+        if (n == 1 && gegen == 0) { raus[k.first].push_back(k.second); }
+    }
+    std::vector<std::vector<std::uint32_t>> schleifen;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, char> benutzt;
+    for (const auto& [a0, ziele] : raus) {
+        for (const std::uint32_t b0 : ziele) {
+            if (benutzt.count({a0, b0}) != 0) { continue; }
+            std::vector<std::uint32_t> s = {a0};
+            bool gut = true;
+            std::uint32_t a = a0, b = b0;
+            benutzt[{a, b}] = 1;
+            while (b != a0) {
+                const auto it = raus.find(b);
+                if (it == raus.end() || it->second.size() != 1 || s.size() > d.p.size()) {
+                    gut = false;
+                    break;
+                }
+                s.push_back(b);
+                a = b;
+                b = it->second.front();
+                if (benutzt.count({a, b}) != 0) {
+                    gut = false;
+                    break;
+                }
+                benutzt[{a, b}] = 1;
+            }
+            ++r.raender;
+            if (!gut || raus.at(a0).size() != 1 || s.size() < 3) { continue; }
+            bool sauber = true;
+            for (const std::uint32_t q : s) { sauber = sauber && mehrfach[q] == 0; }
+            if (sauber) { schleifen.push_back(std::move(s)); }
+        }
+    }
+    r.t = t;
+    for (const std::vector<std::uint32_t>& s : schleifen) {
+        const std::size_t n = s.size();
+        V c{};
+        for (const std::uint32_t q : s) { c = c + d.p[q]; }
+        c = c * (1.0 / static_cast<double>(n));
+        V nn{};
+        for (std::size_t i = 0; i < n; ++i) { nn = nn + cross(d.p[s[i]] - c, d.p[s[(i + 1) % n]] - c); }
+        if (len(nn) < 1e-9) { continue; }
+        nn = norm(nn);   // Umlauf des Randes wie im Netz; der Deckel zeigt in die Gegenrichtung
+        bool eben = true;
+        for (const std::uint32_t q : s) { eben = eben && std::fabs(dot(nn, d.p[q] - c)) <= kDeckelEben; }
+        if (!eben) { continue; }
+        // konvex: jede Ecke knickt um nn herum (gerade Durchgaenge erlaubt), zusammen genau eine Umdrehung
+        bool konvex = true;
+        double winkel = 0;
+        std::size_t ecke = n;
+        for (std::size_t i = 0; i < n && konvex; ++i) {
+            const V e1 = d.p[s[i]] - d.p[s[(i + n - 1) % n]];
+            const V e2 = d.p[s[(i + 1) % n]] - d.p[s[i]];
+            const double l1 = len(e1), l2 = len(e2);
+            if (l1 < 1e-9 || l2 < 1e-9) {
+                konvex = false;
+                break;
+            }
+            const double sinus = dot(cross(e1, e2), nn) / (l1 * l2);
+            const double cosinus = dot(e1, e2) / (l1 * l2);
+            if (sinus < -1e-3) { konvex = false; }
+            if (sinus > 1e-3 && ecke == n) { ecke = i; }
+            winkel += std::atan2(sinus, cosinus);
+        }
+        if (!konvex || ecke == n || std::fabs(winkel - 2.0 * 3.14159265358979323846) > 1e-3) { continue; }
+        // Faecher von einer echten Ecke aus, Umlauf umgekehrt (die Kante a -> b des Netzes ist im Deckel b -> a)
+        for (std::size_t k = 1; k + 1 < n; ++k) {
+            const std::uint32_t p0 = s[ecke], p1 = s[(ecke + k + 1) % n], p2 = s[(ecke + k) % n];
+            r.t.dreiecke.push_back({quelle[p0], quelle[p1], quelle[p2]});
+            if (!t.dreieckShader.empty()) { r.t.dreieckShader.push_back(caulk); }
+        }
+        ++r.ebenKonvex;
+    }
+    return r;
 }
 
 // Punkt in einem konvexen Polygon (auf dessen Ebene, Normale n)
@@ -385,6 +496,27 @@ struct Bauer {
     std::size_t splitter = 0;      // OBJBRUSH2: Brushes aus Zellen, schmaler als 1
     std::size_t zellenFest = 0;    // OBJBRUSH2: feste Zellen vor dem Auslaufen
     bool geschlossen = false;      // OBJBRUSH2: der Teil ist geschlossen (teilUmwandeln) - nichts kann auslaufen
+    // OBJBRUSH3 T2a: je Dreieck (d.tri), ob es ein Deckel ist (unsichtbar: caulk, kein Prisma); Seiten, die Deckel und Netzflaeche zeigen
+    const std::vector<char>* deckel = nullptr;
+    std::size_t gemischt = 0;
+    std::size_t ueberLeer = 0;   // OBJBRUSH3 T2a: sichtbare Seiten, die an einer Probe ueber keinem Netzdreieck liegen (Deckelweg)
+    // OBJBRUSH3 T2a: je Ebene die Dreiecke anderer Ebenen, die fast in ihr liegen (Normale bis 0,999 gleich oder entgegen, jede Ecke
+    // hoechstens kNahe von ihr) - das Raster 1/64 der md3 macht aus einer ebenen Flaeche Dreiecke mit leicht verschiedenen Ebenen
+    std::vector<std::vector<std::size_t>> naheTri;
+    void naheBerechnen() {
+        naheTri.assign(d.ebenen.size(), {});
+        for (std::size_t e = 0; e < d.ebenen.size(); ++e) {
+            for (std::size_t q = 0; q < d.ebenen.size(); ++q) {
+                if (q == e || std::fabs(dot(d.ebenen[e].n, d.ebenen[q].n)) < 0.999) { continue; }
+                for (const std::size_t tr : triJeEbene[q]) {
+                    bool nah = true;
+                    for (std::size_t k = 0; k < 3 && nah; ++k) { nah = std::fabs(abst(d.ebenen[e], d.p[d.tri[tr][k]])) <= kNahe; }
+                    if (nah) { naheTri[e].push_back(tr); }
+                }
+            }
+        }
+    }
+    bool istDeckel(std::size_t tr) const { return deckel != nullptr && tr < deckel->size() && (*deckel)[tr] != 0; }
 
     // Ein Brush aus Halbraeumen: Windungen (CreateBrushWindings), leere Seiten weg. triFest: das Dreieck, dessen Flaeche die Seiten
     // mit einer Netz-Ebene tragen (prismen kennt es); sonst wird es unter den Dreiecken der Ebene gesucht
@@ -417,7 +549,50 @@ struct Bauer {
                     // OBJBRUSH2: das erste Dreieck, das von aussen sichtbar auf der Seite liegt; keins - die Seite ist innen (davor eine
                     // feste Zelle oder ein anderer Teil): caulk
                     const std::vector<std::size_t> sicht = sichtbareDreiecke(w, eb[i]);
-                    treffer = sicht.empty() ? static_cast<std::size_t>(-1) : sicht.front();
+                    // OBJBRUSH3 T2a: ein Deckel ist unsichtbar - liegt auf der Seite nur Deckel, bleibt sie caulk
+                    bool mitDeckel = false;
+                    for (const std::size_t x : sicht) {
+                        if (istDeckel(x)) {
+                            mitDeckel = true;
+                        } else if (treffer == static_cast<std::size_t>(-1)) {
+                            treffer = x;
+                        }
+                    }
+                    if (mitDeckel && treffer != static_cast<std::size_t>(-1)) { ++gemischt; }
+                    // OBJBRUSH3 T2a: bei einem offenen Teil darf eine sichtbare Seite nur ueber Netzdreiecken liegen - wo sie ueber einer
+                    // Oeffnung oder einem Deckel laege, saehe man von aussen eine Flaeche, die das Modell nicht hat (die Unterseite einer
+                    // Zelle in der Ebene der Fussflaechen, ueber dem offenen Boden). Proben: Schwerpunkt und Ecken ein Fuenftel zur Mitte;
+                    // jede liegt in einem Dreieck der Ebene (oder fast in ihr, gleiche Richtung) oder ist verdeckt.
+                    if (!geschlossen && treffer != static_cast<std::size_t>(-1) && !alleClip) {
+                        std::vector<std::size_t> netz;
+                        for (const std::size_t x : triJeEbene[static_cast<std::size_t>(eb[i].quelle)]) {
+                            if (!istDeckel(x)) { netz.push_back(x); }
+                        }
+                        if (static_cast<std::size_t>(eb[i].quelle) < naheTri.size()) {
+                            for (const std::size_t x : naheTri[static_cast<std::size_t>(eb[i].quelle)]) {
+                                if (!istDeckel(x) && dot(d.ebenen[static_cast<std::size_t>(d.triEbene[x])].n, eb[i].n) > 0) { netz.push_back(x); }
+                            }
+                        }
+                        std::vector<V> proben = {mitte};
+                        for (const V& q : w) { proben.push_back(q + (mitte - q) * 0.2); }
+                        bool leer = false;
+                        for (const V& q : proben) {
+                            const V vor = q + eb[i].n * kZellProbe;
+                            if (festAn(vor) || andere(vor) > 0.5) { continue; }
+                            bool drauf = false;
+                            for (std::size_t nk = 0; nk < netz.size() && !drauf; ++nk) {
+                                bool drin = true;
+                                for (std::size_t m = 0; m < 3 && drin; ++m) {
+                                    const V a0 = d.p[d.tri[netz[nk]][m]], b0 = d.p[d.tri[netz[nk]][(m + 1) % 3]];
+                                    const double l = len(b0 - a0);
+                                    drin = l < 1e-9 || dot(cross(b0 - a0, q - a0), eb[i].n) / l >= -0.05;
+                                }
+                                drauf = drin;
+                            }
+                            leer = leer || !drauf;
+                        }
+                        if (leer) { ++ueberLeer; }
+                    }
                 }
                 for (std::size_t tr : triJeEbene[static_cast<std::size_t>(eb[i].quelle)]) {
                     if (treffer != static_cast<std::size_t>(-1) || zellModus) { break; }
@@ -764,6 +939,7 @@ struct Bauer {
             alle.push_back({d.p[d.tri[i][0]], d.p[d.tri[i][1]], d.p[d.tri[i][2]]});
         }
         windungen.bauen(std::move(alle));
+        if (!geschlossen) { naheBerechnen(); }   // OBJBRUSH3 T2a: nur offene Teile laufen aus
         std::vector<char> benutzt(d.ebenen.size(), 0);
         int zustand = kLeer;
         (void)zellen(std::move(polys), pfad, benutzt, zustand);
@@ -822,6 +998,7 @@ struct Bauer {
         std::vector<char> rest(d.tri.size(), 0);
         bool irgendein = false;
         for (std::size_t i = 0; i < d.tri.size(); ++i) {
+            if (istDeckel(i)) { continue; }   // OBJBRUSH3 T2a: ein Deckel bekommt nie ein Prisma
             const V n = d.ebenen[static_cast<std::size_t>(d.triEbene[i])].n;
             const V a = d.p[d.tri[i][0]], b = d.p[d.tri[i][1]], c = d.p[d.tri[i][2]];
             static constexpr double kW[4][3] = {{1.0 / 3, 1.0 / 3, 1.0 / 3}, {4.0 / 6, 1.0 / 6, 1.0 / 6}, {1.0 / 6, 4.0 / 6, 1.0 / 6}, {1.0 / 6, 1.0 / 6, 4.0 / 6}};
@@ -830,6 +1007,21 @@ struct Bauer {
                 if (!imBrush(q - n * kZellProbe) && !imBrush(q + n * kZellProbe)) {
                     rest[i] = 1;
                     break;
+                }
+            }
+            // OBJBRUSH3 T2a: mit Deckeln bleiben mehr Zellen stehen, die ein Dreieck nur zum Teil tragen (der Rest lief aus) - vier Proben
+            // fanden das nicht immer. Hier ein Raster von 28 Proben (ein Siebtel Abstand, bis an die Kanten); ohne Brush davor und dahinter
+            // an einer davon: Prisma
+            if (deckel != nullptr && rest[i] == 0) {
+                for (int u = 0; u <= 6 && rest[i] == 0; ++u) {
+                    for (int v = 0; u + v <= 6; ++v) {
+                        const double wb = (u + 0.25) / 6.75, wc = (v + 0.25) / 6.75;
+                        const V q = a * (1 - wb - wc) + b * wb + c * wc;
+                        if (!imBrush(q - n * kZellProbe) && !imBrush(q + n * kZellProbe)) {
+                            rest[i] = 1;
+                            break;
+                        }
+                    }
                 }
             }
             // OBJBRUSH2 T2: ein Dreieck ganz im Volumen anderer Teile ist von aussen nicht zu sehen
@@ -849,6 +1041,7 @@ struct Bauer {
     // fortgesetzt, treffen die von b bis auf ganze Wiederholungen des Bilds (prismen, zelleAusgeben)
     bool abbildungGleich(std::size_t a, std::size_t b) const {
         if (alleClip) { return true; }
+        if (istDeckel(a) || istDeckel(b)) { return istDeckel(a) && istDeckel(b); }   // OBJBRUSH3 T2a: die Zelle wird am Deckelrand geteilt
         if (!triShader.empty() && triShader[a] != triShader[b]) { return false; }
         if (!t.hatUv) { return true; }
         double ganzS = 0, ganzT = 0;
@@ -870,23 +1063,32 @@ struct Bauer {
     std::vector<std::size_t> sichtbareDreiecke(const Wind& w, const Ebene& e) const {
         std::vector<std::size_t> r;
         if (e.quelle < 0 || static_cast<std::size_t>(e.quelle) >= triJeEbene.size()) { return r; }
-        for (const std::size_t tr : triJeEbene[static_cast<std::size_t>(e.quelle)]) {
-            Wind x = {d.p[d.tri[tr][0]], d.p[d.tri[tr][1]], d.p[d.tri[tr][2]]};
-            for (std::size_t k = 0; k < w.size() && x.size() >= 3; ++k) {
-                const V kn = norm(cross(w[(k + 1) % w.size()] - w[k], e.n));
-                x = hinten(x, Ebene{kn, dot(kn, w[k]), -1});
+        // OBJBRUSH3 T2a: zeigt die Seite kein Dreieck ihrer Ebene, die Dreiecke, die fast in ihr liegen (gleiche Richtung)
+        std::vector<std::size_t> nahe;
+        if (static_cast<std::size_t>(e.quelle) < naheTri.size()) {
+            for (const std::size_t tr : naheTri[static_cast<std::size_t>(e.quelle)]) {
+                if (dot(d.ebenen[static_cast<std::size_t>(d.triEbene[tr])].n, e.n) > 0) { nahe.push_back(tr); }
             }
-            if (x.size() < 3 || std::fabs(flaeche(x, e.n)) <= 0.01) { continue; }
-            V m{};
-            for (const V& q : x) { m = m + q; }
-            m = m * (1.0 / static_cast<double>(x.size()));
-            std::vector<V> proben = {m};
-            for (const V& q : x) { proben.push_back(q + (m - q) * 0.2); }
-            for (const V& q : proben) {
-                const V vor = q + e.n * kZellProbe;
-                if (!festAn(vor) && andere(vor) <= 0.5) {
-                    r.push_back(tr);
-                    break;
+        }
+        for (int runde = 0; runde < 2 && r.empty(); ++runde) {
+            for (const std::size_t tr : runde == 0 ? triJeEbene[static_cast<std::size_t>(e.quelle)] : nahe) {
+                Wind x = {d.p[d.tri[tr][0]], d.p[d.tri[tr][1]], d.p[d.tri[tr][2]]};
+                for (std::size_t k = 0; k < w.size() && x.size() >= 3; ++k) {
+                    const V kn = norm(cross(w[(k + 1) % w.size()] - w[k], e.n));
+                    x = hinten(x, Ebene{kn, dot(kn, w[k]), -1});
+                }
+                if (x.size() < 3 || std::fabs(flaeche(x, e.n)) <= 0.01) { continue; }
+                V m{};
+                for (const V& q : x) { m = m + q; }
+                m = m * (1.0 / static_cast<double>(x.size()));
+                std::vector<V> proben = {m};
+                for (const V& q : x) { proben.push_back(q + (m - q) * 0.2); }
+                for (const V& q : proben) {
+                    const V vor = q + e.n * kZellProbe;
+                    if (!festAn(vor) && andere(vor) <= 0.5) {
+                        r.push_back(tr);
+                        break;
+                    }
                 }
             }
         }
@@ -898,12 +1100,17 @@ struct Bauer {
         const auto auf = [&](int ebene) {
             if (ebene < 0 || static_cast<std::size_t>(ebene) >= triJeEbene.size()) { return false; }
             const V n = d.ebenen[static_cast<std::size_t>(ebene)].n;
-            for (const std::size_t tr : triJeEbene[static_cast<std::size_t>(ebene)]) {
+            std::vector<std::size_t> kandidaten = triJeEbene[static_cast<std::size_t>(ebene)];
+            if (static_cast<std::size_t>(ebene) < naheTri.size()) {   // OBJBRUSH3 T2a
+                kandidaten.insert(kandidaten.end(), naheTri[static_cast<std::size_t>(ebene)].begin(), naheTri[static_cast<std::size_t>(ebene)].end());
+            }
+            for (const std::size_t tr : kandidaten) {
+                const double richtung = dot(d.ebenen[static_cast<std::size_t>(d.triEbene[tr])].n, n) < 0 ? -1.0 : 1.0;
                 bool drin = true;
                 for (std::size_t k = 0; k < 3 && drin; ++k) {
                     const V a = d.p[d.tri[tr][k]], b = d.p[d.tri[tr][(k + 1) % 3]];
                     const double l = len(b - a);
-                    drin = l < 1e-9 || dot(cross(b - a, p - a), n) / l >= -0.05;
+                    drin = l < 1e-9 || richtung * dot(cross(b - a, p - a), n) / l >= -0.05;
                 }
                 if (drin) { return true; }
             }
@@ -957,7 +1164,9 @@ struct Bauer {
                     for (const V& q : proben) {
                         // jenseits: fest - kein Leck; leer nur dann, wenn es draussen ist (ausgelaufen oder Windungszahl unter einhalb) -
                         // eine leere Zelle im Inneren (ein Splitter, dessen Probe neben ihm lag) laesst nichts auslaufen
-                        const V jenseits = q + eb[i].n * kZellProbe;
+                        // OBJBRUSH3 T2a: knapp jenseits (kAuslaufProbe) - zwischen zwei fast gleichen Ebenen (das Raster 1/64 der md3) liegen
+                        // Zellen duenner als kZellProbe; eine Probe dahinter sprang ueber sie hinweg nach draussen, und das ganze Innere lief aus
+                        const V jenseits = q + eb[i].n * kAuslaufProbe;
                         const int z2 = zustandAn(jenseits);
                         if (z2 == kFest || bedeckt(eb[i].netz, q)) { continue; }
                         if (z2 != kAusgelaufen && windung(jenseits) > 0.5) { continue; }
@@ -1452,6 +1661,101 @@ double volumen6(const Daten& d) {
 
 // Liegt ein Dreieck des Teils auf Bildpunkten mit Alpha unter 128? Abgetastet wird jedes Dreieck im Bild (st: s nach rechts, t nach
 // unten, das Bild wiederholt sich) an inneren Punkten, hoechstens zwei Bildpunkte auseinander (grosse Dreiecke: 24 Schritte je Kante).
+// OBJBRUSH3 T2a: je Dreieck d.tri[0 .. anzahl): liegt vor ihm (eine der vier Proben wie in Bauer::volumen, kZellProbe vor der Flaeche)
+// ein Brush? Dann ist es in der gebauten Karte nicht zu sehen.
+std::vector<char> vorneVerdeckt(const Daten& d, std::size_t anzahl, const std::vector<ImportPinsel>& aus) {
+    std::vector<std::vector<Ebene>> halb;
+    std::vector<std::pair<V, V>> kasten;
+    for (const ImportPinsel& pin : aus) {
+        std::vector<Ebene> h;
+        V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
+        for (const ImportSeite& sei : pin.seiten) {
+            const V a = vonP(sei.p[0]), b = vonP(sei.p[1]), c = vonP(sei.p[2]);
+            const V n = norm(cross(c - a, b - a));
+            h.push_back({n, dot(n, a), -1});
+            for (const ImportPunkt& q : sei.p) {
+                const V v = vonP(q);
+                mn = {std::min(mn.x, v.x), std::min(mn.y, v.y), std::min(mn.z, v.z)};
+                mx = {std::max(mx.x, v.x), std::max(mx.y, v.y), std::max(mx.z, v.z)};
+            }
+        }
+        halb.push_back(std::move(h));
+        kasten.emplace_back(mn, mx);
+    }
+    const auto imBrush = [&](V q) {
+        for (std::size_t k = 0; k < halb.size(); ++k) {
+            const V& mn = kasten[k].first;
+            const V& mx = kasten[k].second;
+            if (q.x < mn.x - 0.1 || q.y < mn.y - 0.1 || q.z < mn.z - 0.1 || q.x > mx.x + 0.1 || q.y > mx.y + 0.1 || q.z > mx.z + 0.1) { continue; }
+            bool drin = true;
+            for (const Ebene& e : halb[k]) {
+                if (abst(e, q) > 1e-4) {
+                    drin = false;
+                    break;
+                }
+            }
+            if (drin) { return true; }
+        }
+        return false;
+    };
+    std::vector<char> r(std::min(anzahl, d.tri.size()), 0);
+    static constexpr double kW[4][3] = {{1.0 / 3, 1.0 / 3, 1.0 / 3}, {4.0 / 6, 1.0 / 6, 1.0 / 6}, {1.0 / 6, 4.0 / 6, 1.0 / 6}, {1.0 / 6, 1.0 / 6, 4.0 / 6}};
+    for (std::size_t i = 0; i < r.size(); ++i) {
+        const V n = d.ebenen[static_cast<std::size_t>(d.triEbene[i])].n;
+        const V a = d.p[d.tri[i][0]], b = d.p[d.tri[i][1]], c = d.p[d.tri[i][2]];
+        for (const auto& w : kW) {
+            if (imBrush(a * w[0] + b * w[1] + c * w[2] + n * kZellProbe)) {
+                r[i] = 1;
+                break;
+            }
+        }
+    }
+    return r;
+}
+
+// OBJBRUSH3 T2a: war das Dreieck tri von aussen zu sehen? Gezeichnet wird nur die Vorderseite einer Flaeche (die Prismen sind hinten
+// caulk): ein Blick von aussen auf tri endet nur an einer Flaeche, die ihm entgegen schaut. Strahlen von vier Proben vor tri in 64
+// Richtungen der Vorderseite (Fibonacci-Kugel); einer, der keine Flaeche trifft, deren Vorderseite in seine Richtung zeigt, kommt hinaus.
+bool vonAussenSichtbar(const Daten& d, std::size_t tri, std::size_t anzahl) {
+    static const std::vector<V> richtungen = [] {
+        std::vector<V> r;
+        const double gold = 3.14159265358979323846 * (3.0 - std::sqrt(5.0));
+        for (int i = 0; i < 64; ++i) {
+            const double z = 1.0 - (i + 0.5) * 2.0 / 64.0, rad = std::sqrt(std::max(0.0, 1.0 - z * z));
+            r.push_back({std::cos(gold * i) * rad, std::sin(gold * i) * rad, z});
+        }
+        return r;
+    }();
+    const V n = d.ebenen[static_cast<std::size_t>(d.triEbene[tri])].n;
+    const V a = d.p[d.tri[tri][0]], b = d.p[d.tri[tri][1]], c = d.p[d.tri[tri][2]];
+    static constexpr double kW[4][3] = {{1.0 / 3, 1.0 / 3, 1.0 / 3}, {4.0 / 6, 1.0 / 6, 1.0 / 6}, {1.0 / 6, 4.0 / 6, 1.0 / 6}, {1.0 / 6, 1.0 / 6, 4.0 / 6}};
+    for (const auto& w : kW) {
+        const V o = a * w[0] + b * w[1] + c * w[2] + n * kZellProbe;
+        for (const V& r : richtungen) {
+            if (dot(r, n) < 0.05) { continue; }
+            bool versperrt = false;
+            for (std::size_t j = 0; j < anzahl && j < d.tri.size() && !versperrt; ++j) {
+                if (j == tri || dot(d.ebenen[static_cast<std::size_t>(d.triEbene[j])].n, r) <= 0) { continue; }
+                // Moeller-Trumbore
+                const V p0 = d.p[d.tri[j][0]], e1 = d.p[d.tri[j][1]] - p0, e2 = d.p[d.tri[j][2]] - p0;
+                const V h = cross(r, e2);
+                const double det = dot(e1, h);
+                if (std::fabs(det) < 1e-12) { continue; }
+                const double f = 1.0 / det;
+                const V sv = o - p0;
+                const double u = f * dot(sv, h);
+                if (u < 0.0 || u > 1.0) { continue; }
+                const V q = cross(sv, e1);
+                const double v = f * dot(r, q);
+                if (v < 0.0 || u + v > 1.0) { continue; }
+                versperrt = f * dot(e2, q) > 1e-6;
+            }
+            if (!versperrt) { return true; }
+        }
+    }
+    return false;
+}
+
 std::vector<char> nutztAusschnitt(const ImportTeil& t, const image::Image& bild) {
     std::vector<char> nutzt;
     if (!t.hatUv || bild.width <= 0 || bild.height <= 0) { return nutzt; }
@@ -1761,12 +2065,13 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
                 b.prismen(o.dicke);
             } else if (zellenOk && !r.geschlossen) {
                 // Ein offener Teil, der kaum Volumen umschliesst (eine gekruemmte Wand, Gelaende), zerfaellt in Zellen zu Splittern: dann
-                // bleibt es bei einem Prisma je Flaeche - Zellen nur, wenn sie weniger Brushes ergeben, jeder Splitter doppelt gezaehlt
+                // bleibt es bei einem Prisma je Flaeche - Zellen nur, wenn sie weniger Brushes ergeben, jeder Splitter doppelt gezaehlt.
+                // OBJBRUSH3 T2a: und nur, wenn keine sichtbare Seite ueber einer Oeffnung liegt (ueberLeer)
                 Bauer p{d, t, {}, {}, b.shader, b.triShader, o.caulk, clip, 0, grenze, false};
                 p.umgebung = b.umgebung;
                 p.triJeEbene = b.triJeEbene;
                 p.prismen(o.dicke);
-                if (b.aus.size() + b.splitter >= p.aus.size()) {
+                if (b.ueberLeer > 0 || b.aus.size() + b.splitter >= p.aus.size()) {
                     b.aus = std::move(p.aus);
                     r.zellen.prismenGewaehlt = true;
                 }
@@ -1776,6 +2081,57 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
             r.zellen.inAnderen = b.inAnderen;
             r.zellen.verworfen = b.verworfen;
             r.zellen.splitter = b.splitter;
+            if (o.deckel && !r.geschlossen) {
+                // OBJBRUSH3 T2a: ebene, konvexe Oeffnungen bekommen einen unsichtbaren Deckel, dann umschliesst der Teil sein Volumen
+                // (ein Kasten ohne Boden ueber seiner Unterkante wurde sonst bis an sie gefuellt oder lief ganz aus). Genommen, wenn es nicht
+                // mehr Brushes ergibt (Splitter doppelt wie oben), keine Seite Deckel und Netzflaeche zugleich zeigt und kein Dreieck dadurch
+                // verdeckt wird, das vorher von aussen zu sehen war - durch die Oeffnung sah man vorher hinein, jetzt auf caulk.
+                const Deckel dk = deckelSuchen(d, t, o.caulk);
+                r.zellen.raender = dk.raender;
+                r.zellen.ebenKonvex = dk.ebenKonvex;
+                if (dk.ebenKonvex > 0) {
+                    const Daten d2 = vorbereiten(dk.t);
+                    std::vector<char> istDeckel(d2.tri.size(), 0);
+                    for (std::size_t i = 0; i < d2.tri.size(); ++i) { istDeckel[i] = d2.triQuelle[i] >= t.dreiecke.size() ? 1 : 0; }
+                    Bauer c{d2, dk.t, {}, {}, b.shader, {}, o.caulk, clip, 0, grenze, false};
+                    c.umgebung = b.umgebung;
+                    c.gesamt = b.gesamt;
+                    c.deckel = &istDeckel;
+                    if (!b.triShader.empty() && dk.t.dreieckShader.size() == dk.t.dreiecke.size()) {
+                        for (const std::size_t q : d2.triQuelle) { c.triShader.push_back(dk.t.dreieckShader[q]); }
+                    }
+                    c.triJeEbene.assign(d2.ebenen.size(), {});
+                    for (std::size_t i = 0; i < d2.tri.size(); ++i) { c.triJeEbene[static_cast<std::size_t>(d2.triEbene[i])].push_back(i); }
+                    const bool cOk = c.volumen(o.dicke);
+                    if (!cOk) {
+                        r.zellen.deckelNicht = 4;
+                    } else if (c.aus.size() + c.splitter > b.aus.size()) {
+                        r.zellen.deckelNicht = 1;
+                    } else if (c.gemischt > 0 || c.ueberLeer > 0) {
+                        r.zellen.deckelNicht = 3;
+                    } else {
+                        const std::vector<char> vorher = vorneVerdeckt(d, d.tri.size(), b.aus);
+                        const std::vector<char> nachher = vorneVerdeckt(d2, d.tri.size(), c.aus);
+                        bool neuVerdeckt = false;
+                        for (std::size_t i = 0; i < vorher.size() && i < nachher.size() && !neuVerdeckt; ++i) {
+                            neuVerdeckt = nachher[i] != 0 && vorher[i] == 0 && vonAussenSichtbar(d, i, d.tri.size());
+                        }
+                        if (neuVerdeckt) {
+                            r.zellen.deckelNicht = 2;
+                        } else {
+                            b.aus = std::move(c.aus);
+                            b.abgebrochen = false;
+                            r.zellen.deckel = dk.ebenKonvex;
+                            r.zellen.prismenGewaehlt = false;
+                            r.zellen.fest = c.zellenFest;
+                            r.zellen.ausgelaufen = c.ausgelaufen;
+                            r.zellen.inAnderen = c.inAnderen;
+                            r.zellen.verworfen = c.verworfen;
+                            r.zellen.splitter = c.splitter;
+                        }
+                    }
+                }
+            }
         } else if (r.geschlossen) {
             std::vector<Bauer::Poly> polys;
             for (std::size_t i = 0; i < d.tri.size(); ++i) { polys.push_back({{d.p[d.tri[i][0]], d.p[d.tri[i][1]], d.p[d.tri[i][2]]}, d.triEbene[i]}); }
