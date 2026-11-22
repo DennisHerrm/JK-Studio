@@ -7822,6 +7822,7 @@ void prepareScene() {
     }
     g_app->blickFolgen.clear();
     g_app->blickFolgenSaber.clear();
+    g_app->blickFolgenSpur.clear();   // KAMPF b2b1
     // rc605 (Rest): Jedi Outcast - der Kyle-NPC gleicht ausserhalb der Kamera
     // die Waffe des Spielers ab (munroWaffenAbgleich, src/ausruestung.cpp).
     if (regelwerkJediOutcast()) {

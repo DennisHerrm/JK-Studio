@@ -625,6 +625,7 @@ struct App {
     };
     std::vector<BlickFolge> blickFolgen;
     std::vector<BlickFolge> blickFolgenSaber;   // Endrunde 4: derselbe Blick fuer die Clientbilder der Schwerter
+    std::vector<BlickFolge> blickFolgenSpur;    // KAMPF b2b1: derselbe Blick fuer die Spuren am Netz der Figuren (figurNetzTreffer)
     std::string tlAuswahlZeile;
     int tlBewegungsBalken = 0;
     // --- Griffe auf der Bahn (rc597) ------------------------------------------
@@ -4425,6 +4426,11 @@ const KampfFlug* schussFlugVon(std::size_t ai, std::size_t n, std::size_t g);
 // KAMPF b2a (gui/app_view3d_spiel.inc): gi.trace von G_RunMissile zur Zeit ms ohne die Figuren (Teil b2b) und der Stand der
 // Hindernisse dafuer (zaehlt jedes fallenWeltBauen - ein anderer Stand, andere Fluege).
 SchussSpur geschossSpurOhneFiguren(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3]);
+SchussSpur geschossSpurMitFiguren(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3], int selbstFigur,
+                                  bool inhalt);
+// KAMPF b2b1: der Flug des Geschosses k der Figur ai ohne den Speicher, so wie die Zeichnung ihn rechnet (gui/app_schuss.cpp); immer: mit
+// den Figuren und ihren contents auch bei BHED_KAMPF_B2B=0 (die Erwartung des Selbsttests).
+KampfFlug schussFlugRechnen(std::size_t ai, const KampfSchuss& k, bool immer = false);
 std::uint64_t geschossSpurStand();
 // Pruefung 4a: rumpfWinkel, handPunkt, augenPunkt und fussPunkte der
 // SzenenHilfe aus den gezeichneten Skeletten (index: Name -> actorAssets).

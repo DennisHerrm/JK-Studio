@@ -72,6 +72,9 @@ struct FallenWelt {
     std::shared_ptr<const KollisionsKarte> k;
     std::vector<FallenBrush> brushes;
     std::vector<std::size_t> figuren;   // Index in scene.actors
+    // KAMPF b2b1: je Figur Ablauf::schussInhalt (contents & MASK_SHOT je Zeit); inhaltDa 0: der Ablauf kennt sie nicht
+    std::vector<std::vector<std::pair<double, bool>>> figurInhalt;
+    std::vector<char> figurInhaltDa;
     std::vector<FallenMine> minen;      // rc605 (Rest)
     std::vector<FallenModell> modelle;  // rc605 (Rest)
 };
@@ -161,6 +164,9 @@ void fallenWeltBauen() {
             skript[a.brushModel] = &a;
         } else {
             w.figuren.push_back(ai);
+            const auto it = g_app->ablauf.schussInhalt.find(a.name);
+            w.figurInhaltDa.push_back(it != g_app->ablauf.schussInhalt.end() ? 1 : 0);
+            w.figurInhalt.push_back(it != g_app->ablauf.schussInhalt.end() ? it->second : std::vector<std::pair<double, bool>>{});
         }
     }
     const BspGeometry& geo = g_app->geo;
@@ -363,7 +369,18 @@ int figurNetzTreffer(std::size_t ai, const ActorState& st, double ms, const floa
     d.figur = static_cast<int>(ai);
     std::vector<BoneMatrix> welt;
     float fw[16];
-    if (!figurPose(a, assets, st, ms, d, welt, fw)) { return -1; }
+    // KAMPF b2b1: der Blick (Kopf, Hals und Rumpf ziehen mit) zur Zeit der Spur aus einem eigenen Stand wie bei den Schwertern
+    // (figurKopfGierBei) - vorher der des zuletzt gezeichneten Bilds: die Spur hing davon ab, wohin die Zeitleiste zuletzt sprang
+    // (BHED_KAMPF_B2B=0: wie vorher).
+    if (kampfB2bAn()) {
+        if (g_app->blickFolgenSpur.size() != g_app->scene.actors.size()) { g_app->blickFolgenSpur.assign(g_app->scene.actors.size(), App::BlickFolge{}); }
+        App::BlickFolge& bf = g_app->blickFolgenSpur[ai];
+        blickFolgeSchritt(bf, a, assets, ms);
+        g_blickFest = bf.winkel;
+    }
+    const bool pose = figurPose(a, assets, st, ms, d, welt, fw);
+    g_blickFest = nullptr;
+    if (!pose) { return -1; }
     anbautenFuer(a, st, ms, d);
     std::vector<BoneMatrix> skin;
     gpu::baueKnochenmatrizen(welt, d.anim->bones, skin);
@@ -459,6 +476,8 @@ struct SchussSpurArt {
     bool lodGrob = false;            // traceLod 10: die groebste Stufe
     std::vector<G2Kollision>* kollisionen = nullptr;   // G2_COLLIDE statt G2_RETURNONHIT
     bool figuren = true;             // KAMPF b2a: false - die Figuren nicht (die Geschosse der Kampfplaene: ihre Treffer sind Teil b2b)
+    // KAMPF b2b1: die contents der Figuren (Ablauf::schussInhalt); false (BHED_KAMPF_B2B=0): wie vorher nur, ob sie zu sehen ist
+    bool inhalt = kampfB2bAn();
 };
 bool geschuetzHindernis(std::size_t ent, double ms, float lo[3], float hi[3]);
 int geschuetzNetzTreffer(std::size_t ent, double ms, const float start[3], const float ende[3], float radius, bool lodGrob,
@@ -633,13 +652,31 @@ SchussSpur schussSpurBei(double ms, const float start[3], const float mins[3], c
             return geschuetzNetzTreffer(ei, ms, start, ende, (maxs[0] - mins[0]) / 2.0F, art.lodGrob, k);
         });
     }
-    for (const std::size_t ai : w.figuren) {
+    for (std::size_t fi = 0; fi < w.figuren.size(); ++fi) {
+        const std::size_t ai = w.figuren[fi];
         if (r.allsolid || !art.figuren) { break; }
         if (static_cast<int>(ai) == art.selbstFigur) { continue; }
         const Actor& a = g_app->scene.actors[ai];
         const ActorState st = a.at(ms);
-        // Eine Droiden-Leiche mit EF_NODRAW bleibt fuer die Spur da (Inhalt CONTENTS_CORPSE bis G_FreeEntity).
-        if (st.removed || (!st.visible && !st.nurUnsichtbar)) { continue; }
+        // KAMPF b2b1: SV_ClipMoveToEntities nimmt eine Entity nur mit clip->contentmask & touch->contents (sv_world.cpp:635 OpenJK) - alle
+        // Spuren hier haben MASK_SHOT (G_RunMissile: clipmask aus CreateMissile; turret_find_enemies g_turret.cpp:509 OJ; laserTrapThink
+        // wp_trip_mine.cpp:153 OJ), das CONTENTS_BODY und CONTENTS_CORPSE enthaelt (bg_public.h:724 OJ, :1016 MD). Die contents der Figur
+        // stehen im Ablauf (Ablauf::schussInhalt): SET_INVISIBLE true -> 0 (auch wieder sichtbar), SET_SOLID false -> CONTENTS_CORPSE
+        // (unsichtbar 0), SET_SOLID true -> CONTENTS_BODY (auch unsichtbar), SFB_NOTSOLID 0. Vorher (BHED_KAMPF_B2B=0) zaehlte nur, ob
+        // sie zu sehen ist; das gilt noch fuer Figuren, die der Ablauf nicht kennt.
+        if (st.removed) { continue; }
+        if (art.inhalt && fi < w.figurInhaltDa.size() && w.figurInhaltDa[fi] != 0) {
+            if (a.nieGespawnt || (a.erscheintMs >= 0.0 && ms < a.erscheintMs)) { continue; }
+            bool inhalt = false;
+            for (const auto& [ab, an] : w.figurInhalt[fi]) {
+                if (ab > ms + 1e-6) { break; }
+                inhalt = an;
+            }
+            if (!inhalt) { continue; }
+        } else if (!st.visible && !st.nurUnsichtbar) {
+            // Eine Droiden-Leiche mit EF_NODRAW bleibt fuer die Spur da (Inhalt CONTENTS_CORPSE bis G_FreeEntity).
+            continue;
+        }
         const float hb = a.halbBreite;
         const float kmin[3] = {st.pos[0] - hb, st.pos[1] - hb, st.pos[2] - 24.0F};
         const float kmax[3] = {st.pos[0] + hb, st.pos[1] + hb, st.pos[2] + (st.crouched ? 16.0F : a.hoeheOben)};
@@ -689,6 +726,19 @@ SchussSpur geschossSpurOhneFiguren(double ms, const float start[3], const float 
     SchussSpurArt art;
     art.figuren = false;
     art.lodGrob = true;   // traceLod 10
+    return schussSpurBei(ms, start, mins, maxs, ende, art);
+}
+// KAMPF b2b1: dieselbe Spur MIT den Figuren (Kasten, dann das Netz: G2_COLLIDE wie GeschuetzSim::fliege) - passEntityNum ist der
+// Schuetze (selbstFigur, Index in scene.actors), nach G_BounceMissile keiner (-1: owner = NULL). SchussSpur::flaeche und g2Punkt nennen
+// die erste Kollision am Netz (G2CollisionMap[0]).
+SchussSpur geschossSpurMitFiguren(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3], int selbstFigur,
+                                  bool inhalt) {
+    SchussSpurArt art;
+    art.selbstFigur = selbstFigur;
+    art.inhalt = inhalt;
+    art.lodGrob = true;   // traceLod 10
+    std::vector<G2Kollision> koll;
+    art.kollisionen = &koll;
     return schussSpurBei(ms, start, mins, maxs, ende, art);
 }
 std::uint64_t geschossSpurStand() { return g_fallenWeltStand; }

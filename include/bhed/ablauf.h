@@ -300,6 +300,11 @@ struct Ablauf {
     std::vector<std::uint64_t> laufSchluessel;
     std::vector<NavFigurKoerper> laufFiguren;
     std::vector<std::string> laufFigurNamen;
+    // KAMPF b2b1: ob eine Spur mit MASK_SHOT die Figur sieht (contents CONTENTS_BODY oder CONTENTS_CORPSE; SV_ClipMoveToEntities nimmt
+    // nur Entities mit clip->contentmask & touch->contents, sv_world.cpp:635 OpenJK) - je Name die Wechsel ab einer Zeit, der erste ab
+    // -1e300 (NPC_Begin). SET_INVISIBLE true: 0; SET_INVISIBLE false laesst es; SET_SOLID false: sichtbar CONTENTS_CORPSE, sonst 0;
+    // SET_SOLID true, sobald SpotWouldTelefrag2 es zulaesst: CONTENTS_BODY; Tod: CONTENTS_CORPSE ab CorpsePhysics.
+    std::map<std::string, std::vector<std::pair<double, bool>>> schussInhalt;
 };
 
 // Das Startskript `start` (dessen Pfad `startPfad` ist, z.B.

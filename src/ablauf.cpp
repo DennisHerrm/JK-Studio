@@ -358,6 +358,10 @@ struct Wesen {
     std::set<const LaufPlan*> schubGenommen;
     double festVersuch = -1.0;
     double festSeit = 0.0;       // der SET_SOLID true dazu
+    // KAMPF b2b1: contents & MASK_SHOT (CONTENTS_BODY oder CONTENTS_CORPSE) je Wechsel ab einer Zeit (Ablauf::schussInhalt) und EF_NODRAW
+    // aus SET_INVISIBLE, das Q3_SetSolid(false) fragt.
+    bool nodraw = false;
+    std::vector<std::pair<double, bool>> schussLog;
 };
 
 // rc604 fix604: ab wann eine zur Zeit `tod` gestorbene Figur kein Koerper mehr
@@ -1058,6 +1062,19 @@ private:
     }
     // Am Ende: die Kaesten, die Zeiten und Orte jeder Figur.
     void koerperAbschliessen() {
+        // KAMPF b2b1: contents & MASK_SHOT je Figur - NPC_Begin CONTENTS_BODY, mit SFB_NOTSOLID 0 (NPC_spawn.cpp:1152-1161 OpenJK, :1895-1904
+        // MD); die Wechsel aus den Skripten; nach dem Tod CONTENTS_CORPSE, sobald CorpsePhysics es setzt (totMs = leicheAb, NPC.cpp:122-128
+        // OpenJK, :209 MD).
+        for (const auto& wp : wesen_) {
+            const Wesen& w = *wp;
+            if (!w.istClient) { continue; }
+            std::vector<std::pair<double, bool>> log;
+            log.emplace_back(-1.0e300, !w.sfbNichtFest);
+            log.insert(log.end(), w.schussLog.begin(), w.schussLog.end());
+            if (w.totMs < 1.0e299) { log.emplace_back(w.totMs, true); }
+            std::stable_sort(log.begin(), log.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            aus_.schussInhalt[w.name] = std::move(log);
+        }
         for (const auto& wp : wesen_) {
             Wesen& w = *wp;
             if (w.koerperNr < 0) { continue; }
@@ -3008,9 +3025,12 @@ private:
         // !Q_stricmp("true", data) (Q3_Interface.cpp:9496-9516 MD / 8900-8920
         // OpenJK). Q3_SetInvisible(false) laesst contents, wie es ist.
         if (k == "set_invisible") {
-            if (gleich(wert, "true")) {
+            // KAMPF b2b1: Q3_SetInvisible setzt bzw. loescht EF_NODRAW, contents = 0 nur bei true (Q3_Interface.cpp:2901-2928 OpenJK, :3108-3135 MD)
+            w.nodraw = gleich(wert, "true");
+            if (w.nodraw) {
                 w.festLog.push_back({t, kNavFestUnsichtbar});
                 w.koerperAb.push_back({t, false});   // rc605 (fix605)
+                w.schussLog.push_back({t, false});
             }
             return true;
         }
@@ -3025,6 +3045,9 @@ private:
             // (level.time + 100, Q3_SetSolid 6080-6089 MD / 5636-5645 OpenJK).
             if (!fest) {
                 w.koerperAb.push_back({t, false});
+                // KAMPF b2b1: Q3_SetSolid(false): mit EF_NODRAW contents 0, sonst CONTENTS_CORPSE (Q3_Interface.cpp:5652-5661 OpenJK,
+                // :6129-6140 MD) - eine Spur mit MASK_SHOT trifft sie dann noch
+                w.schussLog.push_back({t, !w.nodraw});
                 return true;
             }
             if (w.istClient && telefrag(w, t)) {
@@ -3034,6 +3057,7 @@ private:
                 return false;
             }
             w.koerperAb.push_back({t, true});
+            w.schussLog.push_back({t, true});   // KAMPF b2b1: CONTENTS_BODY
             return true;
         }
         // SET_SPAWNSCRIPT, SET_DEATHSCRIPT, SET_USESCRIPT ...
@@ -3156,6 +3180,7 @@ private:
         }
         w.festVersuch = -1.0;
         w.koerperAb.push_back({t, true});
+        w.schussLog.push_back({t, true});   // KAMPF b2b1: CONTENTS_BODY
         Aufgabe& a = w.fach[static_cast<std::size_t>(kGroesse)];
         if (a.id >= 0) {
             erledige(a.id);
