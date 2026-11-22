@@ -179,6 +179,9 @@ struct TeilErgebnis {
         int deckelNicht = 0;
         // OBJBRUSH3 T2b: Dreiecke nach dem Vereinfachen (0: nicht vereinfacht)
         std::size_t naeherungDreiecke = 0;
+        // OBJBRUSH5: Brushes, die der Editor nicht anlegen kann (weggelassen - importEinfuegen verwarf sie bisher wortlos), Splitter, die
+        // erst verdickt anzulegen sind, und strukturelle, denen q3map2 weniger als 4 Seiten laesst (detail, wie q3map2 sie selbst macht)
+        std::size_t unbaubar = 0, verdickt = 0, q3detail = 0;
     } zellen;
 };
 
