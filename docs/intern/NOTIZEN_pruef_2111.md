@@ -427,6 +427,79 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
   Windungszahl, Zellbaum: Muster), TEMPO5 Teil 2 (`app_karte_xy.cpp` Drahtgitter je Entity: der Merker vergleicht Modell, Flaechen und
   Matrix, eine wiederverwendete Entity-Adresse ist harmlos).
 
+## PRUEF8 (22.11.): Befehle ohne Wirkung ohne leeren Rueckgaengig-Schritt, voller Verlauf, Bewegungspfade, Abschluss der Pruefung
+
+Worktree `Y:\p_ap7`, Zweig `p_pruef8` (Nachfolger von PRUEF7) auf karte1 d77a3c278, Werkzeuge `Y:\werkzeuge\pruef2111` (Dateien `p8_*`).
+Probe im Model-Tab: Selbsttest test1411 Teil r (`BHED_T1411=r`, Lauf mb_test1411).
+
+### F: B26 und dasselbe Muster - ein Befehl ohne Wirkung legte einen leeren Rueckgaengig-Schritt an
+
+- Was war: `schichtAendern` (`gui/app_modelltab_rig.cpp:183`) legte den Schritt an, bevor feststand, ob sich etwas aendert; aendern()
+  legt das Wiederholen beiseite, erst abbrechen() gibt es zurueck. Paste pose (auch gespiegelt) ohne gleichnamige Knochen, Delete key an
+  einem Bild ohne Schluessel (Knochen und Griff der Wurzel) und Hand pose ohne Handknochen hinterliessen einen leeren Schritt, das
+  Wiederholen war weg. Dasselbe Muster (git grep `dok.aendern`, die Huellen je Datei): Rolle zuordnen, die der Knochen schon hat
+  (`modellRigZuordnen` :547, Rig-Uebersicht), IK Delete key ohne IK-Schluessel (`ikAendern`, `gui/app_modelltab_ik.cpp:96`), im Curve
+  Editor Remove redundant keys, Remove static channels und Quaternion filter ohne Wirkung (`aendern` `gui/app_modelltab_kurven.cpp:185`,
+  `aufraeumen` :754).
+- Behebung: `schichtAendern` und `ikAendern` fragen den Aufrufer, ob sich etwas geaendert hat, und verwerfen sonst den Schritt
+  (`abbrechen(schritt)`, das Wiederholen bleibt); `modell::rigSchluesselLoeschen` gibt die Zahl der geloeschten Schluessel; die
+  Aufraeum-Werkzeuge geben ihre Zahl an `aendern` (0 und nichts umgewandelt: kein Schritt); dieselbe Zuordnung legt keinen Schritt an.
+  Meldungen unveraendert.
+- Probe test1411 r: ein echter Schritt (Bindepose der ganzen Figur) wird zurueckgenommen; nach jedem Befehl ohne Wirkung muessen
+  Rueckgaengig-Name und Wiederholen gleich bleiben (alora; Hand pose im Gonk). Marker keys / Close loop ohne Schluessel waren im Rot-Lauf
+  schon ohne Schritt (ohne gewaehlte Sequenz bricht das Werkzeug vorher ab) - nicht geaendert, siehe B30.
+
+### F: voller Verlauf - ein Befehl ohne Wirkung nahm den aeltesten Schritt weg (`src/modell/dokument.cpp:386`)
+
+- Was war: bei 32 Schritten schob aendern() den aeltesten hinaus; abbrechen() legte das Wiederholen zurueck, den aeltesten nicht - nach
+  jedem Befehl ohne Wirkung (alle Stellen mit abbrechen, auch die bisherigen: Esc nach G/R/S, Regler, Gewichte n == 0) reichte
+  Rueckgaengig einen Schritt weniger weit.
+- Behebung: der hinausgeschobene Schritt liegt wie das Wiederholen beiseite (`untenWeg_`), bis feststeht, dass der neue bleibt.
+- Probe: ctest modell_dokument, 32 Schritte, dann aendern + abbrechen, Rueckgaengig bis zum Anfang.
+
+### F: B28 Bewegungspfade nach dem Laden eines anderen Modells (`gui/app_modelltab.cpp:172` modellDokumentLaden)
+
+- Was war: Motion paths merken Knochen- bzw. Tag-Nummern (`ModellPfad`); beim Laden eines anderen Modells blieben sie stehen - die Liste
+  zeigte und zeichnete den Knochen dieser Nummer im neuen Skelett (bzw. "-", wenn es ihn nicht gibt).
+- Behebung: modellDokumentLaden leert die Pfade wie Anbauten und Auswahl (Blender: Pfade gehoeren der Armatur).
+- Probe test1411 r: Pfad an lhumerus (alora), den Gonk laden.
+
+### Rot/Gruen
+
+- Rot exe_p8rot (f03bf23f9, nur die Proben): mb_test1411 r 2 OK / 3 FEHLER - leerer Schritt bei Paste pose, Paste pose flipped,
+  Zuordnen gleich, Delete key lhumerus, Delete key root, Hand pose (Gonk), IK Delete key, Remove redundant keys, Remove static channels,
+  Quaternion filter; im Gonk 1 Pfad [Knochen 38]. ctest modell_dokument FEHL: 31 Schritte zurueck statt 32, Name 'n0'.
+- Gruen exe_p8g3 (ec2b41fd6): mb_test1411 ganz 105 OK / 0 FEHLER (Teil r: kein leerer Schritt bei 6 Befehlen des Rigs und 4 von IK/Kurven,
+  im Gonk 0 Pfade), D3D11 mb_test1411 r 4/0; modell_dokument OK (32 Schritte, erster Stand).
+- Gegenprobe exe_p8g3: D3D12 mb_mb3 24/0, mb_rig 28/0, mb_mb5 166/0, mb_pfix 19/0, mb_ent2 23/0, mb_ent3b 38/0, mb_mb2 41/0, mb_mb6 39/0,
+  mb_ph 31/0, mb_ap1 134/0, mb_ap10 72/0, mb_fix612b 39/0, mb_fix612c 36/0; D3D11 mb_mb3 23/0 (mb_mb5 mit Pausen nach Bildern 4 FEHLER bei
+  den Reglern - wie in fremden Laeufen vorher, nicht von hier). ctest -j8 295/295, Lints 0/33, Bau ohne Fehler und Warnung.
+
+### Befunde (nicht behoben)
+
+- B29 (N, nicht rot gezeigt) `gui/app_modelltab_blender.cpp:873-891, 983, 1026, 1133, 1149` Seitenleiste wie Blender: das Loslassen eines
+  angefassten Felds kommt nur aus dem Feld selbst (`s.ende`). Wird es nicht mehr gezeichnet, solange es angefasst ist (Auswahl weg,
+  Panel zu), bleibt `g_zug` und beim Griff der Zug des Rigs (`rigZieht`) offen; Strg+Z bzw. ein Reiterwechsel (`modellOffenesAbbrechen`)
+  verwirft dann den eingegebenen Wert ohne Wiederholen. Wechselt die Auswahl vom Griff zur Flaeche, beendet das Flaechenfeld gleicher
+  Kennung ("ort0") den Zug der Flaeche statt des Rigs. Der Versuch, es im Selbsttest nachzustellen (Feld anklicken, tippen, Auswahl weg),
+  kam nicht bis zum offenen Zug (das Feld war nach dem Klick nicht aktiv) - darum nur Befund. Vorschlag: das Feld merkt seine Art,
+  ein Loslassen nach der Art, und am Ende von `drawModellSeitenleiste` endet ein angefasstes Feld, das im Bild nicht gezeichnet wurde.
+- B30 (N, nicht rot gezeigt) dasselbe Muster wie B26 ohne Probe: `gui/app_modelltab_kurven.cpp` poseAnwenden (:799, Pose aus der
+  Bibliothek ohne gleichnamige Knochen), modellKvCreateKey (:2147, n == 0), Marker keys/Close loop (:936/:949, ohne Schluessel bei gewaehlter
+  Sequenz), zeitenTeilen (:671; mit "vom letzten" zaehlt n die geloeschten Schluessel nicht - dort darf n == 0 nicht "nichts" heissen),
+  `gui/app_modelltab_mb3.cpp:343` belegen. Vorschlag: wie aufraeumen die Zahl an `aendern` geben, je mit Probe.
+- B21 bleibt (N), B27 bei KAMPF5.
+
+### Gelesen ohne Fund (S4, Bedienteile)
+
+- `app_modelltab_explorer.cpp` zeichneZeile (1157-1563: Zustand der Zeile, Auge/Schneeflocke beider Bedienmodi, Klick/Tooltip/Menue, die
+  Probe hinter dem Ende bei Anbau/Griff, Loesen eines Anbaus mitten in der Schleife) und sequenzListe (1643-1770: Suche, Gruppe, Sortieren,
+  Clipper mit Zielzeile, Menue; die Zeilen sind eine Kopie, animWaehlen prueft die Nummer).
+- `app_modelltab_rig.cpp` Rig-Uebersicht (1656-1832: Flecken, Zuordnen, Liste unklar - die Erkennung wird vorher aktualisiert, alle
+  Indizes aus ihr), Gruppen Rig/Pose/Ghosts/Pfade (1490-1654).
+- `app_modelltab_blender.cpp` Seitenleiste (666-1189, 1385-1425: Kuerzen nach UTF-8, Zahlenfelder, Knochen lokal wie Blender, Drehmodi,
+  Flaechenkasten) - ausser B29 kein Fund.
+
 ## Changelog
 
 #### English
@@ -438,6 +511,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - AI connection: if saving a new API key fails, the panel keeps showing the stored key (which still works) instead of "No key stored". Map editor (AutoCaulk Selected, Update entities only, the model index when opening a .bsp, the command list of the shortcuts dialog, the crash-recovery file) and the updater: when writing fails (for example on a full drive), the file on disk stays as it was and the program says so - AutoCaulk and merging no longer work from half a file, the crash-recovery file is tried again until it can be written, and an update replaces nothing. Model tab, Weights: Apply with nothing painted no longer adds an empty undo step that dropped Redo.
 - Model tab, Weights: Paste after copying in a model with another skeleton (another tab or a model loaded later) puts the weights on the bones of the same name; before, the vertices hung on the bone numbers of the old skeleton.
 - Model tab: if saving a photo fails (for example on a full drive), the old file stays and the program says so, instead of "Photo saved" with half a picture. Remove bolt on a tag in the middle of the list keeps every surface on its own picture, and the eye, the selection and the freeze stay on the same parts. After saving an .md3 with generated LODs and Remove LODs, the LODs group shows the new name_1.md3 / name_2.md3 next to it. Weights mirror: after loading another model, the last row of the pair table no longer shows a bone of the old skeleton.
+- Model tab, Animation: a command that changes nothing (Paste pose without bones of the same name, Delete key on a frame without a key, Hand pose without a hand bone, assigning a bone the role it already has, IK Delete key without a key, cleaning up curves with nothing to remove) no longer adds an empty undo step and keeps Redo; with a full undo history such a command no longer drops the oldest step. Loading another model clears the motion paths instead of showing them on a different bone.
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
@@ -448,6 +522,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - KI-Verbindung: Scheitert das Speichern eines neuen API-Schlüssels, zeigt das Feld weiter den gespeicherten Schlüssel (er funktioniert weiter) statt „Kein Schlüssel gespeichert“. Karten-Editor (AutoCaulk Selected, Update entities only, der Modell-Index beim Öffnen einer .bsp, die Befehlsliste des Tastendialogs, die Datei für die Wiederherstellung nach einem Absturz) und Updater: Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und das Programm sagt es - AutoCaulk und das Zusammenführen arbeiten nicht mehr mit einer halben Datei, die Datei für die Wiederherstellung wird erneut versucht, bis sie sich schreiben lässt, und ein Update ersetzt nichts. Model-Tab, Weights: „Übernehmen“ ohne Gemaltes legt keinen leeren Rückgängig-Schritt mehr an, der das Wiederholen löschte.
 - Model-Tab, Weights: „Einfügen“ nach dem Kopieren in einem Modell mit anderem Skelett (anderer Reiter oder später geladen) setzt die Gewichte auf die Knochen gleichen Namens; bisher hingen die Ecken an den Knochennummern des alten Skeletts.
 - Model-Tab: Scheitert das Speichern eines Fotos (etwa bei vollem Laufwerk), bleibt die alte Datei und das Programm sagt es, statt „Foto gespeichert“ mit einem halben Bild. „Remove bolt“ an einem Tag in der Mitte der Liste lässt jede Fläche bei ihrem eigenen Bild, Auge, Auswahl und Schneeflocke bleiben an denselben Teilen. Nach dem Speichern einer .md3 mit erzeugten LODs und „Remove LODs“ zeigt die Gruppe LODs die neuen name_1.md3 / name_2.md3 daneben. Weights, Spiegeln: Nach dem Laden eines anderen Modells zeigt die letzte Zeile der Paartabelle keinen Knochen des alten Skeletts mehr.
+- Model-Tab, Animation: Ein Befehl ohne Wirkung (Pose einfügen ohne gleichnamige Knochen, Schlüssel löschen an einem Bild ohne Schlüssel, Handpose ohne Handknochen, einem Knochen die Rolle zuordnen, die er schon hat, IK-Schlüssel löschen ohne Schlüssel, Kurven aufräumen, ohne dass etwas wegfällt) legt keinen leeren Rückgängig-Schritt mehr an, und Wiederholen bleibt; bei vollem Verlauf nimmt ein solcher Befehl nicht mehr den ältesten Schritt weg. Beim Laden eines anderen Modells verschwinden die Bewegungspfade, statt an einem anderen Knochen zu erscheinen.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
@@ -458,6 +533,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - AI 连接:保存新的 API 密钥失败时,面板会继续显示已保存的密钥(它仍然可用),而不是“未保存密钥”。地图编辑器(AutoCaulk Selected、Update entities only、打开 .bsp 时的模型索引、快捷键对话框的命令列表、崩溃后恢复用的文件)和更新程序:写入失败时(例如磁盘已满),磁盘上的文件保持原样,程序会给出提示——AutoCaulk 和合并不再使用半个文件,崩溃恢复文件会反复尝试直到写入成功,更新不会替换任何文件。模型标签页“权重”:未绘制任何内容时“应用”不再添加一个会清除重做的空撤销步骤。
 - 模型标签页“权重”:在骨架不同的模型中复制后再“粘贴”(其他标签页或之后加载的模型),权重会放到同名的骨骼上;此前顶点会挂在旧骨架的骨骼编号上。
 - 模型选项卡：保存照片失败时（例如磁盘已满），旧文件保持不变，程序会给出提示，而不再显示“照片已保存”并留下半张图片。对列表中间的标签执行 Remove bolt 后，每个表面保留自己的贴图，眼睛、选择和冻结状态仍留在相同的部件上。保存带有生成 LOD 的 .md3 并执行 Remove LODs 后，LODs 组会显示旁边新的 name_1.md3 / name_2.md3。权重镜像：加载另一个模型后，配对表的最后一行不再显示旧骨架的骨骼。
+- 模型选项卡、动画：不产生任何变化的命令（粘贴姿势时没有同名骨骼、在没有关键帧的帧上删除关键帧、没有手部骨骼时的手部姿势、为骨骼分配它已有的角色、没有关键帧时删除 IK 关键帧、清理曲线时没有可删除的内容）不再添加空的撤销步骤，并保留重做；撤销历史已满时，这类命令也不再丢掉最早的一步。加载另一个模型时会清除运动路径，而不是把它们显示在另一根骨骼上。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
@@ -468,6 +544,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - AI 接続: 新しい API キーの保存に失敗しても、パネルは「キーは保存されていません」ではなく保存済みのキー(引き続き使えます)を表示します。マップエディター(AutoCaulk Selected、Update entities only、.bsp を開くときのモデルインデックス、ショートカットダイアログのコマンド一覧、クラッシュ後の復元用ファイル)とアップデーター: 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、プログラムがそれを知らせます。AutoCaulk と統合が半分のファイルで動くことはなくなり、復元用ファイルは書き込めるまで再試行され、アップデートは何も置き換えません。モデルタブ「ウェイト」: 何も塗っていないときの「適用」が、やり直しを消す空の元に戻すステップを追加しなくなりました。
 - モデルタブ「ウェイト」: 別のスケルトンのモデル(別のタブ、または後から読み込んだモデル)でコピーしたウェイトを「貼り付け」ると、同じ名前のボーンに設定されます。これまでは頂点が古いスケルトンのボーン番号に割り当てられていました。
 - モデルタブ：写真の保存に失敗したとき（ドライブがいっぱいなど）、古いファイルはそのまま残り、プログラムがそれを伝えます。以前は半分の画像のまま「写真を保存しました」と表示されていました。リストの途中にあるタグに Remove bolt を使っても、各サーフェスは自分のテクスチャのままで、目・選択・フリーズも同じパーツに残ります。生成した LOD 付きの .md3 を保存して Remove LODs を実行すると、LODs グループに隣の新しい name_1.md3 / name_2.md3 が表示されます。ウェイトのミラー：別のモデルを読み込んだ後、ペア表の最後の行に古いスケルトンのボーンが表示されなくなりました。
+- モデルタブ・アニメーション：何も変更しないコマンド（同名のボーンがない状態でのポーズの貼り付け、キーのないフレームでのキー削除、手のボーンがないときのハンドポーズ、ボーンがすでに持っている役割の割り当て、キーがないときの IK キー削除、削除するものがないカーブの整理）は空の元に戻すステップを追加しなくなり、やり直しも残ります。元に戻す履歴がいっぱいのときに、このようなコマンドで最も古いステップが失われることもなくなりました。別のモデルを読み込むとモーションパスは消え、別のボーンに表示されなくなりました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
@@ -478,6 +555,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - Conexión de IA: si falla el guardado de una clave de API nueva, el panel sigue mostrando la clave guardada (que sigue funcionando) en lugar de «No hay ninguna clave guardada». Editor de mapas (AutoCaulk Selected, Update entities only, el índice de modelos al abrir un .bsp, la lista de comandos del diálogo de atajos, el archivo de recuperación tras un cierre inesperado) y actualizador: si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el programa lo indica; AutoCaulk y la fusión ya no trabajan con medio archivo, el archivo de recuperación se vuelve a intentar hasta que se puede escribir y una actualización no reemplaza nada. Pestaña Modelo, Pesos: «Aplicar» sin nada pintado ya no añade un paso de deshacer vacío que borraba el rehacer.
 - Pestaña Modelo, Pesos: «Pegar» tras copiar en un modelo con otro esqueleto (otra pestaña o un modelo cargado después) pone los pesos en los huesos del mismo nombre; antes, los vértices quedaban asignados a los números de hueso del esqueleto anterior.
 - Pestaña de modelo: si falla el guardado de una foto (por ejemplo, con el disco lleno), el archivo anterior se conserva y el programa lo indica, en lugar de «Foto guardada» con media imagen. Remove bolt sobre una etiqueta en medio de la lista mantiene cada superficie con su propia imagen, y el ojo, la selección y la congelación siguen en las mismas partes. Tras guardar un .md3 con LOD generados y usar Remove LODs, el grupo LODs muestra los nuevos name_1.md3 / name_2.md3 junto a él. Espejo de pesos: tras cargar otro modelo, la última fila de la tabla de pares ya no muestra un hueso del esqueleto anterior.
+- Pestaña Modelo, Animación: un comando que no cambia nada (pegar pose sin huesos del mismo nombre, borrar clave en un fotograma sin clave, pose de mano sin hueso de mano, asignar a un hueso el papel que ya tiene, borrar clave IK sin clave, limpiar curvas sin nada que quitar) ya no añade un paso de deshacer vacío y conserva Rehacer; con el historial lleno, un comando así ya no elimina el paso más antiguo. Al cargar otro modelo se borran las trayectorias de movimiento en lugar de mostrarse en otro hueso.
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
@@ -488,3 +566,4 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\wer
 - Připojení AI: když se nepodaří uložit nový klíč API, panel dál ukazuje uložený klíč (ten stále funguje) místo „Není uložen žádný klíč“. Editor map (AutoCaulk Selected, Update entities only, index modelů při otevření .bsp, seznam příkazů dialogu zkratek, soubor pro obnovení po pádu) a aktualizátor: když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a program to oznámí – AutoCaulk a slučování už nepracují s polovinou souboru, soubor pro obnovení se zkouší znovu, dokud se nepodaří zapsat, a aktualizace nic nenahradí. Karta Model, Váhy: „Použít“ bez namalovaného obsahu už nepřidává prázdný krok zpět, který mazal krok znovu.
 - Karta Model, Váhy: „Vložit“ po kopírování v modelu s jinou kostrou (jiná karta nebo později načtený model) přiřadí váhy kostem stejného jména; dříve vrcholy visely na číslech kostí staré kostry.
 - Karta modelu: když se uložení fotky nezdaří (například při plném disku), starý soubor zůstane a program to oznámí, místo „Fotka uložena“ s polovinou obrázku. Remove bolt na tagu uprostřed seznamu ponechá každé ploše její vlastní texturu a oko, výběr i zmrazení zůstanou u stejných částí. Po uložení .md3 s vygenerovanými LOD a Remove LODs ukáže skupina LODs nové name_1.md3 / name_2.md3 vedle něj. Zrcadlení vah: po načtení jiného modelu už poslední řádek tabulky párů neukazuje kost starého skeletu.
+- Karta Model, Animace: příkaz, který nic nezmění (vložení pózy bez kostí stejného jména, smazání klíče na snímku bez klíče, póza ruky bez kosti ruky, přiřazení role, kterou kost už má, smazání klíče IK bez klíče, úklid křivek, když není co odstranit), už nepřidá prázdný krok zpět a Znovu zůstane; při plné historii už takový příkaz neodstraní nejstarší krok. Načtení jiného modelu smaže dráhy pohybu, místo aby se zobrazily na jiné kosti.
