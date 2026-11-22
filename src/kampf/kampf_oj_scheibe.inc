@@ -1,15 +1,16 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_oj_liste.txt (Pruefsumme 51233e8118426179)
+// Liste: kampf_oj_liste.txt (Pruefsumme 9aab43edbfb9e481)
 // Quelle: OpenJK, https://github.com/JACoders/OpenJK
 // Stand der Quelle: Commit 260c59c29071 vom 29.09.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
 // Der Quelltext der Stuecke ist woertlich uebernommen; je Stueck Datei:Zeile.
-// Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp, G_Timer.cpp, NPC.cpp,
-//   NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp, NPC_utils.cpp, Q3_Interface.cpp, ai.h,
-//   anims.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h, bstate.h, cg_weapons.cpp, channels.h,
-//   g_active.cpp, g_combat.cpp, g_functions.cpp, g_functions.h, g_items.cpp, g_items.h, g_local.h, g_missile.cpp,
-//   g_public.h, g_shared.h, g_utils.cpp, g_vehicles.cpp, ghoul2_shared.h, hitlocs.h, q_color.h, q_math.h, q_shared.h,
-//   statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp.
+// Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_HazardTrooper.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp,
+//   G_Timer.cpp, NPC.cpp, NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp, NPC_utils.cpp,
+//   Q3_Interface.cpp, ai.h, anims.h, b_local.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp, bg_public.h, bstate.h,
+//   cg_weapons.cpp, channels.h, g_active.cpp, g_combat.cpp, g_functions.cpp, g_functions.h, g_items.cpp, g_items.h,
+//   g_local.h, g_missile.cpp, g_public.h, g_shared.h, g_utils.cpp, g_vehicles.cpp, g_vehicles.h, ghoul2_shared.h,
+//   hitlocs.h, q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_saber.cpp,
+//   wp_saber.h, wp_saberLoad.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -5082,6 +5083,37 @@ enum
 	FJ_LEFT,
 	FJ_UP
 };
+// --- #define ANGLE2SHORT: q_shared.h:608
+#define	ANGLE2SHORT(x)	((int)((x)*65536/360) & 65535)
+// --- #define DAMAGE_NO_ARMOR: g_local.h:470
+#define DAMAGE_NO_ARMOR			0x00000002	// armour does not protect from this damage
+// --- #define FORCE_GRIP_3_MAX_DIST: wp_saber.h:113
+#define	FORCE_GRIP_3_MAX_DIST	256.0f
+// --- #define FORCE_GRIP_3_MIN_DIST: wp_saber.h:112
+#define	FORCE_GRIP_3_MIN_DIST	128.0f
+// --- #define FORCE_GRIP_DIST: wp_saber.h:114
+#define	FORCE_GRIP_DIST			512.0f//FIXME: vary by power level?
+// --- #define FORCE_GRIP_DIST_SQUARED: wp_saber.h:115
+#define	FORCE_GRIP_DIST_SQUARED	(FORCE_GRIP_DIST*FORCE_GRIP_DIST)
+// --- #define MIN_ANGLE_ERROR: b_local.h:50
+#define MIN_ANGLE_ERROR 0.01f
+// --- #define RF_LOCKEDANGLE: g_shared.h:197
+#define	RF_LOCKEDANGLE	1
+// --- #define SCF_NO_GROUPS: b_public.h:79
+#define	SCF_NO_GROUPS		0x00020000	//NPC cannot alert groups or be part of a group
+// --- #define SHORT2ANGLE: q_shared.h:609
+#define	SHORT2ANGLE(x)	((x)*(360.0/65536))
+// --- enum mit VH_ANIMAL: g_vehicles.h:29-38
+typedef enum
+{
+	VH_NONE = 0,
+	VH_WALKER,		//something you ride inside of, it walks like you, like an AT-ST
+	VH_FIGHTER,		//something you fly inside of, like an X-Wing or TIE fighter
+	VH_SPEEDER,		//something you ride on that hovers, like a speeder or swoop
+	VH_ANIMAL,		//animal you ride on top of that walks, like a tauntaun
+	VH_FLIER,		//animal you ride on top of that flies, like a giant mynoc?
+	VH_NUM_VEHICLES
+} vehicleType_t;
 // --- struct saberMoveData_t: wp_saber.h:452-464
 typedef struct
 {
@@ -5372,8 +5404,6 @@ void WP_SaberAddG2SaberModels( gentity_t *ent, int specificSaberNum = -1 );
 static void PM_BeginWeaponChange( int weapon );
 // G_Timer.cpp:367 (Rumpf in der Umgebung)
 qboolean TIMER_Done( gentity_t *ent, const char *identifier );
-// G_Timer.cpp:331 (Rumpf in der Umgebung)
-void TIMER_Set( gentity_t *ent, const char *identifier, int duration );
 // Q3_Interface.cpp:590 (Rumpf in der Umgebung)
 qboolean Q3_TaskIDPending( gentity_t *ent, taskID_t taskType );
 // Q3_Interface.cpp:615 (Rumpf in der Umgebung)
@@ -5532,8 +5562,6 @@ void ForceAbsorb( gentity_t *self );
 void ForceRage( gentity_t *self );
 // wp_saber.cpp:10309 (Rumpf in der Umgebung)
 void ForceTelepathy( gentity_t *self );
-// wp_saber.cpp:10516 (Rumpf in der Umgebung)
-void ForceGrip( gentity_t *self );
 // wp_saber.cpp:12613
 void WP_ForcePowerRegenerate( gentity_t *self, int overrideAmt );
 // Q3_Interface.cpp:6162
@@ -5604,6 +5632,34 @@ void ForceJump( gentity_t *self, usercmd_t *ucmd );
 int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd );
 // NPC_utils.cpp:1647 (Rumpf in der Umgebung)
 void JET_FlyStart( gentity_t *self );
+// wp_saber.cpp:10516
+void ForceGrip( gentity_t *self );
+// NPC_combat.cpp:683 (Rumpf in der Umgebung)
+void ChangeWeapon( gentity_t *ent, int newWeapon );
+// wp_saber.cpp:13307 (Rumpf in der Umgebung)
+void WP_ForceForceThrow( gentity_t *thrower );
+// AI_Jedi.cpp:157
+qboolean Jedi_CultistDestroyer( gentity_t *self );
+// NPC_utils.cpp:210
+qboolean NPC_UpdateAngles ( qboolean doPitch, qboolean doYaw );
+// NPC.cpp:905
+void SetNPCGlobals( gentity_t *ent );
+// NPC.cpp:918
+void SaveNPCGlobals();
+// NPC.cpp:926
+void RestoreNPCGlobals();
+// NPC_utils.cpp:1474 (Rumpf in der Umgebung)
+void NPC_SetLookTarget( gentity_t *self, int entNum, int clearTime );
+// g_combat.cpp:4979 (Rumpf in der Umgebung)
+void G_Knockdown( gentity_t *self, gentity_t *attacker, const vec3_t pushDir, float strength, qboolean breakSaberLock );
+// AI_HazardTrooper.cpp:1557
+bool NPC_IsTrooper(gentity_t* actor);
+// G_Timer.cpp:331 (Rumpf in der Umgebung)
+void TIMER_Set( gentity_t *ent, const char *identifier, int duration );
+// wp_saber.cpp:11302
+void WP_DeactivateSaber( gentity_t *self, qboolean clearLength = qfalse );
+// g_utils.cpp:283 (Rumpf in der Umgebung)
+void G_SoundIndexOnEnt( gentity_t *ent, soundChannel_t channel, int index );
 // --- Tabelle parryDebounce: wp_saber.cpp:323-329
 int parryDebounce[NUM_FORCE_POWER_LEVELS] =
 {
@@ -19920,6 +19976,782 @@ int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd
 		return FJ_UP;
 	}
 }
+// --- Funktion ForceGrip: wp_saber.cpp:10516-10858
+void ForceGrip( gentity_t *self )
+{//FIXME: make enemy Jedi able to use this
+	trace_t	tr;
+	vec3_t	end, forward;
+	gentity_t	*traceEnt = NULL;
+
+	if ( self->health <= 0 )
+	{
+		return;
+	}
+	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	{//can't force grip when zoomed in or in cinematic
+		return;
+	}
+	if ( self->client->ps.leanofs )
+	{//can't force-grip while leaning
+		return;
+	}
+
+	if ( self->client->ps.forceGripEntityNum <= ENTITYNUM_WORLD )
+	{//already gripping
+		if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+		{
+			self->client->ps.forcePowerDuration[FP_GRIP] = level.time + 100;
+			self->client->ps.weaponTime = 1000;
+			if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+			{
+				self->client->ps.weaponTime = floor( self->client->ps.weaponTime * g_timescale->value );
+			}
+		}
+		return;
+	}
+
+	if ( !WP_ForcePowerUsable( self, FP_GRIP, 0 ) )
+	{//can't use it right now
+		return;
+	}
+
+	if ( self->client->ps.forcePower < 26 )
+	{//need 20 to start, 6 to hold it for any decent amount of time...
+		return;
+	}
+
+	if ( self->client->ps.weaponTime )
+	{//busy
+		return;
+	}
+
+	if ( self->client->ps.saberLockTime > level.time )
+	{//FIXME: can this be a way to break out?
+		return;
+	}
+	//Cause choking anim + health drain in ent in front of me
+	NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCEGRIP_HOLD, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+	self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;//don't finish whatever saber anim you may have been in
+	self->client->ps.saberBlocked = BLOCKED_NONE;
+
+	self->client->ps.weaponTime = 1000;
+	if ( self->client->ps.forcePowersActive&(1<<FP_SPEED) )
+	{
+		self->client->ps.weaponTime = floor( self->client->ps.weaponTime * g_timescale->value );
+	}
+
+	AngleVectors( self->client->ps.viewangles, forward, NULL, NULL );
+	VectorNormalize( forward );
+	VectorMA( self->client->renderInfo.handLPoint, FORCE_GRIP_DIST, forward, end );
+
+	if ( self->enemy )
+	{//I have an enemy
+		if ( !self->enemy->message
+			&& !(self->flags&FL_NO_KNOCKBACK) )
+		{//don't auto-pickup guys with keys
+			if ( DistanceSquared( self->enemy->currentOrigin, self->currentOrigin ) < FORCE_GRIP_DIST_SQUARED )
+			{//close enough to grab
+				float minDot = 0.5f;
+				if ( self->s.number < MAX_CLIENTS )
+				{//player needs to be facing more directly
+					minDot = 0.2f;
+				}
+				if ( InFront( self->enemy->currentOrigin, self->client->renderInfo.eyePoint, self->client->ps.viewangles, minDot ) ) //self->s.number || //NPCs can always lift enemy since we assume they're looking at them...?
+				{//need to be facing the enemy
+					if ( gi.inPVS( self->enemy->currentOrigin, self->client->renderInfo.eyePoint ) )
+					{//must be in PVS
+						gi.trace( &tr, self->client->renderInfo.eyePoint, vec3_origin, vec3_origin, self->enemy->currentOrigin, self->s.number, MASK_SHOT, (EG2_Collision)0, 0 );
+						if ( tr.fraction == 1.0f || tr.entityNum == self->enemy->s.number )
+						{//must have clear LOS
+							traceEnt = self->enemy;
+						}
+					}
+				}
+			}
+		}
+	}
+	if ( !traceEnt )
+	{//okay, trace straight ahead and see what's there
+		gi.trace( &tr, self->client->renderInfo.handLPoint, vec3_origin, vec3_origin, end, self->s.number, MASK_SHOT, (EG2_Collision)0, 0 );
+		if ( tr.entityNum >= ENTITYNUM_WORLD || tr.fraction == 1.0 || tr.allsolid || tr.startsolid )
+		{
+			return;
+		}
+
+		traceEnt = &g_entities[tr.entityNum];
+	}
+//rww - RAGDOLL_BEGIN
+#ifdef JK2_RAGDOLL_GRIPNOHEALTH
+	if ( !traceEnt || traceEnt == self/*???*/ || traceEnt->bmodel || (traceEnt->NPC && traceEnt->NPC->scriptFlags & SCF_NO_FORCE) )
+	{
+		return;
+	}
+#else
+//rww - RAGDOLL_END
+	if ( !traceEnt || traceEnt == self/*???*/ || traceEnt->bmodel || (traceEnt->health <= 0 && traceEnt->takedamage) || (traceEnt->NPC && traceEnt->NPC->scriptFlags & SCF_NO_FORCE) )
+	{
+		return;
+	}
+//rww - RAGDOLL_BEGIN
+#endif
+//rww - RAGDOLL_END
+
+	if ( traceEnt->m_pVehicle != NULL )
+	{//is it a vehicle
+		//grab pilot if there is one
+		if ( traceEnt->m_pVehicle->m_pPilot != NULL
+			&& traceEnt->m_pVehicle->m_pPilot->client != NULL )
+		{//grip the pilot
+			traceEnt = traceEnt->m_pVehicle->m_pPilot;
+		}
+		else
+		{//can't grip a vehicle
+			return;
+		}
+	}
+	if ( traceEnt->client )
+	{
+		if ( traceEnt->client->ps.forceJumpZStart )
+		{//can't catch them in mid force jump - FIXME: maybe base it on velocity?
+			return;
+		}
+		if ( traceEnt->client->ps.pullAttackTime > level.time )
+		{//can't grip someone who is being pull-attacked or is pull-attacking
+			return;
+		}
+		if ( !Q_stricmp("Yoda",traceEnt->NPC_type) )
+		{
+			Jedi_PlayDeflectSound( traceEnt );
+			ForceThrow( traceEnt, qfalse );
+			return;
+		}
+
+		if ( G_IsRidingVehicle( traceEnt )
+			&& (traceEnt->s.eFlags&EF_NODRAW) )
+		{//riding *inside* vehicle
+			return;
+		}
+
+		switch ( traceEnt->client->NPC_class )
+		{
+		case CLASS_GALAKMECH://cant grip him, he's in armor
+			G_AddVoiceEvent( traceEnt, Q_irand(EV_PUSHED1, EV_PUSHED3), Q_irand( 3000, 5000 ) );
+			return;
+			break;
+		case CLASS_HAZARD_TROOPER://cant grip him, he's in armor
+			return;
+			break;
+		case CLASS_ATST://much too big to grip!
+		case CLASS_RANCOR://much too big to grip!
+		case CLASS_WAMPA://much too big to grip!
+		case CLASS_SAND_CREATURE://much too big to grip!
+			return;
+			break;
+		//no droids either...?
+		case CLASS_GONK:
+		case CLASS_R2D2:
+		case CLASS_R5D2:
+		case CLASS_MARK1:
+		case CLASS_MARK2:
+		case CLASS_MOUSE://?
+		case CLASS_PROTOCOL:
+			//*sigh*... in JK3, you'll be able to grab and move *anything*...
+			return;
+			break;
+		//not even combat droids?  (No animation for being gripped...)
+		case CLASS_SABER_DROID:
+		case CLASS_ASSASSIN_DROID:
+			//*sigh*... in JK3, you'll be able to grab and move *anything*...
+			return;
+			break;
+		case CLASS_PROBE:
+		case CLASS_SEEKER:
+		case CLASS_REMOTE:
+		case CLASS_SENTRY:
+		case CLASS_INTERROGATOR:
+			//*sigh*... in JK3, you'll be able to grab and move *anything*...
+			return;
+			break;
+		case CLASS_DESANN://Desann cannot be gripped, he just pushes you back instantly
+		case CLASS_KYLE:
+		case CLASS_TAVION:
+		case CLASS_LUKE:
+			Jedi_PlayDeflectSound( traceEnt );
+			ForceThrow( traceEnt, qfalse );
+			return;
+			break;
+		case CLASS_REBORN:
+		case CLASS_SHADOWTROOPER:
+		case CLASS_ALORA:
+		case CLASS_JEDI:
+			if ( traceEnt->NPC && traceEnt->NPC->rank > RANK_CIVILIAN && self->client->ps.forcePowerLevel[FP_GRIP] < FORCE_LEVEL_2 )
+			{
+				Jedi_PlayDeflectSound( traceEnt );
+				ForceThrow( traceEnt, qfalse );
+				return;
+			}
+			break;
+		default:
+			break;
+		}
+		if ( traceEnt->s.weapon == WP_EMPLACED_GUN )
+		{//FIXME: maybe can pull them out?
+			return;
+		}
+		if ( self->enemy && traceEnt != self->enemy && traceEnt->client->playerTeam == self->client->playerTeam )
+		{//can't accidently grip your teammate in combat
+			return;
+		}
+//=CHECKABSORB===
+		if ( -1 != WP_AbsorbConversion( traceEnt, traceEnt->client->ps.forcePowerLevel[FP_ABSORB], self, FP_GRIP, self->client->ps.forcePowerLevel[FP_GRIP], forcePowerNeeded[self->client->ps.forcePowerLevel[FP_GRIP]]) )
+		{
+			//WP_ForcePowerStop( self, FP_GRIP );
+			return;
+		}
+//===============
+	}
+	else
+	{//can't grip non-clients... right?
+		//FIXME: Make it so objects flagged as "grabbable" are let through
+		//if ( Q_stricmp( "misc_model_breakable", traceEnt->classname ) || !(traceEnt->s.eFlags&EF_BOUNCE_HALF) || !traceEnt->physicsBounce )
+		{
+			return;
+		}
+	}
+
+	// Make sure to turn off Force Protection and Force Absorb.
+	if (self->client->ps.forcePowersActive & (1 << FP_PROTECT) )
+	{
+		WP_ForcePowerStop( self, FP_PROTECT );
+	}
+	if (self->client->ps.forcePowersActive & (1 << FP_ABSORB) )
+	{
+		WP_ForcePowerStop( self, FP_ABSORB );
+	}
+
+	WP_ForcePowerStart( self, FP_GRIP, 20 );
+	//FIXME: rule out other things?
+	//FIXME: Jedi resist, like the push and pull?
+	self->client->ps.forceGripEntityNum = traceEnt->s.number;
+	if ( traceEnt->client )
+	{
+		Vehicle_t *pVeh;
+		if ( ( pVeh = G_IsRidingVehicle( traceEnt ) ) != NULL )
+		{//riding vehicle? pull him off!
+			//FIXME: if in an AT-ST or X-Wing, shouldn't do this... :)
+			//pull him off of it
+			//((CVehicleNPC *)traceEnt->NPC)->Eject( traceEnt );
+			pVeh->m_pVehicleInfo->Eject( pVeh, traceEnt, qtrue );
+			//G_DriveVehicle( traceEnt, NULL, NULL );
+		}
+		G_AddVoiceEvent( traceEnt, Q_irand(EV_PUSHED1, EV_PUSHED3), 2000 );
+		if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2 || traceEnt->s.weapon == WP_SABER )
+		{//if we pick up & carry, drop their weap
+			if ( traceEnt->s.weapon
+				&& traceEnt->client->NPC_class != CLASS_ROCKETTROOPER
+				&& traceEnt->client->NPC_class != CLASS_VEHICLE
+				&& traceEnt->client->NPC_class != CLASS_HAZARD_TROOPER
+				&& traceEnt->client->NPC_class != CLASS_TUSKEN
+				&& traceEnt->client->NPC_class != CLASS_BOBAFETT
+				&& traceEnt->client->NPC_class != CLASS_ASSASSIN_DROID
+				&& traceEnt->s.weapon != WP_CONCUSSION	// so rax can't drop his
+				)
+			{
+				if ( traceEnt->client->NPC_class == CLASS_BOBAFETT )
+				{//he doesn't drop them, just puts it away
+					ChangeWeapon( traceEnt, WP_MELEE );
+				}
+				else if ( traceEnt->s.weapon == WP_MELEE )
+				{//they can't take that away from me, oh no...
+				}
+				else if ( traceEnt->NPC
+					&& (traceEnt->NPC->scriptFlags&SCF_DONT_FLEE) )
+				{//*SIGH*... if an NPC can't flee, they can't run after and pick up their weapon, do don't drop it
+				}
+				else if ( traceEnt->s.weapon != WP_SABER )
+				{
+					WP_DropWeapon( traceEnt, NULL );
+				}
+				else
+				{
+					//turn it off?
+					traceEnt->client->ps.SaberDeactivate();
+					G_SoundOnEnt( traceEnt, CHAN_WEAPON, "sound/weapons/saber/saberoffquick.wav" );
+				}
+			}
+		}
+		//else FIXME: need a one-armed choke if we're not on a high enough level to make them drop their gun
+		VectorCopy( traceEnt->client->renderInfo.headPoint, self->client->ps.forceGripOrg );
+	}
+	else
+	{
+		VectorCopy( traceEnt->currentOrigin, self->client->ps.forceGripOrg );
+	}
+	self->client->ps.forceGripOrg[2] += 48;//FIXME: define?
+	if ( self->client->ps.forcePowerLevel[FP_GRIP] < FORCE_LEVEL_2 )
+	{//just a duration
+		self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + 250;
+		self->client->ps.forcePowerDuration[FP_GRIP] = level.time + 5000;
+
+		if ( self->m_pVehicle && self->m_pVehicle->m_pVehicleInfo->Inhabited( self->m_pVehicle ) )
+		{//empty vehicles don't make gripped noise
+			traceEnt->s.loopSound = G_SoundIndex( "sound/weapons/force/grip.mp3" );
+		}
+	}
+	else
+	{
+		if ( self->client->ps.forcePowerLevel[FP_GRIP] == FORCE_LEVEL_2 )
+		{//lifting sound?  or always?
+		}
+		//if ( traceEnt->s.number )
+		{//picks them up for a second first
+			self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + 1000;
+		}
+		/*
+		else
+		{//player should take damage right away
+			self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + 250;
+		}
+		*/
+	// force grip sound should only play when the target is alive?
+	//	if (traceEnt->health>0)
+	//	{
+			self->s.loopSound = G_SoundIndex( "sound/weapons/force/grip.mp3" );
+	//	}
+	}
+}
+// --- Funktion Jedi_CultistDestroyer: AI_Jedi.cpp:157-171
+qboolean Jedi_CultistDestroyer( gentity_t *self )
+{
+	if ( !self || !self->client )
+	{
+		return qfalse;
+	}
+	//FIXME: just make a flag, dude!
+	if ( self->client->NPC_class == CLASS_REBORN
+		&& self->s.weapon == WP_MELEE
+		&& Q_stricmp( "cultist_destroyer", self->NPC_type ) == 0 )
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion NPC_UpdateAngles: NPC_utils.cpp:210-563
+qboolean NPC_UpdateAngles ( qboolean doPitch, qboolean doYaw )
+{
+#if 1
+
+	float		error;
+	float		decay;
+	float		targetPitch = 0;
+	float		targetYaw = 0;
+	float		yawSpeed;
+	qboolean	exact = qtrue;
+
+	// if angle changes are locked; just keep the current angles
+	// aimTime isn't even set anymore... so this code was never reached, but I need a way to lock NPC's yaw, so instead of making a new SCF_ flag, just use the existing render flag... - dmv
+	if ( !NPC->enemy && ( (level.time < NPCInfo->aimTime) || NPC->client->renderInfo.renderFlags & RF_LOCKEDANGLE) )
+	{
+		if(doPitch)
+			targetPitch = NPCInfo->lockedDesiredPitch;
+
+		if(doYaw)
+			targetYaw = NPCInfo->lockedDesiredYaw;
+	}
+	else
+	{
+		// we're changing the lockedDesired Pitch/Yaw below so it's lost it's original meaning, get rid of the lock flag
+		NPC->client->renderInfo.renderFlags &= ~RF_LOCKEDANGLE;
+
+		if(doPitch)
+		{
+			targetPitch = NPCInfo->desiredPitch;
+			NPCInfo->lockedDesiredPitch = NPCInfo->desiredPitch;
+		}
+
+		if(doYaw)
+		{
+			targetYaw = NPCInfo->desiredYaw;
+			NPCInfo->lockedDesiredYaw = NPCInfo->desiredYaw;
+		}
+	}
+
+	if ( NPC->s.weapon == WP_EMPLACED_GUN )
+	{
+		// FIXME: this seems to do nothing, actually...
+		yawSpeed = 20;
+	}
+	else
+	{
+		if ( NPC->client->NPC_class == CLASS_ROCKETTROOPER
+			&& !NPC->enemy )
+		{//just slowly lookin' around
+			yawSpeed = 1;
+		}
+		else
+		{
+			yawSpeed = NPCInfo->stats.yawSpeed;
+		}
+	}
+
+	if ( NPC->s.weapon == WP_SABER && NPC->client->ps.forcePowersActive&(1<<FP_SPEED) )
+	{
+		yawSpeed *= 1.0f/g_timescale->value;
+	}
+
+	if (!NPC_IsTrooper(NPC)
+		&& NPC->enemy
+		&& !G_IsRidingVehicle( NPC )
+		&& NPC->client->NPC_class != CLASS_VEHICLE )
+	{
+		if (NPC->s.weapon==WP_BLASTER_PISTOL ||
+			NPC->s.weapon==WP_BLASTER ||
+			NPC->s.weapon==WP_BOWCASTER ||
+			NPC->s.weapon==WP_REPEATER ||
+			NPC->s.weapon==WP_FLECHETTE ||
+			NPC->s.weapon==WP_BRYAR_PISTOL ||
+			NPC->s.weapon==WP_NOGHRI_STICK)
+		{
+			yawSpeed *= 10.0f;
+		}
+	}
+
+	if( doYaw )
+	{
+		// decay yaw error
+		error = AngleDelta ( NPC->client->ps.viewangles[YAW], targetYaw );
+		if( fabs(error) > MIN_ANGLE_ERROR )
+		{
+			if ( error )
+			{
+				exact = qfalse;
+
+				decay = 60.0 + yawSpeed * 3;
+				decay *= 50.0f / 1000.0f;//msec
+
+				if ( error < 0.0 )
+				{
+					error += decay;
+					if ( error > 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+				else
+				{
+					error -= decay;
+					if ( error < 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+			}
+		}
+
+		ucmd.angles[YAW] = ANGLE2SHORT( targetYaw + error ) - client->ps.delta_angles[YAW];
+	}
+
+	//FIXME: have a pitchSpeed?
+	if( doPitch )
+	{
+		// decay pitch error
+		error = AngleDelta ( NPC->client->ps.viewangles[PITCH], targetPitch );
+		if ( fabs(error) > MIN_ANGLE_ERROR )
+		{
+			if ( error )
+			{
+				exact = qfalse;
+
+				decay = 60.0 + yawSpeed * 3;
+				decay *= 50.0f / 1000.0f;//msec
+
+				if ( error < 0.0 )
+				{
+					error += decay;
+					if ( error > 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+				else
+				{
+					error -= decay;
+					if ( error < 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+			}
+		}
+
+		ucmd.angles[PITCH] = ANGLE2SHORT( targetPitch + error ) - client->ps.delta_angles[PITCH];
+	}
+
+	ucmd.angles[ROLL] = ANGLE2SHORT ( NPC->client->ps.viewangles[ROLL] ) - client->ps.delta_angles[ROLL];
+
+	if ( exact && Q3_TaskIDPending( NPC, TID_ANGLE_FACE ) )
+	{
+		Q3_TaskIDComplete( NPC, TID_ANGLE_FACE );
+	}
+	return exact;
+
+#else
+
+	float		error;
+	float		decay;
+	float		targetPitch = 0;
+	float		targetYaw = 0;
+	float		yawSpeed;
+	//float		runningMod = NPCInfo->currentSpeed/100.0f;
+	qboolean	exact = qtrue;
+	qboolean	doSound = qfalse;
+
+	// if angle changes are locked; just keep the current angles
+	if ( level.time < NPCInfo->aimTime )
+	{
+		if(doPitch)
+			targetPitch = NPCInfo->lockedDesiredPitch;
+		if(doYaw)
+			targetYaw = NPCInfo->lockedDesiredYaw;
+	}
+	else
+	{
+		if(doPitch)
+			targetPitch = NPCInfo->desiredPitch;
+		if(doYaw)
+			targetYaw = NPCInfo->desiredYaw;
+
+//		NPCInfo->aimTime = level.time + 250;
+		if(doPitch)
+			NPCInfo->lockedDesiredPitch = NPCInfo->desiredPitch;
+		if(doYaw)
+			NPCInfo->lockedDesiredYaw = NPCInfo->desiredYaw;
+	}
+
+	yawSpeed = NPCInfo->stats.yawSpeed;
+
+	if(doYaw)
+	{
+		// decay yaw error
+		error = AngleDelta ( NPC->client->ps.viewangles[YAW], targetYaw );
+		if( fabs(error) > MIN_ANGLE_ERROR )
+		{
+			/*
+			if(NPC->client->playerTeam == TEAM_BORG&&
+				NPCInfo->behaviorState != BS_FACE&&NPCInfo->tempBehavior!= BS_FACE)
+			{//HACK - borg turn more jittery
+				if ( error )
+				{
+					exact = qfalse;
+
+					decay = 60.0 + yawSpeed * 3;
+					decay *= 50.0 / 1000.0;//msec
+					//Snap to
+					if(fabs(error) > 10)
+					{
+						if(Q_flrand(0.0f, 1.0f) > 0.6)
+						{
+							doSound = qtrue;
+						}
+					}
+
+					if ( error < 0.0)//-10.0 )
+					{
+						error += decay;
+						if ( error > 0.0 )
+						{
+							error = 0.0;
+						}
+					}
+					else if ( error > 0.0)//10.0 )
+					{
+						error -= decay;
+						if ( error < 0.0 )
+						{
+							error = 0.0;
+						}
+					}
+				}
+			}
+			else*/
+
+			if ( error )
+			{
+				exact = qfalse;
+
+				decay = 60.0 + yawSpeed * 3;
+				decay *= 50.0 / 1000.0;//msec
+
+				if ( error < 0.0 )
+				{
+					error += decay;
+					if ( error > 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+				else
+				{
+					error -= decay;
+					if ( error < 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+			}
+		}
+		ucmd.angles[YAW] = ANGLE2SHORT( targetYaw + error ) - client->ps.delta_angles[YAW];
+	}
+
+	//FIXME: have a pitchSpeed?
+	if(doPitch)
+	{
+		// decay pitch error
+		error = AngleDelta ( NPC->client->ps.viewangles[PITCH], targetPitch );
+		if ( fabs(error) > MIN_ANGLE_ERROR )
+		{
+			/*
+			if(NPC->client->playerTeam == TEAM_BORG&&
+				NPCInfo->behaviorState != BS_FACE&&NPCInfo->tempBehavior!= BS_FACE)
+			{//HACK - borg turn more jittery
+				if ( error )
+				{
+					exact = qfalse;
+
+					decay = 60.0 + yawSpeed * 3;
+					decay *= 50.0 / 1000.0;//msec
+					//Snap to
+					if(fabs(error) > 10)
+					{
+						if(Q_flrand(0.0f, 1.0f) > 0.6)
+						{
+							doSound = qtrue;
+						}
+					}
+
+					if ( error < 0.0)//-10.0 )
+					{
+						error += decay;
+						if ( error > 0.0 )
+						{
+							error = 0.0;
+						}
+					}
+					else if ( error > 0.0)//10.0 )
+					{
+						error -= decay;
+						if ( error < 0.0 )
+						{
+							error = 0.0;
+						}
+					}
+				}
+			}
+			else*/
+
+			if ( error )
+			{
+				exact = qfalse;
+
+				decay = 60.0 + yawSpeed * 3;
+				decay *= 50.0 / 1000.0;//msec
+
+				if ( error < 0.0 )
+				{
+					error += decay;
+					if ( error > 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+				else
+				{
+					error -= decay;
+					if ( error < 0.0 )
+					{
+						error = 0.0;
+					}
+				}
+			}
+		}
+		ucmd.angles[PITCH] = ANGLE2SHORT( targetPitch + error ) - client->ps.delta_angles[PITCH];
+	}
+
+	ucmd.angles[ROLL] = ANGLE2SHORT ( NPC->client->ps.viewangles[ROLL] ) - client->ps.delta_angles[ROLL];
+
+	/*
+	if(doSound)
+	{
+		G_Sound(NPC, G_SoundIndex(va("sound/enemies/borg/borgservo%d.wav", Q_irand(1, 8))));
+	}
+	*/
+
+	return exact;
+
+#endif
+
+}
+// --- Funktion SetNPCGlobals: NPC.cpp:905-911
+void SetNPCGlobals( gentity_t *ent )
+{
+	NPC = ent;
+	NPCInfo = ent->NPC;
+	client = ent->client;
+	memset( &ucmd, 0, sizeof( usercmd_t ) );
+}
+// --- Funktion SaveNPCGlobals: NPC.cpp:918-924
+void SaveNPCGlobals()
+{
+	_saved_NPC = NPC;
+	_saved_NPCInfo = NPCInfo;
+	_saved_client = client;
+	memcpy( &_saved_ucmd, &ucmd, sizeof( usercmd_t ) );
+}
+// --- Funktion RestoreNPCGlobals: NPC.cpp:926-932
+void RestoreNPCGlobals()
+{
+	NPC = _saved_NPC;
+	NPCInfo = _saved_NPCInfo;
+	client = _saved_client;
+	memcpy( &ucmd, &_saved_ucmd, sizeof( usercmd_t ) );
+}
+// --- Tabelle forceGripDamage: wp_saber.cpp:289-295
+int forceGripDamage[NUM_FORCE_POWER_LEVELS] =
+{
+	0,//none
+	0,
+	6,
+	9
+};
+// --- Funktion NPC_IsTrooper: AI_HazardTrooper.cpp:1557-1566
+bool NPC_IsTrooper(gentity_t* actor)
+{
+	return (
+		actor &&
+		actor->NPC &&
+		actor->s.weapon &&
+		!!(actor->NPC->scriptFlags&SCF_NO_GROUPS)// &&
+//		 !(actor->NPC->scriptFlags&SCF_CHASE_ENEMIES)
+		 );
+}
+// --- Funktion WP_DeactivateSaber: wp_saber.cpp:11302-11318
+void WP_DeactivateSaber( gentity_t *self, qboolean clearLength )
+{
+	if ( !self || !self->client )
+	{
+		return;
+	}
+	//keep my saber off!
+	if ( self->client->ps.SaberActive() )
+	{
+		self->client->ps.SaberDeactivate();
+		if ( clearLength )
+		{
+			self->client->ps.SetSaberLength( 0 );
+		}
+		G_SoundIndexOnEnt( self, CHAN_WEAPON, self->client->ps.saber[0].soundOff );
+	}
+}
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_schaden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
 // --- Abschnitt schaden aus WP_SaberDamageTrace: wp_saber.cpp:4575-4905
@@ -20900,6 +21732,367 @@ int WP_GetVelocityForForceJump( gentity_t *self, vec3_t jumpVel, usercmd_t *ucmd
 // --- Abschnitt stossFake aus CQuake3GameInterface::Set: Q3_Interface.cpp:9502-9504
 	case SET_FORCE_PUSH_FAKE:
 		ForceThrow( &g_entities[entID], qfalse, qtrue );
+		break;
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_griffLauf   // Stueck aus WP_ForcePowerRun - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt griffLauf aus WP_ForcePowerRun: wp_saber.cpp:13490-13847
+	case FP_GRIP:
+		if ( !WP_ForcePowerAvailable( self, FP_GRIP, 0 )
+			|| (self->client->ps.forcePowerLevel[FP_GRIP]>FORCE_LEVEL_1&&!self->s.number&&!(cmd->buttons&BUTTON_FORCEGRIP)) )
+		{
+			WP_ForcePowerStop( self, FP_GRIP );
+			return;
+		}
+		else if ( self->client->ps.forceGripEntityNum >= 0 && self->client->ps.forceGripEntityNum < ENTITYNUM_WORLD )
+		{
+			gripEnt = &g_entities[self->client->ps.forceGripEntityNum];
+
+			if ( !gripEnt || !gripEnt->inuse )
+			{//invalid or freed ent
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else
+//rww - RAGDOLL_BEGIN
+#ifndef JK2_RAGDOLL_GRIPNOHEALTH
+//rww - RAGDOLL_END
+			if ( gripEnt->health <= 0 && gripEnt->takedamage )//FIXME: what about things that never had health or lose takedamage when they die?
+			{//either invalid ent, or dead ent
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else
+//rww - RAGDOLL_BEGIN
+#endif
+//rww - RAGDOLL_END
+			if ( self->client->ps.forcePowerLevel[FP_GRIP] == FORCE_LEVEL_1
+				&& gripEnt->client
+				&& gripEnt->client->ps.groundEntityNum == ENTITYNUM_NONE
+				&& gripEnt->client->moveType != MT_FLYSWIM )
+			{
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else if ( gripEnt->client && gripEnt->client->moveType == MT_FLYSWIM && VectorLengthSquared( gripEnt->client->ps.velocity ) > (300*300) )
+			{//flying creature broke free
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else if ( gripEnt->client
+				&& gripEnt->health>0	//dead dudes don't fly
+				&& (gripEnt->client->NPC_class == CLASS_BOBAFETT || gripEnt->client->NPC_class == CLASS_ROCKETTROOPER)
+				&& self->client->ps.forcePowerDebounce[FP_GRIP] < level.time
+				&& !Q_irand( 0, 3 )
+				)
+			{//boba fett - fly away!
+				gripEnt->client->ps.forceJumpCharge = 0;//so we don't play the force flip anim
+				gripEnt->client->ps.velocity[2] = 250;
+				gripEnt->client->ps.forceJumpZStart = gripEnt->currentOrigin[2];//so we don't take damage if we land at same height
+				gripEnt->client->ps.pm_flags |= PMF_JUMPING;
+				G_AddEvent( gripEnt, EV_JUMP, 0 );
+				JET_FlyStart( gripEnt );
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else if ( gripEnt->NPC
+				&& gripEnt->client
+				&& gripEnt->client->ps.forcePowersKnown
+				&& (gripEnt->client->NPC_class==CLASS_REBORN||gripEnt->client->ps.weapon==WP_SABER)
+				&& !Jedi_CultistDestroyer(gripEnt)
+				&& !Q_irand( 0, 100-(gripEnt->NPC->stats.evasion*8)-(g_spskill->integer*20) ) )
+			{//a jedi who broke free FIXME: maybe have some minimum grip length- a reaction time?
+				WP_ForceForceThrow( gripEnt );
+				//FIXME: I need to go into some pushed back anim...
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else if ( PM_SaberInAttack( self->client->ps.saberMove )
+				|| PM_SaberInStart( self->client->ps.saberMove ) )
+			{//started an attack
+				WP_ForcePowerStop( self, FP_GRIP );
+				return;
+			}
+			else
+			{
+				int gripLevel = self->client->ps.forcePowerLevel[FP_GRIP];
+				if ( gripEnt->client )
+				{
+					gripLevel = WP_AbsorbConversion( gripEnt, gripEnt->client->ps.forcePowerLevel[FP_ABSORB], self, FP_GRIP, self->client->ps.forcePowerLevel[FP_GRIP], forcePowerNeeded[gripLevel] );
+				}
+				if ( !gripLevel )
+				{
+					WP_ForcePowerStop( self, forcePower );
+					return;
+				}
+
+				if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+				{//holding it
+					NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCEGRIP_HOLD, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+					if ( self->client->ps.torsoAnimTimer < 100 ){//we were already playing this anim, we didn't want to restart it, but we want to hold it for at least 100ms, sooo....
+
+						self->client->ps.torsoAnimTimer = 100;
+					}
+				}
+				//get their org
+				VectorCopy( self->client->ps.viewangles, angles );
+				angles[0] -= 10;
+				AngleVectors( angles, dir, NULL, NULL );
+				if ( gripEnt->client )
+				{//move
+					VectorCopy( gripEnt->client->renderInfo.headPoint, gripEntOrg );
+				}
+				else
+				{
+					VectorCopy( gripEnt->currentOrigin, gripEntOrg );
+				}
+
+				//how far are they
+				dist = Distance( self->client->renderInfo.handLPoint, gripEntOrg );
+				if ( self->client->ps.forcePowerLevel[FP_GRIP] == FORCE_LEVEL_2 &&
+					(!InFront( gripEntOrg, self->client->renderInfo.handLPoint, self->client->ps.viewangles, 0.3f ) ||
+						DistanceSquared( gripEntOrg, self->client->renderInfo.handLPoint ) > FORCE_GRIP_DIST_SQUARED))
+				{//must face them
+					WP_ForcePowerStop( self, FP_GRIP );
+					return;
+				}
+
+				//check for lift or carry
+				if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2
+					&& (!gripEnt->client || (!gripEnt->message&&!(gripEnt->flags&FL_NO_KNOCKBACK))) )
+				{//carry
+					//cap dist
+					if ( dist > FORCE_GRIP_3_MAX_DIST )
+					{
+						dist = FORCE_GRIP_3_MAX_DIST;
+					}
+					else if ( dist < FORCE_GRIP_3_MIN_DIST )
+					{
+						dist = FORCE_GRIP_3_MIN_DIST;
+					}
+					VectorMA( self->client->renderInfo.handLPoint, dist, dir, gripOrg );
+				}
+				else if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+				{//just lift
+					VectorCopy( self->client->ps.forceGripOrg, gripOrg );
+				}
+				else
+				{
+					VectorCopy( gripEnt->currentOrigin, gripOrg );
+				}
+				if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+				{//if holding him, make sure there's a clear LOS between my hand and him
+					trace_t gripTrace;
+					gi.trace( &gripTrace, self->client->renderInfo.handLPoint, NULL, NULL, gripEntOrg, ENTITYNUM_NONE, MASK_FORCE_PUSH, (EG2_Collision)0, 0 );
+					if ( gripTrace.startsolid
+						|| gripTrace.allsolid
+						|| gripTrace.fraction < 1.0f )
+					{//no clear trace, drop them
+						WP_ForcePowerStop( self, FP_GRIP );
+						return;
+					}
+				}
+				//now move them
+				if ( gripEnt->client )
+				{
+					if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+					{//level 1 just holds them
+ 						VectorSubtract( gripOrg, gripEntOrg, gripEnt->client->ps.velocity );
+						if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2
+							&& (!gripEnt->client || (!gripEnt->message&&!(gripEnt->flags&FL_NO_KNOCKBACK)) ) )
+						{//level 2 just lifts them
+							float gripDist = VectorNormalize( gripEnt->client->ps.velocity )/3.0f;
+							if ( gripDist < 20.0f )
+							{
+								if (gripDist<2.0f)
+								{
+									VectorClear(gripEnt->client->ps.velocity);
+								}
+								else
+								{
+									VectorScale( gripEnt->client->ps.velocity, (gripDist*gripDist), gripEnt->client->ps.velocity );
+								}
+							}
+							else
+							{
+								VectorScale( gripEnt->client->ps.velocity, (gripDist*gripDist), gripEnt->client->ps.velocity );
+							}
+						}
+					}
+					//stop them from thinking
+					gripEnt->client->ps.pm_time = 2000;
+					gripEnt->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
+					if ( gripEnt->NPC )
+					{
+						if ( !(gripEnt->NPC->aiFlags&NPCAI_DIE_ON_IMPACT) )
+						{//not falling to their death
+							gripEnt->NPC->nextBStateThink = level.time + 2000;
+						}
+						if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+						{//level 1 just holds them
+							vectoangles( dir, angles );
+							gripEnt->NPC->desiredYaw = AngleNormalize180(angles[YAW]+180);
+							gripEnt->NPC->desiredPitch = -angles[PITCH];
+							SaveNPCGlobals();
+							SetNPCGlobals( gripEnt );
+							NPC_UpdateAngles( qtrue, qtrue );
+							gripEnt->NPC->last_ucmd.angles[0] = ucmd.angles[0];
+							gripEnt->NPC->last_ucmd.angles[1] = ucmd.angles[1];
+							gripEnt->NPC->last_ucmd.angles[2] = ucmd.angles[2];
+							RestoreNPCGlobals();
+							//FIXME: why does he turn back to his original angles once he dies or is let go?
+						}
+					}
+					else if ( !gripEnt->s.number )
+					{
+						//vectoangles( dir, angles );
+						//gripEnt->client->ps.viewangles[0] = -angles[0];
+						//gripEnt->client->ps.viewangles[1] = AngleNormalize180(angles[YAW]+180);
+						gripEnt->enemy = self;
+						NPC_SetLookTarget( gripEnt, self->s.number, level.time+1000 );
+					}
+
+					gripEnt->client->ps.eFlags |= EF_FORCE_GRIPPED;
+					//dammit!  Make sure that saber stays off!
+					WP_DeactivateSaber( gripEnt );
+				}
+				else
+				{//move
+					if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_1 )
+					{//level 1 just holds them
+						VectorCopy( gripEnt->currentOrigin, gripEnt->s.pos.trBase );
+						VectorSubtract( gripOrg, gripEntOrg, gripEnt->s.pos.trDelta );
+						if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2
+							&& (!gripEnt->client || (!gripEnt->message&&!(gripEnt->flags&FL_NO_KNOCKBACK))) )
+						{//level 2 just lifts them
+							VectorScale( gripEnt->s.pos.trDelta, 10, gripEnt->s.pos.trDelta );
+						}
+						gripEnt->s.pos.trType = TR_LINEAR;
+						gripEnt->s.pos.trTime = level.time;
+					}
+
+					gripEnt->s.eFlags |= EF_FORCE_GRIPPED;
+				}
+
+				//Shouldn't this be discovered?
+				//AddSightEvent( self, gripOrg, 128, AEL_DANGER, 20 );
+				AddSightEvent( self, gripOrg, 128, AEL_DISCOVERED, 20 );
+
+				if ( self->client->ps.forcePowerDebounce[FP_GRIP] < level.time )
+				{
+					//GEntity_PainFunc( gripEnt, self, self, gripOrg, 0, MOD_CRUSH );
+					if ( !gripEnt->client
+						|| gripEnt->client->NPC_class != CLASS_VEHICLE
+						|| (gripEnt->m_pVehicle
+							&& gripEnt->m_pVehicle->m_pVehicleInfo
+							&& gripEnt->m_pVehicle->m_pVehicleInfo->type == VH_ANIMAL) )
+					{//we don't damage the empty vehicle
+						gripEnt->painDebounceTime = 0;
+						int gripDmg = forceGripDamage[self->client->ps.forcePowerLevel[FP_GRIP]];
+						if ( gripLevel != -1 )
+						{
+							if ( gripLevel == 1 )
+							{
+								gripDmg = floor((float)gripDmg/3.0f);
+							}
+							else //if ( gripLevel == 2 )
+							{
+								gripDmg = floor((float)gripDmg/1.5f);
+							}
+						}
+						G_Damage( gripEnt, self, self, dir, gripOrg, gripDmg, DAMAGE_NO_ARMOR, MOD_CRUSH );//MOD_???
+					}
+					if ( gripEnt->s.number )
+					{
+						if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2 )
+						{//do damage faster at level 3
+							self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + Q_irand( 150, 750 );
+						}
+						else
+						{
+							self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + Q_irand( 250, 1000 );
+						}
+					}
+					else
+					{//player takes damage faster
+						self->client->ps.forcePowerDebounce[FP_GRIP] = level.time + Q_irand( 100, 600 );
+					}
+					if ( forceGripDamage[self->client->ps.forcePowerLevel[FP_GRIP]] > 0 )
+					{//no damage at level 1
+						WP_ForcePowerDrain( self, FP_GRIP, 3 );
+					}
+					if ( self->client->NPC_class == CLASS_KYLE
+						&& (self->spawnflags&1) )
+					{//"Boss" Kyle
+						if ( gripEnt->client )
+						{
+							if ( !Q_irand( 0, 2 ) )
+							{//toss him aside!
+								vec3_t vRt;
+								AngleVectors( self->currentAngles, NULL, vRt, NULL );
+								//stop gripping
+								TIMER_Set( self, "gripping", -level.time );
+								WP_ForcePowerStop( self, FP_GRIP );
+								//now toss him
+								if ( Q_irand( 0, 1 ) )
+								{//throw him to my left
+									NPC_SetAnim( self, SETANIM_BOTH, BOTH_TOSS1, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+									VectorScale( vRt, -1500.0f, gripEnt->client->ps.velocity );
+									G_Knockdown( gripEnt, self, vRt, 500, qfalse );
+								}
+								else
+								{//throw him to my right
+									NPC_SetAnim( self, SETANIM_BOTH, BOTH_TOSS2, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+									VectorScale( vRt, 1500.0f, gripEnt->client->ps.velocity );
+									G_Knockdown( gripEnt, self, vRt, 500, qfalse );
+								}
+								//don't do anything for a couple seconds
+								self->client->ps.weaponTime = self->client->ps.torsoAnimTimer + 2000;
+								self->painDebounceTime = level.time + self->client->ps.weaponTime;
+								//stop moving
+								VectorClear( self->client->ps.velocity );
+								VectorClear( self->client->ps.moveDir );
+								return;
+							}
+						}
+					}
+				}
+				else
+				{
+					//WP_ForcePowerDrain( self, FP_GRIP, 0 );
+					if ( !gripEnt->enemy )
+					{
+						if ( gripEnt->client
+							&& gripEnt->client->playerTeam == TEAM_PLAYER
+							&& self->s.number < MAX_CLIENTS
+							&& self->client
+							&& self->client->playerTeam == TEAM_PLAYER )
+						{//this shouldn't make allies instantly turn on you, let the damage->pain routine determine how allies should react to this
+						}
+						else
+						{
+							G_SetEnemy( gripEnt, self );
+						}
+					}
+				}
+				if ( gripEnt->client && gripEnt->health > 0 )
+				{
+					int anim = BOTH_CHOKE3; //left-handed choke
+					if ( gripEnt->client->ps.weapon == WP_NONE || gripEnt->client->ps.weapon == WP_MELEE )
+					{
+						anim = BOTH_CHOKE1; //two-handed choke
+					}
+					if ( self->client->ps.forcePowerLevel[FP_GRIP] < FORCE_LEVEL_2 )
+					{//still on ground, only set anim on torso
+						NPC_SetAnim( gripEnt, SETANIM_TORSO, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+					}
+					else
+					{//in air, set on whole body
+						NPC_SetAnim( gripEnt, SETANIM_BOTH, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
+					}
+					gripEnt->painDebounceTime = level.time + 2000;
+				}
+			}
+		}
 		break;
 #endif
 // clang-format on

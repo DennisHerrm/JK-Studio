@@ -837,6 +837,140 @@ void stossProbe(bool md) {
         pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim echten Stoss" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
     }
 }
+
+// --- KAMPF a4: der Griff (SET_FORCE_GRIP) --------------------------------------------------------------------------------
+// Ein Werfer mit FP_GRIP der .npc (md_dok_roc: 3), ohne Waffe; das Ziel steht 70 Einheiten vor ihm mit brennendem Schwert. Die
+// Vorschau gibt das Ziel je Denkbild neu - hier behaelt es zwischen den Denkbildern EF_FORCE_GRIPPED und die Animationen, die der
+// Griff ihm gab, wie kampfMachtZiele es tut (der Ort bleibt hier stehen).
+MachtLauf griffLauf(bool md, int stufe, int denkbilder, int an, int aus, float zielX, std::vector<KampfTaktAusgabe>* alle = nullptr) {
+    MachtLauf l;
+    KampfFigurWerte w = werferWerte(0);
+    w.kraefte.clear();
+    if (stufe > 0) { w.kraefte["FP_GRIP"] = stufe; }
+    const std::unique_ptr<KampfFigur> f = kampfFigur(kampfRegeln(md), w);
+    if (!f) { return l; }
+    KampfZiel z = zielVor(7, zielX, 0.0F);
+    z.waffe = "WP_SABER";
+    z.schwertAn = true;
+    z.kopfDa = true;
+    z.kopf[0] = zielX;
+    z.kopf[2] = 56.0F;
+    for (int i = 0; i < denkbilder; ++i) {
+        KampfTaktEingabe e = stehend(1000 + i * kKampfDenkMs);
+        e.handL[2] = 30.0F;
+        if (i == an) { e.macht.push_back({"FP_GRIP", false, 1}); }
+        if (i == aus) { e.macht.push_back({"FP_GRIP", false, 0}); }
+        e.ziele = {z};
+        KampfTaktAusgabe a;
+        f->takt(e, a);
+        for (const std::string& u : a.unerwartet) { l.unerwartet.push_back(u); }
+        for (const KampfZielFolge& g : a.ziele) {
+            if (g.nummer != 7 || !g.griff) { continue; }
+            z.gegriffen = g.gegriffen;
+            z.pmZeit = std::max(0, g.pmZeit - kKampfDenkMs);
+            z.torso = g.torso;
+            z.torsoTimer = std::max(0, g.torsoTimer - kKampfDenkMs);
+            z.beine = g.beine;
+            z.beineTimer = std::max(0, g.beineTimer - kKampfDenkMs);
+            if (g.schwertAus) { z.schwertAn = false; }
+        }
+        l.takte.push_back(std::move(a));
+    }
+    (void)alle;
+    return l;
+}
+const KampfZielFolge* griffFolge(const KampfTaktAusgabe& a, int nummer) {
+    for (const KampfZielFolge& g : a.ziele) {
+        if (g.nummer == nummer) { return &g; }
+    }
+    return nullptr;
+}
+
+void griffProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    const MachtLauf l = griffLauf(md, 3, 50, 2, 30, 80.0F);
+    if (l.takte.size() < 50) {
+        pruefe(false, r + "keine Figur fuer den Griff");
+        return;
+    }
+    // SET_FORCE_GRIP true: WP_CheckForcedPowers haelt BUTTON_FORCEGRIP, WP_ForcePowersUpdate ruft ForceGrip - die Spur von handLPoint
+    // nach vorn (FORCE_GRIP_DIST 512) trifft das Ziel; FP_GRIP aktiv, BOTH_FORCEGRIP_HOLD am Werfer
+    const KampfTaktAusgabe& g = l.takte[2];
+    pruefe(l.takte[1].griff == 0 && g.griff == 2 && g.griffZiel == 7 && hatStart(l, "BOTH_FORCEGRIP_HOLD", 2) && g.machtPhase,
+           r + "SET_FORCE_GRIP: ForceGrip im Denkbild des Befehls greift das Ziel vorn (griff " + std::to_string(g.griff) + ", Ziel " +
+               std::to_string(g.griffZiel) + "); " + startsText(g));
+    std::string klaenge;
+    for (const KampfMachtKlang& k : g.machtKlaenge) { klaenge += std::to_string(k.figur) + ":" + k.datei + "@" + std::to_string(k.kanal) + " "; }
+    // Stufe 3 und ein Schwert: das Ziel laesst es fallen bzw. schaltet es aus (SaberDeactivate + saberoffquick.wav, wp_saber.cpp:10812 OJ)
+    const KampfZielFolge* z = griffFolge(g, 7);
+    pruefe(z != nullptr && z->griff && z->gegriffen && z->schwertAus && klaenge.find("7:sound/weapons/saber/saberoffquick.wav") != std::string::npos,
+           r + "das gegriffene Schwert geht aus (saberoffquick.wav auf dem Ziel): " + klaenge);
+    // Klang: Movie Duels G_SoundOnEnt( self, CHAN_BODY, grip.wav ) (wp_saber.cpp:36463), Schleife griploop.wav (:47640); OpenJK nur
+    // s.loopSound grip.mp3 (wp_saber.cpp:10856)
+    if (md) {
+        pruefe(klaenge.find(":sound/weapons/force/grip.wav@7") != std::string::npos && l.takte[3].schleife == "sound/weapons/force/griploop.wav",
+               r + "grip.wav auf CHAN_BODY, Schleife griploop.wav (" + klaenge + "; " + l.takte[3].schleife + ")");
+    } else {
+        pruefe(l.takte[3].schleife == "sound/weapons/force/grip.mp3", r + "Schleife grip.mp3 (" + l.takte[3].schleife + ")");
+    }
+    // das Ziel: BOTH_CHOKE3 am ganzen Koerper (Stufe > 1, mit Schwert die einhaendige Fassung; Movie Duels im Kameramodus ebenso)
+    bool torso = false;
+    bool beine = false;
+    for (const KampfAnimStart& s : z != nullptr ? z->starts : std::vector<KampfAnimStart>{}) {
+        torso = torso || (s.torso && s.anim == "BOTH_CHOKE3");
+        beine = beine || (!s.torso && s.anim == "BOTH_CHOKE3");
+    }
+    pruefe(torso && beine, r + "das Ziel wuergt: BOTH_CHOKE3 mit SETANIM_BOTH");
+    // die Bewegung: Stufe 3 traegt - gripOrg = handLPoint + dist * Blick (10 Grad nach oben), dist auf 128..256 gekappt; ps.velocity =
+    // gripOrg - headPoint, bei einem NPC mit (|v|/3)^2 skaliert (wp_saber.cpp:13650-13670 OJ). Hier: Kopf (80, 0, 56), Hand (10, 0, 30)
+    // -> dist 128, gripOrg (136.1, 0, 52.2), v (56.1, 0, -3.8): |v| 56.2, (56.2/3)^2 = 351.
+    const float vx = z != nullptr ? z->geschw[0] : 0.0F;
+    const float vz = z != nullptr ? z->geschw[2] : 0.0F;
+    pruefe(z != nullptr && std::fabs(vx - 350.2F) < 3.0F && std::fabs(vz + 23.7F) < 3.0F && z->pmZeit == 2000,
+           r + "der Griff setzt ps.velocity (" + std::to_string(vx) + ", " + std::to_string(vz) + ") und pm_time " +
+               std::to_string(z != nullptr ? z->pmZeit : -1));
+    if (md) {
+        // cg_outcastpusheffect "1" (JKO): force/grip_neck am Knochen "cervical", 3000 ms Schleife - in jedem Denkbild des Griffs
+        int hals = 0;
+        for (const KampfTaktAusgabe& a : l.takte) {
+            for (const KampfMachtEffekt& e : a.machtEffekte) { hals += (e.datei == "force/grip_neck" && e.figur == 7 && e.bolzen == "cervical" && e.dauer == 3000) ? 1 : 0; }
+        }
+        pruefe(hals >= 25, r + "force/grip_neck am Hals des Ziels, in jedem Denkbild des Griffs (" + std::to_string(hals) + ")");
+    }
+    // G_Damage am Ziel (MOD_CRUSH) - nur gemeldet (Teil c)
+    int schaden = 0;
+    for (const KampfTaktAusgabe& a : l.takte) {
+        for (const KampfMachtSchaden& s : a.schaden) { schaden += s.figur == 7 ? 1 : 0; }
+    }
+    pruefe(schaden >= 2, r + "der Griff meldet Schaden am Ziel (" + std::to_string(schaden) + " mal G_Damage)");
+    // "false" in Denkbild 30: ForceGrip haelt nicht mehr (forcePowerDuration = level.time + 100), die Kraft endet; WP_ForcePowerStop
+    // laesst los - Geschwindigkeit hoechstens 500, Oberkoerper auf holdTime (Stufe 3, Schwert: 600), Beine frei, EV_WATER_CLEAR
+    int letzte = -1;
+    for (std::size_t i = 0; i < l.takte.size(); ++i) {
+        if (l.takte[i].griff == 2) { letzte = static_cast<int>(i); }
+    }
+    const KampfZielFolge* los = letzte >= 0 && letzte + 1 < static_cast<int>(l.takte.size()) ? griffFolge(l.takte[static_cast<std::size_t>(letzte) + 1], 7) : nullptr;
+    std::string losKlang;
+    if (letzte >= 0 && letzte + 1 < static_cast<int>(l.takte.size())) {
+        for (const KampfMachtKlang& k : l.takte[static_cast<std::size_t>(letzte) + 1].machtKlaenge) { losKlang += std::to_string(k.figur) + ":" + k.datei + " "; }
+    }
+    pruefe(letzte >= 30 && letzte <= 32 && los != nullptr && los->griff && !los->gegriffen && los->torsoTimer <= 600 && los->beineTimer == 0 &&
+               std::sqrt(los->geschw[0] * los->geschw[0] + los->geschw[1] * los->geschw[1] + los->geschw[2] * los->geschw[2]) <= 500.5F &&
+               losKlang.find("7:*gasp.wav") != std::string::npos,
+           r + "nach \"false\" in Denkbild 30 endet der Griff in Denkbild " + std::to_string(letzte + 1) + " und laesst los (" + losKlang + ")");
+    pruefe(l.unerwartet.empty(), r + "nichts Unerreichbares beim Griff" + (l.unerwartet.empty() ? std::string() : " - " + l.unerwartet.front()));
+    // ohne FP_GRIP der .npc kein Griff; ein Ziel hinter dem Werfer trifft die Spur nicht
+    {
+        const MachtLauf o = griffLauf(md, 0, 10, 2, -1, 80.0F);
+        bool aktiv = false;
+        for (const KampfTaktAusgabe& a : o.takte) { aktiv = aktiv || a.griff == 2; }
+        const MachtLauf h = griffLauf(md, 3, 10, 2, -1, -80.0F);
+        bool hinten = false;
+        for (const KampfTaktAusgabe& a : h.takte) { hinten = hinten || a.griff == 2; }
+        pruefe(!aktiv && !hinten && h.takte.size() == 10 && h.takte[5].griff == 1,
+               r + "ohne FP_GRIP kein Griff; das Ziel hinter dem Werfer wird nicht gegriffen (die Taste bleibt gehalten)");
+    }
+}
 }  // namespace
 
 int main() {
@@ -872,6 +1006,8 @@ int main() {
     machtProbe(false);
     stossProbe(true);
     stossProbe(false);
+    griffProbe(true);    // KAMPF a4
+    griffProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

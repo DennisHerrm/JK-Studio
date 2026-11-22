@@ -3724,7 +3724,8 @@ struct Lauf {
         NavVec primal = vel;
         NavVec endTempo = vel;
         if (gravMod != 0.0F) {
-            endTempo[2] -= schwer * frameZeit * gravMod;
+            // KAMPF a4: "if ( !(pm->ps->eFlags&EF_FORCE_GRIPPED) && !(pm->ps->eFlags&EF_FORCE_DRAINED) )" (bg_slidemove.cpp:103 OJ)
+            if (!z.gegriffen) { endTempo[2] -= schwer * frameZeit * gravMod; }
             vel[2] = (vel[2] + endTempo[2]) * 0.5F;
             primal[2] = endTempo[2];
             if (bodenFlaeche) { abgleitenSp(vel, bodenNormale, kOverclip); }   // PM_GroundSlideOkay: ja
@@ -6231,6 +6232,29 @@ LaufPlan planeTotenlauf(const NavWelt& welt, const LaufZustand& start, const Lau
     return plan;
 }
 
+void stossAnwenden(LaufZustand& z, const LaufStoss& s) {
+    if (s.setzen) {
+        // KAMPF a4: der Griff - VectorSubtract( gripOrg, gripEntOrg, ps.velocity ), pm_time = 2000 mit PMF_TIME_KNOCKBACK,
+        // EF_FORCE_GRIPPED (wp_saber.cpp:13650-13706 OJ); beim Loslassen die gekappte Geschwindigkeit (WP_ForcePowerStop)
+        z.tempoVek = s.tempo;
+        z.pmZeit = s.pmZeit;
+        z.rueckstoss = s.pmZeit > 0;
+        z.gegriffen = s.gegriffen;
+        return;
+    }
+    for (std::size_t k = 0; k < 3; ++k) { z.tempoVek[k] += s.tempo[k]; }
+    if (z.pmZeit == 0) {   // "if ( targ->client && !targ->client->ps.pm_time )"
+        z.pmZeit = s.pmZeit;
+        z.rueckstoss = true;
+    }
+}
+
+void stossSchritt(const NavWelt& welt, const LaufWerte& werte, LaufZustand& z, double t) {
+    Lauf l(welt, werte, z);
+    l.akt.t = t;
+    l.pmove();
+}
+
 LaufPlan planeStosslauf(const NavWelt& welt, const LaufZustand& start, const LaufWerte& werte, const std::vector<LaufStoss>& stoesse, double grenzeMs) {
     LaufPlan plan;
     plan.anfang = start;
@@ -6244,17 +6268,8 @@ LaufPlan planeStosslauf(const NavWelt& welt, const LaufZustand& start, const Lau
     int ruhig = 0;
     std::size_t naechster = 0;
     while (t <= grenzeMs && (ruhig < 3 || naechster < stoesse.size())) {
-        while (naechster < stoesse.size() && stoesse[naechster].ms <= t) {
-            const LaufStoss& s = stoesse[naechster++];
-            for (std::size_t k = 0; k < 3; ++k) { z.tempoVek[k] += s.tempo[k]; }
-            if (z.pmZeit == 0) {   // "if ( targ->client && !targ->client->ps.pm_time )"
-                z.pmZeit = s.pmZeit;
-                z.rueckstoss = true;
-            }
-        }
-        Lauf l(welt, w, z);
-        l.akt.t = t;
-        l.pmove();
+        while (naechster < stoesse.size() && stoesse[naechster].ms <= t) { stossAnwenden(z, stoesse[naechster++]); }
+        stossSchritt(welt, w, z, t);
         LaufTakt takt;
         takt.t = t;
         takt.msec = 50;

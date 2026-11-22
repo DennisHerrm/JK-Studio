@@ -1857,6 +1857,22 @@ ActorState Actor::at(double ms) const {
             st.prevAnimation.clear();
         }
     }
+    // KAMPF a4: der Griff einer anderen Figur schaltet das Schwert aus (ForceGrip: SaberDeactivate, wp_saber.cpp:10812 OJ /
+    // :36398 MD; solange der Griff haelt, WP_DeactivateSaber) - wie SET_SABERACTIVE false zu dieser Zeit, bis das Skript es danach
+    // wieder einschaltet.
+    if (machtSchwertAusMs >= 0.0 && ms >= machtSchwertAusMs) {
+        bool wiederAn = false;
+        for (const ActorStep& s : steps) {
+            wiederAn = wiederAn || (s.kind == ActorStep::Kind::Saber && s.startMs > machtSchwertAusMs && s.startMs <= ms && s.value > 0.5F);
+        }
+        if (!wiederAn) {
+            ActorStep aus;
+            aus.kind = ActorStep::Kind::Saber;
+            aus.startMs = machtSchwertAusMs;
+            aus.value = 0.0F;
+            ausruestungSchritt(*this, st, aus);
+        }
+    }
     kampfEinrechnen(*this, st, ms);   // KAMPF: die Zuege des Kampfplans ueber Oberkoerper und Beine
     return st;
 }
@@ -2743,6 +2759,18 @@ namespace {
 // Takt bis t (zustandBei). Ohne Plan steht die Figur: Geschwindigkeit 0, am
 // Boden.
 }  // namespace
+
+Actor actorOhneStossWege(const Actor& a, const std::vector<std::shared_ptr<const LaufPlan>>* wege) {
+    Actor b = a;
+    if (wege == nullptr || wege->empty()) { return b; }
+    b.steps.erase(std::remove_if(b.steps.begin(), b.steps.end(),
+                                 [wege](const ActorStep& st) {
+                                     if (st.kind != ActorStep::Kind::WalkTo || !st.lauf) { return false; }
+                                     return std::find(wege->begin(), wege->end(), st.lauf) != wege->end();
+                                 }),
+                  b.steps.end());
+    return b;
+}
 
 LaufZustand laufZustandBei(const Actor& a, double t) {
     const LaufPlan* plan = nullptr;

@@ -1001,6 +1001,10 @@ struct Actor {    std::string name;        // der Name aus dem affect
     // KAMPF a3: G_Throw eines Stosses an dieser Figur (Zeit, was zu ps.velocity kam, pm_time) - die App reicht es wie den
     // Rueckstoss aus G_Damage an die Wege (stossWege): die Figur verlaesst den Skriptweg, ihr naechster Weg beginnt am neuen Ort.
     std::vector<LaufStoss> machtWurf;
+    // KAMPF a4: der Griff einer anderen Figur - EF_FORCE_GRIPPED von ms bis ms (cgame: rote Schlieren am headPoint,
+    // cg_players.cpp:7809 OJ / :18291 MD) und ab wann das Schwert aus ist (ForceGrip: SaberDeactivate, WP_DeactivateSaber)
+    std::vector<std::pair<double, double>> machtGegriffen;
+    double machtSchwertAusMs = -1.0;
     std::vector<std::size_t> laufStuecke;
     LaufZustand laufZustand;
     bool laufZustandDa = false;
@@ -1138,6 +1142,10 @@ struct Scene {
 inline constexpr int kSchwierigkeitVorgabe = 2;
 // Der Zustand des Plans, der zur Zeit t laeuft (ps.velocity, groundEntityNum, pm_time).
 [[nodiscard]] LaufZustand laufZustandBei(const Actor& a, double t);
+// KAMPF a4: die Figur ohne die Wege eines frueheren Aufbaus aus stossWege (Rueckstoss, Wurf, Griff) - wo sie zur Zeit eines Stosses
+// ohne ihn waere. Der Anfang eines neuen Stosswegs kommt von dort, nicht vom Weg des Durchgangs davor (sonst haengt er an einem
+// Stoss, den es nicht mehr gibt). wege: die alten Plaene der Figur (nullptr: keine) - die Kopie ohne ihre WalkTo-Schritte.
+[[nodiscard]] Actor actorOhneStossWege(const Actor& a, const std::vector<std::shared_ptr<const LaufPlan>>* wege);
 // Rc608 Teil 6: eine Schmerzanimation. Die Beine halten sie ganz, der Oberkoerper torsoMs (0: ganz).
 struct SchmerzAufruf {
     double ms = 0.0;
@@ -1226,6 +1234,10 @@ struct SzenenHilfe {
     // KAMPF a: renderInfo.handLPoint und handRPoint - die Bolzen "*l_hand" und "*r_hand" des gezeichneten Skeletts zur
     // Zeit ms (CG_Player, cg_players.cpp; der Blitz geht von dort aus). false: unbekannt.
     std::function<bool(const struct Actor& figur, double ms, float links[3], float rechts[3])> haende;
+    // KAMPF a4: renderInfo.headPoint - das Auge (*head_eyes) und 8 Einheiten nach unten im Bolzen (cg_players.cpp:7509 OJ) - des
+    // Skeletts im Zustand st zur Zeit ms (der Griff fragt es fuer ein Ziel, das er bewegt); hals: das Skelett hat "cervical"
+    // (cervicalBolt, Movie Duels: force/grip_neck). false: unbekannt.
+    std::function<bool(const struct Actor& figur, const struct ActorState& st, double ms, float kopf[3], bool& hals)> kopfPunkt;
 };
 
 // KAMPF (src/kampfszene.cpp): je Figur, die im Kinomodus mit dem Lichtschwert feuert, den Kampfplan

@@ -280,9 +280,29 @@ struct ZielEntity {
     gclient_t client;
     gNPC_t npc;
     const KampfZiel* ziel = nullptr;
+    std::string typ;              // KAMPF a4: NPC_type (traegt den Text fuer gentity_t::NPC_type)
+    bool schwertVorher = false;   // KAMPF a4: die Klinge brannte vor dem Denkbild
 };
+// KAMPF a4: eine Marke fuer "NPC_UpdateAngles hat last_ucmd nicht beschrieben" und die Nummer des Bolzens "cervical".
+constexpr int kKeinWinkel = 0x7fffffff;
+constexpr int kHalsBolzen = 4001;
 thread_local std::vector<ZielEntity>* t_ziele = nullptr;
 thread_local const KampfTaktEingabe* t_eingabe = nullptr;
+// KAMPF a4: welche Kraft gerade in WP_ForcePowerRun laeuft (-1: keine). Die Spuren von handLPoint beantwortet die Vorschau
+// vorab nur fuer den Blitz (ForceShootLightning); ForceGrip und der Fall FP_GRIP fragen die Welt und die Kaesten der Figuren.
+thread_local int t_kraftLauf = -1;
+// NPC.cpp:918-930 (KAMPF a4): SaveNPCGlobals/RestoreNPCGlobals - der Griff dreht das Ziel mit NPC_UpdateAngles.
+thread_local gentity_t* _saved_NPC = nullptr;
+thread_local gNPC_t* _saved_NPCInfo = nullptr;
+thread_local gclient_t* _saved_client = nullptr;
+thread_local usercmd_t _saved_ucmd;
+struct KraftLauf {
+    int vorher;
+    explicit KraftLauf(int kraft) : vorher(t_kraftLauf) { t_kraftLauf = kraft; }
+    ~KraftLauf() { t_kraftLauf = vorher; }
+    KraftLauf(const KraftLauf&) = delete;
+    KraftLauf& operator=(const KraftLauf&) = delete;
+};
 }  // namespace
 // --- KAMPF a: was Q3_SetForcePower / Q3_SetForcePowerLevel (Q3_Interface.cpp) daneben brauchen ---------------
 // Die Meldungen von ICARUS (Quake3Game()->DebugPrint) - hier still.
@@ -459,7 +479,11 @@ qboolean WP_SaberLose(gentity_t* self, vec3_t) {
 // Koerper sind Teilschritt 2.6.
 void WP_SaberClearDamageForEntNum(gentity_t*, int, int, int) {}
 // g_utils.cpp:1097: EV_PAIN beim Niederwurf (wp_saber.cpp:4097) - die Stimme dazu spielt die Vorschau nicht.
-void G_AddEvent(gentity_t*, int, int) {}
+// KAMPF a4: EV_WATER_CLEAR am Ziel, wenn der Griff es loslaesst (WP_ForcePowerStop, wp_saber.cpp:13063 OJ): cgame spielt
+// "*gasp.wav" aus dem Klangsatz der Figur auf CHAN_AUTO (cg_event.cpp, EV_WATER_CLEAR) - gemeldet wie ein Klang.
+void G_AddEvent(gentity_t* ent, int event, int) {
+    if (t_macht != nullptr && ent != nullptr && event == EV_WATER_CLEAR) { t_macht->klaenge.push_back({ent->s.number, CHAN_AUTO, "*gasp.wav"}); }
+}
 // NPC_combat.cpp:42 und :403: nach einer Parade wird der Angreifer zum Feind, wenn er nicht zum eigenen Team gehoert
 // (wp_saber.cpp:4062-4066). In BS_CINEMATIC fuehrt die Vorschau keinen Feind (Feindwahl ist Stufe 4): gemeldet.
 void G_ClearEnemy(gentity_t*) {}
@@ -504,7 +528,22 @@ void G_AddVoiceEvent(gentity_t* self, int event, int) {
     if (t_macht != nullptr && self != nullptr) { t_macht->klaenge.push_back({self->s.number, -1, "voice:" + std::to_string(event)}); }
 }
 void Jedi_RageStop(gentity_t*) { unerwartet("Jedi_RageStop"); }
-void G_AngerAlert(gentity_t*) { unerwartet("G_AngerAlert"); }
+// NPC_reactions.cpp (KAMPF a4): ein NPC, den der Griff losliess, weckt die anderen (WP_ForcePowerStop) - die Feindwahl der KI
+// ist Stufe 4; in BS_CINEMATIC reagiert keine Figur der Vorschau darauf.
+void G_AngerAlert(gentity_t*) {}
+// KAMPF a4: was der Griff nur in Faellen tut, die eine Figur der Vorschau nicht erreicht.
+// g_weapon.cpp: Boba Fett steckt die Waffe weg (ForceGrip, wp_saber.cpp:10796) - nur diese Klasse.
+void ChangeWeapon(gentity_t*, int) { unerwartet("ChangeWeapon"); }
+// wp_saber.cpp: ein gegriffener Jedi stoesst sich frei (WP_ForcePowerRun, :13551) - nur wer Kraefte kennt (forcePowersKnown);
+// dann stoesst das Ziel selbst (ForceThrow mit dem Ziel als Werfer) - das braucht das Ziel als eigene Figur.
+void WP_ForceForceThrow(gentity_t*) { unerwartet("WP_ForceForceThrow"); }
+// NPC_utils.cpp: der Spieler als Ziel schaut zum Werfer (wp_saber.cpp:13700) - den Blick des Spielers zeigt eine Zwischensequenz nicht.
+void NPC_SetLookTarget(gentity_t*, int, int) {}
+// g_combat.cpp: nur "Boss" Kyle wirft den Gegriffenen weg (wp_saber.cpp:13775-13805).
+void G_Knockdown(gentity_t*, gentity_t*, const vec3_t, float, qboolean) { unerwartet("G_Knockdown"); }
+// g_utils.cpp: der Klang beim Ausschalten in WP_DeactivateSaber - der Griff schaltet das Schwert schon in ForceGrip aus
+// (SaberDeactivate mit saberoffquick.wav, wp_saber.cpp:10812), danach brennt es nicht mehr.
+void G_SoundIndexOnEnt(gentity_t*, soundChannel_t, int) { unerwartet("G_SoundIndexOnEnt"); }
 void Boba_StopFlameThrower(gentity_t*) { unerwartet("Boba_StopFlameThrower"); }
 void Boba_DoFlameThrower(gentity_t*) { unerwartet("Boba_DoFlameThrower"); }
 qboolean Rosh_TwinNearBy(gentity_t*) {
@@ -525,7 +564,6 @@ void ForceProtect(gentity_t*) { unerwartet("ForceProtect"); }
 void ForceAbsorb(gentity_t*) { unerwartet("ForceAbsorb"); }
 void ForceRage(gentity_t*) { unerwartet("ForceRage"); }
 void ForceTelepathy(gentity_t*) { unerwartet("ForceTelepathy"); }
-void ForceGrip(gentity_t*) { unerwartet("ForceGrip"); }
 // --- KAMPF a3: was der Stoss (ForceThrow, WP_ForceKnockdown) an Stellen ruft, die keine Figur betreffen ---
 // Geschuetze, Gegenstaende, Tueren und Hazard Trooper sind keine Ziele der Vorschau (sie gibt die Figuren der Szene): gemeldet.
 void WP_KnockdownTurret(gentity_t*, gentity_t*) { unerwartet("WP_KnockdownTurret"); }
@@ -533,7 +571,9 @@ void WP_DropWeapon(gentity_t*, vec3_t) { unerwartet("WP_DropWeapon"); }
 void WP_ForceThrowHazardTrooper(gentity_t*, gentity_t*, qboolean) { unerwartet("WP_ForceThrowHazardTrooper"); }
 void GEntity_UseFunc(gentity_t*, gentity_t*, gentity_t*) { unerwartet("GEntity_UseFunc"); }
 void JET_FlyStart(gentity_t*) { unerwartet("JET_FlyStart"); }   // ForceJump mit Raketenrucksack (NPC_utils.cpp)
-void AddSightEvent(gentity_t*, vec3_t, float, alertEventLevel_e, float) { unerwartet("AddSightEvent"); }
+// NPC_senses.cpp (KAMPF a4): ein Sichtereignis fuer die KI anderer NPCs (der Griff, wp_saber.cpp:13729 OJ) - in BS_CINEMATIC
+// reagiert keine Figur der Vorschau darauf (Feindwahl ist Stufe 4).
+void AddSightEvent(gentity_t*, vec3_t, float, alertEventLevel_e, float) {}
 // g_vehicles.cpp:318-326: ohne Fahrzeug (G_IsRidingVehicle gibt nullptr) kehrt sie sofort zurueck - Reiter rechnet die
 // Vorschau nicht (kampfszene.cpp).
 void G_KnockOffVehicle(gentity_t*, gentity_t*, qboolean) {}
@@ -551,10 +591,18 @@ void GEntity_PainFunc(gentity_t* self, gentity_t*, gentity_t*, const vec3_t, int
 // wp_saber.cpp:13343 (WP_ForcePowerRun, 817 Zeilen): je laufender Kraft ein Fall. Woertlich eingebunden sind die Faelle der
 // Kraefte, die das Skript in diesem Teil ausloest; ein anderer Fall meldet sich.
 static void WP_ForcePowerRun(gentity_t* self, forcePowers_t forcePower, usercmd_t* cmd) {
+    // KAMPF a4: die oertlichen Variablen der Quelle (wp_saber.cpp:13345-13348), die der Fall FP_GRIP braucht
+    gentity_t *gripEnt = nullptr;
+    vec3_t angles, dir, gripOrg, gripEntOrg;
+    float dist = 0.0f;
+    const KraftLauf lauf(static_cast<int>(forcePower));
     switch ((int)forcePower) {
 #define KAMPF_SCHEIBE_ABSCHNITT_blitzLauf
 #include "kampf_oj_scheibe.inc"
 #undef KAMPF_SCHEIBE_ABSCHNITT_blitzLauf
+#define KAMPF_SCHEIBE_ABSCHNITT_griffLauf
+#include "kampf_oj_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_griffLauf
     default:
         unerwartet("WP_ForcePowerRun");
         break;
@@ -653,7 +701,7 @@ void weltSpurMitFiguren(trace_t* results, const vec3_t start, const vec3_t mins,
 }
 bool machtSpur(trace_t* results, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int pass, int maske) {
     if (t_eingabe == nullptr) { return false; }
-    if (!t_eingabe->lageDa || !fastGleich(start, t_eingabe->handL)) {
+    if (!t_eingabe->lageDa || !fastGleich(start, t_eingabe->handL) || t_kraftLauf != FP_LIGHTNING) {
         weltSpurMitFiguren(results, start, mins, maxs, end, pass, maske);
         return true;
     }
@@ -1234,6 +1282,9 @@ public:
             a.schleife = klangName(gent_.s.loopSound);
             a.machtPhase = machtPhase();
             a.blitz = blitzArt();
+            // KAMPF a4: der Griff (WP_CheckForcedPowers haelt BUTTON_FORCEGRIP; FP_GRIP aktiv mit forceGripEntityNum)
+            a.griff = (client_.ps.forcePowersActive & (1 << FP_GRIP)) != 0 ? 2 : (client_.ps.forcePowersForced & (1 << FP_GRIP)) != 0 ? 1 : 0;
+            a.griffZiel = a.griff == 2 ? client_.ps.forceGripEntityNum : -1;
             t_ziele = nullptr;
             t_eingabe = nullptr;
             t_macht = nullptr;
@@ -1346,6 +1397,19 @@ private:
             if (k.keineMacht) { z.npc.scriptFlags |= SCF_NO_FORCE; }
             if (k.boss) { z.npc.aiFlags |= NPCAI_BOSS_CHARACTER; }
             if (k.unsichtbar) { g.s.eFlags |= EF_NODRAW; }
+            // KAMPF a4: was der Griff am Ziel liest (ForceGrip, der Fall FP_GRIP, WP_ForcePowerStop)
+            z.typ = k.npcTyp;
+            g.NPC_type = z.typ.empty() ? nullptr : z.typ.data();
+            for (int j = 0; j < 3; ++j) { c.renderInfo.headPoint[j] = k.kopfDa ? k.kopf[j] : k.ort[j]; }
+            g.cervicalBolt = k.hals ? kHalsBolzen : -1;
+            if (k.gegriffen) { zps.eFlags |= EF_FORCE_GRIPPED; }
+            zps.pm_time = k.pmZeit;
+            if (k.pmZeit > 0) { zps.pm_flags |= PMF_TIME_KNOCKBACK; }
+            if (k.flKeinRueckstoss) { g.flags |= FL_NO_KNOCKBACK; }
+            z.npc.stats.evasion = k.ausweichen;
+            z.npc.stats.yawSpeed = k.gierTempo;
+            z.npc.last_ucmd.angles[YAW] = kKeinWinkel;
+            z.schwertVorher = k.schwertAn;
             for (const auto& [name, stufe] : k.kraefte) {
                 const int fp = nummerVon(kraftTafel(), name, -1);
                 if (fp < 0 || fp >= NUM_FORCE_POWERS) { continue; }
@@ -1424,12 +1488,29 @@ private:
                 }
             }
             // KAMPF a3: G_Throw (wp_saber.cpp:478) addiert auf ps.velocity und setzt pm_time
-            if (!VectorCompare(z.client.ps.velocity, z.ziel->geschw)) {
+            // KAMPF a4: der Griff setzt ps.velocity in jedem Denkbild (wp_saber.cpp:13650 OJ) - dann gilt der Zustand danach, kein Wurf
+            f.gegriffen = (z.client.ps.eFlags & EF_FORCE_GRIPPED) != 0;
+            f.griff = f.gegriffen || z.ziel->gegriffen;
+            if (f.griff) {
+                VectorCopy(z.client.ps.velocity, f.geschw);
+                f.pmZeit = z.client.ps.pm_time;
+                f.torso = animName(z.client.ps.torsoAnim);
+                f.torsoTimer = z.client.ps.torsoAnimTimer;
+                f.beine = animName(z.client.ps.legsAnim);
+                f.beineTimer = z.client.ps.legsAnimTimer;
+            }
+            if (z.npc.last_ucmd.angles[YAW] != kKeinWinkel) {   // NPC_UpdateAngles am Ziel: last_ucmd.angles (wp_saber.cpp:13693 OJ)
+                f.gierGesetzt = true;
+                f.gier = AngleNormalize360(SHORT2ANGLE(z.npc.last_ucmd.angles[YAW] + z.client.ps.delta_angles[YAW]));
+            }
+            f.schwertAus = z.schwertVorher && !z.client.ps.saber[0].blade[0].active;
+            if (!f.griff && !VectorCompare(z.client.ps.velocity, z.ziel->geschw)) {
                 f.geworfen = true;
                 VectorSubtract(z.client.ps.velocity, z.ziel->geschw, f.wurf);
                 f.wurfZeit = z.client.ps.pm_time;
             }
-            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty() || f.geworfen || f.schliereBis > 0) {
+            if (f.schockBis > 0 || !f.starts.empty() || !f.geblockt.empty() || f.geworfen || f.schliereBis > 0 || f.griff ||
+                f.gierGesetzt || f.schwertAus) {
                 a.ziele.push_back(std::move(f));
             }
         }

@@ -232,6 +232,8 @@ struct playerState_t {
     int forcePowerRegenDebounceTime = 0;
     int forcePowerMax = 100;
     int forceGripEntityNum = ENTITYNUM_NONE;
+    vec3_t forceGripOrg{};   // KAMPF a4: wohin der Griff der Stufe 2 hebt (ForceGrip: headPoint + 48)
+    int delta_angles[3]{};   // KAMPF a4: NPC_UpdateAngles (bei NPCs der Vorschau 0)
     int forceHealCount = 0;
     int forceJumpCharge = 0;
     int forceSpeedRecoveryTime = 0;
@@ -328,6 +330,17 @@ struct gNPC_t {
     int rotaryCannonCooldownTime = 0;
     int rotaryCannonShotsFired = 0;
     int jumpState = 0;   // JS_WAITING
+    // KAMPF a4: was der Griff am Ziel setzt bzw. liest (wp_saber.cpp:47390-47402 MD, NPC_UpdateAngles NPC_utils.cpp)
+    usercmd_t last_ucmd{};
+    float desiredYaw = 0.0F;
+    float desiredPitch = 0.0F;
+    float lockedDesiredYaw = 0.0F;
+    float lockedDesiredPitch = 0.0F;
+    int aimTime = 0;
+    struct {
+        int evasion = 0;          // .npc "evasion" (Jedi, der sich frei stoesst)
+        float yawSpeed = 90.0F;   // .npc "yawSpeed" bzw. SET_YAWSPEED (NPC_ParseParms: Vorgabe 90)
+    } stats;
     int nextBStateThink = 0;
 };
 struct gentity_t;
@@ -370,6 +383,7 @@ struct gclient_t {
         vec3_t muzzleDirOld{};
         float torsoFpsMod = 1.0F;
         float legsFpsMod = 1.0F;
+        int renderFlags = 0;   // KAMPF a4: RF_LOCKEDANGLE (NPC_UpdateAngles)
     } renderInfo;
     qboolean IsAiming = qfalse;
     bool noclip = false;   // KAMPF a3: jedi_waiting_ambush
@@ -402,6 +416,8 @@ struct gentity_t {
     const char* classname = "NPC";
     CGhoul2Info_v ghoul2;
     int playerModel = 0;
+    int cervicalBolt = -1;                   // KAMPF a4: G2API_AddBolt("cervical") (g_client.cpp), Ort von force/grip_neck
+    struct Vehicle_t* m_pVehicle = nullptr;  // KAMPF a4: kein Fahrzeug in der Vorschau
     int rootBone = 0;
     int lowerLumbarBone = 1;
     int motionBone = 2;
@@ -481,9 +497,13 @@ struct cg_t {
 // Vehicle_t (g_vehicles.h): nur als Zeiger (PM_RidingVehicle und G_IsRidingVehicle geben nullptr).
 struct vehicleInfo_t {
     int numHands = 0;
+    int type = 0;   // KAMPF a4: VH_ANIMAL ... (nur hinter m_pVehicle != nullptr gelesen)
+    qboolean Inhabited(Vehicle_t*) { return qfalse; }
+    void Eject(Vehicle_t*, gentity_t*, qboolean) {}
 };
 struct Vehicle_t {
     vehicleInfo_t* m_pVehicleInfo = nullptr;
+    gentity_t* m_pPilot = nullptr;   // KAMPF a4
 };
 
 // weaponData[] (weapons.h): fuer den Schluss von PM_WeaponLightsaber, den ein NPC nicht erreicht
@@ -618,6 +638,20 @@ inline float AngleNormalize180(float angle) {
     return angle;
 }
 inline float AngleDelta(float angle1, float angle2) { return AngleNormalize180(angle1 - angle2); }
+// KAMPF a4: shared/qcommon/q_math.c - AngleSubtract (:509-519 MD, :479-491 OJ) und Com_Clamp (:359-367 MD); die Datei ist
+// C, der Schneider liest nur .cpp/.h - woertlich uebernommen (nur der Bogen der Kraefte rechnet damit, fuer NPCs nie)
+inline float AngleSubtract(const float a1, const float a2) {
+    float a = a1 - a2;
+    a = fmodf(a, 360);   // chop it down quickly, then level it out
+    while (a > 180) { a -= 360; }
+    while (a < -180) { a += 360; }
+    return a;
+}
+inline float Com_Clamp(const float min, const float max, const float value) {
+    if (value < min) { return min; }
+    if (value > max) { return max; }
+    return value;
+}
 inline void vectoangles(const vec3_t value1, vec3_t angles) {
     constexpr float kPi = 3.14159265358979323846f;   // M_PI
     float forward;

@@ -250,6 +250,19 @@ define FORCE_JUMP_CHARGE_TIME
 define PMF_JUMP_HELD
 define SFL_NO_FLIPS
 enum FJ_BACKWARD
+define ANGLE2SHORT
+define DAMAGE_NO_ARMOR
+define FORCE_ARC_DOT
+define FORCE_ARC_LIFT
+define FORCE_GRIP_3_MAX_DIST
+define FORCE_GRIP_3_MIN_DIST
+define FORCE_GRIP_DIST
+define FORCE_GRIP_DIST_SQUARED
+define MIN_ANGLE_ERROR
+define RF_LOCKEDANGLE
+enum VH_ANIMAL
+define SCF_NO_GROUPS
+define SHORT2ANGLE
 struct saber_moveData_t
 struct animFlags_t
 struct TorsoMapEntry
@@ -452,7 +465,6 @@ kopf WP_SaberAddG2SaberModels
 kopf PM_BeginWeaponChange
 kopf Jedi_DFAWanted
 kopf TIMER_Done
-kopf TIMER_Set
 kopf Q3_TaskIDPending
 kopf Q3_TaskIDComplete
 kopf G_SoundOnEnt
@@ -577,7 +589,6 @@ kopf ForceProtect
 kopf ForceAbsorb
 kopf ForceRage
 kopf ForceTelepathy
-kopf ForceGrip
 kopf ForceGrasp
 kopf ForceThrow_MD
 kopf ForceRepulse
@@ -643,3 +654,27 @@ kopf AddSightEvent
 funktion ForceJump
 funktion WP_GetVelocityForForceJump
 kopf JET_FlyStart
+# KAMPF a4 (22.11.): der Griff - SET_FORCE_GRIP haelt BUTTON_FORCEGRIP (WP_CheckForcedPowers), WP_ForcePowersUpdate ruft
+# ForceGrip; solange FP_GRIP aktiv ist, hebt/traegt der Fall FP_GRIP aus wp_force_power_run das Ziel und wuergt es
+funktion ForceGrip
+abschnitt wp_force_power_run griffLauf case FP_GRIP: ||| case FP_LIGHTNING:
+funktion jedi_play_deflect_sound
+kopf ChangeWeapon
+kopf WP_ForceForceThrow
+funktion jedi_cultist_destroyer
+funktion jedi_jedi_master_high
+funktion WP_ForceArcUser
+funktion WP_ForceArcCanHold
+funktion WP_ForceArcGrab
+funktion WP_ForceArcHold
+funktion WP_ForceArcDamage
+funktion NPC_UpdateAngles
+funktion SetNPCGlobals
+funktion SaveNPCGlobals
+funktion RestoreNPCGlobals
+kopf NPC_SetLookTarget
+kopf G_Knockdown
+tabelle forceGripDamage
+funktion WP_GraspChokeAnim
+funktion NPC_IsTrooper
+kopf TIMER_Set

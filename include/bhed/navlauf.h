@@ -537,6 +537,8 @@ struct LaufZustand {
     // bis PM_DropTimers pm_time abgezaehlt hat; ps.friction (NPC_Begin 6, der
     // Kantenwurf 0, PM_FallToDeath 1) und NPCAI_DIE_ON_IMPACT.
     bool rueckstoss = false;
+    // KAMPF a4: ps.eFlags & EF_FORCE_GRIPPED - PM_SlideMove zieht dann keine Schwerkraft ab (bg_slidemove.cpp:101-106 OJ)
+    bool gegriffen = false;
     float reibung = 6.0F;
     bool aufprallTod = false;
     // rc605 (Ende): ps.groundEntityNum als Index in MapData::entities (sonst
@@ -974,7 +976,15 @@ struct LaufStoss {
     double ms = 0.0;
     NavVec tempo{};
     int pmZeit = 0;
+    // KAMPF a4: der Griff (Fall FP_GRIP aus WP_ForcePowerRun, WP_ForcePowerStop) setzt ps.velocity (statt zu addieren), pm_time
+    // mit PMF_TIME_KNOCKBACK und EF_FORCE_GRIPPED - so steht der Zustand nach dem Denkbild des Werfers fest.
+    bool setzen = false;
+    bool gegriffen = false;
 };
+// KAMPF a4: ein Denkbild des Rueckstosses bzw. Griffs - LaufStoss anwenden (wie planeStosslauf) und dann einen Pmove (50 ms)
+// zur Zeit t; w.fallen muss gesetzt sein. planeStosslauf und die Vorschau des Griffs (kampfMachtZiele) rechnen damit.
+void stossAnwenden(LaufZustand& z, const LaufStoss& s);
+void stossSchritt(const NavWelt& welt, const LaufWerte& werte, LaufZustand& z, double t);
 [[nodiscard]] LaufPlan planeStosslauf(const NavWelt& welt, const LaufZustand& start, const LaufWerte& werte, const std::vector<LaufStoss>& stoesse, double grenzeMs);
 // Der Zustand nach dem letzten Denkbild bis t (sonst der Anfang).
 [[nodiscard]] LaufZustand zustandBei(const LaufPlan& p, double t);

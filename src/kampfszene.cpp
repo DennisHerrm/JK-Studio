@@ -89,8 +89,17 @@ std::uint64_t figurSaat(std::uint64_t saat, const std::string& name) {
 // KAMPF a: die Befehle der Kraefte, die dieser Teil rechnet - der Blitz (SET_FORCE_LIGHTNING, SET_FORCE_LIGHTNING_LEVEL) und
 // der Stoss (a3: SET_FORCE_PUSH, SET_FORCE_PUSH_LEVEL, SET_FORCE_PUSH_FAKE). Griff und die uebrigen Kraefte folgen
 // (NOTIZEN_kampf_1911.md, Abschnitte 10 und 11).
+// KAMPF a4: BHED_KAMPF_GRIFF=0 laesst SET_FORCE_GRIP aus (der Stand vor a4, Rot-Lauf).
+bool kampfGriffAn() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_GRIFF");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
 bool machtImTeil(const ActorStep& s) {
     if (s.kind != ActorStep::Kind::Macht && s.kind != ActorStep::Kind::MachtStufe) { return false; }
+    if (s.text == "FP_GRIP") { return kampfGriffAn(); }   // KAMPF a4
     return s.text == "FP_LIGHTNING" || s.text == "FP_PUSH" || s.text == "PUSH_FAKE";
 }
 // KAMPF a3: SET_FORCE_PUSH_FAKE ruft ForceThrow sofort, im Denkbild des Befehls nach ClientThink (ICARUS am Ende von
@@ -423,6 +432,53 @@ float strahlKasten(const float von[3], const float bis[3], const float lo[3], co
 }
 }  // namespace
 
+namespace {
+void planEinrechnen(const KampfPlan& p, ActorState& st, double ms);
+// KAMPF a4: Animationen, die eine Kraft an einem Ziel startete (NPC_SetAnim), als Stuecke seines Plans.
+void folgeStarts(KampfPlan& folge, double ms, const std::vector<KampfAnimStart>& starts) {
+    for (const KampfAnimStart& s : starts) {
+        if (s.anim.empty()) { continue; }
+        KampfStueck k;
+        k.abMs = ms;
+        k.anim = s.anim;
+        k.tempo = s.tempo;
+        k.blendMs = static_cast<double>(s.blendMs);
+        k.bisMs = ms + static_cast<double>(std::max(s.timerMs, 0));
+        k.versatzMs = static_cast<double>(s.versatzMs);
+        k.zug = "Macht";
+        k.schleife = s.schleife;
+        std::vector<KampfStueck>& l = s.torso ? folge.torso : folge.beine;
+        while (!l.empty() && l.back().abMs >= ms) { l.pop_back(); }
+        l.push_back(std::move(k));
+    }
+}
+// KAMPF a4: der Timer, den der Griff an einem Ziel stehen liess (ps.torsoAnimTimer / legsAnimTimer nach dem Denkbild; beim
+// Loslassen kappt WP_ForcePowerStop den Oberkoerper auf holdTime und gibt die Beine frei, wp_saber.cpp:13077-13090 OJ).
+void folgeTimer(std::vector<KampfStueck>& l, const std::string& anim, double ms, int timer) {
+    if (!l.empty() && l.back().anim == anim) { l.back().bisMs = ms + static_cast<double>(std::max(timer, 0)); }
+}
+// KAMPF a4: ein Ziel, das ein Griff haelt - sein Zustand zwischen den Denkbildern des Werfers. Der Griff setzt ps.velocity, das
+// Ziel bewegt sich in seinem eigenen Pmove (ohne Schwerkraft, solange EF_FORCE_GRIPPED) - gerechnet mit stossSchritt wie der Weg,
+// den die App spaeter daraus baut (stossWege, planeStosslauf); der Ort fliesst ins naechste Denkbild des Werfers zurueck (der
+// Griff zieht den Kopf zu gripOrg).
+struct GriffZiel {
+    bool an = false;
+    bool los = false;            // WP_ForcePowerStop hat losgelassen
+    LaufZustand z;
+    LaufWerte w;
+    NavVec vorher{};             // Ort nach dem Denkbild davor (cgame mittelt dazwischen)
+    double zeit = 0.0;           // bis zu diesem Denkbild gerechnet
+    KampfPlan folge;             // die Animationen, die der Griff am Ziel startete
+    std::string torso;
+    double torsoBis = 0.0;
+    std::string beine;
+    double beineBis = 0.0;
+    bool gierDa = false;
+    float gier = 0.0F;
+    bool schwertAus = false;
+};
+}  // namespace
+
 void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<const NavWelt>& weltHalt) {
     const NavWelt* welt = weltHalt.get();
     if (!kampfMachtAn()) { return; }
@@ -432,6 +488,8 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
         b.machtSchock.clear();
         b.machtSchliere.clear();
         b.machtWurf.clear();
+        b.machtGegriffen.clear();   // KAMPF a4
+        b.machtSchwertAusMs = -1.0;
     }
     const bool md = regelwerkMovieDuels();
     std::map<const std::vector<AnimEntry>*, std::shared_ptr<const AnimTafel>> tafeln;
@@ -445,23 +503,36 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
         const std::shared_ptr<const KampfQuelle> q = a.machtQuelle ? a.machtQuelle : a.kampfQuelle;
         if (!q || !a.kampf) { continue; }
         const KampfPlan& alt = *a.kampf;
-        const auto zieleNoetig = [&alt](std::size_t i) {
-            return (i < alt.blitz.size() && alt.blitz[i] != 0) || (i < alt.stoss.size() && alt.stoss[i] != 0);   // KAMPF a3
+        // KAMPF a4: ForceGrip sucht in jedem Denkbild, in dem das Skript BUTTON_FORCEGRIP haelt; der Fall FP_GRIP laeuft, bis die
+        // Kraft endet (beim Halten forcePowerDuration = level.time + 100, wp_saber.cpp:10539 OJ / :35978 MD; WP_ForcePowerStop in
+        // WP_ForcePowersUpdate eines spaeteren Denkbilds) - Ziele bis vier Denkbilder nach dem letzten mit griff.
+        const auto griffNoetig = [&alt](std::size_t i) {
+            for (std::size_t j = i >= 4 ? i - 4 : 0; j <= i; ++j) {
+                if (j < alt.griff.size() && alt.griff[j] != 0) { return true; }
+            }
+            return false;
+        };
+        const auto zieleNoetig = [&alt, &griffNoetig](std::size_t i) {
+            return (i < alt.blitz.size() && alt.blitz[i] != 0) || (i < alt.stoss.size() && alt.stoss[i] != 0) ||   // KAMPF a3
+                   griffNoetig(i);
         };
         bool irgendwo = false;
-        for (std::size_t i = 0; i < std::max(alt.blitz.size(), alt.stoss.size()) && !irgendwo; ++i) { irgendwo = zieleNoetig(i); }
+        const std::size_t denkbilder = std::max({alt.blitz.size(), alt.stoss.size(), alt.griff.size()});
+        for (std::size_t i = 0; i < denkbilder && !irgendwo; ++i) { irgendwo = zieleNoetig(i); }
         if (!irgendwo) { continue; }
         auto neu = std::make_shared<KampfQuelle>(*q);
-        for (KampfTaktEingabe& e : neu->eingaben) {
+        // die Ziele eines frueheren Durchgangs (kampfMachtZiele laeuft nach jeder Schwerkraft, die Quelle traegt sie schon) - sonst
+        // stuenden sie doppelt in der Liste (KAMPF a3: obi2 zweimal geworfen)
+        for (KampfTaktEingabe& e : neu->eingaben) { e.ziele.clear(); }
+        std::map<int, GriffZiel> griffe;   // KAMPF a4: die Gegriffenen dieser Figur (nach s.number)
+        const auto baue = [&](KampfTaktEingabe& e) {
             const double i = (static_cast<double>(e.zeit) - alt.abMs) / static_cast<double>(kKampfDenkMs);
             const auto bi = static_cast<std::size_t>(std::max(i, 0.0));
             // ForceShootLightning lief in diesem Denkbild nur, wenn der Blitz danach aktiv ist (WP_ForcePowersUpdate
             // stoppt eine abgelaufene Kraft VOR WP_ForcePowerRun, wp_saber.cpp:14336-14352 OJ); ForceThrow sucht Ziele erst,
             // wenn es bis zum Bild des Stosses kam (KAMPF a3, KampfTaktAusgabe::stossBis).
-            // die Ziele eines frueheren Durchgangs (kampfMachtZiele laeuft nach jeder Schwerkraft, die Quelle traegt sie
-            // schon) - sonst stuenden sie doppelt in der Liste (KAMPF a3: obi2 zweimal geworfen)
-            e.ziele.clear();
-            if (!zieleNoetig(bi)) { continue; }
+            if (!zieleNoetig(bi)) { return; }
+            const bool griffDa = griffNoetig(bi);   // KAMPF a4
             const double t = static_cast<double>(e.zeit);
             const ActorState st = a.at(t - 0.5);
             const double tc = std::floor((t - 0.5) / kClientMs) * kClientMs;   // das letzte Clientbild vor dem Serverbild
@@ -549,6 +620,43 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
                         };
                     }
                 }
+                // KAMPF a4: was der Griff liest - NPC_type und das Drehtempo (yawSpeed der .npc bzw. SET_YAWSPEED)
+                z.npcTyp = b.npcType;
+                {
+                    float rate = b.startDrehrate;
+                    for (const ActorStep& s : b.steps) {
+                        if (s.kind == ActorStep::Kind::TurnRate && s.startMs < t) { rate = s.value; }
+                    }
+                    z.gierTempo = (rate - 60.0F) / 3.0F;   // turnRateFor rueckwaerts: Grad je Sekunde = 60 + yawSpeed * 3
+                }
+                if (griffDa) {
+                    // Ein Ziel, das der Griff dieser Figur haelt, steht dort, wohin er es bewegt hat, und spielt, was er ihm gab.
+                    ActorState sk = b.at(tc);
+                    const auto gi = griffe.find(z.nummer);
+                    if (gi != griffe.end() && gi->second.an && !gi->second.los) {
+                        const GriffZiel& g = gi->second;
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            z.ort[k] = g.z.ort[k];
+                            z.geschw[k] = g.z.tempoVek[k];
+                        }
+                        z.amBoden = g.z.amBoden;
+                        z.gegriffen = g.z.gegriffen;
+                        z.pmZeit = g.z.pmZeit;
+                        z.torso = g.torso;
+                        z.torsoTimer = static_cast<int>(std::max(0.0, g.torsoBis - t));
+                        z.beine = g.beine;
+                        z.beineTimer = static_cast<int>(std::max(0.0, g.beineBis - t));
+                        if (g.gierDa) { z.winkel[1] = g.gier; }
+                        if (g.schwertAus) { z.schwertAn = false; }
+                        planEinrechnen(g.folge, sk, tc);
+                        const double anteil = std::clamp((tc - (t - kKampfDenkMs)) / kKampfDenkMs, 0.0, 1.0);
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            sk.pos[k] = static_cast<float>(g.vorher[k] + (g.z.ort[k] - g.vorher[k]) * anteil);
+                        }
+                        if (g.gierDa) { sk.angles[1] = g.gier; }
+                    }
+                    if (hilfe.kopfPunkt) { z.kopfDa = hilfe.kopfPunkt(b, sk, tc, z.kopf, z.hals); }
+                }
                 // Sicht und Spur, wie ForceShootLightning sie fragt (wp_saber.cpp:11226-11251 OJ): die Mitte des Kastens
                 float lo[3];
                 float hi[3];
@@ -597,9 +705,78 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
                 e.linieEntity = wer;
                 for (int k = 0; k < 3; ++k) { e.linieEnde[k] = e.handL[k] + (ende[k] - e.handL[k]) * bruch; }
             }
-        }
+        };
+        // Denkbild fuer Denkbild: die Eingabe wird vor ihrem Schritt ergaenzt - der Ort eines Gegriffenen haengt vom Griff davor ab.
         KampfLauf lauf(neu);
-        while (lauf.schritt()) {}
+        std::size_t folgenGelesen = 0;
+        for (std::size_t ei = 0;; ++ei) {
+            if (ei < neu->eingaben.size()) {
+                KampfTaktEingabe& e = neu->eingaben[ei];
+                // KAMPF a4: die Gegriffenen bewegen sich in ihrem Pmove bis zu diesem Denkbild (das Ziel denkt vor dem Werfer)
+                for (auto& [nr, g] : griffe) {
+                    if (!g.an || g.los || welt == nullptr) { continue; }
+                    while (g.zeit + kKampfDenkMs <= static_cast<double>(e.zeit)) {
+                        g.vorher = g.z.ort;
+                        g.zeit += kKampfDenkMs;
+                        stossSchritt(*welt, g.w, g.z, g.zeit);
+                    }
+                }
+                baue(e);
+            }
+            if (!lauf.schritt()) { break; }
+            const KampfPlan& pl = lauf.plan();
+            for (; folgenGelesen < pl.zielFolgen.size(); ++folgenGelesen) {
+                const KampfPlan::ZielFolge& zf = pl.zielFolgen[folgenGelesen];
+                const KampfZielFolge& f = zf.folge;
+                if (!f.griff) { continue; }
+                const Actor* b = nullptr;
+                for (const Actor& x : sc.actors) {
+                    if (nummerVon(x) == f.nummer) { b = &x; }
+                }
+                if (b == nullptr) { continue; }
+                GriffZiel& g = griffe[f.nummer];
+                if (!g.an) {
+                    // der Anfang wie in stossWegeBauen (gui/app_view3d.cpp): der Zustand der Szene zur Zeit des ersten Denkbilds
+                    g.an = true;
+                    // ohne die Stosswege eines frueheren Aufbaus (wie stossWegeBauen): wo die Figur ohne Griff stuende
+                    const std::vector<std::shared_ptr<const LaufPlan>>* alteWege = nullptr;
+                    if (hilfe.stossWege) {
+                        if (const auto it = hilfe.stossWege->find(klein(b->name)); it != hilfe.stossWege->end()) { alteWege = &it->second; }
+                    }
+                    const Actor ohne = actorOhneStossWege(*b, alteWege);
+                    g.z = laufZustandBei(ohne, zf.ms);
+                    const ActorState sb = ohne.at(zf.ms);
+                    for (int k = 0; k < 3; ++k) { g.z.ort[static_cast<std::size_t>(k)] = sb.pos[k]; }
+                    g.vorher = g.z.ort;
+                    g.zeit = zf.ms;
+                    g.w.halbBreite = b->halbBreite;
+                    g.w.hoeheOben = b->hoeheOben;
+                    g.w.hockHoehe = b->hockHoehe;
+                    g.w.stufe = b->stufe;
+                    g.w.schwerkraft = sc.schwerkraft;
+                    g.w.weltSchwerkraft = sc.schwerkraft;
+                    g.w.fallen = true;
+                }
+                LaufStoss ls;
+                ls.ms = zf.ms;
+                for (std::size_t k = 0; k < 3; ++k) { ls.tempo[k] = f.geschw[k]; }
+                ls.pmZeit = f.pmZeit;
+                ls.setzen = true;
+                ls.gegriffen = f.gegriffen;
+                stossAnwenden(g.z, ls);
+                folgeStarts(g.folge, zf.ms, f.starts);
+                g.torso = f.torso;
+                g.torsoBis = zf.ms + static_cast<double>(f.torsoTimer);
+                g.beine = f.beine;
+                g.beineBis = zf.ms + static_cast<double>(f.beineTimer);
+                if (f.gierGesetzt) {
+                    g.gierDa = true;
+                    g.gier = f.gier;
+                }
+                g.schwertAus = g.schwertAus || f.schwertAus;
+                if (!f.gegriffen) { g.los = true; }
+            }
+        }
         KampfPlan plan = lauf.plan();
         for (const KampfPlan::ZielFolge& zf : plan.zielFolgen) { proZiel[zf.folge.nummer].push_back({zf.ms, zf.folge}); }
         a.kampf = std::make_shared<const KampfPlan>(std::move(plan));
@@ -624,6 +801,23 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
         KampfPlan folge;
         folge.abMs = liste.front().ms;
         for (const Folge& f : liste) {
+            if (f.f.griff) {   // KAMPF a4: der Zustand nach dem Denkbild des Werfers - der Weg dazu in stossWege
+                LaufStoss ls;
+                ls.ms = f.ms;
+                for (std::size_t k = 0; k < 3; ++k) { ls.tempo[k] = f.f.geschw[k]; }
+                ls.pmZeit = f.f.pmZeit;
+                ls.setzen = true;
+                ls.gegriffen = f.f.gegriffen;
+                b->machtWurf.push_back(ls);
+            }
+            if (f.f.gegriffen) {   // KAMPF a4: EF_FORCE_GRIPPED bis zum naechsten Denkbild
+                if (!b->machtGegriffen.empty() && b->machtGegriffen.back().second >= f.ms) {
+                    b->machtGegriffen.back().second = std::max(b->machtGegriffen.back().second, f.ms + kKampfDenkMs);
+                } else {
+                    b->machtGegriffen.emplace_back(f.ms, f.ms + kKampfDenkMs);
+                }
+            }
+            if (f.f.schwertAus && (b->machtSchwertAusMs < 0.0 || f.ms < b->machtSchwertAusMs)) { b->machtSchwertAusMs = f.ms; }
             if (f.f.geworfen) {   // KAMPF a3
                 LaufStoss ls;
                 ls.ms = f.ms;
@@ -647,20 +841,10 @@ void kampfMachtZiele(Scene& sc, const SzenenHilfe& hilfe, const std::shared_ptr<
                     b->machtSchock.emplace_back(f.ms, bis);
                 }
             }
-            for (const KampfAnimStart& s : f.f.starts) {
-                if (s.anim.empty()) { continue; }
-                KampfStueck k;
-                k.abMs = f.ms;
-                k.anim = s.anim;
-                k.tempo = s.tempo;
-                k.blendMs = static_cast<double>(s.blendMs);
-                k.bisMs = f.ms + static_cast<double>(std::max(s.timerMs, 0));
-                k.versatzMs = static_cast<double>(s.versatzMs);
-                k.zug = "Macht";
-                k.schleife = s.schleife;
-                std::vector<KampfStueck>& l = s.torso ? folge.torso : folge.beine;
-                while (!l.empty() && l.back().abMs >= f.ms) { l.pop_back(); }
-                l.push_back(std::move(k));
+            folgeStarts(folge, f.ms, f.f.starts);
+            if (f.f.griff) {   // KAMPF a4: die Timer nach dem Denkbild (beim Loslassen gekappt bzw. frei)
+                folgeTimer(folge.torso, f.f.torso, f.ms, f.f.torsoTimer);
+                folgeTimer(folge.beine, f.f.beine, f.ms, f.f.beineTimer);
             }
         }
         // Der Oberkoerper gehoert der Vorschau wieder, wenn der Timer einer Folge ablaeuft (PM_TorsoAnimation) und keine

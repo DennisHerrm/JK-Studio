@@ -246,6 +246,16 @@ struct KampfZiel {
     int spurHand = -1;           // gi.trace(handLPoint -> Mitte): entityNum des ersten Treffers (-1: frei)
     float geschw[3]{};           // KAMPF a3: ps.velocity (G_Throw addiert, WP_ResistForcePush liest)
     bool keinRueckstoss = false; // KAMPF a3: Movie Duels .npc "noKnockback" (client->charNoKnockback, NPC_stats.cpp:4160-4168 MD)
+    // --- KAMPF a4: der Griff ---
+    std::string npcTyp;          // NPC_type (ForceGrip: "Yoda" ... stoesst zurueck, wp_saber.cpp:10620 OJ)
+    bool kopfDa = false;         // renderInfo.headPoint bekannt (sonst der Ursprung)
+    float kopf[3]{};             // renderInfo.headPoint: Auge (*head_eyes) + 8 nach unten im Bolzen (cg_players.cpp:7509 OJ)
+    bool hals = true;            // cervicalBolt != -1 (das Skelett hat "cervical"; Movie Duels: force/grip_neck)
+    bool gegriffen = false;      // ps.eFlags & EF_FORCE_GRIPPED (aus dem Denkbild davor)
+    int pmZeit = 0;              // ps.pm_time (PMF_TIME_KNOCKBACK)
+    bool flKeinRueckstoss = false; // FL_NO_KNOCKBACK (SET_NO_KNOCKBACK): der Griff der Stufe 3 traegt dann nicht
+    int ausweichen = 0;          // NPCInfo->stats.evasion (.npc "evasion")
+    float gierTempo = 90.0F;     // NPCInfo->stats.yawSpeed (.npc "yawSpeed", SET_YAWSPEED)
 };
 // Ein Klang, den eine Kraft ausloest (G_SoundOnEnt, G_Sound).
 struct KampfMachtKlang {
@@ -283,6 +293,21 @@ struct KampfZielFolge {
     // KAMPF a3b: forcePushTime des Ziels danach (level.time-Zeit; ForceThrow und WP_ResistForcePush setzen level.time + 600,
     // wp_saber.cpp:8469 OJ) - solange zeichnet cgame die Schlieren am Koerper (CG_ForcePushBodyBlur, cg_players.cpp:7796 OJ).
     int schliereBis = 0;
+    // KAMPF a4: der Griff (Fall FP_GRIP aus WP_ForcePowerRun, WP_ForcePowerStop) - griff: das Ziel war vor oder ist nach dem
+    // Denkbild gegriffen; dann gilt der Zustand danach (ps.velocity wird GESETZT, nicht addiert; ohne Schwerkraft, solange
+    // EF_FORCE_GRIPPED; pm_time; Ober- und Unterkoerper mit Timer; Drehung zum Werfer ueber NPC_UpdateAngles).
+    bool griff = false;
+    bool gegriffen = false;
+    float geschw[3]{};
+    int pmZeit = 0;
+    std::string torso;
+    int torsoTimer = 0;
+    std::string beine;
+    int beineTimer = 0;
+    bool gierGesetzt = false;
+    float gier = 0.0F;
+    // SaberDeactivate / WP_DeactivateSaber am Ziel (ForceGrip und der Griff; das Schwert geht aus)
+    bool schwertAus = false;
 };
 
 struct KampfTaktAusgabe {
@@ -315,6 +340,10 @@ struct KampfTaktAusgabe {
     // KAMPF a3: ForceThrow kam in diesem Denkbild bis zum Bild des Stosses (ps.powerups[PW_FORCE_PUSH] neu gesetzt: bis
     // wann, level.time-Zeit; 0 kein Stoss). Erst danach sucht er Ziele - fuer dieses Denkbild gibt die Vorschau sie.
     int stossBis = 0;
+    // KAMPF a4: der Griff - 0 nichts, 1 das Skript haelt BUTTON_FORCEGRIP (WP_CheckForcedPowers: ForceGrip in jedem Denkbild),
+    // 2 FP_GRIP ist aktiv (forcePowersActive) und haelt griffZiel (ps.forceGripEntityNum).
+    int griff = 0;
+    int griffZiel = -1;
     // Stellen der Scheibe, die fuer einen Kino-NPC nicht erreichbar sein duerfen,
     // wurden doch erreicht (Name der Funktion) - dann stimmt eine Annahme der
     // Umgebung nicht. Leer im Normalfall; die Tests pruefen das.
@@ -451,11 +480,14 @@ struct KampfPlan {
     // KAMPF a3: je Denkbild ab abMs - ForceThrow kam bis zum Bild (KampfTaktAusgabe::stossBis > 0)
     std::vector<std::uint8_t> stoss;
     std::vector<std::pair<double, double>> stossBild;   // ps.powerups[PW_FORCE_PUSH]: von (Denkbild) bis (ms)
+    // KAMPF a4: je Denkbild ab abMs - KampfTaktAusgabe::griff
+    std::vector<std::uint8_t> griff;
     int wuerfe = 0;
     std::vector<std::string> unerwartet;
     [[nodiscard]] bool leer() const noexcept { return torso.empty() && beine.empty(); }
     [[nodiscard]] bool hatMacht() const noexcept {
         return !machtKlaenge.empty() || !schleife.empty() || !zielFolgen.empty() || !machtEffekte.empty() || !stossBild.empty() ||
+               std::find_if(griff.begin(), griff.end(), [](std::uint8_t g) { return g != 0; }) != griff.end() ||
                std::find_if(blitz.begin(), blitz.end(), [](std::uint8_t b) { return b != 0; }) != blitz.end();
     }
 };
