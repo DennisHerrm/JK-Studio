@@ -377,6 +377,7 @@ void Dokument::laden(Inhalt neu) {
     vor_.clear();
     vorWeg_.clear();
     vorWegFuer_ = 0;
+    untenWeg_.clear();
     stand_ = naechsterStand();
     ladeStand_ = g_ladeStand.fetch_add(1, std::memory_order_relaxed) + 1;
 }
@@ -384,7 +385,11 @@ void Dokument::laden(Inhalt neu) {
 std::uint64_t Dokument::aendern(const std::string& was, const std::function<void(Inhalt&)>& f, bool netz) {
     const std::uint64_t kennung = kennungZaehler_ = g_kennung.fetch_add(1, std::memory_order_relaxed) + 1;
     zurueck_.push_back(Schritt{was, jetzt_, kennung});
-    if (zurueck_.size() > kTiefe) { zurueck_.erase(zurueck_.begin()); }
+    untenWeg_.clear();
+    if (zurueck_.size() > kTiefe) {
+        untenWeg_.push_back(std::move(zurueck_.front()));   // PRUEF8: beiseite, bis feststeht, dass der Schritt bleibt
+        zurueck_.erase(zurueck_.begin());
+    }
     // FIX612B P2-5: das Wiederholen faellt nicht weg, sondern liegt beiseite, bis feststeht, dass der Schritt bleibt
     // (abbrechen legt es zurueck) - vorher loeschte es auch ein Befehl, der nichts aenderte
     vorWeg_ = std::move(vor_);
@@ -409,6 +414,7 @@ bool Dokument::rueckgaengig() {
     zurueck_.pop_back();
     vorWeg_.clear();
     vorWegFuer_ = 0;
+    untenWeg_.clear();
     stand_ = naechsterStand();
     return true;
 }
@@ -419,8 +425,10 @@ bool Dokument::abbrechen() {
     jetzt_ = std::move(zurueck_.back().second);
     zurueck_.pop_back();
     if (juengster) { vor_ = std::move(vorWeg_); }   // FIX612B P2-5: der Stand ist wieder der, zu dem das Wiederholen gehoert
+    if (juengster && !untenWeg_.empty()) { zurueck_.insert(zurueck_.begin(), std::move(untenWeg_.front())); }   // PRUEF8: der aelteste zurueck
     vorWeg_.clear();
     vorWegFuer_ = 0;
+    untenWeg_.clear();
     stand_ = naechsterStand();
     return true;
 }
@@ -446,6 +454,7 @@ bool Dokument::wiederholen() {
     vor_.pop_back();
     vorWeg_.clear();
     vorWegFuer_ = 0;
+    untenWeg_.clear();
     stand_ = naechsterStand();
     return true;
 }

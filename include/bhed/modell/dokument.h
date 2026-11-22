@@ -254,6 +254,8 @@ private:
     // Schritt, Rueckgaengig, Wiederholen oder Laden
     std::vector<Schritt> vorWeg_;
     std::uint64_t vorWegFuer_ = 0;
+    // PRUEF8: der aelteste Schritt, den derselbe aendern()-Schritt ueber kTiefe hinaus geschoben hat - abbrechen legt ihn zurueck
+    std::vector<Schritt> untenWeg_;
     std::uint64_t kennungZaehler_ = 0;
     int stand_ = 0;
     int netzZaehler_ = 0;

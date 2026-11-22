@@ -559,6 +559,24 @@ int main(int argc, char** argv) {
                    std::fabs(m.surfaces[0].verts[0].xyz[2] - 3.0F) < 1e-3F);
     }
 
+    // PRUEF8: ein Befehl ohne Wirkung (aendern, dann abbrechen) bei vollem Verlauf - aendern schob den aeltesten der kTiefe Schritte hinaus,
+    // abbrechen legte ihn nicht zurueck: danach ging Rueckgaengig nur noch kTiefe - 1 Schritte weit (der erste Stand war verloren)
+    {
+        Dokument d;
+        d.laden(Inhalt{});
+        for (std::size_t i = 0; i < Dokument::kTiefe; ++i) {
+            (void)d.aendern("s" + std::to_string(i), [i](Inhalt& in) { in.name = "n" + std::to_string(i); });
+        }
+        const std::uint64_t leer = d.aendern("leer", [](Inhalt&) {});
+        const bool weg = d.abbrechen(leer);
+        std::size_t zurueck = 0;
+        while (d.rueckgaengig()) { ++zurueck; }
+        std::printf("  PRUEF8 voller Verlauf: abbrechen %s, danach %zu Schritte zurueck (soll %zu), Name '%s'\n", weg ? "ja" : "nein", zurueck,
+                    Dokument::kTiefe, d.inhalt().name.c_str());
+        expect("PRUEF8: voller Verlauf, ein Befehl ohne Wirkung (aendern + abbrechen) - alle kTiefe Schritte bleiben, der erste Stand ist erreichbar",
+               weg && zurueck == Dokument::kTiefe && d.inhalt().name.empty());
+    }
+
     std::printf("%s (%d Fehler)\n", fails == 0 ? "OK" : "FEHLER", fails);
     return fails == 0 ? 0 : 1;
 }
