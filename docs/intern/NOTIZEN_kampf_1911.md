@@ -1225,3 +1225,129 @@ Alle Läufe auf karte1 = 1f135b54d mit b1b. missionsbau bis ctest liefen auf dem
 - **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass ein Kampf weitergeht, solange die Zwischensequenz läuft (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine Handbuchbilder betroffen (die Szenen von Movie Duels sehen aus wie vorher, 16.2).
 - **Gemeinsame Dateien:** `include/bhed/kampf.h` (kampfEndeAltSetzen/kampfEndeAlt), `src/kampfszene.cpp`, `gui/selbsttest_kampf.inc` (Punkte 46, 47, Detailzeile Kopplung; `stossSzene` nimmt optional einen eigenen Skripttext), Handbuchtexte szene/es/cs.
 - **Ohne Kampf nach dem letzten Schritt** ändert sich kein Plan (16.2: 86 von 86 Szenen bis zum alten Ende gleich, danach nichts Neues).
+
+## 17. KAMPF b2a (22.11.2026): das Geschoss fliegt und schlägt in der Wand ein wie im Spiel
+
+Zweig `p_kampf_a` (auf b1b = d0cf923ae), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `b2_*`, Effektdateien in `b2_daten/` nur gelesen). Teil b2 ist zugeschnitten in b2a (cgame-Seite und der Flug gegen die Welt) und b2b (Treffer an Figuren, mit Teil c). Dies ist b2a.
+
+### 17.1 Was die Vorschau bis dahin tat (b1)
+
+- **Der Flugeffekt** kam aus dem Vorsatz des Mündungsblitzes (`weaponFxFor`: `<vorsatz>/npcshot`, sonst `<vorsatz>/shot`). Für die E5 der Kampfdroiden (`e5/muzzle_flash`) gibt es weder `e5/npcshot` noch `e5/shot` - **das Geschoss flog unsichtbar**. Im Spiel nimmt cgame die Denkfunktion aus `missileFuncName` der weapons.dat (`blaster_func`) und spielt für NPCs `blaster/NPCshot`.
+- **Eine Kopie je Geschoss**, in jedem Bild an der Stelle der Bahn, immer in voller Länge. Im Spiel spielt FX_BlasterProjectileThink den Effekt in **jedem Clientbild** neu (jede Kopie lebt ihre Lebensdauer), in den ersten 75 ms nach trTime mit kürzerer Richtung.
+- **Der Einschlag** am genauen Durchgang der Bahn durch die gezeichnete Welt (`traceRay` auf der Zeichengeometrie, 2 Einheiten vor der Wand), für 400 ms, ohne Klang; die Brandmarke verschwand nach 400 ms. Im Spiel prüft G_RunMissile alle 50 ms mit der Kollision (MASK_SHOT), der Einschlag kommt im Serverbild des Treffers an impact_pos, die Marke bleibt MARK_TOTAL_TIME.
+
+### 17.2 Quellen
+
+| Stelle | OpenJK | Movie Duels 9 |
+|---|---|---|
+| funcs[] (missileFuncName -> Denkfunktion), WPN_FuncName (Q_stricmp) | g_weaponLoad.cpp:84-107 | :97-126, :1506-1533 |
+| CreateMissile: trTime = level.time, currentOrigin = org | g_weapon.cpp:143, :153 | :163, :173 |
+| G_RunFrame: Geschosse in der Schleife der Entities | g_main.cpp | :2830-2890 |
+| G_RunMissile: EvaluateTrajectory, gi.trace(currentOrigin -> origin, owner, clipmask, G2_COLLIDE), G_RunThink, SURF_NOIMPACT, G_MissileImpact | g_missile.cpp:1285-1500 (Spur :1359, G_RunThink :1431, SURF_NOIMPACT :1494) | :3550-3805 (Spur :3632, G_RunThink :3715, SURF_NOIMPACT :3773, G_MissileImpactJKA :3801) |
+| G_MissileImpact (Zweig ohne Figur: Abprall an SURF_FORCEFIELD, sonst G_MissileImpacted -> EV_MISSILE_MISS, pos1, G_SetOrigin) | :635-860, :501-633 | G_MissileImpactJKA :2822-3085, :2073-2297 |
+| G_BounceMissile (hitTime, Spiegelung, trTime = hitTime - 10, currentOrigin = endpos + normal, owner = NULL) | :365-449 | :1855-1939 |
+| G_MissileBounceEffect | :45-73 | :119-151 |
+| G_SetOrigin (TR_STATIONARY, trTime 0, trDelta 0) | g_utils.cpp | :1587-1603 |
+| EvaluateTrajectory TR_LINEAR (deltaTime = (atTime - trTime) * 0.001F) | bg_misc.cpp:479-482 | :282-285 |
+| CL_SetCGameTime (cg.time läuft dem neuesten Schnappschuss nach) | cl_cgame.cpp:1643-1656 | |
+| CG_CalcEntityLerpPositions (der lebende Zustand cent->gent; TR_STATIONARY -> currentOrigin) | cg_ents.cpp:1757-1778 | |
+| CG_Missile ("if (!cent->gent->inuse) return", alt_fire -> alt_missileTrailFunc) | | cg_ents.cpp:1312-1447 |
+| FX_BlasterProjectileThink (NPC -> "blaster/NPCshot", sonst blasterShotEffect; 75-ms-Skalierung) | FX_Blaster.cpp:37-79 | :37-79 |
+| FX_CloneProjectileThink (cloneShotEffect "clone/projectile") | - | FX_Clone.cpp:37-72 |
+| PlayEffect( id, org, fwd ): axis[0] = fwd ungekürzt, MakeNormalVectors | FxScheduler.cpp:770-779, q_math.c:1292-1305 | ebenso |
+| EV_MISSILE_MISS -> CG_MissileHitWall( cent, weapon, position, cent->gent->pos1, alt_fire ) | cg_event.cpp:713-721, cg_weapons.cpp:2917 (WP_BLASTER :2943) | cg_event.cpp:1018-1027, cg_weapons.cpp:5850 (:5877, :6000-6074) |
+| cullrange der Primitive (auch Klang) | FxScheduler.cpp:1166-1173 | |
+
+### 17.3 Ansatz
+
+- **Server** (`src/kampf/kampf_flug.cpp`, neu): `kampfGeschossFlug(KampfSchuss, Spur)` rechnet G_RunMissile für TR_LINEAR Serverbild für Serverbild ab dem Bild nach dem Abschuss: EvaluateTrajectory(level.time), die Spur von currentOrigin dorthin, currentOrigin = endpos, startsolid -> fraction 0, dann G_RunThink (nextthink -> G_FreeEntity, **vor** dem Einschlag), fraction 1 -> weiter, SURF_NOIMPACT -> G_FreeEntity ohne Einschlag, sonst G_MissileImpact im Zweig ohne Figur: ohne Ebene -trDelta, Abprall an SURF_FORCEFIELD (ohne Splash, nicht WP_NOGHRI_STICK/WP_DEMP2; schwere Waffen im zweiten Zweig) mit G_BounceMissile (hitTime = previousTime + 50 * fraction als int, trTime = hitTime - 10 bzw. level.time - 10, trBase = endpos + normal, gespiegelte Richtung, owner = NULL) und G_MissileBounceEffect, sonst G_MissileImpacted: EV_MISSILE_MISS an trace->endpos, pos1 = plane.normal, G_SetOrigin. Ergebnis: die Bahnen (je Abprall eine neue), Abpraller, Ende (Einschlag, Lebenszeit, ohne Einschlag), Serverbild, Ort und Normale.
+- **Die Spur** ist die gi.trace der Vorschau mit Entity-Nummern (`schussSpurBei`, gui/app_view3d_spiel.inc): die Kollision der Karte mit MASK_SHOT, die Brush-Entities dort, wo sie im Serverbild stehen (Mover-Simulation bzw. Skript), Fallen, misc_model_breakable, Geschütze - **ohne Figuren** (neu: `SchussSpurArt::figuren`; die Ghoul2-Treffer an Figuren sind Teil b2b). Bis b1 war es die Zeichengeometrie (`traceRay`).
+- **G_Spawn** der Umgebung gibt jetzt wie im Spiel einen genullten Platz (mins/maxs 0 statt der Vorgaben einer Figur, -15..40) - das Geschoss ist ein Punkt. `KampfSchuss` trägt dazu mins/maxs, dflags, Splash, s.eFlags und den Besitzer.
+- **cgame** (`kampfGeschossBild`): cg.time läuft dem neuesten Schnappschuss nach (CL_SetCGameTime). Im Clientbild cg.time ist cg.snap das Serverbild floor(cg.time / 50) * 50, das nächste ist schon gerechnet, und CG_CalcEntityLerpPositions liest den **lebenden** Zustand (cent->gent). Daraus: das Geschoss erscheint ab dem Bild des Abschusses; es steht an EvaluateTrajectory(Bahn nach dem nächsten Serverbild, cg.time) - nach einem Abprall also schon auf der neuen Bahn; im letzten Serverbild vor dem Einschlag steht es am Einschlag (G_SetOrigin, TR_STATIONARY: currentOrigin), forward aus dem Schnappschuss, ungekürzt (trTime 0); vor G_FreeEntity zeigt es nichts (CG_Missile: gent->inuse). forward wird in den ersten 75 ms nach trTime mit dif / 75 * 0,95 + 0,05 multipliziert.
+- **Kopien je Clientbild** (gui/app_schuss.cpp): FX_BlasterProjectileThink spielt den Effekt in jedem Clientbild (alle 8 ms) neu, jede Kopie lebt ihre Lebensdauer. Die Vorschau zeichnet zur Zeit t die Kopien der Clientbilder c <= t mit t - c < Lebensdauer, jede mit Ort und Richtung ihres Bilds. In Movie Duels hat `blaster/NPCshot` `life 10` (dazu ein Light mit 2-3 ms): ein bis zwei Kopien zugleich; ohne `life` (die Datei des Grundspiels) 50 ms, bis zu sieben.
+- **Die Achse aus dem gekürzten forward:** PlayEffect( id, org, fwd ) kopiert fwd ungekürzt nach axis[0] und baut axis[1], axis[2] mit MakeNormalVectors daraus (FxScheduler.cpp:770-779). efxdraw.cpp tut dasselbe (`t.ax[0] = geburt.fwd`, `achseAus` = MakeNormalVectors aus dem ungekürzten Vektor; `EffectInstance::normal` wird nirgends normiert). Geprüft: die Linien von blaster/NPCshot liegen entlang ax[0] (origin/origin2 nur in x) und werden mit dem Faktor kürzer. Zwei Feinheiten in `achseAus`, nicht geändert, weil sie jeden anderen Effekt um höchstens eine Stelle der letzten Ziffer verschöben: es teilt durch die Länge statt mit dem Kehrwert zu multiplizieren (VectorNormalize), und es normiert erst ab 0,0001 statt ab 0.
+- **Einschlag**: EV_MISSILE_MISS sieht cgame im ersten Clientbild ab dem Serverbild des Treffers (`kampfEreignisBild`: CG_ProcessSnapshots wechselt bei cg.time >= serverTime) und spielt CG_MissileHitWall an impact_pos (der Schnappschuss: trBase nach G_SetOrigin) entlang pos1. Die Instanz bleibt so lange, wie der Effekt samt Folgeeffekten etwas zeigt (`gesamtMs`: Decal MARK_TOTAL_TIME 10 s - die Brandmarke bleibt wie im Spiel im gemeinsamen Markenspeicher; FxRunner blaster/sparks). Ihr Klang (blaster/wall_impact: bolthit1..30.wav, cullrange 750) spielt mit cullrange vom Auge und nur, wenn das Ereignis im Schnappschuss ist (tonImSnapshot); die Abpraller ebenso (blaster/deflect bzw. EV_GRENADE_BOUNCE -> grenadeBounce1/2).
+- **Spulen und Springen:** alles rechnet aus der Zeit; die Flüge rechnet die Vorschau, wenn ein Geschoss zum ersten Mal zu zeichnen ist, und merkt sie je Figur, solange der Plan (weak_ptr) und die Hindernisse (`geschossSpurStand`, zählt fallenWeltBauen) bleiben.
+- `BHED_KAMPF_B2=0`: wie b1 (Rot).
+
+### 17.4 Beide Regelwerke
+
+Der Ablauf für TR_LINEAR ohne Figuren ist in beiden derselbe: Movie Duels nimmt G_MissileImpactJKA (g_SerenityJediEngineMode ab Werk "0", g_main.cpp:929; in der Zwischensequenz ohnehin aus, G_SetSJEModeScope g_active.cpp:12154), dessen Zweig ohne Figur gleich dem von OpenJK G_MissileImpact ist (MD prüft vorher Beskar/Boba Fett an Figuren - Teil b2b). Unterschiede:
+- funcs[]: OpenJK kennt `clone_func`/`clone_alt_func` nicht (WPN_FuncName: "does not exist", kein Flugeffekt) - nur Movie Duels hat die Klonwaffen.
+- CG_MissileHitWall: OpenJK WP_BLASTER -> blaster/wall_impact; Movie Duels dazu WP_BATTLEDROID, WP_THEFIRSTORDER, WP_REBELBLASTER, WP_REBELRIFLE, WP_JANGO, WP_DUAL_PISTOL, WP_DROIDEKA, WP_BOBA -> blaster/wall_impact, die Klonwaffen -> clone/wall_impact (Alt-Feuer der Klonpistolen: Teil b4).
+- G_MissileBounceEffect: OpenJK blaster/deflect für WP_BLASTER, WP_BRYAR_PISTOL, WP_BLASTER_PISTOL; Movie Duels dazu WP_SBD_BLASTER, WP_DUAL_PISTOL, WP_DUAL_CLONEPISTOL, WP_DROIDEKA, WP_JAWA; sonst EV_GRENADE_BOUNCE.
+- Die Effektdateien kommen aus den eingestellten Spielordnern, nicht aus dem Regelwerk: mit der Movie-Duels-Installation deren blaster/NPCshot (life 10, mit Light; auch unter OpenJK, KAMPF 51), mit dem Grundspiel dessen Datei ohne life (50 ms).
+
+### 17.5 Was die Quelle tut (Unit-Test `kampf`, flugProbe)
+
+Eine Ebene als Welt (x = 500, Normale -x), ein Bolzen ab 1000 ms mit 1610 je Sekunde:
+- G_RunMissile sieht die Wand im Serverbild 1350 (die Spur von 483,0 nach 563,5), nicht im genauen Durchgang (1310,6 ms); 7 Spuren; Einschlag an x = 500, pos1 = -x. cgame sieht EV_MISSILE_MISS im Clientbild 1352.
+- cgame: bei cg.time 1000 forward 0,05, bei 1040 0,557, ab 1075 1; erst ab dem Bild des Abschusses; bei 1296 an 476,56 (die Bahn), bei 1304 am Einschlag (G_SetOrigin) mit voller Richtung, ab 1352 nicht mehr.
+- nextthink 1400: G_FreeEntity in diesem Bild, auch wenn die Spur dort trifft; bei 1352 (das Bild davor) zeigt CG_Missile nichts mehr.
+- SURF_NOIMPACT: G_FreeEntity ohne Einschlag. SURF_FORCEFIELD: G_BounceMissile - hitTime 1310, trTime 1300, ab 499 zurück, der Abpraller im Bild 1350, bei cg.time 1344 steht der Bolzen schon auf der neuen Bahn (428,16, forward -0,607). Mit Splash kein Abprall; eine schwere Waffe prallt im zweiten Zweig ab. Ohne Ebene die Gegenrichtung, startsolid trifft im ersten Bild, ohne Welt fliegt es bis nextthink.
+- funcs[], CG_MissileHitWall, G_MissileBounceEffect je Regelwerk (17.4).
+- Das Geschoss aus der Scheibe hat keinen Kasten mehr (mins/maxs 0) und den Schützen als Besitzer (beide Regelwerke).
+- 203 OK, 0 FEHLER (15 neue Prüfungen).
+
+### 17.6 Rot/Grün im Selbsttest `kampf` (Punkte 48 bis 52)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_B2=0` (wie b1). Nur diese Punkte: `BHED_KAMPF_NUR_B2=1`.
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 48: das Geschoss der E5 (bd1, md_gb/cin1_jedi) fliegt mit blaster/NPCshot, in jedem Clientbild 3100-3500 die Kopien seiner Lebensdauer, jede auf der Bahn ihrer Zeit | FEHLER: 0 Kopien (Soll 99) | OK: 99 Kopien in 50 Clientbildern, 0,000 neben der Bahn, 18 verkürzt |
+| KAMPF 49: in den ersten 75 ms kürzer (st_door1, md_dd/cin2b_sith, WP_BLASTER), danach volle Länge | FEHLER: eine Kopie je Bild, immer Länge 1 | OK: 19 Kopien 4200-4274 verkürzt (0,050 ... 0,962 wie dif / 75 * 0,95 + 0,05), 28 danach in voller Länge |
+| KAMPF 50: der Einschlag im Serverbild des Treffers (5300; die Spur des Bilds davor ist frei), blaster/wall_impact im Clientbild 5304 an impact_pos entlang pos1, die Brandmarke 5 s später noch da, die letzte Kopie am Einschlag | FEHLER: Einschlag bei 5289,3 (Durchgang durch die gezeichnete Welt), 1,4 daneben, nach 5 s fort | OK |
+| KAMPF 51: unter OpenJK ebenso (st_door1: Einschlag im Serverbild 4450, Clientbild 4456) | FEHLER | OK |
+| KAMPF 52: die Ansicht zeichnet Schüsse auch ohne fx_runner, Schwert- und Machteffekte (md_dd/cin2b_sith, freie Kamera vor dem Einschlag) | FEHLER: 0 Indizes des Effektnetzes am Einschlag | OK: 996 |
+| Summe (nur b2a) | 0 OK, 5 FEHLER | 5 OK, 0 FEHLER (Direct3D 11: 5 OK, 0 FEHLER) |
+
+### 17.7 Zwei Funde (beide behoben)
+
+- **Schüsse wurden in manchen Szenen gar nicht gezeichnet.** Die Ansicht baut das Effektnetz nur, wenn es fx_runner, Schwert-, Macht- oder Spureneffekte gibt (gui/app_view3d_bedienung.inc, Bedingung vor `alle`); die Schüsse und die Geschosse der Geschütze hängten sich erst darin an. In md_dd/cin2b_sith gibt es keinen laufenden fx_runner - das Netz blieb leer (vor der Behebung bei 5376 ms 0 Ecken), die Bolzen der Sturmtruppen und ihre Einschläge waren nie zu sehen, auch nicht mit b1. Jetzt gehören Schüsse und Geschützbolzen in die Bedingung (mit `BHED_KAMPF_B2=0` die alte). Ist die Bedingung ohnehin erfüllt, ist die Liste dieselbe in derselben Reihenfolge. Prüfung KAMPF 52.
+- **SURF_FORCEFIELD war in den Geschützen falsch.** `include/bhed/geschuetz.h` führte `kFlaecheKraftfeld = 0x00020000` (SURF_UNUSED00020000); SURF_FORCEFIELD ist 0x00010000 (surfaceflags.h:84 in OpenJK code/ und codeJK2/ und in Movie Duels). Die Bolzen der Geschütze (rc608) prallten deshalb an keinem Kraftfeld ab. Richtiggestellt (eigener Commit); `tests/pruefung4b.cpp` nimmt den Namen und bleibt grün. b2a hat seine eigene Konstante in kampf_flug.cpp.
+
+### 17.8 Offen nach b2a
+
+- **b2b:** die Spur mit Figuren (Ghoul2 - `schussSpurBei` kann es schon, für die Geschütze), EV_MISSILE_HIT -> CG_MissileHitPlayer (flesh_impact), mit Teil c der Schaden; b3 die Abwehr mit dem Schwert (CONTENTS_LIGHTSABER). Bis dahin fliegen die Bolzen durch Figuren und Schwerter hindurch bis zur Wand.
+- Schaden an Entities, die die Spur trifft (func_breakable, misc_model_breakable, Fallen, Geschütze): der Einschlag ist zu sehen, der Schaden (G_Damage) kommt mit Teil c; FL_SHIELDED (misc_ion_cannon) kennt die Spur nicht.
+- Die Kopien und der Einschlag stehen im Vorrat (EFXGRENZE) wie die anderen Schüsse als "immer" (`laeufer = false`); dass cgame sie nur für Entities im Schnappschuss spielt (PVS vom Auge), gilt für sie wie bisher nicht - der Klang des Einschlags prüft es (tonImSnapshot).
+- Der Mündungsblitz (b1) beginnt im Denkbild des Schusses (`ab.ms`), nicht im ersten Clientbild danach (kampfEreignisBild) - eine Kleinigkeit von höchstens 7 ms, nicht geändert (b1 ist abgenommen).
+- G_RunMissile im Bild des Abschusses (Spur der Länge 0, nur bei startsolid wichtig - welche Nummer G_Spawn vergibt, weiß die Vorschau nicht); EF_USE_ANGLEDELTA (nur auf Fahrzeugen); Granaten, Splitter, Raketen, DEMP2 und Bowcaster (Teil b4).
+- md_egg/cin3_jedi: die Klone mit WP_CLONECARBINE feuern über die KI (spawnflags 32, nicht Kino) - Stufe 4; clone_func/clone/wall_impact prüft deshalb nur der Unit-Test.
+
+### 17.9 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass das Geschoss wie im Spiel fliegt (in jedem Bild neu, gleich nach dem Schuss mit kürzerer Spur) und in Wänden im Serverbild des Spiels mit Einschlag, Klang und Brandspur einschlägt; Treffer an Figuren und Schaden kommen noch nicht aus dem Spiel (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine neuen Texte im Programm (`gen_i18n.py` 7170 Texte, `gen_hilfe_orte.py` 472 Orte, beide ohne Unterschied).
+- **Handbuchbilder:** keines zeigt md_gb/cin1_jedi oder md_dd/cin2b_sith. Ändern kann sich ein Bild der Mission-Vorschau, das einen Schützen im Kinomodus (Blaster, E5, Klon-Karabiner) zeigt, solange ein Geschoss fliegt oder bis 10 s nach einem Einschlag (Brandmarke); dazu jedes Bild einer Szene mit Geschützen ohne fx_runner, Schwert- und Machteffekte (17.7: deren Bolzen fehlten). Ein solches Bild ist nicht bekannt.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_b2/`, Fotos 2538 breit, nichts verkleinert, freie Kamera nah am Geschehen, 16 ms je Foto, GIF in Zeitlupe 120 ms je Bild; vorher = derselbe Bau mit `BHED_KAMPF_B2=0`): `b2bd_*` - bd1 in md_gb/cin1_jedi feuert, vorher nur der Mündungsblitz, nachher fliegt der Bolzen der E5 (und die von bd2/bd3); `b2st_*` - ein Bolzen von st_door1 in md_dd/cin2b_sith kommt an und schlägt in den Türrahmen ein, vorher ist in dieser Szene kein Schuss zu sehen (17.7), nachher Bolzen, Einschlag, Funken, Brandmarke. Je `_vorher.gif`, `_nachher.gif`, `_vorher_nachher.gif`, Einzelbilder in `einzel/`.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfSchuss: mins/maxs, dflags, Splash, flags, besitzer; KampfSpur: normale, flaechen, entity; KampfFlug*, kampfGeschossFlug, kampfGeschossBild, kampfEreignisBild, kampfFlugEffekt, kampfWandEffekt, kampfAbprallEffekt, kampfB2An), `src/kampf/kampf_flug.cpp` (neu), `CMakeLists.txt` (eine Zeile), `src/kampf/kampf_md.cpp` und `kampf_oj.cpp` (KampfSchuss füllen, G_Spawn genullt), `tests/kampf.cpp`, `gui/app_schuss.cpp`, `gui/app_internal.h` (schussFlugEffekt, schussFlugVon, geschossSpurOhneFiguren, geschossSpurStand), `gui/app_view3d_spiel.inc` (SchussSpurArt::figuren, der Stand von fallenWeltBauen, geschossSpurOhneFiguren), `gui/app_view3d.cpp` (include bhed/kampf.h), `gui/app_view3d_bedienung.inc` (die Bedingung für das Effektnetz), `gui/selbsttest_kampf.inc` (Punkte 48-52, KAMPF 45 nimmt Flug und Effekt von b2a), `include/bhed/geschuetz.h` (SURF_FORCEFIELD), Handbuchtexte szene/es/cs.
+- **Ohne Schützen im Kinomodus** läuft kein neuer Code im Ablauf und das Bild bleibt gleich: `schussPlanZeichnen` gibt false zurück wie vorher; die neue Bedingung des Effektnetzes ändert nur etwas, wenn es Schüsse oder Geschützbolzen gibt und sonst nichts.
+
+### 17.10 Changelog (Teil b2a)
+
+- en: Mission preview: bolts in cutscenes now fly and hit walls as in the game. The battle droids' E5 bolts are visible now (before, they flew invisibly); every bolt is drawn with the effect the game picks for its weapon (`blaster/NPCshot` for a figure's blaster), anew in every frame and with the short tail of its first moments, and where it hits a wall it strikes in the game's server frame with the weapon's impact, its sound and a scorch mark that stays (before: the impact at the exact crossing, without sound, gone after 0.4 s). Bolts glance off force fields as in the game. Hits on figures follow later. Works with Movie Duels and OpenJK.
+- de: Mission-Vorschau: Geschosse in Zwischensequenzen fliegen und schlagen jetzt wie im Spiel in Wände ein. Die Schüsse der E5 der Kampfdroiden sind jetzt zu sehen (vorher flogen sie unsichtbar); jedes Geschoss zeigt den Effekt, den das Spiel für seine Waffe nimmt (`blaster/NPCshot` für den Blaster einer Figur), in jedem Bild neu und gleich nach dem Schuss mit der kurzen Spur, und wo es eine Wand trifft, schlägt es im Serverbild des Spiels mit dem Einschlag der Waffe, seinem Klang und einer bleibenden Brandspur ein (vorher: der Einschlag am genauen Durchgang, ohne Klang, nach 0,4 s fort). An Kraftfeldern prallen Geschosse ab wie im Spiel. Treffer an Figuren folgen später. Für Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的弹丸现在像游戏中一样飞行并击中墙壁。战斗机器人的 E5 射击现在可见(之前它们是隐形飞行的);每颗弹丸都使用游戏为其武器选择的效果(角色的爆能枪为 `blaster/NPCshot`),每一帧重新绘制,刚射出时带有短尾迹;击中墙壁时,会在游戏的服务器帧中带着武器的命中效果、声音和一个会保留的焦痕命中(之前:在精确穿过处命中,没有声音,0.4 秒后消失)。弹丸会像游戏中一样从力场上弹开。对角色的命中稍后实现。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンの弾がゲームと同じように飛び、壁に着弾するようになりました。バトル・ドロイドの E5 の弾が見えるようになりました(以前は見えないまま飛んでいました)。どの弾もゲームがその武器に選ぶエフェクト(キャラクターのブラスターなら `blaster/NPCshot`)で毎フレーム描き直され、撃った直後は短い尾になります。壁に当たると、ゲームのサーバーフレームで武器の着弾エフェクト、音、残る焦げ跡とともに着弾します(以前:正確な通過点で着弾、音なし、0.4 秒で消えていました)。フォースフィールドではゲームと同じように跳ね返ります。キャラクターへの命中は後で対応します。Movie Duels と OpenJK に対応。
+- es: Vista previa de misión: los disparos en las escenas vuelan e impactan en las paredes como en el juego. Los disparos de las E5 de los droides de combate se ven ahora (antes volaban invisibles); cada disparo muestra el efecto que el juego elige para su arma (`blaster/NPCshot` para el bláster de una figura), de nuevo en cada fotograma y con la estela corta de sus primeros instantes, y donde da en una pared impacta en el fotograma de servidor del juego con el impacto del arma, su sonido y una marca de quemadura que permanece (antes: el impacto en el cruce exacto, sin sonido, desaparecía a los 0,4 s). En los campos de fuerza los disparos rebotan como en el juego. Los impactos en figuras llegarán más adelante. Para Movie Duels y OpenJK.
+- cs: Náhled mise: střely ve filmových scénách teď létají a dopadají do zdí jako ve hře. Výstřely E5 bitevních droidů jsou teď vidět (dříve letěly neviditelně); každá střela ukazuje efekt, který hra pro její zbraň volí (`blaster/NPCshot` pro blaster postavy), v každém snímku znovu a hned po výstřelu s krátkou stopou, a kde zasáhne zeď, dopadne ve snímku serveru hry s dopadem zbraně, jeho zvukem a spálenou stopou, která zůstane (dříve: dopad v přesném průsečíku, bez zvuku, po 0,4 s pryč). Od silových polí se střely odrážejí jako ve hře. Zásahy postav přijdou později. Pro Movie Duels i OpenJK.
+
+### 17.11 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | 203 OK, 0 FEHLER (15 neue Prüfungen) |
+| Selbsttest `kampf` nur b2a (`BHED_KAMPF_NUR_B2=1`) | grün 5 OK, 0 FEHLER (Direct3D 11 ebenso); rot (`BHED_KAMPF_B2=0`) 0 OK, 5 FEHLER - dazu je die Standardzeilen (Mindestgrößen, Direct3D-12-Abgeber) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 62 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 61 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung academy1_intro „Filmdurchgang ohne längere Bilder“ unter Last |
+| Selbsttest `teil13c` | 8 OK, 0 FEHLER |
+| Selbsttest `teil13c` mit `BHED_TEIL13C_NUR=efxvorrat` | 7 OK, 0 FEHLER |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (7170 Texte, 472 Orte) |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (4:39 min) |
+
+Alle Läufe auf karte1 = d0cf923ae mit b2a (Bau e1 ALL_BUILD, derselbe Baum wie die Themen-Commits).
