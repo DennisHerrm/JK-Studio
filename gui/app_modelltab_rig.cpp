@@ -180,16 +180,22 @@ std::vector<int> auswahlKnochen() {
 }
 
 // Eine Aenderung der Schicht der gewaehlten Sequenz als ein Rueckgaengig-Schritt (nur Rig, das Netz bleibt).
-void schichtAendern(Str was, const std::function<void(modell::RigSchicht&)>& f) {
+// PRUEF8 (B26): f sagt, ob sich etwas geaendert hat - sonst wird der Schritt verworfen (kein leerer Schritt, das Wiederholen bleibt)
+void schichtAendern(Str was, const std::function<bool(modell::RigSchicht&)>& f) {
     if (modellAnimSchluesselGesperrt()) { return; }   // TEST1411 N: wie CAT keine Schluessel im Setup-Modus
     ModellTab& t = mt();
     const AnimEntry* e = sequenz();
     const std::string name = e != nullptr ? e->name : std::string();
-    t.dok.aendern(tr(was), [&](modell::Inhalt& in) {
+    bool geaendert = false;
+    const std::uint64_t schritt = t.dok.aendern(tr(was), [&](modell::Inhalt& in) {
         modell::RigSchicht& sch = in.rig.schichten[name];
         sch.neuInterp = modell::Interp::Bezier;   // Stufe 3b: neue Schluessel wie Max und Blender
-        f(sch);
+        geaendert = f(sch);
     }, false);
+    if (!geaendert) {
+        (void)t.dok.abbrechen(schritt);
+        return;
+    }
     g_app->modelDirty = true;
 }
 
@@ -547,11 +553,16 @@ void modellRigAktualisieren() {
 void modellRigZuordnen(int knochen, modell::Rolle rolle, modell::Seite seite) {
     ModellTab& t = mt();
     if (knochen < 0 || static_cast<std::size_t>(knochen) >= g_app->anim.bones.size()) { return; }
-    t.dok.aendern(tr(Str::MbRgUndoZuordnung), [&](modell::Inhalt& in) {
-        auto& z = in.rig.zuordnung;
-        z.erase(std::remove_if(z.begin(), z.end(), [&](const modell::Zuordnung& x) { return x.knochen == knochen; }), z.end());
-        z.push_back(modell::Zuordnung{knochen, rolle, seite});
-    }, false);
+    // PRUEF8 (B26): dieselbe Zuordnung noch einmal aendert nichts (je Knochen gibt es eine) - kein leerer Rueckgaengig-Schritt
+    const auto& schon = t.dok.inhalt().rig.zuordnung;
+    const bool gleich = std::any_of(schon.begin(), schon.end(), [&](const modell::Zuordnung& x) { return x.knochen == knochen && x.rolle == rolle && x.seite == seite; });
+    if (!gleich) {
+        t.dok.aendern(tr(Str::MbRgUndoZuordnung), [&](modell::Inhalt& in) {
+            auto& z = in.rig.zuordnung;
+            z.erase(std::remove_if(z.begin(), z.end(), [&](const modell::Zuordnung& x) { return x.knochen == knochen; }), z.end());
+            z.push_back(modell::Zuordnung{knochen, rolle, seite});
+        }, false);
+    }
     if (t.rigFuer.empty()) {
         (void)modellRigAnlegen();
     } else {
@@ -898,6 +909,7 @@ bool modellPoseEinfuegen(bool gespiegelt) {
                    [&](modell::RigSchicht& s) {
                        n = modell::poseEinfuegen(g_app->anim, t.rig, t.kopie, gespiegelt, bild, {}, s);
                        ikFolgtFk(s, bild);
+                       return n > 0;
                    });
     melden(format(gespiegelt ? Str::MbRgGespiegeltOk : Str::MbRgEingefuegt, n, modellZeitBildZahl(bild)));
     return n > 0;
@@ -918,6 +930,7 @@ bool modellBindepose(bool alle) {
     schichtAendern(alle ? Str::MbRgBindeAlle : Str::MbRgBindeAuswahl, [&](modell::RigSchicht& s) {
         n = modell::bindePose(g_app->anim, bild, nur, s);
         ikFolgtFk(s, bild);
+        return n > 0;
     });
     melden(format(Str::MbRgBindeOk, n, modellZeitBildZahl(bild)));
     return true;
@@ -944,6 +957,7 @@ bool modellHandpose(modell::Seite seite, int art) {
     schichtAendern(Str::MbRgUndoHand, [&](modell::RigSchicht& s) {
         n = modell::handPoseSetzen(g_app->anim, t.rig, seite, quelle, bild, s);
         ikFolgtFk(s, bild);
+        return n > 0;
     });
     if (n == 0) {
         melden(tr(Str::MbRgKeineHand));
@@ -958,7 +972,7 @@ bool modellRigSchluesselLoeschen() {
     if (t.griffWahl >= 0 && static_cast<std::size_t>(t.griffWahl) < t.rig.griffe.size() && t.rig.griffe[static_cast<std::size_t>(t.griffWahl)].art == modell::GriffArt::Wurzel) {
         // ENT3B (B17): der Griff der Wurzel - der Schluessel der Plattform am Bild
         const int bild = bildJetzt();
-        schichtAendern(Str::MbRgSchluesselLoeschen, [&](modell::RigSchicht& s) { modell::rigSchluesselLoeschen(s, modell::kPlattformWahl, bild); });
+        schichtAendern(Str::MbRgSchluesselLoeschen, [&](modell::RigSchicht& s) { return modell::rigSchluesselLoeschen(s, modell::kPlattformWahl, bild) > 0; });
         melden(format(Str::E3WurzelGeloescht, bild));
         return true;
     }
@@ -969,7 +983,9 @@ bool modellRigSchluesselLoeschen() {
     }
     const int bild = bildJetzt();
     schichtAendern(Str::MbRgSchluesselLoeschen, [&](modell::RigSchicht& s) {
-        for (const int b : k) { modell::rigSchluesselLoeschen(s, b, bild); }
+        int weg = 0;
+        for (const int b : k) { weg += modell::rigSchluesselLoeschen(s, b, bild); }
+        return weg > 0;
     });
     melden(format(Str::MbRgGeloescht, static_cast<int>(k.size()), modellZeitBildZahl(bild)));
     return true;

@@ -93,6 +93,7 @@ int artJetzt() {
 
 // Eine Aenderung der Schicht als ein Rueckgaengig-Schritt; die Spur des Glieds legt sie bei Bedarf aus dem Rig an.
 // pfix M7: zug = ein Regler wird gezogen - der Schritt kommt beim ersten Bild, danach Vorschau (wie die Physik-Regler)
+// PRUEF8 (B26): f gibt false, wenn sich nichts geaendert hat (Delete key ohne Schluessel am Bild) - dann wird der Schritt verworfen
 bool ikAendern(Str undo, int art, const std::function<bool(modell::RigSchicht&, int)>& f, bool zug = false) {
     ModellTab& t = mt();
     if (!modellRigDa() && !modellRigAnlegen()) { return false; }
@@ -110,19 +111,25 @@ bool ikAendern(Str undo, int art, const std::function<bool(modell::RigSchicht&, 
         return false;
     }
     bool ok = false;
+    bool geaendert = false;
     const std::string name = sequenzName();
     const auto tun = [&](modell::Inhalt& in) {
         modell::RigSchicht& s = in.rig.schichten[name];
         s.neuInterp = modell::Interp::Bezier;
         const int sp = modellIkSpur(art, s);
-        ok = sp >= 0 && f(s, sp);
+        ok = sp >= 0;
+        geaendert = ok && f(s, sp);
     };
     if (zug && t.ikZug) {
         t.dok.vorschau(tun, false);
     } else {
         const std::uint64_t schritt = t.dok.aendern(tr(undo), tun, false);
-        t.ikZug = zug;
-        if (zug) { modellZeitZugGemeldet(schritt); }   // AP1: Auto Key aus - ein gezogener Regler bleibt ohne Schluessel bis Set Key
+        if (!geaendert) {
+            (void)t.dok.abbrechen(schritt);
+        } else {
+            t.ikZug = zug;
+            if (zug) { modellZeitZugGemeldet(schritt); }   // AP1: Auto Key aus - ein gezogener Regler bleibt ohne Schluessel bis Set Key
+        }
     }
     g_app->modelDirty = true;
     g_app->animPlaying = false;
@@ -304,7 +311,7 @@ bool modellIkSchluesselLoeschen(int art) {
         modell::IkSpur& x = s.ik[static_cast<std::size_t>(sp)];
         for (const modell::RigSchluessel& k : x.ziel) { da = da || k.bild == bild; }
         modell::ikSchluesselLoeschen(x, bild);
-        return true;
+        return da;
     });
     if (ok) { melden(format(da ? Str::MbIkGeloescht : Str::MbIkKeinSchluessel, artName(art), modellZeitBildZahl(bild))); }
     return ok && da;

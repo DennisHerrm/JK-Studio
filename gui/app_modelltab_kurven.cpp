@@ -182,7 +182,9 @@ void zuSchluesselnMelden(const std::vector<int>& k) {
 // Eine Aenderung der Schicht als ein Rueckgaengig-Schritt (nur Rig, das Netz bleibt).
 // MODELLTAB, wahlEingriff: die Aenderung gilt den gewaehlten Schluesseln (kvWahl) - sie braucht eine Sequenz (das Programm waehlt sie
 // selbst, wenn sie eindeutig ist), und gebackene Bilder in der Wahl werden zuerst zu Schluesseln, im selben Schritt. false: nichts geschah.
-bool aendern(const std::string& was, const std::function<void(modell::RigSchicht&)>& f, bool wahlEingriff = false) {
+// PRUEF8 (B26): zahl = die Zahl der Schluessel, die f geaendert hat - 0 (und nichts umgewandelt): der Schritt wird verworfen (kein leerer
+// Rueckgaengig-Schritt, das Wiederholen bleibt)
+bool aendern(const std::string& was, const std::function<void(modell::RigSchicht&)>& f, bool wahlEingriff = false, const int* zahl = nullptr) {
     if (modellAnimSchluesselGesperrt()) { return false; }   // TEST1411 N
     ModellTab& t = mt();
     modell::RigSchicht basis;
@@ -193,12 +195,16 @@ bool aendern(const std::string& was, const std::function<void(modell::RigSchicht
         if (!um.empty() && !zuSchluesseln(schicht(), um, basis)) { return false; }
     }
     const std::string name = sequenzName();
-    t.dok.aendern(was, [&](modell::Inhalt& in) {
+    const std::uint64_t schritt = t.dok.aendern(was, [&](modell::Inhalt& in) {
         modell::RigSchicht& s = in.rig.schichten[name];
         if (!um.empty()) { s = basis; }
         s.neuInterp = kNeuInterp;
         f(s);
     }, false);
+    if (zahl != nullptr && *zahl == 0 && um.empty()) {
+        (void)t.dok.abbrechen(schritt);
+        return false;
+    }
     if (!um.empty()) { zuSchluesselnMelden(um); }
     ++t.kvAenderungen;
     g_app->modelDirty = true;
@@ -759,7 +765,7 @@ void aufraeumen(Str text, int art) {
         if (art == 0) { n = modell::ueberfluessigeEntfernen(s, k); }
         if (art == 1) { n = modell::statischeEntfernen(s, k); }
         if (art == 2) { n = modell::quatFilter(s, k); }
-    });
+    }, false, &n);
     wahlAusSchicht();
     melden(format(Str::MbKvGeaendert, tr(text), n));
 }

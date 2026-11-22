@@ -153,7 +153,7 @@ void rigNachMalFk(const GlaAnimation& g, const RigSchicht& s, int bildA, int bil
 void rigNachMalFkOhnePlattform(const GlaAnimation& g, const RigSchicht& s, int bildA, int bildB, float anteil, std::vector<std::pair<int, BoneMatrix>>& aus);
 // Einen Schluessel setzen (ersetzt einen am selben Bild).
 void rigSchluesselSetzen(RigSchicht& s, int knochen, int bild, const BoneMatrix& m);
-void rigSchluesselLoeschen(RigSchicht& s, int knochen, int bild);
+int rigSchluesselLoeschen(RigSchicht& s, int knochen, int bild);   // PRUEF8 (B26): die Zahl der geloeschten Schluessel
 
 // Die Welt (worldMatricesLerp mit der Schicht) zum Bild bild (+ Anteil zum naechsten).
 void rigWelt(const GlaAnimation& g, const RigSchicht& s, int bildA, int bildB, float anteil, std::vector<BoneMatrix>& welt);

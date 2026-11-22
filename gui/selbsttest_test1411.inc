@@ -31,6 +31,9 @@
 //      Suche, solange die Maus ueber der Liste steht); verlaesst sie die Liste, ordnet sie sich (Namen, Gruppen)
 //   w  TEST1411e: Weights-Mirror - ein Knochenpaar von Hand ueber die Klappliste der Tabelle (beide verlassen ihre alten Paare, Befund), Mirror
 //      Paste folgt dem Paar von Hand, ein neues Paar aus zwei beliebigen Knochen, "Paare nach den Namen" stellt die Namen wieder her
+//   r  PRUEF8 B26: ein Befehl ohne Wirkung legt keinen Rueckgaengig-Schritt an und laesst das Wiederholen stehen (Paste pose ohne
+//      gleichnamige Knochen, Delete key ohne Schluessel, Hand pose ohne Hand im Gonk, dieselbe Rolle noch einmal, IK Delete key, Aufraeumen
+//      im Curve Editor)
 //   x  TEST1411e: ohne Auswahl nennt die Statuszeile (wie 3ds Max) X/Y/Z des Mauspunkts auf dem Raster der Ansicht darunter (eine Ansicht
 //      oben/vorne/links/Perspektive, vier Ansichten), ausserhalb der Ansichten bleibt der letzte Punkt, mit Auswahl deren Mitte
 // Eingebunden in selbsttest.cpp (am Ende der Modell-Block-Gruppen).
@@ -2664,6 +2667,187 @@ void wSchritte(std::vector<Schritt>& s) {
     add(pruefe("T1411 w: B22 der erste Knochen eines neuen Paars zeigt nach dem Laden eines anderen Modells keinen fremden Knochen", [st] { return st->b22; }));
 }
 
+// --- R: PRUEF8 B26 - ein Befehl ohne Wirkung legt keinen Rueckgaengig-Schritt an ---------------------------------------------------
+// Rot (vor PRUEF8): schichtAendern (gui/app_modelltab_rig.cpp) legte den Schritt an, bevor feststand, ob sich etwas aendert - Paste pose
+// ohne gleichnamige Knochen, Delete key an einem Bild ohne Schluessel und Hand pose ohne Handknochen legten einen leeren Schritt an und
+// nahmen das Wiederholen weg; ebenso dieselbe Rolle noch einmal (modellRigZuordnen), Delete key der IK (ikAendern), Aufraeumen und
+// Quaternion-Filter des Curve Editors ohne Wirkung. Probe: ein echter
+// Schritt (Bindepose der ganzen Figur) wird zurueckgenommen; nach jedem Befehl ohne Wirkung muss dasselbe Wiederholen stehen.
+
+struct RStand {
+    std::string undo;
+    std::string redo;
+    std::string pfad;
+    std::vector<std::string> falschRig;       // Befehle des Rigs mit leerem Schritt
+    std::vector<std::string> falschWeitere;   // IK, Curve Editor
+    int geprueftRig = 0;
+    int geprueftWeitere = 0;
+    bool bereit = true;
+    bool gonk = false;
+    bool ohneSchluessel = true;   // am Bild der Probe lag kein Schluessel (sonst waere Delete key eine echte Aenderung)
+    modell::RigPose kopie;
+    bool kopieDa = false;
+};
+
+// ein echter Schritt, zurueckgenommen: das Wiederholen steht
+void rVorbereiten(RStand& st, const std::string& wo) {
+    modellAnimSetupSetzen(false);
+    g_app->animPlaying = false;
+    const ModellTab& t = mtab();
+    const bool angelegt = modellBindepose(true) && t.dok.rueckgaengigName() == tr(Str::MbRgBindeAlle);
+    const bool zurueck = angelegt && modellRueckgaengig();
+    st.undo = t.dok.rueckgaengigName();
+    st.redo = t.dok.wiederholenName();
+    const bool ok = zurueck && t.dok.kannWiederholen() && st.redo == tr(Str::MbRgBindeAlle);
+    st.bereit = st.bereit && ok;
+    melde("r B26 vorbereitet (" + wo + "): Rueckgaengig '" + st.undo + "', Wiederholen '" + st.redo + "' " + (ok ? "ja" : "NEIN"));
+}
+
+void rPruefen(RStand& st, const std::string& was, bool rig) {
+    const ModellTab& t = mtab();
+    const bool ok = t.dok.kannWiederholen() && t.dok.wiederholenName() == st.redo && t.dok.rueckgaengigName() == st.undo;
+    melde("r B26 " + was + ": Rueckgaengig '" + t.dok.rueckgaengigName() + "', Wiederholen '" + t.dok.wiederholenName() + "' - " +
+          (ok ? "kein Schritt" : "LEERER SCHRITT"));
+    (rig ? st.geprueftRig : st.geprueftWeitere) += 1;
+    if (!ok) {
+        (rig ? st.falschRig : st.falschWeitere).push_back(was);
+        rVorbereiten(st, was);   // fuer den naechsten Befehl wieder ein Wiederholen
+    }
+}
+
+// liegt am Bild ein Schluessel des Knochens in der Schicht der gewaehlten Sequenz?
+bool rSchluesselAm(int knochen, int bild) {
+    const std::string name = g_app->animIndex >= 0 && uz(g_app->animIndex) < g_app->animList.size() ? g_app->animList[uz(g_app->animIndex)].name : std::string();
+    const auto& sch = mtab().dok.inhalt().rig.schichten;
+    const auto it = sch.find(name);
+    if (it == sch.end() || knochen < 0 || uz(knochen) >= it->second.knochen.size()) { return false; }
+    for (const modell::RigSchluessel& k : it->second.knochen[uz(knochen)]) {
+        if (k.bild == bild) { return true; }
+    }
+    return false;
+}
+
+void rKurve(RStand& st, Str aktion) {
+    const int i = modellKurvenAktionNach(static_cast<int>(aktion));
+    if (i < 0) {
+        meldeFehler(std::string("T1411 r: B26 Aktion fehlt: ") + tr(aktion));
+        st.falschWeitere.emplace_back(tr(aktion));
+        return;
+    }
+    modellKurvenAktionAusloesen(i);
+    rPruefen(st, std::string("Curve Editor ") + tr(aktion), false);
+}
+
+void rSchritte(std::vector<Schritt>& s) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto st = std::make_shared<RStand>();
+    add(tu("T1411 r: B26 Bereich Animation, ein Bild ohne Schluessel, ein echter Schritt zurueckgenommen", [st] {
+        ModellTab& t = mtab();
+        t.bereich = ModellBereich::Animation;
+        g_app->animPlaying = false;
+        if (g_app->animIndex >= 0 && uz(g_app->animIndex) < g_app->animList.size()) {
+            g_app->animFrame = g_app->animList[uz(g_app->animIndex)].firstFrame + std::min(5, std::max(g_app->animList[uz(g_app->animIndex)].numFrames - 1, 0));
+        }
+        st->kopie = t.kopie;
+        st->kopieDa = t.kopieDa;
+        rVorbereiten(*st, "alora");
+    }));
+    add(pause(0.3));
+    add(tu("T1411 r: B26 Paste pose ohne gleichnamige Knochen", [st] {
+        ModellTab& t = mtab();
+        t.kopie = modell::RigPose{};
+        t.kopie.namen.emplace_back("pruef8_kein_knochen");
+        t.kopie.welt.push_back(BoneMatrix::identity());
+        t.kopieDa = true;
+        (void)modellPoseEinfuegen(false);
+        rPruefen(*st, "Paste pose", true);
+        (void)modellPoseEinfuegen(true);
+        rPruefen(*st, "Paste pose flipped", true);
+        t.kopie = st->kopie;
+        t.kopieDa = st->kopieDa;
+    }));
+    add(tu("T1411 r: B26 einem Knochen die Rolle zuordnen, die er schon hat (Rig-Uebersicht)", [st] {
+        ModellTab& t = mtab();
+        const int k = boneIndex(g_app->anim, "lhumerus");
+        if (k < 0 || uz(k) >= t.rig.erkennung.knochen.size()) {
+            st->bereit = false;
+            melde("r B26 Zuordnen: lhumerus fehlt im Rig");
+            return;
+        }
+        const modell::Rolle rolle = t.rig.erkennung.knochen[uz(k)].rolle;
+        const modell::Seite seite = t.rig.erkennung.knochen[uz(k)].seite;
+        modellRigZuordnen(k, rolle, seite);   // die erste Zuordnung von Hand ist eine Aenderung (ein Schritt)
+        st->bereit = st->bereit && t.dok.rueckgaengigName() == tr(Str::MbRgUndoZuordnung);
+        rVorbereiten(*st, "Zuordnen");
+        modellRigZuordnen(k, rolle, seite);   // dieselbe noch einmal: nichts aendert sich
+        rPruefen(*st, "Zuordnen gleich", true);
+    }));
+    add(tu("T1411 r: B26 Delete key an einem Bild ohne Schluessel (Knochen lhumerus, Griff der Wurzel)", [st] {
+        ModellTab& t = mtab();
+        const int k = boneIndex(g_app->anim, "lhumerus");
+        st->ohneSchluessel = k >= 0 && !rSchluesselAm(k, g_app->animFrame);
+        t.griffWahl = -1;
+        t.knochenWahl = k;
+        (void)modellRigSchluesselLoeschen();
+        rPruefen(*st, "Delete key lhumerus", true);
+        for (std::size_t i = 0; i < t.rig.griffe.size(); ++i) {
+            if (t.rig.griffe[i].art != modell::GriffArt::Wurzel) { continue; }
+            t.griffWahl = static_cast<int>(i);
+            (void)modellRigSchluesselLoeschen();
+            rPruefen(*st, "Delete key root", true);
+            break;
+        }
+        t.griffWahl = -1;
+    }));
+    add(tu("T1411 r: B26 IK Delete key ohne IK-Schluessel (linker Arm)", [st] {
+        (void)modellIkSchluesselLoeschen(static_cast<int>(modell::IkArt::ArmLinks));
+        rPruefen(*st, "IK Delete key", false);
+    }));
+    add(tu("T1411 r: B26 Curve Editor aufraeumen ohne Wirkung", [st] {
+        rKurve(*st, Str::MbKvUeberfluessig);
+        rKurve(*st, Str::MbKvStatisch);
+        rKurve(*st, Str::MbKvQuatFilter);
+        mtab().knochenWahl = -1;
+    }));
+    add(pause(0.2));
+    add(tu("T1411 r: B26 den Gonk laden", [st] {
+        st->pfad = g_app->modelPath;
+        std::string fehler;
+        if (!oeffneModellAusArchiv("models/players/gonk/model.glm", &fehler)) { meldeFehler("T1411 r: B26 Gonk: " + fehler); }
+        g_app->animPlaying = false;
+    }));
+    add(pause(0.8));
+    add(tu("T1411 r: B26 Hand pose ohne Hand (Gonk)", [st] {
+        st->gonk = g_app->modelPath.find("gonk") != std::string::npos;
+        mtab().bereich = ModellBereich::Animation;
+        rVorbereiten(*st, "gonk");
+        (void)modellHandpose(modell::Seite::Links, 0);
+        rPruefen(*st, "Hand pose links offen", true);
+    }));
+    add(tu("T1411 r: B26 das Modell von vorher", [st] {
+        std::string fehler;
+        if (!st->pfad.empty() && !oeffneModellAusArchiv(st->pfad, &fehler)) { meldeFehler("T1411 r: B26 zurueck: " + fehler); }
+        g_app->animPlaying = false;
+        mtab().bereich = ModellBereich::Ansehen;
+    }));
+    add(pause(0.8));
+    add(pruefe("T1411 r: B26 Paste pose ohne gleichnamige Knochen, Delete key ohne Schluessel, Hand pose ohne Hand, dieselbe Rolle noch einmal: kein "
+               "Rueckgaengig-Schritt, das Wiederholen bleibt", [st] {
+        std::string l;
+        for (const std::string& x : st->falschRig) { l += " [" + x + "]"; }
+        melde("r B26 Rig: " + std::to_string(st->geprueftRig) + " Befehle, leerer Schritt bei" + (l.empty() ? std::string(" keinem") : l) +
+              ", vorbereitet " + (st->bereit ? "ja" : "nein") + ", Gonk " + (st->gonk ? "ja" : "nein") + ", Bild ohne Schluessel " +
+              (st->ohneSchluessel ? "ja" : "nein"));
+        return st->bereit && st->gonk && st->ohneSchluessel && st->geprueftRig >= 5 && st->falschRig.empty();
+    }));
+    add(pruefe("T1411 r: B26 IK Delete key und Aufraeumen im Curve Editor ohne Wirkung: kein Rueckgaengig-Schritt, das Wiederholen bleibt", [st] {
+        std::string l;
+        for (const std::string& x : st->falschWeitere) { l += " [" + x + "]"; }
+        melde("r B26 IK/Kurven: " + std::to_string(st->geprueftWeitere) + " Befehle, leerer Schritt bei" + (l.empty() ? std::string(" keinem") : l));
+        return st->bereit && st->geprueftWeitere >= 4 && st->falschWeitere.empty();
+    }));
+}
+
 // --- A: "Mission laden" ohne pk3-Dialog ------------------------------------------------------------------------------------------
 // Rot (vor TEST1411 A, am Code): loadMissionArchive oeffnete den Dateidialog "Game archives (*.pk3)" - im Selbsttest unterdrueckt (wie
 // Abbrechen), die Auswahl ging nicht auf; aus einer Liste ohne gewaehltes Archiv entstand kein Eintrag "zuletzt geoeffnet" (missionArchive
@@ -3631,6 +3815,7 @@ std::vector<Schritt> schritte(const char* nur) {
     if (abschnitt("x")) { xSchritte(s); }   // TEST1411e: der Mauspunkt auf dem Raster in der Statuszeile
     if (abschnitt("s")) { sSchritte(s); }   // TEST1411e: Load mission - waehrend des Lesens springt unter der Maus nichts
     if (abschnitt("w")) { wSchritte(s); }   // TEST1411e: Knochenpaare des Weights-Mirror von Hand
+    if (abschnitt("r")) { rSchritte(s); }   // PRUEF8 B26: Befehle ohne Wirkung ohne Rueckgaengig-Schritt
     if (abschnitt("b")) { bSchritte(s, modell != nullptr && *modell != '\0' ? modell : "models/players/alora/model.glm"); }
     if (abschnitt("fotos")) { fotoSchritte(s); }
     add(tu("T1411: zurueck", [=] {

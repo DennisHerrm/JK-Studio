@@ -1188,23 +1188,30 @@ void rigSchluesselSetzen(RigSchicht& s, int k, int bild, const BoneMatrix& m) {
     henkelNeu(v);
 }
 
-void rigSchluesselLoeschen(RigSchicht& s, int k, int bild) {
+int rigSchluesselLoeschen(RigSchicht& s, int k, int bild) {
     if (const int sp = ikWahlSpur(k); sp >= 0) {
-        if (static_cast<std::size_t>(sp) < s.ik.size()) { ikSchluesselLoeschen(s.ik[static_cast<std::size_t>(sp)], bild); }
-        return;
+        if (static_cast<std::size_t>(sp) >= s.ik.size()) { return 0; }
+        IkSpur& x = s.ik[static_cast<std::size_t>(sp)];
+        const std::size_t vorher = x.ziel.size();
+        ikSchluesselLoeschen(x, bild);
+        return static_cast<int>(vorher - x.ziel.size());
     }
     if (k < 0) {   // ENT3B: IK/FK-Spur (die alten Anteile erst als Schluessel, sonst aenderte das Loeschen die anderen Bilder), Plattform
         if (const int sp = ikAnteilSpur(k); sp >= 0 && static_cast<std::size_t>(sp) < s.ik.size()) { ikAnteilUebernehmen(s.ik[static_cast<std::size_t>(sp)]); }
         if (std::vector<RigSchluessel>* v = schluesselListe(s, k); v != nullptr) {
+            const std::size_t vorher = v->size();
             v->erase(std::remove_if(v->begin(), v->end(), [&](const RigSchluessel& x) { return x.bild == bild; }), v->end());
             henkelNeu(*v);
+            return static_cast<int>(vorher - v->size());
         }
-        return;
+        return 0;
     }
-    if (k < 0 || static_cast<std::size_t>(k) >= s.knochen.size()) { return; }
+    if (k < 0 || static_cast<std::size_t>(k) >= s.knochen.size()) { return 0; }
     auto& v = s.knochen[static_cast<std::size_t>(k)];
+    const std::size_t vorher = v.size();
     v.erase(std::remove_if(v.begin(), v.end(), [&](const RigSchluessel& x) { return x.bild == bild; }), v.end());
     henkelNeu(v);
+    return static_cast<int>(vorher - v.size());
 }
 
 void rigNachMalAuf(const GlaAnimation& g, const RigSchicht& s, int bildA, int bildB, float anteil, std::vector<std::pair<int, BoneMatrix>>& aus,
