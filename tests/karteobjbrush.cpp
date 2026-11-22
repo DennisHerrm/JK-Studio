@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -802,6 +803,89 @@ int main(int argc, char** argv) {
             vorher = r.pinsel.size();
         }
         expect("8: hoechstens ein Viertel der Brushes von 0", vorher * 4 <= r0.pinsel.size());
+    }
+
+    // OBJBRUSH4: Formtreue im exakten Modus. Ein geschlossener Wuerfel (64, je Seite 4 x 4 Vierecke), jeder innere Punkt um -2..2 x 1/64
+    // entlang der Normalen verschoben wie das Raster der md3 - viele fast gleiche Ebenen. Bis T2b: Splitter-Zellen halb ausserhalb des Netzes
+    // mit Textur, Seiten, deren Ebene hinten() leer schnitt (Keile bis 35 neben dem Wuerfel), verworfene Brushes und caulk auf sichtbaren
+    // Flaechen (Loecher). Jetzt: kein Strahl von aussen sieht eine gezeichnete Seite mehr als 0,5 vor oder hinter dem Netz oder dort, wo das
+    // Netz nichts zeigt; keine sichtbare Seite weiter als 0,1 vom Netz (ausser Stuecken schmaler als 0,05).
+    // OBJBRUSH5: und jeder Brush kommt so in der Karte an (bis T2b verwarf importEinfuegen 3 bis 14 Splitter je Kiste wortlos, die Messung
+    // zaehlte sie mit), kein struktureller, dem q3map2 weniger als 4 Seiten laesst ("ignoring malformed structural brush"), keine
+    // Ebenenpunkte jenseits der Welt (OBJBRUSH4: bis 131072 - der Kasten aus den Punkten lag jenseits der Welt, "leaked").
+    {
+        std::printf("  Formtreue: geschlossene Kiste mit fast gleichen Ebenen (Raster 1/64)\n");
+        for (int saat = 1; saat <= 6; ++saat) {
+            ImportTeil t;
+            t.name = "kiste";
+            t.material = "stein";
+            std::map<std::array<long long, 3>, std::uint32_t> index;
+            std::uint64_t zufall = 0x9E3779B97F4A7C15ULL * static_cast<std::uint64_t>(saat);
+            const double h = 32.0;
+            const int n = 4;
+            for (int achse = 0; achse < 3; ++achse) {
+                for (const int vz : {-1, 1}) {
+                    const int u = (achse + 1) % 3, v = (achse + 2) % 3;
+                    std::vector<std::vector<std::uint32_t>> gitter(n + 1, std::vector<std::uint32_t>(n + 1));
+                    for (int i = 0; i <= n; ++i) {
+                        for (int j = 0; j <= n; ++j) {
+                            double q[3] = {0, 0, 0};
+                            q[achse] = vz * h;
+                            q[u] = -h + 2 * h * i / n;
+                            q[v] = -h + 2 * h * j / n;
+                            const std::array<long long, 3> k = {std::llround(q[0] * 64), std::llround(q[1] * 64), std::llround(q[2] * 64)};
+                            auto it = index.find(k);
+                            if (it == index.end()) {
+                                int amRand = 0;
+                                for (const double x : q) { amRand += std::fabs(std::fabs(x) - h) < 1e-9 ? 1 : 0; }
+                                zufall = zufall * 6364136223846793005ULL + 1442695040888963407ULL;
+                                const double wackeln = amRand > 1 ? 0.0 : static_cast<double>(static_cast<int>((zufall >> 33) % 5) - 2) / 64.0;
+                                q[achse] += vz * wackeln;
+                                it = index.emplace(k, static_cast<std::uint32_t>(t.punkte.size())).first;
+                                t.punkte.push_back({q[0], q[1], q[2]});
+                            }
+                            gitter[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = it->second;
+                        }
+                    }
+                    for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
+                        for (std::size_t j = 0; j < static_cast<std::size_t>(n); ++j) {
+                            const std::uint32_t qa = gitter[i][j], qb = gitter[i + 1][j], qc = gitter[i + 1][j + 1], qd = gitter[i][j + 1];
+                            if (vz > 0) {
+                                t.dreiecke.push_back({qa, qb, qc});
+                                t.dreiecke.push_back({qa, qc, qd});
+                            } else {
+                                t.dreiecke.push_back({qa, qc, qb});
+                                t.dreiecke.push_back({qa, qd, qc});
+                            }
+                        }
+                    }
+                }
+            }
+            std::vector<std::array<mess::P, 3>> netz;
+            for (const auto& d : t.dreiecke) {
+                netz.push_back({mess::P{t.punkte[d[0]].x, t.punkte[d[0]].y, t.punkte[d[0]].z}, mess::P{t.punkte[d[1]].x, t.punkte[d[1]].y, t.punkte[d[1]].z},
+                                mess::P{t.punkte[d[2]].x, t.punkte[d[2]].y, t.punkte[d[2]].z}});
+            }
+            const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+            const mess::Ergebnis e = mess::auswerten(netz, r.pinsel, 64);
+            const mess::Abweichung a = mess::abweichung(netz, r.pinsel, 0.25);
+            std::printf("    Saat %d: %zu Brushes, geschlossen %d | Strahlen %zu: Brush spaeter %zu, frueher %zu, nur Netz %zu, nur Brushes %zu | "
+                        "sichtbare Seiten -> Netz hoechstens %.3f (ohne Stuecke schmaler als 0,05: %.3f)\n",
+                        saat, r.pinsel.size(), r.geschlossen ? 1 : 0, e.bildStrahlen, e.bildSpaeter, e.bildFrueher, e.bildNurNetz, e.bildNurPinsel, a.seiteMax,
+                        a.seiteMaxBreit);
+            char was[200];
+            std::snprintf(was, sizeof(was), "Saat %d: kein Strahl sieht eine gezeichnete Seite mehr als 0,5 vor dem Netz oder wo das Netz nichts zeigt", saat);
+            expect(was, r.geschlossen && e.bildFrueher == 0 && e.bildNurPinsel == 0);
+            std::snprintf(was, sizeof(was), "Saat %d: kein Strahl sieht durch caulk oder ein Loch mehr als 0,5 hinter das Netz", saat);
+            expect(was, e.bildSpaeter == 0 && e.bildNurNetz * 2000 <= e.bildStrahlen);
+            std::snprintf(was, sizeof(was), "Saat %d: keine sichtbare Seite weiter als 0,1 vom Netz (ausser Stuecken schmaler als 0,05)", saat);
+            expect(was, a.seiteProben > 0 && a.seiteMaxBreit <= 0.1);
+            const mess::Einfuegen ein = mess::einfuegenPruefen(r.pinsel);
+            std::printf("    Saat %d: im Editor %zu von %zu (weggelassen %zu), q3map2 strukturell unter 4 Seiten %zu (detail %zu), Ebenenpunkte jenseits 65536: %zu\n",
+                        saat, ein.editor, ein.erzeugt, r.zellen.unbaubar, ein.q3unter4, r.zellen.q3detail, ein.fern);
+            std::snprintf(was, sizeof(was), "Saat %d: jeder Brush kommt im Editor an, jeder strukturelle hat fuer q3map2 4 Seiten und 0,1 Dicke, Punkte in der Welt", saat);
+            expect(was, ein.editor == ein.erzeugt && ein.q3unter4 == 0 && ein.q3duenn == 0 && ein.fern == 0);
+        }
     }
 
     std::printf("%s (%d Fehler)\n", g_fehler == 0 ? "OK" : "FEHLER", g_fehler);

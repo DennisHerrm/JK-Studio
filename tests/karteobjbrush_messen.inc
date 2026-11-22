@@ -167,6 +167,17 @@ struct Ergebnis {
     std::size_t strahlNetz = 0, strahlLoch = 0, strahlAussen = 0, strahlDaneben = 0, strahlRueck = 0;
     double flaeche = 0, loch = 0, vergraben = 0, netzInnen = 0, ms = 0, caulk = 0, stFalsch = 0, ohneSeite = 0;
     std::size_t artPinsel = 0, artClip = 0;
+    std::vector<char> netzVorn;   // OBJBRUSH4: je Dreieck, ob ein Strahl von aussen es zuerst und von vorn trifft
+    // OBJBRUSH4: Strahlen wie im Bild - erste Vorderseite des Netzes gegen erste gezeichnete Brush-Seite (Vorderseite): beide getroffen
+    // und mehr als 0,5 auseinander (Brush spaeter bzw. frueher), nur das Netz (man saehe durch die Brushes), nur Brushes (eine Flaeche,
+    // die das Modell nicht hat)
+    std::size_t bildStrahlen = 0, bildBeide = 0, bildSpaeter = 0, bildFrueher = 0, bildNurNetz = 0, bildNurPinsel = 0;
+    double bildGroesste = 0;
+    P bildWo{}, bildRichtung{};
+    double bildSpaeterMax = 0, bildFrueherMax = 0;
+    std::size_t bildFrueherHinter = 0, bildNurPinselHinter = 0;   // die gezeichnete Seite liegt hinter einer festen Flaeche (caulk davor)
+    std::array<P, 8> bildBeispiel{};   // je Art Punkt und Richtung: spaeter, frueher, nur Netz, nur Brushes
+    std::array<std::size_t, 4> bildDreieck{};   // je Art das getroffene Dreieck des Netzes
 };
 
 // Punkt q im konvexen Vieleck w (Normale n)?
@@ -324,6 +335,7 @@ Ergebnis auswerten(const std::vector<std::array<P, 3>>& netz, const std::vector<
     const int fach = 8;   // Strahlen je Fach und Achse
     const int nf = (raster + fach - 1) / fach;
     std::vector<char> pinselGesehen(k.size(), 0), netzGesehen(netz.size(), 0);
+    e.netzVorn.assign(netz.size(), 0);
     for (const P& r : richtungen()) {
         const P hilf = std::fabs(r.z) < 0.9 ? P{0, 0, 1} : P{1, 0, 0};
         const P u = norm(cross(r, hilf)), v = norm(cross(r, u));
@@ -370,6 +382,70 @@ Ergebnis auswerten(const std::vector<std::array<P, 3>>& netz, const std::vector<
                     }
                 }
                 if (tk < 1e29) { pinselGesehen[bk] = 1; }
+                {
+                    double tnv = 1e30, tbv = 1e30;
+                    std::size_t bnv = 0;
+                    for (const std::uint32_t i : fd[f]) {
+                        if (dot(cross(netz[i][1] - netz[i][0], netz[i][2] - netz[i][0]), r) >= 0) { continue; }
+                        const double tt = strahlDreieck(netz[i], o, r);
+                        if (tt < tnv) {
+                            tnv = tt;
+                            bnv = i;
+                        }
+                    }
+                    for (const std::uint32_t i : fk[f]) {
+                        const Koerper& kk = k[i];
+                        for (std::size_t sx = 0; sx < kk.fl.size(); ++sx) {
+                            const double nen = dot(kk.n[sx], r);
+                            if (nen >= -1e-9 || kk.fl[sx].size() < 3) { continue; }
+                            const std::string& sh = kk.quelle->seiten[sx].shader;
+                            if (sh.find("caulk") != std::string::npos || sh.find("system/clip") != std::string::npos) { continue; }
+                            const double t = (kk.d[sx] - dot(kk.n[sx], o)) / nen;
+                            if (t <= 0 || t >= tbv) { continue; }
+                            if (imVieleck(kk.fl[sx], kk.n[sx], o + r * t)) { tbv = t; }
+                        }
+                    }
+                    if (tnv < 1e29 || tbv < 1e29) { ++e.bildStrahlen; }
+                    if (tnv < 1e29 && tbv < 1e29) {
+                        ++e.bildBeide;
+                        if (tbv > tnv + 0.5) {
+                            ++e.bildSpaeter;
+                            if (tbv - tnv > e.bildSpaeterMax) {
+                                e.bildSpaeterMax = tbv - tnv;
+                                e.bildBeispiel[0] = o + r * tnv;
+                                e.bildDreieck[0] = bnv;
+                                e.bildBeispiel[1] = r;
+                            }
+                        }
+                        if (tbv < tnv - 0.5 && tk < tbv - 0.01) { ++e.bildFrueherHinter; }
+                        if (tbv < tnv - 0.5 && tk >= tbv - 0.01) {
+                            ++e.bildFrueher;
+                            if (tnv - tbv > e.bildFrueherMax) {
+                                e.bildFrueherMax = tnv - tbv;
+                                e.bildBeispiel[2] = o + r * tbv;
+                                e.bildBeispiel[3] = r;
+                            }
+                        }
+                        if (std::fabs(tbv - tnv) > e.bildGroesste) {
+                            e.bildGroesste = std::fabs(tbv - tnv);
+                            e.bildWo = o + r * tnv;
+                            e.bildRichtung = r;
+                        }
+                    } else if (tnv < 1e29) {
+                        if (e.bildNurNetz++ == 0) {
+                            e.bildBeispiel[4] = o + r * tnv;
+                            e.bildDreieck[2] = bnv;
+                            e.bildBeispiel[5] = r;
+                        }
+                    } else if (tbv < 1e29 && tk < tbv - 0.01) {
+                        ++e.bildNurPinselHinter;
+                    } else if (tbv < 1e29) {
+                        if (e.bildNurPinsel++ == 0) {
+                            e.bildBeispiel[6] = o + r * tbv;
+                            e.bildBeispiel[7] = r;
+                        }
+                    }
+                }
                 // Loch und heraus nur, wo der Strahl die Vorderseite des Netzes trifft (ein offenes Modell sieht man von hinten hinein)
                 const bool vorderseite = tn < 1e29 && dot(cross(netz[bn][1] - netz[bn][0], netz[bn][2] - netz[bn][0]), r) < 0;
                 if (tn < 1e29 && !vorderseite) {
@@ -377,6 +453,7 @@ Ergebnis auswerten(const std::vector<std::array<P, 3>>& netz, const std::vector<
                     ++e.strahlRueck;
                 } else if (tn < 1e29) {
                     netzGesehen[bn] = 1;
+                    e.netzVorn[bn] = 1;
                     ++e.strahlNetz;
                     if (tk > tn + 0.5) {
                         ++e.strahlLoch;
@@ -535,6 +612,21 @@ struct Raster {
 struct Abweichung {
     double seiteMax = 0, seiteMittel = 0, netzMax = 0, netzMittel = 0;
     std::size_t seiteProben = 0, netzProben = 0, netzFern = 0;
+    std::size_t seiteVerdeckt = 0;   // OBJBRUSH4: Proben im Inneren eines anderen Brushs
+    double flaecheSichtbar = 0, flaecheVerdeckt = 0;   // OBJBRUSH4: gezeichnete Seiten, sichtbar bzw. Seite an Seite mit einem anderen Brush
+    double seiteMaxBreit = 0;   // OBJBRUSH4: Seiten -> Netz ohne sichtbare Stuecke schmaler als 0,05
+    std::size_t seiteUeber = 0;   // OBJBRUSH4: Proben sichtbarer Seiten weiter als 0,1 vom Netz
+    double netzVornMax = 0;   // OBJBRUSH4: Netz -> Seiten nur ueber von aussen von vorn gesehene Dreiecke
+    P netzVornWo{};
+    std::size_t netzVornProben = 0, netzVornUeber = 0;
+    // OBJBRUSH4: je sichtbarer Seite die groesste Abweichung und wo (--wo)
+    struct Stelle {
+        std::size_t brush = 0, seite = 0;
+        double ab = 0;
+        P q{};
+        std::string stuecke;     // die sichtbaren Stuecke der Seite
+    };
+    std::vector<Stelle> stellen;
 };
 // Proben auf einem Dreieck im Abstand h (hoechstens 160 je Kante)
 template <class F>
@@ -548,16 +640,66 @@ void probenAuf(P a, P b, P c, double h, F f) {
         }
     }
 }
-Abweichung abweichung(const std::vector<std::array<P, 3>>& netz, const std::vector<ImportPinsel>& pinsel, double h) {
+Abweichung abweichung(const std::vector<std::array<P, 3>>& netz, const std::vector<ImportPinsel>& pinsel, double h, const std::vector<char>* vorn = nullptr) {
     Abweichung r;
     std::vector<Koerper> k;
     for (const ImportPinsel& b : pinsel) { k.push_back(koerperAus(b)); }
-    std::vector<std::array<P, 3>> seiten;   // die sichtbaren Seiten als Faecher
+    // OBJBRUSH4: der sichtbare Teil jeder gezeichneten Seite - ohne die Stuecke, an denen eine Seite eines anderen Brushs anliegt (gleiche
+    // Ebene bis 0,01, entgegen gerichtet: Seite an Seite, von aussen nicht zu sehen). Genau als Vielecke (konvexe Differenz), nicht als Probe
+    // knapp davor - die Zellen stossen oft unter flachem Winkel aneinander, eine Probe 0,05 davor lag dann neben dem Nachbarn.
+    const auto flaecheVon = [](const std::vector<P>& w) {
+        P s{};
+        for (std::size_t j = 1; j + 1 < w.size(); ++j) { s = s + cross(w[j] - w[0], w[j + 1] - w[0]); }
+        return 0.5 * len(s);
+    };
+    std::vector<std::vector<std::vector<std::vector<P>>>> stuecke(k.size());   // je Brush, je Seite die sichtbaren Stuecke
     for (std::size_t i = 0; i < k.size(); ++i) {
+        stuecke[i].resize(k[i].fl.size());
         for (std::size_t s = 0; s < k[i].fl.size(); ++s) {
             const std::string& sh = pinsel[i].seiten[s].shader;
             if (k[i].fl[s].size() < 3 || sh.find("caulk") != std::string::npos || sh.find("system/clip") != std::string::npos) { continue; }
-            for (std::size_t j = 1; j + 1 < k[i].fl[s].size(); ++j) { seiten.push_back({k[i].fl[s][0], k[i].fl[s][j], k[i].fl[s][j + 1]}); }
+            const P n = k[i].n[s];
+            std::vector<std::vector<P>> teile = {k[i].fl[s]};
+            const double vorher = flaecheVon(k[i].fl[s]);
+            for (std::size_t j = 0; j < k.size() && !teile.empty(); ++j) {
+                if (j == i || k[j].mn.x > k[i].mx.x + 0.02 || k[j].mn.y > k[i].mx.y + 0.02 || k[j].mn.z > k[i].mx.z + 0.02 || k[j].mx.x < k[i].mn.x - 0.02 ||
+                    k[j].mx.y < k[i].mn.y - 0.02 || k[j].mx.z < k[i].mn.z - 0.02) {
+                    continue;
+                }
+                for (std::size_t e = 0; e < k[j].fl.size(); ++e) {
+                    if (k[j].fl[e].size() < 3 || dot(k[j].n[e], n) > -0.99999 || std::fabs(k[j].d[e] + k[i].d[s]) > 0.01) { continue; }
+                    const std::vector<P>& g = k[j].fl[e];
+                    P c{};
+                    for (const P& q : g) { c = c + q; }
+                    c = c * (1.0 / static_cast<double>(g.size()));
+                    std::vector<std::vector<P>> neu;
+                    for (const std::vector<P>& t : teile) {
+                        std::vector<P> rest = t;   // das Stueck innerhalb der bisherigen Kanten von g
+                        for (std::size_t m = 0; m < g.size() && rest.size() >= 3; ++m) {
+                            const P a = g[m], b = g[(m + 1) % g.size()];
+                            P kn = norm(cross(b - a, n));
+                            if (dot(kn, c - a) > 0) { kn = kn * -1.0; }   // nach aussen
+                            const std::vector<P> aussen = klippen(rest, kn * -1.0, -dot(kn, a));
+                            if (aussen.size() >= 3 && flaecheVon(aussen) > 1e-6) { neu.push_back(aussen); }
+                            rest = klippen(rest, kn, dot(kn, a));
+                        }
+                    }
+                    teile = std::move(neu);
+                }
+            }
+            double nachher = 0;
+            for (const std::vector<P>& t : teile) { nachher += flaecheVon(t); }
+            r.flaecheVerdeckt += vorher - nachher;
+            r.flaecheSichtbar += nachher;
+            stuecke[i][s] = std::move(teile);
+        }
+    }
+    std::vector<std::array<P, 3>> seiten;   // die sichtbaren Stuecke als Faecher
+    for (std::size_t i = 0; i < k.size(); ++i) {
+        for (std::size_t s = 0; s < stuecke[i].size(); ++s) {
+            for (const std::vector<P>& w : stuecke[i][s]) {
+                for (std::size_t j = 1; j + 1 < w.size(); ++j) { seiten.push_back({w[0], w[j], w[j + 1]}); }
+            }
         }
     }
     Raster rn, rs;
@@ -574,20 +716,55 @@ Abweichung abweichung(const std::vector<std::array<P, 3>>& netz, const std::vect
     };
     double summe = 0;
     for (std::size_t i = 0; i < k.size(); ++i) {
-        for (std::size_t s = 0; s < k[i].fl.size(); ++s) {
-            const std::string& sh = pinsel[i].seiten[s].shader;
-            if (k[i].fl[s].size() < 3 || sh.find("caulk") != std::string::npos || sh.find("system/clip") != std::string::npos) { continue; }
-            for (std::size_t j = 1; j + 1 < k[i].fl[s].size(); ++j) {
-                probenAuf(k[i].fl[s][0], k[i].fl[s][j], k[i].fl[s][j + 1], h, [&](P q) {
-                    if (inAnderem(q, i)) { return; }
+        for (std::size_t s = 0; s < stuecke[i].size(); ++s) {
+            Abweichung::Stelle st{i, s, -1, {}, {}};
+            for (const std::vector<P>& w : stuecke[i][s]) {
+              // die Breite des Stuecks: ueber alle Kanten die kleinste groesste Entfernung einer Ecke von der Kante
+              double breite = 1e30;
+              for (std::size_t m = 0; m < w.size(); ++m) {
+                  const P a0 = w[m], a1 = w[(m + 1) % w.size()];
+                  const double l = len(a1 - a0);
+                  if (l < 1e-9) { continue; }
+                  double weit = 0;
+                  for (const P& q : w) { weit = std::max(weit, len(cross(a1 - a0, q - a0)) / l); }
+                  breite = std::min(breite, weit);
+              }
+              const bool splitter = breite < 0.05;
+              for (std::size_t j = 1; j + 1 < w.size(); ++j) {
+                probenAuf(w[0], w[j], w[j + 1], h, [&](P q) {
+                    if (inAnderem(q, i)) {
+                        ++r.seiteVerdeckt;
+                        return;
+                    }
                     const double a = rn.abstand(q, 1e6);
                     r.seiteMax = std::max(r.seiteMax, a);
+                    if (!splitter) { r.seiteMaxBreit = std::max(r.seiteMaxBreit, a); }
+                    r.seiteUeber += a > 0.1 ? 1 : 0;
                     summe += a;
                     ++r.seiteProben;
+                    if (a > st.ab) {
+                        st.ab = a;
+                        st.q = q;
+                    }
                 });
+              }
+            }
+            if (st.ab > 0.05) {
+                for (const std::vector<P>& w : stuecke[i][s]) {
+                    char t[96];
+                    std::snprintf(t, sizeof(t), " [Flaeche %.4f:", flaecheVon(w));
+                    st.stuecke += t;
+                    for (const P& q : w) {
+                        std::snprintf(t, sizeof(t), " (%.3f %.3f %.3f %.2f)", q.x, q.y, q.z, rn.abstand(q, 1e6));
+                        st.stuecke += t;
+                    }
+                    st.stuecke += "]";
+                }
+                r.stellen.push_back(st);
             }
         }
     }
+    std::sort(r.stellen.begin(), r.stellen.end(), [](const Abweichung::Stelle& x, const Abweichung::Stelle& y) { return x.ab > y.ab; });
     r.seiteMittel = r.seiteProben > 0 ? summe / static_cast<double>(r.seiteProben) : 0.0;
     summe = 0;
     for (const auto& d : netz) {
@@ -603,6 +780,94 @@ Abweichung abweichung(const std::vector<std::array<P, 3>>& netz, const std::vect
         });
     }
     r.netzMittel = r.netzProben > 0 ? summe / static_cast<double>(r.netzProben) : 0.0;
+    // OBJBRUSH4: dasselbe nur ueber die Dreiecke, die man von aussen von vorn sieht (Innenflaechen und Rueckseiten zaehlen nicht)
+    if (vorn != nullptr && vorn->size() == netz.size()) {
+        for (std::size_t di = 0; di < netz.size(); ++di) {
+            if ((*vorn)[di] == 0) { continue; }
+            const auto& d = netz[di];
+            probenAuf(d[0], d[1], d[2], h, [&](P q) {
+                const double a = rs.abstand(q, 64.0);
+                if (a > r.netzVornMax) {
+                    r.netzVornMax = a;
+                    r.netzVornWo = q;
+                }
+                if (a > 0.1) { ++r.netzVornUeber; }
+                ++r.netzVornProben;
+            });
+        }
+    }
+    return r;
+}
+
+// OBJBRUSH5: kommt jeder Brush in der Karte an, und behaelt q3map2 seine Seiten? Je Brush wie importEinfuegen ein Pinsel (fehlt im Editor:
+// weniger als 4 Seiten oder entartet; Seiten ohne Wicklung), dazu die genauen Seiten mit den Kanten unter 0,1 verschweisst wie q3map2
+// (brush.cpp CreateBrushWindings :387 FixWindingAccu, DEGENERATE_EPSILON 0,1 :159) - unter 4 Seiten meldet q3map2 "ignoring malformed
+// structural brush: sides < 4" (facebsp.cpp :364). Ebenenpunkte weiter als 65536 vom Ursprung: der Editor rechnet bis
+// kMaxWeltKoordinate, q3map2 liest sie (float) ungenau.
+struct Einfuegen {
+    std::size_t erzeugt = 0, editor = 0, unter4 = 0, entartet = 0, leereSeiten = 0, mitLeeren = 0, q3unter4 = 0, q3weg = 0, fern = 0;
+    std::size_t q3duenn = 0;   // strukturell und duenner als ON_EPSILON 0,1 (bricht den Baum von q3map2)
+    std::vector<std::size_t> fehlt, q3fehlt;
+};
+
+std::size_t q3Verschweisst(std::vector<P> w) {   // FixWindingAccu: die Punkte, die bleiben
+    while (w.size() > 1) {
+        bool fertig = true;
+        for (std::size_t j = 0, i = w.size() - 1; j < w.size(); i = j++) {
+            if (len(w[i] - w[j]) < 0.1) {
+                w[i] = (w[i] + w[j]) * 0.5;
+                w.erase(w.begin() + static_cast<std::ptrdiff_t>(j));
+                fertig = false;
+                break;
+            }
+        }
+        if (fertig) { break; }
+    }
+    return w.size();
+}
+
+Einfuegen einfuegenPruefen(const std::vector<ImportPinsel>& alle) {
+    Einfuegen r;
+    Karte k;
+    (void)karteLesen("{\n\"classname\" \"worldspawn\"\n}\n", k);
+    k.anmelden();
+    for (std::size_t n = 0; n < alle.size(); ++n) {
+        const ImportPinsel& ip = alle[n];
+        ++r.erzeugt;
+        auto p = std::make_shared<Pinsel>();
+        for (const ImportSeite& s : ip.seiten) {
+            for (const ImportPunkt& q : s.p) { r.fern += std::fabs(q.x) > 65536 || std::fabs(q.y) > 65536 || std::fabs(q.z) > 65536 ? 1 : 0; }
+            (void)p->ebeneHinzufuegen(Vektor3d(s.p[0].x, s.p[0].y, s.p[0].z), Vektor3d(s.p[1].x, s.p[1].y, s.p[1].z), Vektor3d(s.p[2].x, s.p[2].y, s.p[2].z),
+                                      s.shader, TexturProjektion(), k.kontext);
+        }
+        bool weg = false;
+        if (p->anzahl() < 4) {
+            ++r.unter4;
+            weg = true;
+        } else if (p->entartet(k.kontext)) {
+            ++r.entartet;
+            weg = true;
+        } else {
+            std::size_t leer = 0;
+            for (const auto& f : p->flaechen()) { leer += f->traegtBei() ? 0 : 1; }
+            r.leereSeiten += leer;
+            r.mitLeeren += leer > 0 ? 1 : 0;
+            ++r.editor;
+        }
+        if (weg) { r.fehlt.push_back(n); }
+        const Koerper kp = koerperAus(ip);
+        std::size_t q3 = 0;
+        for (const auto& w : kp.fl) {
+            const std::size_t bleibt = w.size() >= 3 ? q3Verschweisst(w) : 0;
+            q3 += bleibt >= 3 ? 1 : 0;
+            r.q3weg += w.size() >= 3 && bleibt < 3 ? 1 : 0;
+        }
+        r.q3duenn += !ip.detail && q3 >= 4 && kp.breite < 0.1 ? 1 : 0;
+        if (q3 < 4 && !ip.detail) {   // q3map2 prueft nur strukturelle (facebsp.cpp :356)
+            ++r.q3unter4;
+            r.q3fehlt.push_back(n);
+        }
+    }
     return r;
 }
 
@@ -612,6 +877,7 @@ int messen(int argc, char** argv) {
     double raumRand = 64.0;
     double naeherung = 0.0;
     bool abweichungAn = false;
+    std::size_t wo = 0;   // OBJBRUSH4: die so vielen Seiten mit der groessten Abweichung nennen
     int raster = 400;
     bool jeTeil = false, alt = false, ohneDeckel = false;
     TeilArt wahl = TeilArt::Auto;
@@ -642,6 +908,9 @@ int messen(int argc, char** argv) {
             naeherung = std::max(0.0, std::atof(argv[++i]));
         } else if (a == "--abweichung") {
             abweichungAn = true;
+        } else if (a == "--wo" && i + 1 < argc) {
+            abweichungAn = true;
+            wo = static_cast<std::size_t>(std::max(0, std::atoi(argv[++i])));
         } else if (a == "--raum" && i + 1 < argc) {
             raumRand = std::max(16.0, std::atof(argv[++i]));
         }
@@ -731,11 +1000,96 @@ int messen(int argc, char** argv) {
                 e.flaeche > 0 ? 100 * e.ohneSeite / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.netzInnen / e.flaeche : 0.0, e.strahlNetz,
                 e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlLoch) / static_cast<double>(e.strahlNetz) : 0.0,
                 e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlAussen) / static_cast<double>(e.strahlNetz) : 0.0, e.strahlDaneben, e.strahlRueck, summe.ms, msMess);
+    {
+        const Einfuegen ein = einfuegenPruefen(alle);
+        std::size_t unbaubar = 0, q3detail = 0, verdickt = 0;
+        for (const TeilErgebnis& t : erg) {
+            unbaubar += t.zellen.unbaubar;
+            q3detail += t.zellen.q3detail;
+            verdickt += t.zellen.verdickt;
+        }
+        std::printf("EINFUEGEN %s | erzeugt %zu, in der Karte %zu (fehlen: unter 4 Seiten %zu, entartet %zu) | Seiten ohne Wicklung im Editor %zu in %zu Brushes | "
+                    "q3map2: strukturell unter 4 Seiten %zu, strukturell duenner als 0,1 %zu, Seiten verschweisst %zu | Ebenenpunkte weiter als 65536: %zu | Import: weggelassen %zu, detail fuer q3map2 %zu, verdickt %zu\n",
+                    name.c_str(), ein.erzeugt, ein.editor, ein.unter4, ein.entartet, ein.leereSeiten, ein.mitLeeren, ein.q3unter4, ein.q3duenn, ein.q3weg, ein.fern, unbaubar, q3detail, verdickt);
+        const auto nennen = [&](const char* was, const std::vector<std::size_t>& liste) {
+            for (std::size_t n = 0; n < wo && n < liste.size(); ++n) {
+                std::size_t teil = 0, rest = liste[n];
+                while (teil < erg.size() && rest >= erg[teil].pinsel.size()) {
+                    rest -= erg[teil].pinsel.size();
+                    ++teil;
+                }
+                const Koerper kp = koerperAus(alle[liste[n]]);
+                std::size_t mitFl = 0;
+                double kleinste = 1e30;
+                for (std::size_t i = 0; i < kp.fl.size(); ++i) {
+                    if (kp.fl[i].size() < 3) { continue; }
+                    ++mitFl;
+                    P s{};
+                    for (std::size_t j = 1; j + 1 < kp.fl[i].size(); ++j) { s = s + cross(kp.fl[i][j] - kp.fl[i][0], kp.fl[i][j + 1] - kp.fl[i][0]); }
+                    kleinste = std::min(kleinste, 0.5 * len(s));
+                }
+                std::printf("%s Brush %zu (Teil %zu, %zu.) | Seiten %zu, mit Flaeche %zu, kleinste %.5f | Volumen %.4f, Breite %.4f | %.2f %.2f %.2f - %.2f %.2f %.2f\n", was,
+                            liste[n], teil, rest, kp.n.size(), mitFl, kleinste, kp.volumen, kp.breite, kp.mn.x, kp.mn.y, kp.mn.z, kp.mx.x, kp.mx.y, kp.mx.z);
+                if (std::getenv("O5_SEITEN") != nullptr) {
+                    for (std::size_t i = 0; i < kp.n.size(); ++i) {
+                        std::printf("   Seite %zu: n %.7f %.7f %.7f d %.5f | Punkte %zu | %s\n", i, kp.n[i].x, kp.n[i].y, kp.n[i].z, kp.d[i], kp.fl[i].size(),
+                                    alle[liste[n]].seiten[i].shader.c_str());
+                    }
+                }
+            }
+        };
+        nennen("FEHLT", ein.fehlt);
+        nennen("Q3UNTER4", ein.q3fehlt);
+    }
     if (abweichungAn) {
-        const Abweichung a = abweichung(dreiecke, alle, 0.25);
+        const Abweichung a = abweichung(dreiecke, alle, 0.25, &e.netzVorn);
         std::printf("ABWEICHUNG %s | Naeherung %.2f | Seiten -> Netz: groesste %.3f, Mittel %.4f, Proben %zu | Netz -> Seiten: groesste %.3f, Mittel %.4f, "
-                    "Proben %zu, ohne Seite naeher als 64: %zu\n",
-                    name.c_str(), naeherung, a.seiteMax, a.seiteMittel, a.seiteProben, a.netzMax, a.netzMittel, a.netzProben, a.netzFern);
+                    "Proben %zu, ohne Seite naeher als 64: %zu | Proben in einem anderen Brush %zu | Flaeche sichtbar %.1f, Seite an Seite %.1f\n",
+                    name.c_str(), naeherung, a.seiteMax, a.seiteMittel, a.seiteProben, a.netzMax, a.netzMittel, a.netzProben, a.netzFern, a.seiteVerdeckt,
+                    a.flaecheSichtbar, a.flaecheVerdeckt);
+        // OBJBRUSH4: wo - Brush, sein Teil, die Seite (Shader, Ecken), die Probe, die sichtbaren Stuecke der Seite
+        std::size_t ueber = 0;   // Seiten mit einer Probe weiter als 0,5 vom Netz
+        for (const Abweichung::Stelle& st : a.stellen) { ueber += st.ab > 0.5 ? 1 : 0; }
+        std::printf("BILDSTRAHLEN %s | %zu Strahlen sehen etwas, beide %zu: Brush spaeter %zu, frueher %zu (mehr als 0,5; groesste %.3f bei %.3f %.3f %.3f aus %.3f %.3f %.3f) | "
+                    "nur Netz %zu, nur Brushes %zu | hinter einem Brush (durch caulk): frueher %zu, nur Brushes %zu\n",
+                    name.c_str(), e.bildStrahlen, e.bildBeide, e.bildSpaeter, e.bildFrueher, e.bildGroesste, e.bildWo.x, e.bildWo.y, e.bildWo.z, e.bildRichtung.x,
+                    e.bildRichtung.y, e.bildRichtung.z, e.bildNurNetz, e.bildNurPinsel, e.bildFrueherHinter, e.bildNurPinselHinter);
+        {
+            const char* art[4] = {"spaeter", "frueher", "nur Netz", "nur Brushes"};
+            for (int xa = 0; xa < 4; ++xa) {
+                const P& q = e.bildBeispiel[static_cast<std::size_t>(2 * xa)];
+                const P& rr = e.bildBeispiel[static_cast<std::size_t>(2 * xa + 1)];
+                std::size_t teil = 0, rest = e.bildDreieck[static_cast<std::size_t>(xa)];
+                while (teil < netz.teile.size() && rest >= netz.teile[teil].dreiecke.size()) {
+                    rest -= netz.teile[teil].dreiecke.size();
+                    ++teil;
+                }
+                if (len(rr) > 0 && (xa == 0 || xa == 2)) { std::printf("BILDBEISPIEL   Dreieck %zu (Teil %zu, dort %zu)", e.bildDreieck[static_cast<std::size_t>(xa)], teil, rest); }
+                if (len(rr) > 0) { std::printf("BILDBEISPIEL %s %s | Punkt %.3f %.3f %.3f | Richtung %.3f %.3f %.3f\n", name.c_str(), art[xa], q.x, q.y, q.z, rr.x, rr.y, rr.z); }
+            }
+        }
+        std::printf("ABWEICHUNG_SICHTBAR %s | Seiten -> Netz ohne Stuecke schmaler als 0,05: groesste %.3f | Proben weiter als 0,1: %zu von %zu\n",
+                    name.c_str(), a.seiteMaxBreit, a.seiteUeber, a.seiteProben);
+        std::printf("ABWEICHUNG_VORN %s | Netz (von aussen von vorn gesehen) -> Seiten: groesste %.3f bei %.3f %.3f %.3f, Proben %zu, davon ueber 0,1: %zu\n",
+                    name.c_str(), a.netzVornMax, a.netzVornWo.x, a.netzVornWo.y, a.netzVornWo.z, a.netzVornProben, a.netzVornUeber);
+        std::printf("ABWEICHUNG_SEITEN %s | ueber 0,5: %zu Seiten\n", name.c_str(), ueber);
+        for (std::size_t n = 0; n < wo && n < a.stellen.size(); ++n) {
+            const Abweichung::Stelle& st = a.stellen[n];
+            std::size_t teil = 0, rest = st.brush;
+            while (teil < erg.size() && rest >= erg[teil].pinsel.size()) {
+                rest -= erg[teil].pinsel.size();
+                ++teil;
+            }
+            const ImportPinsel& b = alle[st.brush];
+            const ImportSeite& s = b.seiten[st.seite];
+            const TeilErgebnis* r = teil < erg.size() ? &erg[teil] : nullptr;
+            std::printf("WO %.3f | Brush %zu (Teil %zu %s, geschlossen %d, Prismen %d, Deckel %zu, Seiten %zu) Seite %zu %s | Probe %.3f %.3f %.3f | "
+                        "Seite %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f\n",
+                        st.ab, st.brush, teil, teil < netz.teile.size() ? netz.teile[teil].name.c_str() : "?", r != nullptr && r->geschlossen ? 1 : 0,
+                        r != nullptr && r->zellen.prismenGewaehlt ? 1 : 0, r != nullptr ? r->zellen.deckel : 0, b.seiten.size(), st.seite, s.shader.c_str(), st.q.x, st.q.y,
+                        st.q.z, s.p[0].x, s.p[0].y, s.p[0].z, s.p[1].x, s.p[1].y, s.p[1].z, s.p[2].x, s.p[2].y, s.p[2].z);
+            std::printf("WO   Stuecke:%s\n", st.stuecke.c_str());
+        }
     }
     if (kollDatei.empty() && mapDatei.empty()) { return 0; }
     // die Brushes in eine Karte wie Insert (ohne misc_model), dann die Spielkollision und die .map
