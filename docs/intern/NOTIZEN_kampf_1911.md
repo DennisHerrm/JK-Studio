@@ -794,3 +794,120 @@ Ein erster Lauf (b1) verglich das ganze Bild und fand auch ohne Brechung 33076 a
 | ctest -j8 im eigenen Bauordner | 295 von 295 (311 s) |
 
 Die Gegenproben (kampf alle Punkte, missionsbau, spulen, zeitleiste1) liefen auf Bau b2 (a3b auf 8e9fe802b, derselbe Code des Teils); Unit-Test, Rot/Grün und ctest auf dem endgültigen Stand (karte1 bd3a82a83).
+
+## 13. KAMPF a4 (22.11.2026): der Griff - SET_FORCE_GRIP
+
+Zweig `p_kampf_a` (auf a3b), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `a4_*`). Entscheidung des Hauptchats: wie im Spiel - ForceGrip und der Fall FP_GRIP aus WP_ForcePowerRun aus der Quelle, Anheben bzw. Tragen und Würgen; das Ziel verlässt den Skriptweg, wenn das Spiel es bewegt, danach läuft der Weg vom neuen Ort weiter (wie `stossWege`); unter Movie Duels mit der Vorgabe JKO der Effekt force/grip_neck am Hals; Klänge, Animationen am Werfer und am Ziel; beide Regelwerke.
+
+### 13.1 Die Stellen und was die Vorschau bis dahin tat
+
+| Regelwerk | Skript:Zeile | Figur | Befehl |
+|---|---|---|---|
+| MD | md_roc/cin2_jedi:61, :63; cin2_sith:61, :63 | dok3 (md_dok_roc: FP_GRIP 3, CLASS_TAVION) | SET_FORCE_GRIP true, 2750 ms später false |
+| JKA | kor1/spawn_gripper:3, gripper_died:9, kill_gripped:5 | gripper | keine Zwischensequenz |
+
+Das Ziel in md_roc/cin2: obi5 (md_obi2_roc: keine Kraft der .npc, also forcePowersKnown 0; Schwert an, SET_SOLID true) läuft bis 930 ms zu obi_nav9 und steht 76 Einheiten vor dok3; das Skript setzt ihm um 1500 ms selbst BOTH_CHOKE1 mit HOLDTIME -1 (Zeile 27-28) und um 4850 ms BS_JUMP nach obi_nav10.
+
+**Herkunft im Spiel:** `Q3_SetForcePower` setzt das Bit in ps.forcePowersForced; `WP_CheckForcedPowers` hält damit BUTTON_FORCEGRIP (wp_saber.cpp:14197-14201 OJ, :48731-48735 MD), `WP_ForcePowersUpdate` ruft in jedem Denkbild mit der Taste `ForceGrip` (wp_saber.cpp:14303 OJ, :48937 MD). Ist schon gegriffen, verlängert ForceGrip nur forcePowerDuration auf level.time + 100 (:10537-10541 OJ); nach "false" läuft sie ab, und WP_ForcePowersUpdate stoppt die Kraft (:14341-14350 OJ). Solange FP_GRIP aktiv ist, läuft der Fall FP_GRIP aus WP_ForcePowerRun (OJ :13490-13845, MD wp_force_power_run :47171-47677).
+
+**Was die Vorschau bis dahin tat:** die Szene las den Befehl als Schritt `Macht` "FP_GRIP", `machtImTeil` (src/kampfszene.cpp) reichte ihn nicht durch, die Umgebung beantwortete ForceGrip mit `unerwartet` - kein Griff, kein Klang; obi5 spielte nur die Skriptanimation BOTH_CHOKE1 und blieb mit brennendem Schwert auf seinem Weg.
+
+### 13.2 Ansatz: dieselbe Scheibe, um den Griff erweitert
+
+| Stück | OpenJK | Movie Duels |
+|---|---|---|
+| ForceGrip | wp_saber.cpp:10516 | :35951 |
+| Abschnitt `griffLauf` = Fall FP_GRIP aus WP_ForcePowerRun | :13490-13846 | wp_force_power_run :47171-47677 |
+| WP_ForcePowerStop (Fall FP_GRIP: Loslassen, Geschwindigkeit auf 500 gekappt, holdTime) | schon geschnitten (:13026-13125) | schon geschnitten (:46312-46420) |
+| NPC_UpdateAngles, Save/Set/RestoreNPCGlobals (das Ziel dreht sich zum Werfer) | NPC_utils.cpp:210, NPC.cpp:905-930 | ebenso |
+| dazu | Jedi_CultistDestroyer, NPC_IsTrooper, WP_DeactivateSaber, Tabelle forceGripDamage | jedi_play_deflect_sound, jedi_cultist_destroyer, jedi_jedi_master_high, WP_ForceArcUser/CanHold/Grab/Hold/Damage (der Bogen der Stufe 3 - nur für den Spieler, WP_ForceArcUser), WP_GraspChokeAnim, NPC_IsTrooper, Tabelle forceGripDamage |
+
+**Was die Umgebung beantwortet** (kampf_<r>.cpp, "KAMPF a4"):
+
+| Frage | Antwort |
+|---|---|
+| gi.trace von handLPoint (ForceGrip: 512 nach vorn, MASK_SHOT; der Griff: zum headPoint, MASK_FORCE_PUSH) | die Welt der Vorschau und die Kästen der Figuren (`weltSpurMitFiguren`). Die vorab beantworteten Spuren von handLPoint gelten jetzt nur noch für den Blitz (`KraftLauf`: welche Kraft gerade in WP_ForcePowerRun läuft) |
+| renderInfo.headPoint des Ziels | `KampfZiel::kopf` - das Auge (headBolt *head_eyes) und 8 Einheiten entlang NEGATIVE_Z des Bolzens (cg_players.cpp:7495-7510 OJ), aus dem Skelett, wie die Vorschau es in diesem Moment zeichnet: am Ort und mit den Animationen, die der Griff dem Ziel gab (`SzenenHilfe::kopfPunkt`) |
+| cervicalBolt (force/grip_neck) | der Knochen "cervical" des Skeletts (`KampfZiel::hals`), der Effekt als `KampfMachtEffekt` mit Bolzen "cervical" |
+| EF_FORCE_GRIPPED, pm_time, Animationen und Timer des Ziels zwischen den Denkbildern | `KampfZiel::gegriffen`, `pmZeit`, `torso`/`beine` mit Timer - aus dem Zustand, den der Griff im Denkbild davor hinterliess |
+| was der Griff am Ziel tat | `KampfZielFolge::griff`: ps.velocity (gesetzt, nicht addiert), pm_time, EF_FORCE_GRIPPED, Animationen und Timer danach, die Drehung aus NPC_UpdateAngles (`gier`), `schwertAus` (SaberDeactivate/WP_DeactivateSaber) |
+| G_AddEvent(EV_WATER_CLEAR) beim Loslassen | als Klang "*gasp.wav" auf CHAN_AUTO gemeldet (cgame: CG_CustomSound, cg_event.cpp) |
+| AddSightEvent, G_AngerAlert | still: Sichtereignis bzw. Weckruf für die KI anderer NPCs - in BS_CINEMATIC reagiert keine Figur der Vorschau (Feindwahl ist Stufe 4) |
+| WP_ForceForceThrow (ein gegriffener Jedi stößt sich frei: nur mit forcePowersKnown und FP_PUSH), ChangeWeapon (Boba Fett, Mandalorianer, Jango), G_Knockdown (nur "Boss" Kyle), WP_DropWeapon (Ziel mit Blaster) | unerwartet - in md_roc/cin2 nicht erreicht (obi5 kennt keine Kraft); das Freistoßen braucht das Ziel als eigene Figur |
+
+### 13.3 Der Weg des Gegriffenen
+
+Der Griff setzt in jedem Denkbild ps.velocity = gripOrg - headPoint (Stufe 3 trägt: gripOrg = handLPoint + dist * Blick 10 Grad nach oben, dist auf 128..256 gekappt; bei einem NPC mit (|v|/3)^2 skaliert, unter 2 null; wp_saber.cpp:13650-13670 OJ, :47343-47379 MD), pm_time 2000 mit PMF_TIME_KNOCKBACK und EF_FORCE_GRIPPED. Das Ziel bewegt sich in seinem eigenen Pmove - ohne Schwerkraft, solange EF_FORCE_GRIPPED (PM_SlideMove, bg_slidemove.cpp:101-106 OJ). Weil der nächste Wert vom Ort des Kopfes abhängt, rechnet `kampfMachtZiele` den Plan des Werfers Denkbild für Denkbild und das Ziel mit: `GriffZiel` (Zustand, Animationen, Timer) und `stossSchritt` (ein Pmove der Vorschau, derselbe wie in `planeStosslauf`). Der Weg geht als `LaufStoss` mit `setzen`/`gegriffen` über `Actor::machtWurf` an `stossWege` - die App baut denselben Weg mit `planeStosslauf` nach (stossAnwenden + stossSchritt), das Ziel fällt nach dem Loslassen und geht vom neuen Ort weiter. `stossWegeBauen` nimmt die Denkbilder eines Griffs zusammen (nur das erste muss die Figur stehend treffen).
+
+**Fund beim Prüfen (OpenJK):** Der Anfang eines Stoßwegs kam aus dem Szenenstand des vorigen Durchgangs - samt dem Stoßweg, den dieser Durchgang schon hatte. Begann der Griff in einem Durchgang früher als im nächsten (unter OpenJK in einem frühen Aufbau um 1650 ms, danach um 2050 ms), hing der neue Weg an einem Griff, den es nicht mehr gab: obi5 sprang beim Griff 37 Einheiten nach hinten. Jetzt nehmen `stossWegeBauen` und `GriffZiel` den Anfang von der Figur ohne ihre alten Stoßwege (`actorOhneStossWege`, src/scene.cpp); beim Rückstoß aus G_Damage und beim Wurf des Stoßes (a3) ist der Anfang derselbe wie vorher (der alte Weg begann zur selben Zeit am selben Ort) - KAMPF 20b und alle Gegenproben unverändert.
+
+### 13.4 Was die Quelle tut (Unit-Test `kampf`, griffProbe, beide Regelwerke)
+
+- SET_FORCE_GRIP true: WP_CheckForcedPowers hält BUTTON_FORCEGRIP, im Denkbild des Befehls ruft WP_ForcePowersUpdate ForceGrip: die Spur von handLPoint 512 Einheiten nach vorn (MASK_SHOT) trifft das Ziel; BOTH_FORCEGRIP_HOLD am Werfer, FP_GRIP aktiv mit forceGripEntityNum = Ziel.
+- Stufe 3 (oder ein Ziel mit Schwert): das Ziel lässt die Waffe fallen bzw. schaltet das Schwert aus - SaberDeactivate und saberoffquick.wav auf CHAN_WEAPON des Ziels (wp_saber.cpp:10784-10813 OJ, :36366-36400 MD); dazu G_AddVoiceEvent EV_PUSHED (gemeldet, keine Stimme).
+- Klänge: Movie Duels G_SoundOnEnt( self, CHAN_BODY, grip.wav ) (wp_saber.cpp:36463) und s.loopSound griploop.wav, solange die Kraft läuft (:47637-47640); OpenJK s.loopSound grip.mp3 (:10856).
+- Am Ziel BOTH_CHOKE3 mit SETANIM_BOTH (Stufe > 1, mit Schwert die einhändige Fassung; Movie Duels im Kameramodus ebenso, :47588 ff.).
+- Stufe 3 trägt: Kopf (80, 0, 56), Hand (10, 0, 30) - dist auf 128 gekappt, gripOrg (136.1, 0, 52.2), ps.velocity (350, 0, -24) nach der Skalierung (|v|/3)^2, pm_time 2000.
+- Movie Duels: force/grip_neck am Knochen "cervical", in jedem Denkbild des Griffs, iLoopTime 3000 (cg_outcastpusheffect "1").
+- G_Damage am Ziel (MOD_CRUSH) wird gemeldet (Teil c).
+- "false" in Denkbild 30: der Griff endet zwei Denkbilder später (forcePowerDuration = level.time + 100 vom letzten Halten); WP_ForcePowerStop lässt los: Geschwindigkeit höchstens 500, Oberkörper höchstens holdTime (Stufe 3 mit Schwert: 600), Beine frei, "*gasp.wav" (EV_WATER_CLEAR).
+- Ohne FP_GRIP der .npc kein Griff (WP_ForcePowerUsable); ein Ziel hinter dem Werfer trifft die Spur nicht - die Taste bleibt gehalten (griff 1), nichts wird gegriffen.
+- Grün: 140 OK, 0 FEHLER (19 neue Prüfungen, beide Regelwerke). Ein Rot gibt es für diesen Test nicht: vor a4 beantwortete die Umgebung ForceGrip mit `unerwartet`, und die Szene reichte FP_GRIP nicht durch - das Rot zeigt der Selbsttest (13.5).
+
+### 13.5 Rot/Grün im Selbsttest `kampf` (Punkte 26 bis 31)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_GRIFF=0` (SET_FORCE_GRIP aus - der Stand von a3b). Für Rot/Grün und die Bildfolge reicht `BHED_KAMPF_NUR_GRIFF=1` (nur diese Punkte).
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 26: dok3 greift obi5 mit SET_FORCE_GRIP (md_roc/cin2_jedi) - ForceGrip, BOTH_FORCEGRIP_HOLD, bis die Kraft endet | FEHLER (kein Griff) | OK: Befehl wirkt im Denkbild 1650, FP_GRIP aktiv 1650-4500 ("false" wirkt um 4450, das letzte Halten hielt bis 4500), danach BOTH_FORCEGRIP_RELEASE |
+| KAMPF 27: obi5 wird gewürgt - EF_FORCE_GRIPPED, BOTH_CHOKE3 am ganzen Körper, das Schwert geht aus | FEHLER | OK: gehalten 1650-4550, BOTH_CHOKE3 Oberkörper 1650-5100 und Beine 1650-4550 (Loslassen um 4550: Beine frei, Oberkörper läuft seinen Timer aus), Schwert ab 1650 aus mit saberoffquick.wav, grip.wav auf dok3, "*gasp.wav" beim Loslassen |
+| KAMPF 28: obi5 verlässt den Skriptweg, solange der Griff ihn trägt, und fällt danach | FEHLER | OK: beim Griff (-20 -149 -3623), 1 s später (-21 -206 -3604) - 57 Einheiten zurück auf 128 vor die Hand und 19 Einheiten hoch -, beim Loslassen (-22 -211 -3603), 500 ms danach wieder am Boden (-22 -213 -3623); der Weg kommt aus `stossWege` (59 Denkbilder) |
+| KAMPF 29: Movie Duels - force/grip_neck am Hals und rote Schlieren an Hand und Kopf | FEHLER | OK: 58 Aufrufe von grip_neck; 1 s nach dem Griff 21 Effekte im Bild, 1,5 s nach dem Loslassen noch 23 (die Schleife des FxScheduler, 3000 ms), danach keine; rote Schlieren an der Hand 30 und am Kopf 30 Vierecke, nach dem Loslassen keine |
+| KAMPF 30: nichts Unerreichbares beim Griff | FEHLER (kein Plan) | OK |
+| KAMPF 31: unter OpenJK ebenso - ForceGrip, BOTH_CHOKE3, Schleife grip.mp3, kein grip_neck | FEHLER | OK: die Taste ist ab 1650 gehalten, FP_GRIP aktiv ab 2050 bis 4500 (ForceGrip setzt um 1650 BOTH_FORCEGRIP_HOLD und weaponTime 1000, greift aber erst im neunten Denkbild; obi5 steht um 1650 und um 2050 am selben Ort (-26 -148), dok3 ebenso - verschieden ist nur die Hand aus dem zuletzt gezeichneten Bild: um 1650 noch im Tritt BOTH_A7_KICK_B der OpenJK-Animationen, um 2050 in der Haltung des Schwerts. Unter Movie Duels trifft die Spur schon um 1650), Schleife grip.mp3, kein grip_neck, obi5 BOTH_CHOKE3 |
+| Summe (nur die Punkte des Griffs) | 2 OK, 6 FEHLER | 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a4/` (siehe 13.7).
+
+### 13.6 Offen nach a4
+
+- Schaden am Ziel (G_Damage, MOD_CRUSH, alle 250-1000 ms; forceGripDamage 6 bzw. 9) ist gemeldet, nicht angewandt: Teil c. Damit bleibt auch gripdeath.mp3 (Movie Duels bei Gesundheit 20-50) aus.
+- Nach dem Loslassen zeigt die Vorschau wieder die Skriptanimation des Ziels (in md_roc/cin2 BOTH_CHOKE1 mit HOLDTIME -1 aus Zeile 27-28) - im Spiel hat der Griff sie mit NPC_SetAnim (OVERRIDE) ersetzt, die Beine stehen bis 4850 ms (das Skript setzt dann wieder BOTH_CHOKE1).
+- Die Drehung des Ziels zum Werfer (NPC_UpdateAngles mit desiredYaw = Blick des Werfers + 180) ist gemeldet (`KampfZielFolge::gier`) und fließt in den Griff zurück; am Weg der Figur (nurOrt) ändert sie den Blick noch nicht. In md_roc/cin2 schaut obi5 schon zu dok3.
+- Die Neigung des Gegriffenen in der Luft (CG_PlayerAngles: PITCH aus der Geschwindigkeit, cg_players.cpp:3250 MD) zeichnet die Vorschau nicht.
+- Das letzte ucmd des Ziels (NPC_Think mit last_ucmd während nextBStateThink) rechnet der Weg nicht - wie beim Wurf steht es.
+- Die Reihenfolge der Entities im Denkbild: die Vorschau lässt das Ziel vor dem Werfer denken (der neue Wert wirkt im nächsten Pmove), wie `planeStosslauf` für den Wurf.
+
+### 13.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Machtkräfte in Zwischensequenzen“ nennt jetzt den Griff (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`; der Satz „... den Griff aus dem Skript zeigt die Vorschau noch nicht“ ist ersetzt). Keine neuen Knöpfe, keine neuen Texte im Programm (`gen_i18n.py`, `gen_hilfe_orte.py` ohne Unterschied). Handbuchbilder ändern sich nicht (keines zeigt md_roc/cin2 mit dem Griff).
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_a4/`, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_GRIFF=0`; freie Kamera seitlich der Linie dok3 - obi5, 190 Einheiten von der Mitte, ohne die Symbole der Entities - die Kamera der Szene zeigt in dieser Zeit meist ani5): `griff_*` (Movie Duels, ab 300 ms vor dem Griff alle 200 ms, 18 Bilder: dok3 packt obi5, hebt und trägt ihn, das Schwert geht aus, das rote Glühen am Hals, die roten Schlieren; das Loslassen und der Fall), `griffoj_*` (OpenJK, dieselben Zeiten).
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfZiel: npcTyp, kopf, hals, gegriffen, pmZeit, flKeinRueckstoss, ausweichen, gierTempo; KampfZielFolge: griff ...; KampfTaktAusgabe::griff/griffZiel; KampfPlan::griff), `include/bhed/scene.h` (Actor::machtGegriffen, machtSchwertAusMs; SzenenHilfe::kopfPunkt; actorOhneStossWege), `src/scene.cpp` (das Schwert aus in Actor::at; actorOhneStossWege), `include/bhed/navlauf.h` und `src/navlauf.cpp` (LaufStoss::setzen/gegriffen, LaufZustand::gegriffen, stossAnwenden, stossSchritt; planeStosslauf rechnet damit - ohne Griff bitgleich), `src/kampfszene.cpp`, `src/kampf/*` (Listen, Scheiben, Umgebung), `tests/kampf.cpp`, `gui/app_view3d.cpp` (figurKopfPunktBei/figurKopfPunkt/figurKnochenPunkt, kopfPunkt-Haken, stossWegeBauen), `gui/app_internal.h`, `gui/app_macht.cpp`, `gui/selbsttest_kampf.inc` (Punkte 26-31), Handbuchtexte szene/es/cs.
+- **Ohne Griff im Skript** läuft kein neuer Code im Ablauf: `machtImTeil` sieht keinen Schritt FP_GRIP, `griffNoetig` ist leer, `griffe` bleibt leer (kein Denkbild wird anders gerechnet als vorher - die Schleife über die Eingaben ist dieselbe), `machtGegriffen` leer, `machtSchwertAusMs` -1; app_macht.cpp findet keinen griff und keinen Effekt mit Schleife. Geändert für alle Machtkräfte: ein Ziel trägt jetzt NPC_type, headPoint und cervicalBolt; meldet eine Kraft, dass ein Schwert ausging (SaberDeactivate, WP_DeactivateSaber), geht es in der Vorschau aus (in Movie Duels tut das auch WP_ForceKnockdown beim Taumeln, in md_gd/cin3 nicht: obi2 springt aus dem Niederwurf, sein Schwert bleibt an - KAMPF 20b protokolliert es).
+
+### 13.8 Changelog (Teil a4)
+
+- en: Mission preview: Force grip in cutscenes now plays as in the game. When the script sets SET_FORCE_GRIP on a figure (Movie Duels, Dooku and Obi-Wan in md_roc/cin2), it seizes whoever stands in front of its hand with the engine's animation and sound: the victim chokes, its lightsaber goes out, and the grip carries it the way the game moves it; after the release the victim drops and goes on from there. Under Movie Duels a red glow sits at the neck, and red streaks show at the gripping hand and the victim's head. Works under Movie Duels and OpenJK.
+- de: Mission-Vorschau: Der Machtgriff in Zwischensequenzen läuft jetzt wie im Spiel. Setzt das Skript SET_FORCE_GRIP für eine Figur (Movie Duels, Dooku und Obi-Wan in md_roc/cin2), packt sie, wer vor ihrer Hand steht, mit Animation und Klang der Engine: Das Opfer würgt, sein Lichtschwert geht aus, und der Griff trägt es so, wie das Spiel es bewegt; nach dem Loslassen fällt es und macht von dort aus weiter. Unter Movie Duels glüht es rot am Hals, und rote Schlieren zeigen sich an der greifenden Hand und am Kopf des Opfers. Unter Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的原力扼喉现在与游戏中一样。脚本对角色设置 SET_FORCE_GRIP 时(Movie Duels,md_roc/cin2 中的杜库和欧比旺),它会以引擎的动画和声音抓住站在其手前方的人:受害者窒息挣扎,光剑熄灭,扼喉按游戏的方式拖动受害者;松开后受害者落下并从那里继续。在 Movie Duels 下颈部会发出红光,施法的手和受害者头部会出现红色拖影。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンのフォース・グリップがゲームと同じように再生されるようになりました。スクリプトがキャラクターに SET_FORCE_GRIP を設定すると(Movie Duels、md_roc/cin2 のドゥークーとオビ=ワン)、エンジンのアニメーションと音で手の前に立つ者をつかみます。相手は首を絞められ、ライトセーバーが消え、グリップはゲームと同じように相手を運びます。放すと相手は落ち、そこから続けます。Movie Duels では首元が赤く光り、つかむ手と相手の頭に赤い筋が出ます。Movie Duels と OpenJK で動作します。
+- es: Vista previa de misión: el agarre de la Fuerza en las escenas se reproduce ahora como en el juego. Cuando el script pone SET_FORCE_GRIP a una figura (Movie Duels, Dooku y Obi-Wan en md_roc/cin2), esta atrapa a quien está delante de su mano con la animación y el sonido del motor: la víctima se ahoga, su sable de luz se apaga y el agarre la arrastra como la mueve el juego; al soltarla cae y sigue desde allí. Con Movie Duels brilla un resplandor rojo en el cuello, y aparecen estelas rojas en la mano que agarra y en la cabeza de la víctima. Funciona con Movie Duels y OpenJK.
+- cs: Náhled mise: silové škrcení ve filmových scénách teď probíhá jako ve hře. Když skript nastaví postavě SET_FORCE_GRIP (Movie Duels, Dooku a Obi-Wan v md_roc/cin2), uchopí toho, kdo stojí před její rukou, s animací a zvukem enginu: oběť se dusí, její světelný meč zhasne a škrcení ji nese tak, jak ji posouvá hra; po puštění spadne a pokračuje odtamtud. Pod Movie Duels svítí na krku červená záře a u škrtící ruky a hlavy oběti se objevují červené šmouhy. Funguje pod Movie Duels i OpenJK.
+
+### 13.9 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 140 OK, 0 FEHLER (19 neue Prüfungen zum Griff) |
+| Selbsttest `kampf` nur der Griff (`BHED_KAMPF_NUR_GRIFF=1`) | grün 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER); rot (`BHED_KAMPF_GRIFF=0`) 2 OK, 6 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 43 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 42 OK, 0 FEHLER |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung „academy1_intro - Filmdurchgang ohne längere Bilder“ |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (328 s) |
+
+Alle Läufe auf dem Stand karte1 = fc874baf7 (GRAS 1-3, PRUEF5/6) mit a4 (Bau e3); auf 617b8570a gaben die Baue e1 (vor der Behebung des Anfangs der Stoßwege: unter OpenJK der Sprung von obi5) und e2 dieselben Zahlen. zeitleiste1 auf e2 neben den Gegenproben einmal mit „md_am_sith - Filmdurchgang“ unter Last (84,65 gegen 43,61 ms je Bild), allein wiederholt nur academy1_intro.
