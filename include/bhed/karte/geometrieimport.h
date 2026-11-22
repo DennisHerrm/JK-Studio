@@ -153,7 +153,13 @@ struct ZerlegOptionen {
     // in einer Ebene) bekommen einen unsichtbaren Deckel (caulk), damit das Volumen dahinter gefuellt wird; nur wenn das nicht mehr
     // Brushes ergibt und keine Flaeche dadurch verdeckt wird, die vorher von aussen zu sehen war. false: ohne Deckel
     bool deckel = true;
+    // OBJBRUSH3 T2b "Simplify curved surfaces": groesste Abweichung in Einheiten (0: genau, ab Werk). Mit volumen und mehr als 0 wird ein
+    // offener Teil vorher vereinfacht (vereinfachen in geometrieimport.cpp): gekruemmte Flaechen bekommen weniger, groessere Dreiecke und
+    // damit weniger Brushes; kein Punkt der neuen Flaeche liegt weiter als naeherung vom Netz, Raender, Naehte und Atlasgrenzen bleiben.
+    double naeherung = 0.0;
 };
+// OBJBRUSH3 T2b: die Stufen der Abweichung im Fenster (Einheiten; 0 = genau)
+inline constexpr double kNaeherungStufen[] = {0.0, 1.0, 2.0, 4.0, 8.0};
 
 struct TeilErgebnis {
     TeilArt art = TeilArt::Pinsel;   // was tatsaechlich gewaehlt wurde (nie Auto)
@@ -171,6 +177,8 @@ struct TeilErgebnis {
         // warum nicht: 1 mehr Brushes, 2 eine vorher sichtbare Flaeche waere verdeckt, 3 eine sichtbare Seite laege ueber dem Deckel
         std::size_t raender = 0, ebenKonvex = 0, deckel = 0;
         int deckelNicht = 0;
+        // OBJBRUSH3 T2b: Dreiecke nach dem Vereinfachen (0: nicht vereinfacht)
+        std::size_t naeherungDreiecke = 0;
     } zellen;
 };
 

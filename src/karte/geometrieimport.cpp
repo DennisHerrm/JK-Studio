@@ -25,6 +25,8 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <queue>
+#include <set>
 #include <memory>
 #include <tuple>
 #include <unordered_map>
@@ -80,6 +82,8 @@ constexpr double kAuslaufProbe = 0.001;
 constexpr double kNahe = 0.06;
 // OBJBRUSH2: Teile mit mehr Dreiecken bleiben bei Prismen bzw. bsp (Zeit und Zahl der Zellen)
 constexpr std::size_t kZellenHoechstens = 6000;
+// OBJBRUSH3 T2b: Teile mit mehr Dreiecken werden nicht vereinfacht (Zeit)
+constexpr std::size_t kVereinfachenHoechstens = 20000;
 
 struct Ebene {
     V n;
@@ -328,6 +332,402 @@ Deckel deckelSuchen(const Daten& d, const ImportTeil& t, const std::string& caul
             if (!t.dreieckShader.empty()) { r.t.dreieckShader.push_back(caulk); }
         }
         ++r.ebenKonvex;
+    }
+    return r;
+}
+
+// OBJBRUSH3 T2b: der naechste Punkt des Dreiecks (a, b, c) zu p (Ericson, Real-Time Collision Detection 5.1.5)
+V naechsterPunkt(V p, V a, V b, V c) {
+    const V ab = b - a, ac = c - a, ap = p - a;
+    const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) { return a; }
+    const V bp = p - b;
+    const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) { return b; }
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { return a + ab * (d1 / (d1 - d3)); }
+    const V cp = p - c;
+    const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) { return c; }
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { return a + ac * (d2 / (d2 - d6)); }
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) { return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))); }
+    const double den = 1.0 / (va + vb + vc);
+    return a + ab * (vb * den) + ac * (vc * den);
+}
+
+// OBJBRUSH3 T2b: die Dreiecke eines Netzes in einem Raster (Abstandsfragen in der Naehe)
+struct DreieckRaster {
+    std::vector<std::array<V, 3>> tri;
+    V mn{};
+    double zelle = 1;
+    int nx = 1, ny = 1, nz = 1;
+    std::vector<std::vector<std::uint32_t>> zellen;
+    void bauen(std::vector<std::array<V, 3>> t, double z) {
+        tri = std::move(t);
+        V mx{-1e300, -1e300, -1e300};
+        mn = {1e300, 1e300, 1e300};
+        for (const auto& d : tri) {
+            for (const V& q : d) {
+                mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
+                mx = {std::max(mx.x, q.x), std::max(mx.y, q.y), std::max(mx.z, q.z)};
+            }
+        }
+        if (tri.empty()) { return; }
+        zelle = std::max(z, std::max({mx.x - mn.x, mx.y - mn.y, mx.z - mn.z}) / 96.0);
+        nx = static_cast<int>((mx.x - mn.x) / zelle) + 1;
+        ny = static_cast<int>((mx.y - mn.y) / zelle) + 1;
+        nz = static_cast<int>((mx.z - mn.z) / zelle) + 1;
+        zellen.assign(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz), {});
+        for (std::size_t i = 0; i < tri.size(); ++i) {
+            V a{1e300, 1e300, 1e300}, b{-1e300, -1e300, -1e300};
+            for (const V& q : tri[i]) {
+                a = {std::min(a.x, q.x), std::min(a.y, q.y), std::min(a.z, q.z)};
+                b = {std::max(b.x, q.x), std::max(b.y, q.y), std::max(b.z, q.z)};
+            }
+            besuchen(a, b, [&](std::size_t k) { zellen[k].push_back(static_cast<std::uint32_t>(i)); });
+        }
+    }
+    template <class F>
+    void besuchen(V a, V b, F f) const {
+        const auto ix = [&](double v, double m, int n) { return std::clamp(static_cast<int>(std::floor((v - m) / zelle)), 0, n - 1); };
+        const int x0 = ix(a.x, mn.x, nx), x1 = ix(b.x, mn.x, nx), y0 = ix(a.y, mn.y, ny), y1 = ix(b.y, mn.y, ny), z0 = ix(a.z, mn.z, nz), z1 = ix(b.z, mn.z, nz);
+        for (int z = z0; z <= z1; ++z) {
+            for (int y = y0; y <= y1; ++y) {
+                for (int x = x0; x <= x1; ++x) { f((static_cast<std::size_t>(z) * static_cast<std::size_t>(ny) + static_cast<std::size_t>(y)) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(x)); }
+            }
+        }
+    }
+    // der kleinste Abstand von p zu einem Dreieck, hoechstens r (sonst r und kein Dreieck); naechster: welches, und der Punkt darauf
+    double abstand(V p, double r, std::uint32_t* naechster = nullptr, V* punkt = nullptr) const {
+        double best = r;
+        if (tri.empty()) { return best; }
+        besuchen(p - V{r, r, r}, p + V{r, r, r}, [&](std::size_t k) {
+            for (const std::uint32_t i : zellen[k]) {
+                const V q = naechsterPunkt(p, tri[i][0], tri[i][1], tri[i][2]);
+                const double dd = len(q - p);
+                if (dd < best) {
+                    best = dd;
+                    if (naechster != nullptr) { *naechster = i; }
+                    if (punkt != nullptr) { *punkt = q; }
+                }
+            }
+        });
+        return best;
+    }
+};
+
+// OBJBRUSH3 T2b: "Simplify curved surfaces" - ein offener Teil wird vor dem Zerlegen vereinfacht, damit gekruemmte Flaechen (je Dreieck
+// eine Ebene: ein Prisma je Dreieck) weniger Ebenen haben. Halbkanten zusammenlegen (ein Punkt u faellt auf seinen Nachbarn v; die
+// uebrigen Punkte behalten Lage und uv), der Reihe nach nach dem Fehler der Quadriken (Garland/Heckbert 1997), aber nur, wenn
+//   - u im Inneren liegt (jede Kante mit zwei Dreiecken, ein Faecher), keine Naht hat (ein uv, ein Shader) - Raender, Naehte und
+//     Atlasgrenzen bleiben genau, und keine Nachbarschaft entsteht doppelt (Link-Bedingung),
+//   - kein neues Dreieck kippt (Normale hoechstens 60 Grad gedreht),
+//   - kein Punkt der neuen Dreiecke weiter als delta vom Netz liegt: Proben im Abstand h, der Abstand zum Netz ist 1-lipschitz, also
+//     gilt zwischen den Proben hoechstens Probe + 0,58 h - genommen nur, wenn das unter delta bleibt,
+//   - die Punkte, Kantenmitten und Schwerpunkte des Netzes unter dem Faecher hoechstens delta von den neuen Dreiecken liegen,
+//   - die Textur an jeder Probe hoechstens delta (in Einheiten auf der Flaeche) verschoben ist.
+struct Vereinfacher {
+    const Daten& d;
+    const ImportTeil& t;
+    std::vector<std::string> triShader;   // je d.tri (leer: einer)
+    double delta = 0;
+    DreieckRaster netz;
+    std::vector<std::array<std::uint32_t, 3>> tri, triUv;   // aktuell (geschweisst) und uv-Indizes (ImportTeil)
+    std::vector<char> lebt;
+    std::vector<std::vector<std::uint32_t>> anPunkt;   // Dreiecke je Punkt
+    std::vector<char> frei;
+    std::vector<std::uint32_t> stand;   // je Punkt: aendert sich sein Faecher, gelten alte Kandidaten nicht mehr
+    std::vector<char> punktWeg;
+    struct Probe {
+        V p;
+    };
+    std::vector<Probe> proben;                         // Punkte, Kantenmitten, Schwerpunkte des Netzes
+    std::vector<std::vector<std::uint32_t>> probenAn;  // je Dreieck die Proben, die es vertritt
+    std::vector<double> stProEinheit;                   // je Dreieck des Netzes: Einheiten auf der Flaeche je Einheit st (0: ohne)
+
+    V normale(const std::array<std::uint32_t, 3>& x) const { return cross(d.p[x[1]] - d.p[x[0]], d.p[x[2]] - d.p[x[0]]); }
+
+    std::array<double, 2> uvVon(std::uint32_t uvIndex) const {
+        return uvIndex < d.uv.size() ? d.uv[uvIndex] : std::array<double, 2>{0, 0};
+    }
+
+    void vorbereiten() {
+        tri = d.tri;
+        triUv = d.triUv;
+        lebt.assign(tri.size(), 1);
+        anPunkt.assign(d.p.size(), {});
+        for (std::size_t i = 0; i < tri.size(); ++i) {
+            for (const std::uint32_t q : tri[i]) { anPunkt[q].push_back(static_cast<std::uint32_t>(i)); }
+        }
+        stand.assign(d.p.size(), 0);
+        punktWeg.assign(d.p.size(), 0);
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> kanten;
+        for (const auto& x : tri) {
+            for (std::size_t k = 0; k < 3; ++k) { ++kanten[{x[k], x[(k + 1) % 3]}]; }
+        }
+        frei.assign(d.p.size(), 1);
+        for (const auto& [k, n] : kanten) {
+            const auto g = kanten.find({k.second, k.first});
+            if (n != 1 || g == kanten.end() || g->second != 1) {
+                frei[k.first] = 0;
+                frei[k.second] = 0;
+            }
+        }
+        for (std::size_t q = 0; q < d.p.size(); ++q) {
+            if (frei[q] == 0 || anPunkt[q].empty()) {
+                frei[q] = 0;
+                continue;
+            }
+            // ein Faecher: so viele Nachbarn wie Dreiecke; ein uv und ein Shader
+            std::vector<std::uint32_t> nb;
+            const std::uint32_t erst = anPunkt[q].front();
+            std::array<double, 2> uv0{};
+            for (const std::uint32_t i : anPunkt[q]) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    if (tri[i][k] == q) {
+                        const std::array<double, 2> uv = uvVon(triUv[i][k]);
+                        if (i == erst) { uv0 = uv; }
+                        if (t.hatUv && (std::fabs(uv[0] - uv0[0]) > kStGleich || std::fabs(uv[1] - uv0[1]) > kStGleich)) { frei[q] = 0; }
+                    } else if (std::find(nb.begin(), nb.end(), tri[i][k]) == nb.end()) {
+                        nb.push_back(tri[i][k]);
+                    }
+                }
+                if (!triShader.empty() && triShader[i] != triShader[erst]) { frei[q] = 0; }
+            }
+            if (nb.size() != anPunkt[q].size()) { frei[q] = 0; }
+        }
+        std::vector<std::array<V, 3>> alle;
+        for (const auto& x : tri) { alle.push_back({d.p[x[0]], d.p[x[1]], d.p[x[2]]}); }
+        netz.bauen(std::move(alle), std::max(delta * 2.0, 1.0));
+        // Proben des Netzes: je Dreieck sein Schwerpunkt, die Mitten seiner Kanten, seine Ecken (jeder Punkt einmal)
+        probenAn.assign(tri.size(), {});
+        std::vector<char> punktGenommen(d.p.size(), 0);
+        std::set<std::pair<std::uint32_t, std::uint32_t>> kanteGenommen;
+        stProEinheit.assign(tri.size(), 0.0);
+        for (std::size_t i = 0; i < tri.size(); ++i) {
+            const auto& x = tri[i];
+            const auto neu = [&](V q) {
+                probenAn[i].push_back(static_cast<std::uint32_t>(proben.size()));
+                proben.push_back({q});
+            };
+            neu((d.p[x[0]] + d.p[x[1]] + d.p[x[2]]) * (1.0 / 3.0));
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t a = x[k], b = x[(k + 1) % 3];
+                if (kanteGenommen.insert({std::min(a, b), std::max(a, b)}).second) { neu((d.p[a] + d.p[b]) * 0.5); }
+                if (punktGenommen[a] == 0) {
+                    punktGenommen[a] = 1;
+                    neu(d.p[a]);
+                }
+            }
+            if (t.hatUv) {
+                const auto u0 = uvVon(triUv[i][0]), u1 = uvVon(triUv[i][1]), u2 = uvVon(triUv[i][2]);
+                const double fst = std::fabs((u1[0] - u0[0]) * (u2[1] - u0[1]) - (u2[0] - u0[0]) * (u1[1] - u0[1]));
+                const double fw = len(normale(x));
+                if (fst > 1e-12) { stProEinheit[i] = std::sqrt(fw / fst); }
+            }
+        }
+    }
+
+    // die Abbildung eines (neuen) Dreiecks an p: baryzentrisch aus seinen Ecken
+    static std::array<double, 3> bary(V p, V a, V b, V c) {
+        const V v0 = b - a, v1 = c - a, v2 = p - a;
+        const double d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1), d20 = dot(v2, v0), d21 = dot(v2, v1);
+        const double den = d00 * d11 - d01 * d01;
+        if (std::fabs(den) < 1e-18) { return {1, 0, 0}; }
+        const double v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
+        return {1 - v - w, v, w};
+    }
+
+    // Die neuen Dreiecke liegen hoechstens delta vom Netz, ihre Textur ist hoechstens delta verschoben
+    bool nahAmNetz(const std::array<std::uint32_t, 3>& x, const std::array<std::uint32_t, 3>& xuv) const {
+        const V a = d.p[x[0]], b = d.p[x[1]], c = d.p[x[2]];
+        const double kante = std::max({len(b - a), len(c - b), len(a - c)});
+        const int n = std::clamp(static_cast<int>(std::ceil(kante / (delta * 0.5))), 1, 64);
+        const double h = kante / n;
+        const double grenze = delta - 0.58 * h;
+        if (grenze <= 0) { return false; }
+        const auto ua = uvVon(xuv[0]), ub = uvVon(xuv[1]), uc = uvVon(xuv[2]);
+        for (int i = 0; i <= n; ++i) {
+            for (int j = 0; i + j <= n; ++j) {
+                const double wb = static_cast<double>(i) / n, wc = static_cast<double>(j) / n;
+                const V p = a * (1 - wb - wc) + b * wb + c * wc;
+                std::uint32_t k = 0;
+                V q{};
+                const double ab = netz.abstand(p, delta + 1e-9, &k, &q);
+                if (ab > grenze) { return false; }
+                if (t.hatUv && stProEinheit[k] > 0) {
+                    const auto& o = d.tri[k];
+                    const auto w = bary(q, d.p[o[0]], d.p[o[1]], d.p[o[2]]);
+                    const auto o0 = uvVon(d.triUv[k][0]), o1 = uvVon(d.triUv[k][1]), o2 = uvVon(d.triUv[k][2]);
+                    const double so = o0[0] * w[0] + o1[0] * w[1] + o2[0] * w[2], to = o0[1] * w[0] + o1[1] * w[1] + o2[1] * w[2];
+                    const double sn = ua[0] * (1 - wb - wc) + ub[0] * wb + uc[0] * wc, tn = ua[1] * (1 - wb - wc) + ub[1] * wb + uc[1] * wc;
+                    if (std::hypot(sn - so, tn - to) * stProEinheit[k] > delta) { return false; }
+                }
+            }
+        }
+        return true;
+    }
+
+    // u faellt auf v; false: nicht erlaubt (nichts geaendert)
+    bool zusammenlegen(std::uint32_t u, std::uint32_t v) {
+        if (frei[u] == 0 || punktWeg[u] != 0 || punktWeg[v] != 0 || u == v) { return false; }
+        std::vector<std::uint32_t> nbU, nbV, beide;
+        for (const std::uint32_t i : anPunkt[u]) {
+            for (const std::uint32_t q : tri[i]) {
+                if (q != u && std::find(nbU.begin(), nbU.end(), q) == nbU.end()) { nbU.push_back(q); }
+            }
+        }
+        if (std::find(nbU.begin(), nbU.end(), v) == nbU.end()) { return false; }
+        for (const std::uint32_t i : anPunkt[v]) {
+            for (const std::uint32_t q : tri[i]) {
+                if (q != v && std::find(nbV.begin(), nbV.end(), q) == nbV.end()) { nbV.push_back(q); }
+            }
+        }
+        std::vector<std::uint32_t> mitV;   // die Dreiecke mit der Kante u-v (fallen weg)
+        for (const std::uint32_t i : anPunkt[u]) {
+            if (tri[i][0] == v || tri[i][1] == v || tri[i][2] == v) { mitV.push_back(i); }
+        }
+        if (mitV.size() != 2) { return false; }
+        for (const std::uint32_t q : nbU) {
+            if (std::find(nbV.begin(), nbV.end(), q) != nbV.end()) { beide.push_back(q); }
+        }
+        if (beide.size() != 2) { return false; }   // Link-Bedingung: nur die beiden Spitzen der Dreiecke an u-v
+        // das uv von v auf dieser Seite (beide Dreiecke an u-v gleich)
+        std::uint32_t uvV = 0;
+        for (std::size_t m = 0; m < mitV.size(); ++m) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (tri[mitV[m]][k] != v) { continue; }
+                if (m == 0) {
+                    uvV = triUv[mitV[m]][k];
+                } else if (t.hatUv) {
+                    const auto a = uvVon(uvV), b = uvVon(triUv[mitV[m]][k]);
+                    if (std::fabs(a[0] - b[0]) > kStGleich || std::fabs(a[1] - b[1]) > kStGleich) { return false; }
+                }
+            }
+        }
+        // die neuen Dreiecke
+        std::vector<std::uint32_t> geaendert;
+        std::vector<std::array<std::uint32_t, 3>> neuTri, neuUv;
+        for (const std::uint32_t i : anPunkt[u]) {
+            if (std::find(mitV.begin(), mitV.end(), i) != mitV.end()) { continue; }
+            std::array<std::uint32_t, 3> x = tri[i], xu = triUv[i];
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (x[k] == u) {
+                    x[k] = v;
+                    xu[k] = uvV;
+                }
+            }
+            const V n0 = normale(tri[i]), n1 = normale(x);
+            if (len(n1) < 1e-6 || dot(norm(n0), norm(n1)) < 0.5) { return false; }
+            if (!triShader.empty() && triShader[i] != triShader[mitV.front()]) { return false; }
+            if (!nahAmNetz(x, xu)) { return false; }
+            geaendert.push_back(i);
+            neuTri.push_back(x);
+            neuUv.push_back(xu);
+        }
+        // die Proben unter dem Faecher von u: jede hoechstens delta von einem der neuen Dreiecke
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> umzug;   // Probe -> neues Dreieck (Index in geaendert)
+        for (const std::uint32_t i : anPunkt[u]) {
+            for (const std::uint32_t pr : probenAn[i]) {
+                double best = 1e300;
+                std::uint32_t wo = 0;
+                for (std::size_t m = 0; m < neuTri.size(); ++m) {
+                    const V q = naechsterPunkt(proben[pr].p, d.p[neuTri[m][0]], d.p[neuTri[m][1]], d.p[neuTri[m][2]]);
+                    const double dd = len(q - proben[pr].p);
+                    if (dd < best) {
+                        best = dd;
+                        wo = static_cast<std::uint32_t>(m);
+                    }
+                }
+                if (best > delta) { return false; }
+                umzug.emplace_back(pr, wo);
+            }
+        }
+        // ausfuehren
+        for (const std::uint32_t i : mitV) {
+            lebt[i] = 0;
+            for (const std::uint32_t q : tri[i]) {
+                auto& l = anPunkt[q];
+                l.erase(std::remove(l.begin(), l.end(), i), l.end());
+            }
+        }
+        for (const std::uint32_t i : anPunkt[u]) { probenAn[i].clear(); }
+        for (const std::uint32_t i : mitV) { probenAn[i].clear(); }
+        for (std::size_t m = 0; m < geaendert.size(); ++m) {
+            tri[geaendert[m]] = neuTri[m];
+            triUv[geaendert[m]] = neuUv[m];
+            anPunkt[v].push_back(geaendert[m]);
+        }
+        for (const auto& [pr, wo] : umzug) { probenAn[geaendert[wo]].push_back(pr); }
+        anPunkt[u].clear();
+        punktWeg[u] = 1;
+        ++stand[v];
+        for (const std::uint32_t q : nbU) { ++stand[q]; }
+        return true;
+    }
+
+    // Kosten u -> v: Quadrik der Ebenen um u, an v
+    double kosten(std::uint32_t u, std::uint32_t v) const {
+        double k = 0;
+        for (const std::uint32_t i : anPunkt[u]) {
+            const V n = norm(normale(tri[i]));
+            const double dd = dot(n, d.p[v] - d.p[tri[i][0]]);
+            k += dd * dd;
+        }
+        return k;
+    }
+
+    void laufen() {
+        struct Kand {
+            double k;
+            std::uint32_t u, v, stand;
+            bool operator<(const Kand& o) const { return k > o.k; }   // kleinste Kosten zuerst
+        };
+        std::priority_queue<Kand> schlange;
+        const auto anbieten = [&](std::uint32_t u) {
+            if (frei[u] == 0 || punktWeg[u] != 0) { return; }
+            std::vector<std::uint32_t> nb;
+            for (const std::uint32_t i : anPunkt[u]) {
+                for (const std::uint32_t q : tri[i]) {
+                    if (q != u && std::find(nb.begin(), nb.end(), q) == nb.end()) { nb.push_back(q); }
+                }
+            }
+            for (const std::uint32_t v : nb) { schlange.push({kosten(u, v), u, v, stand[u]}); }
+        };
+        for (std::uint32_t q = 0; q < static_cast<std::uint32_t>(d.p.size()); ++q) { anbieten(q); }
+        while (!schlange.empty()) {
+            const Kand k = schlange.top();
+            schlange.pop();
+            if (punktWeg[k.u] != 0 || punktWeg[k.v] != 0 || k.stand != stand[k.u]) { continue; }
+            if (!zusammenlegen(k.u, k.v)) { continue; }
+            std::vector<std::uint32_t> neu = {k.v};
+            for (const std::uint32_t i : anPunkt[k.v]) {
+                for (const std::uint32_t q : tri[i]) {
+                    if (std::find(neu.begin(), neu.end(), q) == neu.end()) { neu.push_back(q); }
+                }
+            }
+            for (const std::uint32_t q : neu) { anbieten(q); }
+        }
+    }
+};
+
+ImportTeil vereinfachen(const ImportTeil& t, const Daten& d, double delta) {
+    Vereinfacher v{d, t};
+    v.delta = delta;
+    if (t.dreieckShader.size() == t.dreiecke.size()) {
+        for (const std::size_t q : d.triQuelle) { v.triShader.push_back(t.dreieckShader[q]); }
+    }
+    v.vorbereiten();
+    v.laufen();
+    ImportTeil r = t;
+    r.dreiecke.clear();
+    r.dreieckShader.clear();
+    for (std::size_t i = 0; i < v.tri.size(); ++i) {
+        if (v.lebt[i] == 0) { continue; }
+        r.dreiecke.push_back(v.triUv[i]);   // die uv-Indizes sind Punkte des Teils (Lage wie der geschweisste Punkt)
+        if (!v.triShader.empty()) { r.dreieckShader.push_back(v.triShader[i]); }
     }
     return r;
 }
@@ -2030,8 +2430,20 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
         for (auto& dr : gewendet.dreiecke) { std::swap(dr[1], dr[2]); }
         d = vorbereiten(gewendet);
     }
-    const ImportTeil& t = gewendet.dreiecke.empty() ? teil : gewendet;
-    r.dreiecke = d.tri.size();
+    // OBJBRUSH3 T2b: ein offener Teil wird mit "Simplify curved surfaces" vorher vereinfacht (nur mit Fill volumes)
+    ImportTeil vereinfacht;
+    const std::size_t dreieckeVorher = d.tri.size();
+    if (o.volumen && o.naeherung > 0 && !r.geschlossen && d.tri.size() <= kVereinfachenHoechstens) {
+        vereinfacht = vereinfachen(teil, d, o.naeherung);
+        if (vereinfacht.dreiecke.size() < d.tri.size()) {
+            d = vorbereiten(vereinfacht);
+            r.zellen.naeherungDreiecke = d.tri.size();
+        } else {
+            vereinfacht = {};
+        }
+    }
+    const ImportTeil& t = !vereinfacht.dreiecke.empty() ? vereinfacht : gewendet.dreiecke.empty() ? teil : gewendet;
+    r.dreiecke = dreieckeVorher;
     r.ebenen = d.ebenen.size();
     double groesste = 0;
     if (!d.p.empty()) {
