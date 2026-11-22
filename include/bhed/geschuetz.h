@@ -121,7 +121,7 @@ struct SchussSpur {
     std::string flaeche;               // Name der Flaeche
     float g2Punkt[3]{};                // mCollisionPosition
 };
-inline constexpr std::uint32_t kFlaecheKraftfeld = 0x00020000U;   // SURF_FORCEFIELD (surfaceflags.h)
+inline constexpr std::uint32_t kFlaecheKraftfeld = 0x00010000U;   // SURF_FORCEFIELD (surfaceflags.h:84 OJ, MD und codeJK2; 0x00020000 ist unbenutzt)
 inline constexpr std::uint32_t kFlaecheOhneEinschlag = 0x00080000U;   // SURF_NOIMPACT
 
 // Was an Modell und Entity eines Geschuetzes gerade gesetzt ist - fuer
