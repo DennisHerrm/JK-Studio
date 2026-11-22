@@ -38,6 +38,7 @@
 
 #include "bhed/diag.h"
 #include "bhed/pk3.h"
+#include "bhed/sicherschreiben.h"
 #include "update_intern.h"
 
 namespace bhed::update {
@@ -221,10 +222,19 @@ void tauschen(std::vector<Tausch>& liste, const fs::path& zwischen, const fs::pa
     std::stable_partition(liste.begin(), liste.end(), [](const Tausch& t) { return !t.programm; });
     // Was es noch nicht gibt, steht in neu_angelegt.txt: bricht der Tausch ohne
     // Rueckstellen ab (das Programm endet), entfernt resteAufraeumen es wieder.
+    // PRUEF5: ueber sicherSchreiben; laesst sich die Liste nicht schreiben, wird nicht getauscht (nichts geaendert). Bis PRUEF5
+    // trunc und ungeprueft - endete das Programm mitten im Tausch, blieben neu angelegte Dateien im alten Ordner liegen.
     {
-        std::ofstream liste_(zwischen / kNeuAngelegt, std::ios::binary | std::ios::trunc);
+        std::string inhalt;
         for (const Tausch& t : liste) {
-            if (!t.programm && !t.weg && !fs::exists(t.ziel, ec)) { liste_ << t.rel << '\n'; }
+            if (!t.programm && !t.weg && !fs::exists(t.ziel, ec)) { inhalt += t.rel + '\n'; }
+        }
+        std::string warum;
+        if (!bhed::sicherSchreiben(schmal((zwischen / kNeuAngelegt).wstring()), inhalt, &warum)) {
+            erg.problem = meldungText(Meldung::Schreiben, schmal(kNeuAngelegt));
+            diag::detail("Update: " + schmal(kNeuAngelegt) + " nicht geschrieben, kein Tausch - " + warum);
+            fs::remove_all(zwischen, ec);
+            return;
         }
     }
 

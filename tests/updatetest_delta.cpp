@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "bhed/pk3.h"
+#include "bhed/sicherschreiben.h"
 #include "bhed/update.h"
 
 namespace {
@@ -311,6 +312,20 @@ void deltaproben(Expect expect) {
         CloseHandle(sperre);
         std::printf("      (%s)\n", e.problem.c_str());
         expect("einspielenDelta: Tausch scheitert -> alle alten Dateien zurueck, auch die weggefallene",
+               !e.problem.empty() && e.dateien == 0 && bildVon(inst) == vorher && !fs::exists(inst / kZwischenOrdner, ec));
+    }
+    {
+        // PRUEF5: neu_angelegt.txt (was resteAufraeumen nach einem abgebrochenen Tausch wieder entfernt) laesst sich nicht schreiben
+        // (hier beim Schliessen): kein Tausch, nichts geaendert. Bis PRUEF5 lief der Tausch mit einer halben oder leeren Liste
+        // weiter - endete das Programm mittendrin, blieben neu angelegte Dateien (handbuch/neu.html, data/y.txt) im alten Ordner.
+        aufbauen();
+        const Bild vorher = bildVon(inst);
+        bhed::sicherSchreibenFehlerEinbauen(2, "neu_angelegt.txt");
+        const Einspielergebnis e =
+            einspielenDelta(dPfad.wstring(), dName, mPfad.wstring(), mName, &summen, nullptr, "", exe.wstring(), "rc900", "rc901");
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        std::printf("      (%s)\n", e.problem.c_str());
+        expect("einspielenDelta: neu_angelegt.txt nicht schreibbar -> kein Tausch, nichts geaendert",
                !e.problem.empty() && e.dateien == 0 && bildVon(inst) == vorher && !fs::exists(inst / kZwischenOrdner, ec));
     }
     {
