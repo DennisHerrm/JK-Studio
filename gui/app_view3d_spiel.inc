@@ -76,6 +76,7 @@ struct FallenWelt {
     std::vector<FallenModell> modelle;  // rc605 (Rest)
 };
 FallenWelt g_fallenWelt;
+std::uint64_t g_fallenWeltStand = 0;   // KAMPF b2a: zaehlt jedes fallenWeltBauen (die Fluege in gui/app_schuss.cpp merken sich den Stand)
 // rc605 (Ende): CanDamage (code/game/g_combat.cpp:6780-6847 OpenJK): Punktspuren
 // MASK_SOLID von der Explosion zur Mitte des Kastens und zu +-15 in x/y - gegen die
 // Welt und die Brush-Entities zur Zeit ms (Koerper sind nicht MASK_SOLID).
@@ -145,6 +146,7 @@ void g2WurzelBolzen(BoneMatrix& b) {
 void fallenWeltBauen() {
     FallenWelt& w = g_fallenWelt;
     w = FallenWelt{};
+    ++g_fallenWeltStand;
     g_app->fallenNetzTreffer = 0;
     g_app->fallenKastenTreffer = 0;
     g_app->fallenFallenTreffer = 0;   // rc605 (Rest)
@@ -456,6 +458,7 @@ struct SchussSpurArt {
     bool g2 = true;                  // nicht EG2_Collision 0
     bool lodGrob = false;            // traceLod 10: die groebste Stufe
     std::vector<G2Kollision>* kollisionen = nullptr;   // G2_COLLIDE statt G2_RETURNONHIT
+    bool figuren = true;             // KAMPF b2a: false - die Figuren nicht (die Geschosse der Kampfplaene: ihre Treffer sind Teil b2b)
 };
 bool geschuetzHindernis(std::size_t ent, double ms, float lo[3], float hi[3]);
 int geschuetzNetzTreffer(std::size_t ent, double ms, const float start[3], const float ende[3], float radius, bool lodGrob,
@@ -631,7 +634,7 @@ SchussSpur schussSpurBei(double ms, const float start[3], const float mins[3], c
         });
     }
     for (const std::size_t ai : w.figuren) {
-        if (r.allsolid) { break; }
+        if (r.allsolid || !art.figuren) { break; }
         if (static_cast<int>(ai) == art.selbstFigur) { continue; }
         const Actor& a = g_app->scene.actors[ai];
         const ActorState st = a.at(ms);
@@ -678,6 +681,17 @@ LaserfalleSpur laserfalleSpurBei(double ms, const float start[3], const float mi
     return r;
 }
 }  // namespace
+
+// KAMPF b2a (gui/app_schuss.cpp): gi.trace( &tr, currentOrigin, mins, maxs, origin, owner, clipmask, G2_COLLIDE, 10 ) von G_RunMissile
+// (g_missile.cpp:1359-1360 OJ, :3632-3633 MD) zur Zeit ms - die Welt, die Brush-Entities dort, wo sie dann stehen, Fallen, Modelle und
+// Geschuetze; ohne die Figuren (Teil b2b). Ohne Kollisionskarte trifft sie nichts.
+SchussSpur geschossSpurOhneFiguren(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3]) {
+    SchussSpurArt art;
+    art.figuren = false;
+    art.lodGrob = true;   // traceLod 10
+    return schussSpurBei(ms, start, mins, maxs, ende, art);
+}
+std::uint64_t geschossSpurStand() { return g_fallenWeltStand; }
 
 // --- rc604 fix604b (B5): der Strahl der misc_trip_mine ----------------
 //

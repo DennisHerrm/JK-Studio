@@ -18,6 +18,7 @@
 
 #include "bhed/saberkontakt.h"   // rc608 Teil 10b: kSaberClientTaktMs (figurDrehAnim)
 #include "bhed/holster.h"
+#include "bhed/kampf.h"         // KAMPF b2a: kampfB2An (Schuesse in der Bedingung der Effekte)
 #include "bhed/messpunkt.h"
 #include "bhed/kartenpruefung.h"   // rc604 fix604b (B3): imSpiel
 #include "bhed/karte/modell.h"     // MRESTE Teil 3: model2Groesse (Movie Duels "model2scale")

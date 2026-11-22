@@ -2482,15 +2482,20 @@ void drawMapView() {
         const auto tSp0 = std::chrono::steady_clock::now();
         const bool spurenDa = g_app->showEffects && saberSpurenDa(g_app->playMs);
         kosten.rawSpuren = msSeit(tSp0);
-        if (g_app->showEffects &&
-            (!g_app->effectRunners.empty() || !schwertFx.empty() || spurenDa || !machtFx.empty())) {
+        // KAMPF b2a: die Schuesse und die Geschosse der Geschuetze gehoeren in die Bedingung - in einer Szene ohne fx_runner, Schwert- und
+        // Machteffekte (md_dd/cin2b_sith) wurden sie sonst gar nicht gezeichnet.
+        const std::vector<EffectInstance> schuesse =
+            g_app->showEffects ? shotEffectsAt(g_app->playMs) : std::vector<EffectInstance>{};
+        std::vector<EffectInstance> geschuetzBolzen;
+        if (g_app->showEffects) { geschuetzGeschosseZeichnen(g_app->playMs, geschuetzBolzen); }   // Rc608
+        // BHED_KAMPF_B2=0: die alte Bedingung (Rot).
+        const bool bolzenDa = kampfB2An() && (!schuesse.empty() || !geschuetzBolzen.empty());
+        if (g_app->showEffects && (!g_app->effectRunners.empty() || !schwertFx.empty() || spurenDa || !machtFx.empty() || bolzenDa)) {
             // Die Schuesse kommen dazu - dieselbe Liste, derselbe
             // Zeichenweg. Ein eigener waere ein zweiter Rasterisierer.
             std::vector<EffectInstance> alle = g_app->effectRunners;
-            const std::vector<EffectInstance> schuesse =
-                shotEffectsAt(g_app->playMs);
             alle.insert(alle.end(), schuesse.begin(), schuesse.end());
-            geschuetzGeschosseZeichnen(g_app->playMs, alle);   // Rc608
+            alle.insert(alle.end(), geschuetzBolzen.begin(), geschuetzBolzen.end());
             alle.insert(alle.end(), schwertFx.begin(), schwertFx.end());   // rc601 saber
             alle.insert(alle.end(), machtFx.begin(), machtFx.end());       // KAMPF a
             effektVorratAnhaengen(alle);   // EFXGRENZE: Schuesse, Schwerteffekte, Geschuetze im Vorrat

@@ -115,6 +115,10 @@ struct BrechungsKugel;
 namespace bhed::karte {
 struct BspLumps;
 }  // namespace bhed::karte
+namespace bhed {
+struct KampfSchuss;   // bhed/kampf.h (KAMPF b2a: schussFlugEffekt, schussFlugVon)
+struct KampfFlug;
+}  // namespace bhed
 
 namespace bhed::gui {
 
@@ -4409,8 +4413,19 @@ WeaponFx weaponFxFor(const std::string& typ);
 // KAMPF b1 (gui/app_schuss.cpp): die Schuesse einer Figur, deren Abschuss der Plan rechnet (KampfPlan::abschuesse) - false: sie hat
 // keinen solchen Plan (dann zeichnet shotEffectsAt sie wie bisher).
 bool schussPlanZeichnen(std::size_t ai, double nowMs, std::vector<EffectInstance>& out);
-// KAMPF b1: die Klaenge der Schuesse (die Klangprimitive des Muendungsblitzes) im Abspielfenster.
+// KAMPF b1: die Klaenge der Schuesse (die Klangprimitive des Muendungsblitzes) im Abspielfenster. KAMPF b2a: dazu die Klaenge der
+// Einschlaege (CG_MissileHitWall) und der Abpraller (G_MissileBounceEffect).
 void schussKlaengeStarten(double vonMs, double bisMs);
+// KAMPF b2a (gui/app_schuss.cpp): der Effekt, den die Denkfunktion des Geschosses je Clientbild spielt (funcs[] -> missileFuncName bzw.
+// altmissileFuncName der weapons.dat, FX_BlasterProjectileThink ...) - nullptr: keiner bzw. noch nicht nachgespielt (Teil b4).
+const efx::Effect* schussFlugEffekt(const Actor& a, const KampfSchuss& k);
+// KAMPF b2a: der Flug des Geschosses g des Abschusses n der Figur ai (G_RunMissile gegen die Welt, einmal gerechnet und gemerkt, solange
+// Plan und Hindernisse bleiben) - nullptr ohne Plan, ohne dieses Geschoss oder mit BHED_KAMPF_B2=0.
+const KampfFlug* schussFlugVon(std::size_t ai, std::size_t n, std::size_t g);
+// KAMPF b2a (gui/app_view3d_spiel.inc): gi.trace von G_RunMissile zur Zeit ms ohne die Figuren (Teil b2b) und der Stand der
+// Hindernisse dafuer (zaehlt jedes fallenWeltBauen - ein anderer Stand, andere Fluege).
+SchussSpur geschossSpurOhneFiguren(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3]);
+std::uint64_t geschossSpurStand();
 // Pruefung 4a: rumpfWinkel, handPunkt, augenPunkt und fussPunkte der
 // SzenenHilfe aus den gezeichneten Skeletten (index: Name -> actorAssets).
 void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& index);
