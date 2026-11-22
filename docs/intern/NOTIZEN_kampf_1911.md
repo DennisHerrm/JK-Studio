@@ -709,3 +709,88 @@ Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a3/` (siehe 11.7).
 | ctest -j8 im eigenen Bauordner | 295 von 295 (298 s) |
 
 Die Gegenproben (kampf D3D12/D3D11, missionsbau, spulen, zeitleiste1) liefen auf a3 vor der Umsetzung auf 75f225c67 (Bau a3i, derselbe Code des Teils; karte1 brachte dazwischen nur den Karten-Editor); Unit-Test, Rot/Grün und ctest auf dem endgültigen Stand.
+
+## 12. KAMPF a3b (21.11.2026): das Bild des Stoßes - Brechung (OpenJK), Schlieren (Movie Duels), Schlieren am Ziel
+
+Zweig `p_kampf_a` (auf a3), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `a3b_*`). Plan an den Hauptchat vorab, bestätigt mit zwei Vorgaben: die Näherung von R_WorldCoordToScreenCoord und die Ausschnittgrößen 1:1, der Bildvergleich ohne Mehrfachabtastung.
+
+### 12.1 Was das Spiel zeichnet
+
+| | OpenJK | Movie Duels |
+|---|---|---|
+| Werfer, solange `ps.powerups[PW_FORCE_PUSH] > cg.time` | `cg_renderToTextureFX "1"` (Vorgabe, cg_main.cpp:358): **CG_ForcePushRefraction** (cg_players.cpp:4040-4157, Aufruf :7899) | `cg_outcastpusheffect "1"` (Vorgabe; cg_jkoeffects, cg_main.cpp:806) = JKO: **CG_ForcePushBlur** an der linken Hand, ohne Waffe, mit WP_MELEE oder ausgeschaltetem Schwert auch an der rechten (cg_players.cpp:18478-18560). Die Brechung ruft Movie Duels nur mit "0" |
+| gestoßenes oder widerstehendes Ziel, solange `forcePushTime > cg.time` | **CG_ForcePushBodyBlur** (cg_players.cpp:7796, :4215-4290): CG_ForcePushBlur am Auge und an lower_lumbar, `*r_hand`, `*l_hand`, `*hips_l_knee`, `*hips_r_knee`, `*l_arm_elbow`, `*r_arm_elbow` (g_client.cpp:1183-1190) | dasselbe (cg_players.cpp:18258, :5185-5258) |
+| forcePushTime | ForceThrow und WP_ResistForcePush: level.time + 600 (wp_saber.cpp:8469 OJ) | :26088 MD |
+
+**Die Brechung** (OpenJK): die Halbkugel `models/weaphits/testboom.md3` (41 Ecken, 64 Dreiecke, Radius 35; cgs.media.halfShieldModel) mit dem Shader `effects/refraction` (eine Stufe: `$whiteimage`, `tcMod rotate 15`, `tcMod turb 0 0.03 0 2`, rgbGen/alphaGen entity). pushEffectFadeTime = erstes Clientbild + 500 ms; die ersten 200 ms folgt der Ort der linken Hand, danach steht er; Skala `tDif * 0.003` zwischen 0,2 und 1,0, Alpha `tDif * 0.488` zwischen 10 und 244. Achsen: von der Kamera zum Ursprung, vectoangles, ROLL + 180. RF_DISTORTION: der Renderer zeichnet die Entity zuletzt (RB_RenderDrawSurfList, tr_backend.cpp:700-725) und kopiert davor einen rad x rad großen Ausschnitt des bisherigen Bildes um den Bildpunkt ihres Ursprungs nach tr.screenImage (qglCopyTexImage2D, :891-925); rad 256/128/64/32 nach dem Abstand (unter 128/256/512); der Bildpunkt aus R_WorldCoordToScreenCoordFloat mit der Näherung `xcenter / z * (90 / fov_x)` (:572-608). Jede Stufe bindet tr.screenImage statt ihres Bildes und zeichnet beidseitig (tr_shade.cpp:1988-1995); RF_ALPHA_FADE mit Alpha unter 255 mischt GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA mit dem Alpha der Entity (tr_shade.cpp:1906-1913), sortiert zuletzt (tr_main.cpp:1279). Der Bildpuffer hat kein Alpha (SDL_GL_ALPHA_SIZE nicht gesetzt) - die Kopie trägt 1. tcMod rotate und turb rechnen mit backEnd.refdef.floatTime (tr_shade_calc.cpp:936-1035), nicht mit der Zeit der Entity.
+
+**Die Schlieren** (CG_ForcePushBlur, cg_players.cpp:4159-4213 OJ, :4984-5048 MD): je Aufruf zwei LE_PUFF-Sprites mit `gfx/effects/forcePush` (blendFunc GL_ONE GL_ONE, rgbGen vertex; Movie Duels bringt ein eigenes force_push.jpg in MD_Assets.pk3), 120 ms, ±55 Einheiten je Sekunde entlang der linken Blickachse, das zweite um 180° gedreht; CG_AddPuff (cg_localents.cpp:331): Farbe (24, 32, 40) mal dem Rest der Zeit, Radius 8 bis 10.
+
+### 12.2 Umsetzung
+
+- **Kern:** `KampfZielFolge::schliereBis` = forcePushTime des Ziels nach dem Denkbild (beide Umgebungen, zieleMelden); `Actor::machtSchliere` (von ms bis ms), gefüllt wie machtSchock in kampfMachtZiele.
+- **Vorschau** (`gui/app_macht.cpp`): `machtBrechungenBei` rechnet je Bild die Kugeln wie CG_ForcePushRefraction und den Ausschnitt wie der Renderer (Ecken der Halbkugel in der Welt, Texturkoordinaten mit tcMod rotate/turb über tr.sinTable, R_CullModel mit nonNormalizedAxes nur der Kasten); `machtSchlierenBei` die Sprites jedes Clientbilds der letzten 120 ms im 8-ms-Raster (com_maxfps 125) wie CG_AddPuff, als additive Vierecke in die Liste der Klingen. Beides ohne Gedächtnis aus dem Plan - Spulen bleibt richtig. Orte der Hände bzw. der Körperbolzen aus dem gezeichneten Skelett (`figurSchlierenPunkte`, je Figur und Clientbild gemerkt).
+- **Zeichner** (`gui/gpumap_brechung.inc`, in gpumap_win32.cpp): `gpu::zeichneBrechung` nach den Klingen und vor dem Glühen (die Nachzeichnung am Ende von RB_RenderDrawSurfList): je Kugel CopySubresourceRegion des Ausschnitts aus dem Ziel - mit Mehrfachabtastung aus dem aufgelösten Bild, wie glCopyTexImage aus dem Bildpuffer - in eine Textur seiner Größe (tr.screenImage: die zuletzt beschriebene bleibt gebunden, auch wenn eine Kopie ausfällt), dann die 64 Dreiecke mit dem Eckenformat der Klingen und einem eigenen Pixelshader (Bild mal Farbe, Alpha der Entity). Zeile 0 der Kopie ist im Spiel die untere Zeile des Ausschnitts, in Direct3D die obere - die t-Koordinate wird gespiegelt. Abtaster GL_LINEAR, wiederholt, ohne Mipmaps und Anisotropie (R_CreateImage("*screen", ..., GL_REPEAT)). Unter Direct3D 11 direkt, unter Direct3D 12 über den Abgeber (dieselben Befehle).
+- **Rot:** `BHED_KAMPF_STOSSBILD=0` (der Stand von a3); `g_kampfStossBildAus` schaltet es im Selbsttest für den Bildvergleich im selben Lauf ab.
+
+### 12.3 Kosten
+
+- Ohne Stoß im Bild: zwei leere Schleifen über die Figuren, keine Kopie, kein Aufruf.
+- OpenJK, solange ein Stoß sein Bild hat (PW_FORCE_PUSH, etwa 1,2 s je Stoß): je Werfer eine Kopie von höchstens 256 x 256 Bildpunkten (mit Mehrfachabtastung vorher einmal das Auflösen des Ziels, das sonst erst am Ende des Bildes käme) und ein Zeichenaufruf mit 64 Dreiecken. Auf der CPU 192 Ecken mit tcMod, die Hände aus dem gemerkten Skelett.
+- Schlieren: je Clientbild der letzten 120 ms (15) zwei Vierecke je Ort - am Werfer unter Movie Duels 30 bzw. 60 (beide Hände), am Ziel 240 (8 Orte) für 600 ms -, im ohnehin laufenden Aufruf der Klingen (Vierecke mit demselben Bild in einem Aufruf), kein Aufruf mehr. Die Orte am Körper je Figur und Clientbild gemerkt (sonst 15 Skelette je Bild).
+- Eigens gemessen habe ich die Zeiten nicht (unter Last der anderen Agenten ohne Messsperre nicht aussagekräftig); der Aufwand ist nach den Zahlen oben klein gegen ein Bild der Vorschau.
+
+### 12.4 Rot/Grün im Selbsttest `kampf` (Punkte 23 bis 25)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_STOSSBILD=0` (das Bild des Stoßes fehlt - der Stand von a3); die Punkte 17 bis 22 sind dort grün. Für Rot/Grün reicht `BHED_KAMPF_NUR_STOSS=1`.
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 23: Movie Duels zeichnet am Werfer die Schlieren (cg_outcastpusheffect 1), keine Brechung (md_tfu/cin1_jedi, vad4) | FEHLER (keine Schlieren) | OK: 100 ms vor dem Stoß 0, 200 ms danach 30 Vierecke mit Bild (15 Clientbilder, je zwei an der linken Hand - Vader hält das Schwert an), 200 ms nach dem Ende 0, keine Brechung |
+| KAMPF 24: unter OpenJK die Brechung - testboom.md3, 500 ms | FEHLER (keine Kugel) | OK: vorher keine; nach 100 ms eine Kugel mit 192 Ecken, Alpha 195 (tDif 400 * 0,488); nach 700 ms Alpha 10 (Skala 0,2); nach dem Ende keine; keine Schlieren am Werfer |
+| KAMPF 24b: die Brechung kopiert einen Ausschnitt und ändert das Bild an der Hand (ohne Mehrfachabtastung, mit und ohne Brechung im selben Lauf) | FEHLER (keine Kopie) | OK: eine Kopie, ein Aufruf; im Rechteck der Kugel 154917 von 273465 Bildpunkten anders, außerhalb 0 - unter Direct3D 12 und Direct3D 11 dieselben Zahlen |
+| KAMPF 25: wen der Stoß trifft, der zeigt 600 ms die Schlieren am Körper (md_gd/cin3_jedi, obi2) | FEHLER (keine Schlieren) | OK: forcePushTime 4700-5300 ms, 200 ms danach 240 Vierecke (8 Orte), nach dem Ende 0 |
+| Summe (nur die Punkte des Stoßes) | 10 OK, 4 FEHLER | 14 OK, 0 FEHLER (Direct3D 11: 13 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+Ein erster Lauf (b1) verglich das ganze Bild und fand auch ohne Brechung 33076 andere Bildpunkte: das erste Bild nach dem Abschalten der Mehrfachabtastung legt die Ziele neu an. Mit einem Vorlaufbild ist außerhalb der Kugel kein Bildpunkt anders.
+
+### 12.5 Offen
+
+- **Gras-Welle (Movie Duels, grass_wave):** übernimmt der Auftrag GRAS (liest die Machtereignisse aus der Szene). Das Gras der Vorschau ist das Spielgras (tr_surfacesprites), aber dem Gras unter Movie Duels fehlte in der Vorschau RB_GrassBend ganz - `r_grassWind "1"` (Wiegen und Böen), `r_grassPush "1"` (Figuren drücken es weg), die Wellen von Stoß, Ziehen und Repulse (CG_GrassForceWave -> R_GrassAddWave/RB_GrassWaveBend) und das Schneiden mit dem Schwert (MD rd-vanilla tr_surfacesprites.cpp:345-860).
+- CG_ClothForcePush (Movie Duels, meshcloth_push): die Vorschau hat keine Mesh-Umhänge - entfällt.
+- Spiegel und Portale: die Schlieren und die Brechung fehlen in der Spiegel-/Portalsicht (im Spiel zeichnet auch ein Spiegel sie, mit gespiegelter linker Achse).
+- Die Richtung, in die eine Schliere wegdriftet, nimmt die Kamera des jetzigen Bildes (im Spiel die des Bildes, in dem sie entstand) - bei der Kamera einer Szene in 120 ms kaum ein Unterschied.
+- floatTime der tcMods ist im Spiel die Zeit seit dem Kartenstart, in der Vorschau die Zeit der Szene.
+
+### 12.6 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Machtkräfte in Zwischensequenzen“ nennt jetzt das Bild des Stoßes (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`). Keine neuen Knöpfe, keine neuen Texte im Programm. Handbuchbilder ändern sich nicht (keines zeigt einen Machtstoß).
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_a3b/`, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_STOSSBILD=0`): `stossbild_*` (OpenJK, md_tfu/cin1_jedi: die Brechung an Vaders Hand, ab 100 ms vor dem Stoß alle 40 ms), `stossschliere_*` (Movie Duels, dieselbe Stelle: die Schlieren), `stosswurf_*` (Movie Duels, md_gd/cin3_jedi: Schlieren an Dookus Händen und an obi2).
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfZielFolge::schliereBis), `include/bhed/scene.h` (Actor::machtSchliere), `src/kampf/kampf_oj.cpp`, `kampf_md.cpp` (zieleMelden), `src/kampfszene.cpp`, `tests/kampf.cpp`, `include/bhed/gpushader.h`, `src/gpushader.cpp` (brechungPixelShaderHlsl), `gui/gpumap.h`, `gui/gpumap_win32.cpp` (Einbindung, Freigabe, Ersatz ohne Direct3D), `gui/gpumap_brechung.inc` (neu), `gui/app_macht.cpp`, `gui/app_internal.h`, `gui/app_view3d.cpp` (figurSchlierenPunkte, effektShaderBild), `gui/app_view3d_bedienung.inc` (zwei Aufrufe nach den Klingen), `gui/selbsttest_kampf.inc`, Handbuchtexte szene/es/cs.
+- **Ohne Stoß im Skript** läuft kein neuer Code: beide Funktionen gehen über die Figuren und finden kein `stossBild` und keine `machtSchliere`; `zeichneBrechung` kehrt bei leerer Liste sofort zurück.
+
+### 12.7 Changelog (Teil a3b)
+
+- en: Mission preview: the Force push in cutscenes now also looks as in the game. Under OpenJK a shimmer grows at the pushing hand and distorts the picture behind it, exactly like the engine's refraction effect; under Movie Duels, whose default is the push effect from Jedi Outcast, faint blue streaks come from the hands. Whoever is pushed or resists shows the streaks on the body for a moment. Works with Direct3D 12 and Direct3D 11.
+- de: Mission-Vorschau: Der Machtstoß in Zwischensequenzen sieht jetzt auch aus wie im Spiel. Unter OpenJK wächst an der stoßenden Hand ein Flimmern, das das Bild dahinter verzerrt, genau wie die Brechung der Engine; unter Movie Duels, das als Vorgabe das Stoßbild aus Jedi Outcast nimmt, kommen schwache blaue Schlieren aus den Händen. Wer gestoßen wird oder widersteht, zeigt die Schlieren kurz am Körper. Unter Direct3D 12 und Direct3D 11.
+- zh: 任务预览:过场动画中的原力推现在外观也与游戏相同。在 OpenJK 下,推出的手边会出现一团扩散的闪烁,扭曲其后的画面,与引擎的折射效果完全一致;在 Movie Duels 下(默认使用 Jedi Outcast 的推击效果),双手发出淡蓝色的拖影。被推或抵抗的角色身上也会短暂出现拖影。适用于 Direct3D 12 和 Direct3D 11。
+- ja: ミッションプレビュー:カットシーンのフォース・プッシュの見た目もゲームと同じになりました。OpenJK では押し出す手元にゆらめきが広がり、エンジンの屈折効果とまったく同じように後ろの画面をゆがめます。標準で Jedi Outcast のプッシュ効果を使う Movie Duels では、両手からかすかな青い筋が出ます。押された者や抵抗した者の体にも一瞬その筋が現れます。Direct3D 12 と Direct3D 11 で動作します。
+- es: Vista previa de misión: el empujón de la Fuerza en las escenas ahora también se ve como en el juego. Con OpenJK crece en la mano que empuja un destello que distorsiona la imagen de detrás, igual que el efecto de refracción del motor; con Movie Duels, que por defecto usa el efecto de empujón de Jedi Outcast, salen tenues estelas azules de las manos. Quien recibe el empujón o resiste muestra las estelas en el cuerpo un momento. Funciona con Direct3D 12 y Direct3D 11.
+- cs: Náhled mise: silové odstrčení ve filmových scénách teď i vypadá jako ve hře. Pod OpenJK roste u odstrkující ruky třpyt, který zkresluje obraz za ní, přesně jako efekt lomu v enginu; pod Movie Duels, který ve výchozím stavu používá efekt odstrčení z Jedi Outcast, vycházejí z rukou slabé modré šmouhy. Kdo je odstrčen nebo odolá, má šmouhy na chvíli na těle. Funguje s Direct3D 12 i Direct3D 11.
+
+### 12.8 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 121 OK, 0 FEHLER (vier neue Prüfungen zu forcePushTime) |
+| Selbsttest `kampf` nur der Stoß (`BHED_KAMPF_NUR_STOSS=1`) | grün 14 OK, 0 FEHLER (Direct3D 11: 13 OK, 0 FEHLER); rot (`BHED_KAMPF_STOSSBILD=0`) 10 OK, 4 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 37 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 36 OK, 0 FEHLER |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung „academy1_intro - Filmdurchgang ohne längere Bilder“ |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
+| ctest -j8 im eigenen Bauordner | 295 von 295 (311 s) |
+
+Die Gegenproben (kampf alle Punkte, missionsbau, spulen, zeitleiste1) liefen auf Bau b2 (a3b auf 8e9fe802b, derselbe Code des Teils); Unit-Test, Rot/Grün und ctest auf dem endgültigen Stand (karte1 bd3a82a83).
