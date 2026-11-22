@@ -2918,24 +2918,6 @@ void drawMapView() {
                 }
             }
         }
-        // --- rc604: surfaceSprites - die Halme dieses Bildes ----------------
-        //
-        // Wie die Engine je Bild auf der CPU (RB_DrawSurfaceSprites), fuer
-        // die Kamera, durch die das Bild entsteht. rangescalefactor
-        // (tr_surfacesprites.cpp:129-161): ein engerer Bildwinkel als der
-        // erste (der Spieler, cg_fov 80) zeigt die Halme entsprechend weiter.
-        // rc605: erst nach den Movern - auch die Flaechen der Brush-Modelle
-        // tragen Halme, mit der Stellung dieses Bildes.
-        {
-            const auto tG0 = std::chrono::steady_clock::now();
-            float grasReichweite = 1.0F;
-            if (playingNow || amZeiger || through) {
-                grasReichweite = gras::reichweiteFaktor(spielSicht(g_app->camViewFov, spiel).fovX,
-                                                        spielSicht(80.0F, spiel).fovX);
-            }
-            baueGrasNetz(useCam, grasReichweite, &movers);
-            kosten.effects += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tG0).count();
-        }
         g_app->entVersatz.clear();
         g_app->entGierVersatz.clear();
         g_app->pickMover.clear();
@@ -3215,6 +3197,26 @@ void drawMapView() {
                                     std::chrono::steady_clock::now() - tA0)
                                     .count();
             }
+        }
+        // --- rc604: surfaceSprites - die Halme dieses Bildes ----------------
+        //
+        // Wie die Engine je Bild auf der CPU (RB_DrawSurfaceSprites), fuer
+        // die Kamera, durch die das Bild entsteht. rangescalefactor
+        // (tr_surfacesprites.cpp:129-161): ein engerer Bildwinkel als der
+        // erste (der Spieler, cg_fov 80) zeigt die Halme entsprechend weiter.
+        // rc605: erst nach den Movern - auch die Flaechen der Brush-Modelle
+        // tragen Halme, mit der Stellung dieses Bildes.
+        // GRAS: erst nach den Figuren - unter Movie Duels druecken die Figuren
+        // dieses Bildes das Gras weg (RB_GrassBend, r_grassPush).
+        {
+            const auto tG0 = std::chrono::steady_clock::now();
+            float grasReichweite = 1.0F;
+            if (playingNow || amZeiger || through) {
+                grasReichweite = gras::reichweiteFaktor(spielSicht(g_app->camViewFov, spiel).fovX,
+                                                        spielSicht(80.0F, spiel).fovX);
+            }
+            baueGrasNetz(useCam, grasReichweite, &movers, &gpuFiguren);
+            kosten.effects += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tG0).count();
         }
         const auto tG0 = std::chrono::steady_clock::now();
         // Ohne Gizmos auch keine Klickziele: sonst bleiben die Stellen des

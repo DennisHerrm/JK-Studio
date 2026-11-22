@@ -24,6 +24,7 @@
 //     Dreieck an "a1 <= 0 && a2 <= 0 && a3 <= 0" fallen, :705 - dasselbe Bild).
 #include "app_internal.h"
 #include "bhed/grasflaechen.h"
+#include "bhed/kampf.h"
 #include "bhed/gpuskin.h"
 #include "bhed/messpunkt.h"
 
@@ -31,6 +32,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -68,6 +70,7 @@ struct GrasStand {
     std::vector<GrasFlaeche> flaechen;
 };
 std::string g_grasZielShader;   // Selbsttest: Shader der gefundenen Flaeche
+float g_grasWindTempo = 0.0F;   // Selbsttest: curWindSpeed des letzten Baus der Vorschau (auch grasNetzProbe)
 int g_grasPatchZahl = 0;        // Patches mit Halmen beim letzten Bau
 
 // Die Ecke i des Netzes als Ecke von tess: xyz, normal[2] und die BLAUE
@@ -192,10 +195,81 @@ struct BrushGras {
 struct GrasSatz {
     GrasStand welt;
     std::unordered_map<int, BrushGras> brush;
+    gras::WindVerlauf wind;   // GRAS: R_SurfaceSpriteFrameUpdate Bild fuer Bild (bhed/grasflaechen.h)
 };
 GrasSatz g_grasVorschau;
 GrasSatz g_grasEditor;
 std::vector<MoverDraw> g_grasBrushStand;   // die Brush-Modelle dieses Bildes der Vorschau (baueGrasNetz)
+std::vector<ActorDraw> g_grasFigurStand;   // GRAS: die Figuren dieses Bildes der Vorschau (baueGrasNetz, RB_GrassGatherPushers)
+int g_grasDrueckerZahl = 0;                // Selbsttest: grass_num_pushers des letzten Bildes der Vorschau
+int g_grasDrueckerLetzt = 0;               // Selbsttest: dasselbe fuer den letzten Bau ueberhaupt (grasNetzProbe)
+std::vector<gras::WellenEreignis> g_grasWellenTest;   // Selbsttest: Wellen-Ereignisse dazu (grasWelleTest)
+int g_grasWellenZahl = 0;                  // Selbsttest: grass_num_waves des letzten Baus der Vorschau (auch grasNetzProbe)
+
+// GRAS Teil 3: CG_GrassForceWave (cg_players.cpp:5141-5183 MD9) fuer die Machtstoesse der Szene (KAMPF a3,
+// KampfPlan::stossBild = ps.powerups[PW_FORCE_PUSH] von/bis). cgame sieht den Stoss im ersten Clientbild ab dem Denkbild,
+// das ihn setzte (wie die Brechung in app_macht.cpp); eine Welle gibt es nur an der Flanke - laeuft der vorige Stoss
+// derselben Figur im Clientbild davor noch, nicht (pushWasOn). Ort: lerpOrigin der Figur in diesem Bild, Richtung:
+// AngleVectors(ps.viewangles) - die Vorschau kennt den Blick als Winkel der Figur. Typ 0, Reichweite 640 (FP_PULL und
+// Repulse kennt die Szene noch nicht). Reihenfolge wie die Aufrufe von CG_Player: der Spieler zuerst, dann nach Nummer.
+std::vector<gras::WellenEreignis> szenenWellen() {
+    static std::uint64_t stand = 0;
+    static std::vector<gras::WellenEreignis> merk;
+    std::uint64_t h = 0xCBF29CE484222325ULL ^ static_cast<std::uint64_t>(g_app->scene.actors.size());
+    for (const Actor& a : g_app->scene.actors) {
+        h ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a.kampf.get()));
+        h *= 0x100000001B3ULL;
+    }
+    if (h == stand) { return merk; }
+    stand = h;
+    merk.clear();
+    constexpr double kClientMs = 8.0;   // com_maxfps 125
+    const auto ersterClient = [](double ab) { return std::ceil(ab / kClientMs - 1.0e-9) * kClientMs; };
+    std::vector<std::size_t> folge;
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        if (g_app->scene.actors[ai].echterSpieler) {
+            folge.insert(folge.begin(), ai);
+        } else {
+            folge.push_back(ai);
+        }
+    }
+    for (const std::size_t ai : folge) {
+        const Actor& a = g_app->scene.actors[ai];
+        if (!a.kampf || a.kampf->stossBild.empty()) { continue; }
+        const std::vector<std::pair<double, double>>& sb = a.kampf->stossBild;
+        for (std::size_t k = 0; k < sb.size(); ++k) {
+            const double t0 = ersterClient(sb[k].first);
+            if (!(sb[k].second > t0)) { continue; }   // powerups > cg.time
+            if (k > 0) {
+                const double t1 = ersterClient(sb[k - 1].first);
+                if (t1 <= t0 - kClientMs && sb[k - 1].second > t0 - kClientMs) { continue; }   // lief noch: keine Flanke
+            }
+            const ActorState st = a.at(t0);
+            const float ang[3] = {st.angles[0], st.angles[1], 0.0F};
+            constexpr float kMpi = 3.14159265358979323846F;   // AngleVectors (q_math.c:1314)
+            const float zuBogen = kMpi * 2 / 360;
+            const float sy = std::sin(ang[1] * zuBogen);
+            const float cy = std::cos(ang[1] * zuBogen);
+            const float sp = std::sin(ang[0] * zuBogen);
+            const float cp = std::cos(ang[0] * zuBogen);
+            const float fwd[3] = {cp * cy, cp * sy, -sp};
+            gras::WellenEreignis e;
+            e.befehl = gras::wellenBefehl(static_cast<int>(t0), st.pos, fwd, 0, 640.0F);
+            e.ausgefuehrt = static_cast<int>(t0 + kClientMs);   // Cbuf_Execute im naechsten Clientbild
+            merk.push_back(e);
+        }
+    }
+    return merk;
+}
+
+// Die Ereignisse nach der Zeit der Ausfuehrung (dazu die des Selbsttests).
+std::vector<gras::WellenEreignis> grasWellenEreignisse() {
+    std::vector<gras::WellenEreignis> ev = szenenWellen();
+    ev.insert(ev.end(), g_grasWellenTest.begin(), g_grasWellenTest.end());
+    std::stable_sort(ev.begin(), ev.end(),
+                     [](const gras::WellenEreignis& a, const gras::WellenEreignis& b) { return a.ausgefuehrt < b.ausgefuehrt; });
+    return ev;
+}
 
 BrushGras* brushFlaechen(const GrasQuelle& gq, GrasSatz& satz, int nr) {
     const auto netz = gq.brushNetze->find(nr);
@@ -242,10 +316,40 @@ GrasQuelle vorschauGrasQuelle() {
     gq.brushStand = &g_grasBrushStand;
     gq.ms = g_app->playMs;
     gq.regnet = wetterFuerGras(gq.wind);
+    gq.figuren = &g_grasFigurStand;
+    gq.biegen = regelwerkMovieDuels();   // RB_GrassBend gibt es nur im Renderer von Movie Duels
     return gq;
 }
 
 }  // namespace
+
+bool grasBiegenAus() {
+    static const bool aus = [] {
+        const char* e = std::getenv("BHED_GRAS_BIEGEN");
+        return e != nullptr && std::string(e) == "0";
+    }();
+    return aus;
+}
+
+float grasWindTempo() { return g_grasWindTempo; }
+int grasDrueckerZahl() { return g_grasDrueckerZahl; }
+int grasWellenZahl() { return g_grasWellenZahl; }
+int grasSzenenWellen(int* ersteMs) {
+    const std::vector<gras::WellenEreignis> ev = szenenWellen();
+    if (ersteMs != nullptr) { *ersteMs = ev.empty() ? -1 : ev.front().befehl.zeit; }
+    return static_cast<int>(ev.size());
+}
+
+void grasWelleTest(int cgZeit, const float ort[3], const float blick[3], int typ, float reichweite) {
+    if (typ < 0) {
+        g_grasWellenTest.clear();
+        return;
+    }
+    gras::WellenEreignis e;
+    e.befehl = gras::wellenBefehl(cgZeit, ort, blick, typ, reichweite);
+    e.ausgefuehrt = cgZeit + 8;   // Cbuf_Execute im naechsten Clientbild (com_maxfps 125)
+    g_grasWellenTest.push_back(e);
+}
 
 void grasStufeLaden(const ShaderInfo& info, const ShaderInfo::Stage& st, std::size_t stufenNr, const std::string& name,
                     std::size_t shaderNr, const GrasStufenZiel& ziel) {
@@ -299,6 +403,10 @@ namespace {
 // Himmelsportal sind eigene Sichten).
 void baueGras(const GrasQuelle& gq, const Camera& cam, float reichweite, BspMesh& netz, int& vierecke, int& flaechenZahl) {
     BHED_MESS("Gras");
+    // GRAS Teil 3: der Stand der Wellen zu dieser Zeit (auch gezaehlt, wenn gar kein Gras da ist - Selbsttest)
+    gras::WellenStand wellen;
+    if (gq.biegen && !grasBiegenAus()) { wellen = gras::wellenZu(grasWellenEreignisse(), static_cast<int>(std::max(0.0, gq.ms))); }
+    if (!gq.editor) { g_grasWellenZahl = wellen.zahl; }
     netz.verts.clear();
     netz.indexes.clear();
     netz.batches.clear();
@@ -329,14 +437,51 @@ void baueGras(const GrasQuelle& gq, const Camera& cam, float reichweite, BspMesh
     {
         const float tempo = std::sqrt(wind[0] * wind[0] + wind[1] * wind[1] + wind[2] * wind[2]);
         const float x[3] = {1.0F, 0.0F, 0.0F};   // mGlobalWindDirection ohne Wind
-        if (tempo > 0.0F) {
-            const float d[3] = {wind[0] / tempo, wind[1] / tempo, wind[2] / tempo};
-            gras::windSetzen(tempo, d, r);
+        const float d[3] = {tempo > 0.0F ? wind[0] / tempo : x[0], tempo > 0.0F ? wind[1] / tempo : x[1],
+                            tempo > 0.0F ? wind[2] / tempo : x[2]};
+        if (grasBiegenAus()) {
+            gras::windSetzen(tempo > 0.0F ? tempo : 0.0F, d, r);   // Rot-Schalter: der eingeschwungene Wind von vorher
         } else {
-            gras::windSetzen(0.0F, x, r);
+            // GRAS: der Wind Bild fuer Bild wie R_SurfaceSpriteFrameUpdate (Daempfung mit Schwelle, Boeen)
+            gras::windAus(satz.wind.zu(r.zeitMs, tempo > 0.0F ? tempo : 0.0F, d), r);
         }
+        if (!gq.editor) { g_grasWindTempo = r.windTempo; }
     }
     gras::rahmenFertig(r);
+    // GRAS: RB_GrassBend (tr_surfacesprites.cpp:820-913 MD9) mit r_grassWind, r_grassPush und r_grassPushRadius "1"
+    // (tr_init.cpp:1766-1768). Die Figuren: RB_GrassGatherPushers (:688-764) ueber die Ghoul2-Modelle dieses Bildes in der
+    // Reihenfolge von refdef.entities (cgame: erst der Spieler, dann nach Nummer), Ursprung des refEntity wie CG_Player
+    // (cg_players.cpp:17271-17274 MD9: + 24 * (modelScale[2] - 1)).
+    float drueckerAlle[gras::kDrueckerMax][4]{};
+    float drueckerLokal[gras::kDrueckerMax][4]{};
+    int drueckerZahl = 0;
+    if (gq.biegen && !grasBiegenAus()) {
+        r.wiegen = 1.0F;
+        r.druck = 1.0F;
+        if (gq.figuren != nullptr) {
+            float abstaende[gras::kDrueckerMax]{};
+            const auto dazu = [&](const ActorDraw& a) {
+                float o[3] = {a.pos[0], a.pos[1], a.pos[2]};
+                if (a.skala[2] != 0.0F && a.skala[2] != 1.0F) { o[2] += 24 * (a.skala[2] - 1); }
+                gras::drueckerDazu(o, a.skala[0], r.auge, 1.0F, drueckerAlle, abstaende, drueckerZahl);
+            };
+            const auto spieler = [](const ActorDraw& a) {
+                return a.figur >= 0 && static_cast<std::size_t>(a.figur) < g_app->scene.actors.size() &&
+                       g_app->scene.actors[static_cast<std::size_t>(a.figur)].echterSpieler;
+            };
+            for (const ActorDraw& a : *gq.figuren) {
+                if (spieler(a)) { dazu(a); }
+            }
+            for (const ActorDraw& a : *gq.figuren) {
+                if (!spieler(a)) { dazu(a); }
+            }
+        }
+    }
+    if (!gq.editor && &netz == &g_app->grasNetz) { g_grasDrueckerZahl = drueckerZahl; }
+    g_grasDrueckerLetzt = drueckerZahl;
+    // GRAS Teil 3: die Wellen (r_grassForceWave "1", tr_init.cpp:1769 MD9) - oben aus den Ereignissen bis zu dieser Zeit
+    const gras::Welle* wellenLokal[gras::kWellenMax]{};
+    if (wellen.zahl > 0) { r.wellenStaerke = 1.0F; }
 
     // Je Bild (Textureintrag) ein Zeichenaufruf, wie SQuickSprite je Stufe.
     // Schluessel: Platz und Nebel - je Nebel ein Abschnitt (Run) mit einer
@@ -449,8 +594,30 @@ void baueGras(const GrasQuelle& gq, const Camera& cam, float reichweite, BspMesh
         }
     };
     for (GrasFlaeche& f : satz.welt.flaechen) {
+        // RB_GrassLocalPushers (:766-800): nur die Figuren, die diese Flaeche erreichen koennen - das aendert keinen
+        // Halm (jede Figur, die einen Halm biegt, liegt im Kasten), spart nur die Rechnung.
+        int lokal = 0;
+        for (int i = 0; i < drueckerZahl; ++i) {
+            if (gras::drueckerErreicht(drueckerAlle[i], f.mins, f.maxs)) {
+                for (int k = 0; k < 4; ++k) { drueckerLokal[lokal][k] = drueckerAlle[i][k]; }
+                ++lokal;
+            }
+        }
+        r.druecker = drueckerLokal;
+        r.drueckerZahl = lokal;
+        int wl = 0;
+        for (int i = 0; i < wellen.zahl; ++i) {
+            if (gras::welleErreicht(wellen.wellen[i], f.mins, f.maxs)) { wellenLokal[wl++] = &wellen.wellen[i]; }
+        }
+        r.wellen = wellenLokal;
+        r.wellenZahl = wl;
         flaeche(f, *gq.welt, r, vorn, nullptr);
     }
+    // Brush-Modelle: backEnd.currentEntity ist nicht die Welt - keine Figuren und Wellen (:770), das Wiegen bleibt.
+    r.druecker = nullptr;
+    r.drueckerZahl = 0;
+    r.wellen = nullptr;
+    r.wellenZahl = 0;
     // rc605: die Brush-Modelle dieses Bildes (siehe BrushGras).
     for (const MoverDraw& mv : *gq.brushStand) {
         BrushGras* bg = brushFlaechen(gq, satz, mv.brush);
@@ -527,8 +694,15 @@ void baueGras(const GrasQuelle& gq, const Camera& cam, float reichweite, BspMesh
 
 }  // namespace
 
-void baueGrasNetz(const Camera& cam, float reichweite, const std::vector<MoverDraw>* movers) {
+void baueGrasNetz(const Camera& cam, float reichweite, const std::vector<MoverDraw>* movers,
+                  const std::vector<ActorDraw>* figuren) {
     g_app->grasReichweite = reichweite;
+    // GRAS: die Figuren dieses Bildes (auch fuer baueGrasNetzNeben im selben Bild) - wer gezeichnet wird, drueckt das Gras.
+    if (figuren != nullptr) {
+        g_grasFigurStand = *figuren;
+    } else {
+        g_grasFigurStand.clear();
+    }
     // rc605: die Brush-Modelle, die dieses Bild zeichnet (nicht die Zweitmodelle
     // "model2", die entity tragen) - auch fuer baueGrasNetzNeben im selben Bild.
     g_grasBrushStand.clear();
@@ -544,6 +718,17 @@ void baueGrasNetz(const Camera& cam, float reichweite, const std::vector<MoverDr
 void baueGrasNetzNeben(const Camera& cam, float reichweite) {
     int flaechen = 0;
     baueGras(vorschauGrasQuelle(), cam, reichweite, g_app->grasNetzNeben, g_app->grasViereckeNeben, flaechen);
+}
+
+int grasNetzProbe(const Camera& cam, bool biegen, const std::vector<ActorDraw>* figuren, BspMesh& netz, int* druecker) {
+    GrasQuelle gq = vorschauGrasQuelle();
+    gq.biegen = gq.biegen && biegen;
+    gq.figuren = figuren;
+    int vierecke = 0;
+    int flaechen = 0;
+    baueGras(gq, cam, g_app->grasReichweite, netz, vierecke, flaechen);
+    if (druecker != nullptr) { *druecker = g_grasDrueckerLetzt; }
+    return vierecke;
 }
 
 int grasNetzFuer(const GrasQuelle& gq, const Camera& cam, float reichweite, BspMesh& netz) {

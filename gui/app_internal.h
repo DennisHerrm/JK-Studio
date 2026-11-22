@@ -3434,12 +3434,32 @@ struct GrasQuelle {
     bool regnet = false;
     float wind[3]{};
     bool editor = false;
+    // GRAS (21.11.2026): RB_GrassBend wie Movie Duels (Wiegen r_grassWind, Wegdruecken r_grassPush) - nur die Vorschau unter
+    // Movie Duels; figuren: die Figuren dieses Bildes (Ghoul2-Modelle, drueckerDazu).
+    bool biegen = false;
+    const std::vector<ActorDraw>* figuren = nullptr;
 };
+// GRAS (21.11.2026): BHED_GRAS_BIEGEN=0 (nur Selbsttest, Rot-Schalter) - der Wind der Halme wieder eingeschwungen wie
+// vorher (gras::windSetzen statt gras::WindVerlauf) und ohne RB_GrassBend. Selbsttest: curWindSpeed des letzten Baus der
+// Vorschau (Bild oder grasNetzProbe - ein Filmbild der Zeitleiste baut zu seiner Zeit, deshalb fragen Tests ueber die Probe).
+[[nodiscard]] bool grasBiegenAus();
+[[nodiscard]] float grasWindTempo();
+[[nodiscard]] int grasDrueckerZahl();   // grass_num_pushers des letzten Bildes der Vorschau
+[[nodiscard]] int grasWellenZahl();     // GRAS Teil 3: grass_num_waves des letzten Baus der Vorschau (wie grasWindTempo)
+// GRAS Teil 3: die Wellen-Ereignisse aus den Machtstoessen der Szene (CG_GrassForceWave); ersteMs: cg.time des ersten.
+[[nodiscard]] int grasSzenenWellen(int* ersteMs = nullptr);
+// Selbsttest GRAS Teil 3: ein Ereignis wie CG_GrassForceWave (Clientbild cgZeit, lerpOrigin, Blick, Typ 0 Stoss, 1 Ziehen,
+// 2 Repulse, Reichweite); typ < 0 leert die Liste.
+void grasWelleTest(int cgZeit, const float ort[3], const float blick[3], int typ, float reichweite);
+// Selbsttest GRAS: die Halme der Vorschau fuer cam wie baueGrasNetz (Wetter, Zeit, Brush-Modelle), mit biegen=false ohne
+// RB_GrassBend, mit eigenen Figuren; druecker: grass_num_pushers dieses Baus. Rueckgabe: Zahl der Vierecke.
+int grasNetzProbe(const Camera& cam, bool biegen, const std::vector<ActorDraw>* figuren, BspMesh& netz, int* druecker = nullptr);
 // Die Halme eines Bildes in `netz` (netzId 3); Rueckgabe: Zahl der Vierecke.
 int grasNetzFuer(const GrasQuelle& q, const Camera& cam, float reichweite, BspMesh& netz);
 // rc605: movers - die Stellungen dieses Bildes (Brush-Modelle tragen auch Halme).
-// rc605: movers - die Stellungen dieses Bildes (Brush-Modelle tragen auch Halme).
-void baueGrasNetz(const Camera& cam, float reichweite, const std::vector<MoverDraw>* movers = nullptr);
+// GRAS: figuren - die Figuren dieses Bildes (unter Movie Duels druecken sie das Gras weg, RB_GrassBend).
+void baueGrasNetz(const Camera& cam, float reichweite, const std::vector<MoverDraw>* movers = nullptr,
+                  const std::vector<ActorDraw>* figuren = nullptr);
 void baueGrasNetzNeben(const Camera& cam, float reichweite);
 // rc605 (Rest) Selbsttest: die Spur von laserTrapThink einer misc_trip_mine zur
 // Zeit ms (gui/app_view3d.cpp); neuBauen liest die Hindernisse neu.
