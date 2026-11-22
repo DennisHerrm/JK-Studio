@@ -271,3 +271,88 @@ Keine: das Fenster aendert sich nicht.
   37 OK. Keiner rot.
 - karteobjbrush 0 Fehler (t1: 5 FEHL). ctest -j8 im eigenen Bauordner: 295 von 295. Lints 0 von 33. `tools/gen_i18n.py` und
   `tools/gen_hilfe_orte.py` ohne Unterschied.
+
+## T2b: "Simplify curved surfaces" (Naeherung, ab Werk aus)
+Verfahren (`vereinfachen`, `Vereinfacher` in `src/karte/geometrieimport.cpp`, `ZerlegOptionen::naeherung`, Fenster "Geometry to brushes":
+Auswahl 0 (genau, Vorgabe), 1, 2, 4, 8 Einheiten, Einstellung `BhedImportSimplify`, nur mit "Fill volumes"): ein offener Teil wird vor dem
+Zerlegen vereinfacht - Halbkanten zusammenlegen (ein Punkt faellt auf einen Nachbarn, die uebrigen behalten Lage und uv), der Reihe nach
+nach dem Fehler der Quadriken (Garland/Heckbert 1997), aber nur, wenn
+- der Punkt im Inneren liegt (jede Kante mit zwei Dreiecken, ein Faecher), keine Naht hat (ein uv, ein Shader) und keine Nachbarschaft
+  doppelt entsteht (Link-Bedingung) - Raender, Naehte und Atlasgrenzen bleiben genau,
+- kein neues Dreieck mehr als 60 Grad kippt,
+- kein Punkt der neuen Dreiecke weiter als die Abweichung vom Netz liegt: Proben im Abstand h (hoechstens 64 je Kante), der Abstand zum Netz
+  ist 1-lipschitz, also gilt zwischen den Proben hoechstens Probe + 0,58 h - genommen nur, wenn das unter der Abweichung bleibt,
+- Punkte, Kantenmitten und Schwerpunkte des Netzes unter dem Faecher hoechstens die Abweichung von den neuen Dreiecken liegen,
+- die Textur an jeder Probe hoechstens die Abweichung (in Einheiten auf der Flaeche) verschoben ist.
+Danach wie bisher (Zellen, Deckel, Prismen). Geschlossene Teile bleiben genau; Teile ueber 20 000 Dreiecken werden nicht vereinfacht.
+0: der Weg wird nicht betreten - Ergebnis Bit fuer Bit wie ohne die Einstellung (Unit-Test).
+
+Rot/Gruen:
+- `karteobjbrush`: Gewoelbe (Kugelkappe von innen, 992 Dreiecke, je Viereck eine Ebene): 0 = 512 Brushes und Bit fuer Bit wie die Vorgabe;
+  1: 334, 2: 172, 4: 96, 8: 56 Brushes; groesste Abweichung sichtbare Seiten -> Netz 0,64 / 1,38 / 2,83 / 5,49, Netz -> Seiten 0,64 / 1,38 /
+  2,83 / 5,50 (gemessen alle 0,25, `mess::abweichung`), je unter der Stufe. Ohne den Weg (vor T2b) gab es die Einstellung nicht: die
+  Pruefungen "weniger Brushes" scheitern mit 0.
+- Selbsttest objbrush: dasselbe Gewoelbe aus einer .obj ueber das Fenster - mit 4 weniger Dreiecke, nicht mehr Brushes, zurueck auf 0
+  dieselbe Zahl.
+
+### Brushes je Stufe (als Brushes; `karteobjbrush messen ... --naeherung d --abweichung`)
+| Modell (Dreiecke) | 0 (genau) | 1 | 2 | 4 | 8 | groesste Abweichung Seiten -> Netz bei 1 / 2 / 4 / 8 |
+|---|---|---|---|---|---|---|
+| hoth/hall (1637) | 1635 | 1519 | 1333 | 1207 | 1107 | 0,69 / 1,39 / 2,74 / 5,76 (genau: 0,002) |
+| korriban/statue_sith_lord (1554) | 1399 | 1352 | 1324 | 1272 | 1232 | 17,0 schon genau (siehe unten) |
+| ships/tie_fighter (960) | 731 | 731 | 727 | 663 | 529 | 10,4 genau; bei 4 / 8: 2,70 / 5,40 |
+Als Clip-Brushes: hall wie oben; statue 1351 / 1331 / 1292 / 1240 / 1200; tie 497 / 497 / 493 / 286 / 400 (bei 8 waehlt ein Teil
+Prismen statt Zellen - die Wahl Zellen/Prismen bleibt je Teil die mit weniger Brushes).
+Die Vereinfachung kommt nur an Punkten an, die weder am Rand noch an einer Naht liegen; die Modelle des Spiels haben viele Naehte (je
+Flaeche eigene Texturinseln) - darum weniger als beim Gewoelbe. "Strahlen Loch/heraus" (Abweichung ueber 0,5) steigen mit der Stufe
+erwartungsgemaess (hall bei 8: 22 % / 27 %).
+
+Fund (offen, auch genau): bei statue und tie liegen schon ohne Naeherung Punkte sichtbarer Seiten bis 17 bzw. 10 Einheiten vom Netz (nicht
+in einem anderen Brush) - in Teil 1 genauso (der Bildbeleg Teil 1 gegen T2a ist dort fast gleich). Vermutlich Seiten von Zellen, die
+teils ueber Flaechen anderer Teile liegen; pruefen.
+
+Belege: bhed_q3map2 -meta mit Stufe 8: 13 Modelle als Brushes und als Clip = 26 Karten, alle Rueckgabe 0, keine Zeile mit error, leaked, exceeded oder "Backwards tree volume". Gegenprobe siehe unten.
+
+Fund (offen, Zeit): dasselbe Gewoelbe mit je Viereck einem eigenen Atlasfeld (wie `Schreiber::viereck`, jeder Punkt eine Naht) brauchte im
+Fenster rund 100 s je Rechnung (Selbsttest objbrush 218 s statt 20 s) - vermutlich das Teilen einer grossen Zelle nach Abbildungen
+(`zelleAusgeben`, bis 24 tief, je Seite `sichtbareDreiecke`); mit durchgehender Abbildung 28 s. Pruefen, ob schon in Teil 1.
+
+### Geänderte gemeinsame Dateien (T2b)
+`tools/i18n_objbrush.py` (drei Texte KeOb3Naeherung, KeOb3NaeherungGenau, KeOb3NaeherungTip), `include/bhed/i18n.h`, `src/i18n.cpp`
+(erzeugt), `gui/karteneditor.h` (GeoImportZustand::naeherung), `gui/app_karte_menue.cpp` (Einstellung BhedImportSimplify),
+`gui/app_karte_geoimport.cpp`, `tools/handbuch/inhalt_karte9.py`, `inhalt_es.py`, `inhalt_cs.py` (ein Listenpunkt).
+
+### Handbuchbilder (T2b)
+`h_aseb_fenster`, `h_tut_geo_3`, `h_tut_geo_4` zeigen das Fenster "Geometry to brushes": neben "Fill volumes" steht jetzt die Auswahl
+"Simplify curved surfaces" (0 (exact)). Der Bildlauf braucht nichts Neues.
+
+### Gegenprobe (T2b, nach dem Umsetzen auf karte1 4af97508a)
+- Selbsttests Direct3D 12: objbrush 40 OK (dazu die Schritte OBJBRUSH3 T2a und T2b), tutgeo 25 OK, ke_karte 397 OK, ke_bau 624 OK;
+  Direct3D 11: objbrush 39 OK. Keiner rot (ein frueherer ke_bau-Lauf war rot: "Port 41286 nicht belegt: bind/listen 10048" - Port
+  belegt durch parallele Laeufe; wiederholt gruen).
+- karteobjbrush 0 Fehler (t1: 5 FEHL). ctest -j8 im eigenen Bauordner: 295 von 295. Lints 0 von 33. `tools/gen_i18n.py` und
+  `tools/gen_hilfe_orte.py` ohne Unterschied (7170 Texte).
+
+### Changelog (T2b)
+- en: Geometry to brushes window: new choice "Simplify curved surfaces" (0 = exact, the default, or 1, 2, 4, 8 units, with Fill volumes).
+  Curved open surfaces (vaults, statues, hulls) become one brush per triangle; above 0 they are first made of fewer, larger triangles -
+  fewer brushes for a small change of shape, no point of the new surface further from the model than the chosen units, edges, seams and
+  atlas borders stay exact.
+- de: Fenster "Geometry to brushes": neue Auswahl „Gekrümmte Flächen vereinfachen“ (0 = genau, Vorgabe, oder 1, 2, 4, 8 Einheiten, mit
+  „Volumen füllen“). Gekrümmte offene Flächen (Gewölbe, Statuen, Rümpfe) werden ein Brush je Dreieck; über 0 werden sie vorher aus weniger,
+  größeren Dreiecken gebaut - weniger Brushes gegen eine kleine Formabweichung, kein Punkt der neuen Fläche weiter vom Modell als die
+  gewählten Einheiten, Ränder, Nähte und Atlasgrenzen bleiben genau.
+- zh: "Geometry to brushes" 窗口: 新增选项“简化曲面”(0 = 精确, 默认; 或 1、2、4、8 个单位, 需打开“填充体积”)。弯曲的开放表面(拱顶、雕像、
+  船体)每个三角形成为一个画刷; 大于 0 时先用更少、更大的三角形重建 - 以很小的形状偏差换取更少的画刷, 新表面上没有任何点离模型超过所选单位,
+  边缘、接缝和图集边界保持精确。
+- ja: 「Geometry to brushes」ウィンドウ: 新しい選択肢「曲面を簡略化」(0 = 正確、既定、または 1、2、4、8 単位。「体積を埋める」と併用)。
+  曲がった開いた面(ヴォールト、彫像、船体)は三角形ごとに 1 つのブラシになります。0 より大きいと、先に少数の大きな三角形で作り直します -
+  わずかな形状のずれでブラシが減り、新しい面のどの点もモデルから選んだ単位より離れず、縁、継ぎ目、アトラスの境界は正確なままです。
+- es: Ventana "Geometry to brushes": nueva opción "Simplificar superficies curvas" (0 = exacto, predeterminado, o 1, 2, 4, 8 unidades, con
+  "Rellenar volúmenes"). Las superficies curvas abiertas (bóvedas, estatuas, cascos) se convierten en un brush por triángulo; por encima de
+  0 se rehacen antes con menos triángulos más grandes: menos brushes a cambio de un pequeño cambio de forma, ningún punto de la nueva
+  superficie más lejos del modelo que las unidades elegidas, y bordes, costuras y límites del atlas exactos.
+- cs: Okno "Geometry to brushes": nová volba "Zjednodušit zakřivené plochy" (0 = přesně, výchozí, nebo 1, 2, 4, 8 jednotek, se zapnutým
+  "Vyplnit objemy"). Zakřivené otevřené plochy (klenby, sochy, trupy) se stanou jedním brushem na trojúhelník; nad 0 se nejprve postaví z
+  menšího počtu větších trojúhelníků - méně brushů za malou odchylku tvaru, žádný bod nové plochy dál od modelu než zvolené jednotky,
+  okraje, švy a hranice atlasu zůstanou přesné.
