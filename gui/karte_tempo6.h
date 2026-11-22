@@ -7,6 +7,20 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <string>
+
+namespace bhed::karte {
+class Entitaet;
+struct Modell;
+}  // namespace bhed::karte
+
+namespace bhed::gui::karteneditor {
+// TEMPO6 (Selbsttest B23, hier statt in karteneditor.h): die gemerkten Ecken des Drahtgitters einer Entity in den 2D-Ansichten
+// (app_karte_xy.cpp) und ein Modell unter einem Pfad in die Ablage setzen bzw. mit nullptr entfernen (app_karte_modelle.cpp)
+[[nodiscard]] std::size_t xyModellLinienEcken(const karte::Entitaet* ent);
+void kartenModellTestSetzen(const std::string& pfad, std::shared_ptr<const karte::Modell> modell);
+}  // namespace bhed::gui::karteneditor
 
 namespace bhed::gui::karteneditor::tempo6 {
 
@@ -14,6 +28,7 @@ namespace bhed::gui::karteneditor::tempo6 {
 //   f  Asset-Browser filtert jedes Bild alle Eintraege neu
 //   v  Asset-Browser liest und rechnet die Vorschau (MD3, Klang, Prefab) im Hauptfaden, sobald eine Zelle sichtbar wird
 //   b  Bildlager: Gamma und Stufen der Editorbilder im Hauptfaden (abholen) statt im Arbeitsfaden
+//   p  2D-Ansichten erkennen das Modell eines gemerkten Drahtgitters am rohen Zeiger (B23)
 //   o  Modell-Browser laedt beim Oeffnen eines Ordners alle Modelle nacheinander im Hauptfaden (wie NRC)
 //   k  Kamera sucht je Stapel, Durchgang und Bild Shaderdefinition und Bild (shaderFinden, Bildlager::holen)
 inline bool vorher(char massnahme) {

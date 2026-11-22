@@ -23,6 +23,7 @@
 #include "karteneditor.h"
 
 #include "app_internal.h"
+#include "karte_tempo6.h"
 
 #include "bhed/karte/eklasse.h"
 
@@ -134,6 +135,12 @@ public:
         if (m_modelle.count(v.schluessel) != 0U) { return; }
         melden(v.meldungen);
         m_modelle.emplace(v.schluessel, std::make_shared<karte::Modell>(std::move(v.modell)));
+    }
+
+    void testSetzen(const std::string& pfad, std::shared_ptr<const karte::Modell> m) {   // TEMPO6 (Selbsttest B23)
+        std::lock_guard<std::mutex> l(m_sperre);
+        m_modelle.erase(ablageSchluessel(pfad));
+        if (m) { m_modelle.emplace(ablageSchluessel(pfad), std::move(m)); }
     }
 
     void vergessen(const std::string& pfad) {   // rc609 M0
@@ -278,6 +285,7 @@ std::vector<std::string> kartenModellShader(const karte::Entitaet& e, const kart
 bool kartenModellDa(const std::string& pfad) { return ablage().da(pfad); }
 ModellVorab kartenModellVorlesen(const std::shared_ptr<Spielkontext>& spiel, const std::string& pfad) { return KartenModelle::vorlesen(spiel, pfad); }
 void kartenModellEinsetzen(ModellVorab&& v) { ablage().einsetzen(std::move(v)); }
+void kartenModellTestSetzen(const std::string& pfad, std::shared_ptr<const karte::Modell> modell) { ablage().testSetzen(pfad, std::move(modell)); }
 
 void modelleLeeren() {   // FlushReferences
     ablage().leeren();

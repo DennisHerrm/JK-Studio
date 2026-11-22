@@ -527,6 +527,73 @@ std::vector<Schritt> schritte() {
         add(zielFoto("modellbrowser_nach", 300));
         add(tu("TEMPO5: Model Browser zu", [] { (void)ke::ausfuehren("ToggleEntityInspector"); }));
     }
+    // TEMPO6 (B23, PRUEF6): ein neu geladenes Modell an derselben Adresse - das gemerkte Drahtgitter der 2D-Ansicht muss neu entstehen.
+    // Modell A (ein Dreieck) und B (zwei) liegen nacheinander im selben Speicher (zeigerPuffer, die Ablage gibt A frei, bevor B dort
+    // entsteht); rot im selben Programm: BHED_TEMPO6_VORHER=p (am rohen Zeiger) behaelt das Gitter von A.
+    if (teilGewaehlt("zeiger")) {
+        struct ZeigerProbe {
+            std::shared_ptr<karte::Entitaet> ent;
+            std::weak_ptr<const karte::Modell> alt;
+            std::size_t ecken1 = 0;
+            bool gleicheAdresse = false;
+        };
+        auto pr = std::make_shared<ZeigerProbe>();
+        static const std::string kPfad = "models/tempo6/zeigerprobe.md3";
+        const auto modellBauen = [](int dreiecke, bool imPuffer) {
+            alignas(karte::Modell) static unsigned char zeigerPuffer[sizeof(karte::Modell)];
+            karte::Modell* m = imPuffer ? new (zeigerPuffer) karte::Modell() : new karte::Modell();
+            karte::ModellFlaeche f;
+            f.shader = "textures/common/caulk";
+            for (int d = 0; d < dreiecke; ++d) {
+                const float x = 64.0F * static_cast<float>(d);
+                for (const karte::Vektor3f& q : {karte::Vektor3f(x, 0, 0), karte::Vektor3f(x + 32, 0, 0), karte::Vektor3f(x, 32, 16)}) {
+                    karte::ModellPunkt mp;
+                    mp.ort = q;
+                    f.indizes.push_back(static_cast<std::uint32_t>(f.punkte.size()));
+                    f.punkte.push_back(mp);
+                }
+            }
+            f.grenzen = karte::kastenAusMinMax(karte::Vektor3f(0, 0, 0), karte::Vektor3f(64.0F * static_cast<float>(dreiecke), 32, 16));
+            m->grenzen = f.grenzen;
+            m->flaechen.push_back(std::move(f));
+            if (imPuffer) { return std::shared_ptr<const karte::Modell>(m, [](const karte::Modell* x) { x->~Modell(); }); }
+            return std::shared_ptr<const karte::Modell>(m);
+        };
+        add(tu("TEMPO6 B23: Modell A und ein misc_model damit", [pr, modellBauen, anker] {
+            ke::Editor& ed = ke::editor();
+            std::shared_ptr<const karte::Modell> a = modellBauen(1, true);
+            pr->alt = a;
+            ke::kartenModellTestSetzen(kPfad, std::move(a));
+            karte::Befehl undo(ed.karte.undo, "entityCreate -class misc_model");
+            auto ent = ed.karte.neueEntitaet("misc_model", false);
+            char o[96];
+            std::snprintf(o, sizeof(o), "%g %g %g", static_cast<double>((*anker)[0]), static_cast<double>((*anker)[1]), static_cast<double>((*anker)[2] + 64.0F));
+            ent->setzen("origin", o);
+            ent->setzen("model", kPfad);
+            ed.karte.entitaetEinfuegen(ent);
+            pr->ent = ent;
+            ++ed.sichtStand;
+        }));
+        add(pause(0.5));
+        add(tu("TEMPO6 B23: Drahtgitter von A", [pr] {
+            pr->ecken1 = ke::xyModellLinienEcken(pr->ent.get());
+            diag::detail("TEMPO6 B23: gemerkte Ecken mit A " + std::to_string(pr->ecken1));
+        }));
+        add(tu("TEMPO6 B23: A vergessen, B an derselben Adresse", [pr, modellBauen] {
+            ke::modellVergessen(kPfad);   // wie RefreshReferences fuer dieses Modell: die Ablage gibt A frei
+            pr->gleicheAdresse = pr->alt.expired();   // nur dann darf B in denselben Speicher (sonst haelt noch jemand A)
+            ke::kartenModellTestSetzen(kPfad, modellBauen(2, pr->gleicheAdresse));
+            diag::detail(std::string("TEMPO6 B23: B ") + (pr->gleicheAdresse ? "an derselben Adresse wie A" : "an anderer Adresse (A noch gehalten)"));
+        }));
+        add(pause(0.5));
+        add(pruefe("TEMPO6 B23: das Drahtgitter der 2D-Ansicht zeigt nach dem neuen Laden B, nicht das gemerkte von A", [pr] {
+            const std::size_t ecken2 = ke::xyModellLinienEcken(pr->ent.get());
+            diag::detail("TEMPO6 B23: gemerkte Ecken mit A " + std::to_string(pr->ecken1) + ", mit B " + std::to_string(ecken2) +
+                         (pr->gleicheAdresse ? " (gleiche Adresse)" : " (andere Adresse)"));
+            return pr->ecken1 == 3U && ecken2 == 6U;
+        }));
+        add(tu("TEMPO6 B23: Probe-Modell aus der Ablage", [] { ke::kartenModellTestSetzen(kPfad, nullptr); }));
+    }
     add(zahlenMelden("am Ende"));
     if (const char* p = std::getenv("BHED_TEMPO5_PROBE"); p != nullptr && p[0] == '1') {
         add(pruefe("TEMPO5 Probe: nichts Ausgelassenes der Auswahl haette getroffen", [] {

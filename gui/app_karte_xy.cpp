@@ -29,6 +29,7 @@
 #include "karte_gpu.h"
 #include "karte_echtlicht.h"   // TEMPO3: aenderungsLauf
 #include "karte_tempo5.h"
+#include "karte_tempo6.h"
 
 #include <imgui_internal.h>
 
@@ -41,6 +42,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace bhed::gui::karteneditor {
@@ -449,8 +451,11 @@ void weltZeichnen(const Szene& s, const float* mvp) {
 // TEMPO5: die Drahtgitter der Kartenmodelle je Entity gemerkt (die Ecken je Dreieck in der Welt), solange Modell, sichtbare Flaechen
 // und Matrix dieselben sind - bis TEMPO5 rechnete jeder Neubau des Rests jede Ecke jedes Modells neu (Testerkarte mit Ersatzmodellen:
 // 294 000 Dreiecke je Neubau und Ansicht).
+// TEMPO6 (B23, PRUEF6): das Modell am weak_ptr erkannt - am rohen Zeiger haette ein nach RefreshReferences / modellVergessen neu geladenes
+// Modell an derselben Adresse das alte Drahtgitter behalten (BHED_TEMPO6_VORHER=p: wie bisher am Zeiger).
 struct ModellLinien {
-    const karte::Modell* modell = nullptr;
+    std::weak_ptr<const karte::Modell> modell;
+    const karte::Modell* roh = nullptr;
     std::vector<bool> flaechen;   // sichtbare Flaechen (Shader nicht leer)
     std::array<float, 16> matrix{};
     std::vector<Vektor3f> ecken;  // je Dreieck p0, p1, p2
@@ -516,8 +521,10 @@ void entitaetRest(const karte::Entitaet& ent, Sicht sicht, bool mitAuswahl, bool
                 for (std::size_t fi = 0; fi < sichtbar.size(); ++fi) { sichtbar[fi] = !(fi < a.shader.size() && a.shader[fi].empty()); }
                 std::array<float, 16> mf{};
                 for (std::size_t i = 0; i < 16; ++i) { mf[i] = m[i]; }
-                if (tempo5::vorher('z') || ml.modell != a.modell.get() || ml.flaechen != sichtbar || ml.matrix != mf) {
-                    ml.modell = a.modell.get();
+                const bool anderesModell = tempo6::vorher('p') ? ml.roh != a.modell.get() : ml.modell.lock() != a.modell;
+                if (tempo5::vorher('z') || anderesModell || ml.flaechen != sichtbar || ml.matrix != mf) {
+                    ml.modell = a.modell;
+                    ml.roh = a.modell.get();
                     ml.flaechen = sichtbar;
                     ml.matrix = mf;
                     ml.ecken.clear();
@@ -1607,5 +1614,11 @@ void xyBefehl(const std::string& name) {
 }
 
 void xyGeoTeilAus(bool aus) { g_xyTeilAus = aus; }   // TEMPO3 Schritt 4
+
+// TEMPO6 (Selbsttest B23): die gemerkten Ecken des Drahtgitters einer Entity (je Dreieck drei), 0 ohne Eintrag
+std::size_t xyModellLinienEcken(const karte::Entitaet* ent) {
+    const auto it = g_modellLinien.find(ent);
+    return it == g_modellLinien.end() ? 0U : it->second.ecken.size();
+}
 
 }  // namespace bhed::gui::karteneditor
