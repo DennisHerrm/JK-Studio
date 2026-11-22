@@ -551,6 +551,28 @@ std::vector<Schritt> karteneditorTastenSchritte() {
     }));
     add(tu("Dialog zu", [] { ke::editor().tastenDialogOffen = false; }));
     add(pause(0.2));
+    // PRUEF5: karte_commandlist.txt (DoCommandListDlg schreibt sie bei jedem Oeffnen) - scheitert das Schreiben beim Schliessen,
+    // bleibt die alte Datei und die Konsole sagt es; bis PRUEF5 blieb still eine halbe Liste (wie in NRC)
+    add(tu("Befehlsliste: alte Datei, Fehler beim Schliessen von karte_commandlist.txt einbauen, Dialog oeffnen", [] {
+        std::ofstream(std::filesystem::path(platform::settingsDirectory() + "\\karte_commandlist.txt"), std::ios::binary | std::ios::trunc) << "PRUEF5 alt\n";
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, "karte_commandlist.txt");
+        ke::editor().tastenDialogOffen = true;
+    }));
+    add(pause(0.3));
+    add(pruefe("Befehlsliste mit Schreibfehler: rote Zeile \"...karte_commandlist.txt failure\", die alte Datei bleibt", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        bool rot = false;
+        for (const ke::KonsolenZeile& z : ke::editor().konsole) {
+            rot = rot || (z.art == ke::KonsolenZeile::Art::Fehler && z.text.find("karte_commandlist.txt failure") != std::string::npos);
+        }
+        const std::string d = dateiInhalt(platform::settingsDirectory() + "\\karte_commandlist.txt");
+        diag::detail("Knopftest: Befehlsliste mit Schreibfehler - rote Zeile " + std::string(rot ? "da" : "fehlt") + ", Datei " +
+                     (d == "PRUEF5 alt\n" ? "alt" : std::to_string(d.size()) + " Byte"));
+        return rot && d == "PRUEF5 alt\n";
+    }));
+    add(tu("Befehlsliste: Dialog zu", [] { ke::editor().tastenDialogOffen = false; }));
+    add(pause(0.2));
     add(tasteKombi(ImGuiKey_F7, "F7"));
     add(raster(32.0F, "F7 = GridUp: Raster 32"));
     add(tasteKombi(ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_9, "AltGr+9"));

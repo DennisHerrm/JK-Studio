@@ -28,6 +28,7 @@
 #include "platform.h"
 
 #include "bhed/fassung.h"
+#include "bhed/sicherschreiben.h"
 #include "tastatur.h"
 #include "textumbruch.h"
 #include "tour.h"   // H2: Seiten der Einstellungen als Ziele des Helfers
@@ -2112,13 +2113,15 @@ void befehlslisteSchreiben() {
     Editor& ed = editor();
     const std::string pfad = platform::settingsDirectory() + "\\karte_commandlist.txt";
     ausgabe("Writing the command list to " + pfad);
-    std::ofstream f(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(pfad.data()), pfad.size())));
-    if (!f) { return; }
+    // PRUEF5: ueber sicherSchreiben, ein Fehler steht rot in der Konsole - NRC (TextFileOutputStream) und bis PRUEF5 dieser Code
+    // liessen still eine halbe Liste. Textmodus wie bisher: CRLF.
+    std::string inhalt;
     for (const std::string& n : ed.belegung.namen()) {
         std::string zeile = n;
         while (zeile.size() < 32) { zeile += ' '; }
-        f << zeile << ed.belegung.text(n) << '\n';   // rc612 NUMPAD: beide Tasten ("1 / Num+1")
+        inhalt += zeile + ed.belegung.text(n) + "\r\n";   // rc612 NUMPAD: beide Tasten ("1 / Num+1")
     }
+    if (!bhed::sicherSchreiben(pfad, inhalt)) { fehler("writing " + pfad + " failure"); }
 }
 
 }  // namespace
