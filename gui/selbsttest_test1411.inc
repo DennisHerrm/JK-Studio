@@ -2687,6 +2687,9 @@ struct RStand {
     bool ohneSchluessel = true;   // am Bild der Probe lag kein Schluessel (sonst waere Delete key eine echte Aenderung)
     modell::RigPose kopie;
     bool kopieDa = false;
+    bool pfadVorher = false;   // B28: ein Bewegungspfad an lhumerus vor dem Laden des Gonk
+    int pfadeImGonk = -1;
+    std::string pfadeText;
 };
 
 // ein echter Schritt, zurueckgenommen: das Wiederholen steht
@@ -2811,6 +2814,14 @@ void rSchritte(std::vector<Schritt>& s) {
     }));
     add(pause(0.2));
     add(tu("T1411 r: B26 den Gonk laden", [st] {
+        {   // B28 (PRUEF8): vorher ein Bewegungspfad am Knochen lhumerus (Motion paths, Add path)
+            ModellTab& t = mtab();
+            t.pfade.clear();
+            t.griffWahl = -1;
+            t.tagWahl = -1;
+            t.knochenWahl = boneIndex(g_app->anim, "lhumerus");
+            st->pfadVorher = t.knochenWahl >= 0 && modellPfadHinzu() && t.pfade.size() == 1U && t.pfade.back().knochen == t.knochenWahl;
+        }
         st->pfad = g_app->modelPath;
         std::string fehler;
         if (!oeffneModellAusArchiv("models/players/gonk/model.glm", &fehler)) { meldeFehler("T1411 r: B26 Gonk: " + fehler); }
@@ -2819,6 +2830,10 @@ void rSchritte(std::vector<Schritt>& s) {
     add(pause(0.8));
     add(tu("T1411 r: B26 Hand pose ohne Hand (Gonk)", [st] {
         st->gonk = g_app->modelPath.find("gonk") != std::string::npos;
+        st->pfadeImGonk = static_cast<int>(mtab().pfade.size());
+        for (const ModellPfad& p : mtab().pfade) {
+            st->pfadeText += " [Knochen " + std::to_string(p.knochen) + (p.knochen >= 0 && uz(p.knochen) < g_app->anim.bones.size() ? " = " + g_app->anim.bones[uz(p.knochen)].name : std::string()) + "]";
+        }
         mtab().bereich = ModellBereich::Animation;
         rVorbereiten(*st, "gonk");
         (void)modellHandpose(modell::Seite::Links, 0);
@@ -2827,6 +2842,7 @@ void rSchritte(std::vector<Schritt>& s) {
     add(tu("T1411 r: B26 das Modell von vorher", [st] {
         std::string fehler;
         if (!st->pfad.empty() && !oeffneModellAusArchiv(st->pfad, &fehler)) { meldeFehler("T1411 r: B26 zurueck: " + fehler); }
+        mtab().pfade.clear();
         g_app->animPlaying = false;
         mtab().bereich = ModellBereich::Ansehen;
     }));
@@ -2845,6 +2861,10 @@ void rSchritte(std::vector<Schritt>& s) {
         for (const std::string& x : st->falschWeitere) { l += " [" + x + "]"; }
         melde("r B26 IK/Kurven: " + std::to_string(st->geprueftWeitere) + " Befehle, leerer Schritt bei" + (l.empty() ? std::string(" keinem") : l));
         return st->bereit && st->geprueftWeitere >= 4 && st->falschWeitere.empty();
+    }));
+    add(pruefe("T1411 r: B28 Bewegungspfade gehoeren dem Modell - nach dem Laden eines anderen Modells haengt kein Pfad an der alten Knochennummer", [st] {
+        melde("r B28 Pfad vorher " + std::string(st->pfadVorher ? "ja" : "nein") + ", im Gonk " + std::to_string(st->pfadeImGonk) + " Pfade" + st->pfadeText);
+        return st->pfadVorher && st->gonk && st->pfadeImGonk == 0;
     }));
 }
 

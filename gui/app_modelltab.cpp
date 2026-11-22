@@ -194,6 +194,7 @@ void modellDokumentLaden(const std::string& bytes) {
     t.knochenWahl = -1;
     t.tagWahl = -1;
     t.anbauten.clear();
+    t.pfade.clear();   // PRUEF8 (B28): Bewegungspfade haengen an Knochen-/Tag-Nummern dieses Modells (Blender: je Armatur)
     t.sekundaer = -1;
     t.zielspiel = zielspielVorgabe();
     t.bereich = ModellBereich::Ansehen;   // AP5 P11: Startbereich beim Oeffnen einer .glm (Entwurf, wie ModView)
