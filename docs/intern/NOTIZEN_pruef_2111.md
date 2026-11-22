@@ -245,6 +245,49 @@ Befunde ohne Behebung (N):
 - S4 gelesen ohne Fehler (knochen, stapel, lod, gewichte, modelltabs, ent3a, Diff A von anim und rig); N: gewichte `modellUebernehmen`
   legt bei n == 0 einen leeren Rueckgaengig-Schritt an (verwirft das Wiederholen).
 
+## PRUEF5 (22.11.): Schreibstellen-Rest, Gewichte n == 0, wacklige Bildvergleiche
+
+Worktree `Y:\p_ap7`, Zweig `p_pruef5` von karte1 bd3a82a83, Werkzeuge `Y:\werkzeuge\pruef2111` (Dateien `p5_*`, `UEBERGABE.md` Abschnitt
+PRUEF5). Muster wie PRUEF3/PRUEF4: `ofstream` mit trunc, Schliessen ungeprueft -> `bhed::sicherSchreiben` (alte Datei bleibt, Fehler
+gemeldet). Rot mit `sicherSchreibenFehlerEinbauen(2, endung)` (Fehler beim Schliessen; der alte Code geht nicht durch sicherSchreiben, er
+schreibt still weiter) bzw. mit einem echten Hindernis (Sitzungsdatei: ein Ordner an ihrer Stelle), gruen im selben Pruefschritt.
+
+### Teil 1: Schreibstellen-Rest und Gewichte (Zeilen: karte1 bd3a82a83)
+
+| Stelle | Was war | Behebung | Probe | Rot (exe_p5rot = 0fd9be9f4) | Gruen (exe_p5gruen) |
+|---|---|---|---|---|---|
+| `gui/ki.cpp:873` (Save key) | scheitert das Speichern, `schluesselDa = false`: "No key stored", Delete key weg - obwohl der alte Schluessel (seit PRUEF4) auf der Platte bleibt und benutzt wird | `schreibeGeheim(...) \|\| schluesselDa`, Protokoll nach dem Ergebnis | hilfe2 `BHED_H2_NUR=schluessel` (neu): Schluessel speichern, Fehler beim Schliessen von ki_schluessel.bin, noch einmal speichern | hilfe2 15/1: "H2 Schluessel: Speichern scheitert - der alte Schluessel bleibt ..." FEHLER | hilfe2 16/0 |
+| `gui/app_karte_zusammen.cpp:61` (Arbeitskopien .bsp/_teil.map fuer Update entities only) | halbe Arbeitskopie fuer bhed_q3map2; Schreibfehler der Ebene hiess "Ebene leer" | sicherSchreiben; `teilKarteSchreiben` 0/1/2, Befund "writing ..._teil.map failure" | ke stufe8 `BHED_STUFE8_NUR=teilbau`: Fehler beim Schliessen von _teil.map vor "Bauen und hinzufuegen" | FEHLER "Schreibfehler: Stand Fehler, Befund ..., kein Bau" | OK |
+| `gui/app_karte_rueck.cpp:283` (Modell-Index), `:293` und `:208` (Listen fuer bhed_q3map2) | Index mit trunc ungeprueft (halbe letzte Zeile mit abgeschnittenem Shader galt als gueltig); Listen ungeprueft (bhed_q3map2 lud still weniger Modelle) | Index ueber sicherSchreiben, Warnung "writing ... failure", Rueckgewinnung laeuft weiter; Listen ueber sicherSchreiben, sonst Fehler und Abbruch | ke stufe8b `BHED_STUFE8B_NUR=modellindex`: Index ohne das letzte Modell, Fehler beim Schliessen des Index; danach Fehler beim Schliessen von t2_trip_modelle.txt | 2 FEHLER ("Index nicht schreibbar ...", "Kandidatenliste nicht schreibbar ...") | OK |
+| `gui/app_karte_bau.cpp:3398` (AutoCaulk, raum_ac.map) | wie NRC nur das Oeffnen geprueft - q3map2 caulkte nach einer halben .map | sicherSchreiben, "writing ... failure" wie beim Oeffnen | ke stufe3 `BHED_STUFE3_NUR=caulk`: F4 mit Fehler beim Schliessen von raum_ac.map | FEHLER "F4 mit Schreibfehler ..." | OK |
+| `gui/app_karte_dialoge.cpp:2115` (karte_commandlist.txt) | still eine halbe Liste (NRC ebenso) | sicherSchreiben (CRLF wie bisher), rote Zeile "writing ... failure" | ke tasten: alte Datei, Fehler beim Schliessen, Dialog oeffnen | FEHLER "Befehlsliste mit Schreibfehler ..." | OK |
+| `src/karte/wiederherstellen.cpp:46` (Sitzungsdatei), `gui/app_karte_datei.cpp:500` | trunc ungeprueft; der Editor trug die Karte als geschrieben ein und versuchte es nie wieder - nach einem Absturz keine Frage | sicherSchreiben, Rueckgabe bool; der Editor traegt erst nach Erfolg ein, sonst nach 1 s noch einmal | ctest karte_wiederherstellen (Fehler beim Schliessen: false, alte Datei); ke stufe9 (ein Ordner an der Stelle der Datei, dann weg) | ctest 1 FEHL ("Schreibfehler beim Schliessen: false, ..."); ke stufe9 FEHLER "nicht nach 5 s" | ctest gruen; ke stufe9 nach 0,25 s |
+| `src/update_einspielen.cpp:225` (neu_angelegt.txt) | trunc ungeprueft - endete das Programm mitten im Tausch, blieben neu angelegte Dateien im alten Ordner | sicherSchreiben; laesst sich die Liste nicht schreiben, wird nicht getauscht ("neu_angelegt.txt cannot be written", nichts geaendert) | ctest update (einspielenDelta mit Fehler beim Schliessen von neu_angelegt.txt) | ctest 1 FEHL ("neu_angelegt.txt nicht schreibbar -> kein Tausch, nichts geaendert") | ctest gruen |
+| `gui/app_modelltab_gewichte.cpp:1337` (modellUebernehmen) | ohne Malliste (n == 0) ein leerer Rueckgaengig-Schritt "apply weights" - das Wiederholen war weg | `abbrechen(schritt)` bei n <= 0 (wie `befehl()`) | mb_mb2: nach "Rueckgaengig bis zur Datei" Uebernehmen | mb_mb2 39/1 | mb_mb2 40/0 |
+
+Laeufe: rot mit exe_p5rot (0fd9be9f4, nur die Pruefpunkte): ke_karte (Gruppen tasten, stufe3 caulk, stufe8 teilbau, stufe8b modellindex,
+stufe9) 131 OK / 6 FEHLER (genau die sechs neuen), hilfe2 15/1, mb_mb2 39/1, ctest update und karte_wiederherstellen je 1 FEHL.
+Gruen mit exe_p5gruen (b7ee7b3c3): ke_karte 136 OK / 0 FEHLER (ein Warteschritt zaehlt nur, wenn er scheitert: Sitzungsdatei nach
+0,25 s), D3D11 ke_karte 135/0, hilfe2 16/0, mb_mb2 40/0, ctest update/ki/sicherschreiben/karte_wiederherstellen 4/4. Bau ohne Fehler
+und ohne Warnung, Lints 0/33.
+
+### Teil 3: wacklige Bildvergleiche mit 8 Proben (kartenruhe, dxr) - zurueckgenommen
+
+Probe wie ECHTRENNEN (ke_echtziehen): die Pruefschritte "Ruhe: das stehende Kamerabild ist Punkt fuer Punkt das neu gezeichnete"
+(`gui/selbsttest_kartenruhe.inc`) und "DXR - verschiedene Bildpunkte" (`gui/selbsttest_dxr.inc`) entschieden zur Probe mit Bildern der
+Kamera mit 1 Probe und massen die mit 8 Proben nur; Schalter BILD8 (mit 8 Proben entscheiden wie bisher) und MUSTER (zweites Bild mit
+anderer Befehlsfolge, `kartegpu::konstantenImmerHochladen`). Ergebnis mit exe_p5gruen: ruhen NVIDIA D3D12 vier Laeufe (ohne,
+BILD8+MUSTER, MUSTER, ohne) je 34/0, D3D11 (ohne, BILD8, BILD8+MUSTER) je 33/0, Intel D3D12 BILD8+MUSTER 34/0 - mit 8 Proben jedes Mal
+0 Bytes anders; ke_karte dxr (BHED_D3D12=0; ohne, BILD8+MUSTER, BILD8) je 20/0, Schattengrenze und Uebersicht mit 8 Proben je 0
+Bildpunkte. Kein Rot: die Umstellung wird nicht gebraucht (Regel "Nur was gebraucht wird") und ist zurueckgenommen, beide Dateien wie
+karte1.
+
+### Befunde (N, nicht behoben)
+
+- B19 `gui/app_modelltab_cwskelett.cpp:259` modellBoltEntfernen zieht die Zustaende je Flaechenindex nicht nach (verstecktTeil, frostTeil
+  im Explorer, polyAus ENT3A) - nach dem Entfernen eines Bolts gelten sie der Nachbarflaeche.
+- B20 `gui/app_modelltab_lod.cpp:112` md3DateienAbgleichen: Schluessel ohne Spielstand und ohne neu geschriebene name_1.md3 (wie B17).
+
 ## Changelog
 
 #### English
@@ -253,6 +296,7 @@ Befunde ohne Behebung (N):
 - A paused build or a file name that is not valid UTF-8 no longer crashes the program.
 - Model tab (Save scene), map editor (shader editor, shader text window, painted texture blending, optimizer reports), texture tags and own menu templates: when saving fails (for example on a full drive), the program says so and the file on disk stays as it was. Before, a failure while closing the file still counted as saved and left half a file behind; the shader text window could even lose the changes when closing.
 - AI connection (API key, MCP token, chat history), map editor (brush export to .obj, editor data and build times after a build, geometry import, dropping a model, Export for Blender) and animation (ROFF files): when writing fails (for example on a full drive), the file on disk stays as it was, and the map editor and the animation say so. Before, a failure while closing the file still counted as written and left half a file behind - the stored API key could be lost; the geometry import reported a write error as "Cannot read".
+- AI connection: if saving a new API key fails, the panel keeps showing the stored key (which still works) instead of "No key stored". Map editor (AutoCaulk Selected, Update entities only, the model index when opening a .bsp, the command list of the shortcuts dialog, the crash-recovery file) and the updater: when writing fails (for example on a full drive), the file on disk stays as it was and the program says so - AutoCaulk and merging no longer work from half a file, the crash-recovery file is tried again until it can be written, and an update replaces nothing. Model tab, Weights: Apply with nothing painted no longer adds an empty undo step that dropped Redo.
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
@@ -260,6 +304,7 @@ Befunde ohne Behebung (N):
 - Ein angehaltener Bau oder ein Dateiname, der kein gültiges UTF-8 ist, bringt das Programm nicht mehr zum Absturz.
 - Model-Tab (Szene speichern), Karten-Editor (Shader-Editor, Fenster Shader-Text, gemalte Texturüberblendung, Berichte des Optimierers), Textur-Tags und eigene Menü-Vorlagen: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher galt ein Fehler beim Schliessen der Datei trotzdem als gespeichert, und eine halbe Datei blieb zurueck; das Fenster Shader-Text konnte beim Schliessen sogar die Änderungen verlieren.
 - KI-Verbindung (API-Schlüssel, MCP-Token, Chatverlauf), Karten-Editor (Brush-Export als .obj, Editordaten und Bauzeiten nach einem Bau, Geometrie-Import, Modell ablegen, Export for Blender) und Animation (ROFF-Dateien): Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und Karten-Editor und Animation sagen es. Bisher galt ein Fehler beim Schließen der Datei trotzdem als geschrieben, und eine halbe Datei blieb zurück - der gespeicherte API-Schlüssel konnte verloren gehen; der Geometrie-Import meldete einen Schreibfehler als „Cannot read“.
+- KI-Verbindung: Scheitert das Speichern eines neuen API-Schlüssels, zeigt das Feld weiter den gespeicherten Schlüssel (er funktioniert weiter) statt „Kein Schlüssel gespeichert“. Karten-Editor (AutoCaulk Selected, Update entities only, der Modell-Index beim Öffnen einer .bsp, die Befehlsliste des Tastendialogs, die Datei für die Wiederherstellung nach einem Absturz) und Updater: Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und das Programm sagt es - AutoCaulk und das Zusammenführen arbeiten nicht mehr mit einer halben Datei, die Datei für die Wiederherstellung wird erneut versucht, bis sie sich schreiben lässt, und ein Update ersetzt nichts. Model-Tab, Weights: „Übernehmen“ ohne Gemaltes legt keinen leeren Rückgängig-Schritt mehr an, der das Wiederholen löschte.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
@@ -267,6 +312,7 @@ Befunde ohne Behebung (N):
 - 已暂停的编译或不是有效 UTF-8 的文件名不再导致程序崩溃。
 - 模型标签页(保存场景)、地图编辑器(着色器编辑器、着色器文本窗口、绘制的纹理混合、优化器报告)、纹理标签和自定义菜单模板:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍被视为已保存,并留下半个文件;着色器文本窗口在关闭时甚至可能丢失更改。
 - AI 连接(API 密钥、MCP 令牌、聊天记录)、地图编辑器(将笔刷导出为 .obj、编译后的编辑器数据和编译时间、几何导入、放置模型、Export for Blender)和动画(ROFF 文件):写入失败时(例如磁盘已满),磁盘上的文件保持原样,地图编辑器和动画会给出提示。此前关闭文件时出错仍被视为已写入,并留下半个文件——已保存的 API 密钥可能丢失;几何导入会把写入错误报告为“Cannot read”。
+- AI 连接:保存新的 API 密钥失败时,面板会继续显示已保存的密钥(它仍然可用),而不是“未保存密钥”。地图编辑器(AutoCaulk Selected、Update entities only、打开 .bsp 时的模型索引、快捷键对话框的命令列表、崩溃后恢复用的文件)和更新程序:写入失败时(例如磁盘已满),磁盘上的文件保持原样,程序会给出提示——AutoCaulk 和合并不再使用半个文件,崩溃恢复文件会反复尝试直到写入成功,更新不会替换任何文件。模型标签页“权重”:未绘制任何内容时“应用”不再添加一个会清除重做的空撤销步骤。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
@@ -274,6 +320,7 @@ Befunde ohne Behebung (N):
 - 一時停止したビルドや、有効な UTF-8 でないファイル名でプログラムがクラッシュすることはなくなりました。
 - モデルタブ(シーンの保存)、マップエディター(シェーダーエディター、シェーダーテキストウィンドウ、ペイントしたテクスチャブレンド、オプティマイザーのレポート)、テクスチャタグ、独自のメニューテンプレート: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも保存済みとみなされ、半分のファイルが残りました。シェーダーテキストウィンドウでは閉じるときに変更が失われることもありました。
 - AI 接続(API キー、MCP トークン、チャット履歴)、マップエディター(ブラシの .obj エクスポート、ビルド後のエディターデータとビルド時間、ジオメトリのインポート、モデルの配置、Export for Blender)とアニメーション(ROFF ファイル): 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、マップエディターとアニメーションがそれを知らせます。これまではファイルを閉じる際のエラーでも書き込み済みとみなされ、半分のファイルが残りました。保存した API キーが失われることもありました。ジオメトリのインポートは書き込みエラーを「Cannot read」と報告していました。
+- AI 接続: 新しい API キーの保存に失敗しても、パネルは「キーは保存されていません」ではなく保存済みのキー(引き続き使えます)を表示します。マップエディター(AutoCaulk Selected、Update entities only、.bsp を開くときのモデルインデックス、ショートカットダイアログのコマンド一覧、クラッシュ後の復元用ファイル)とアップデーター: 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、プログラムがそれを知らせます。AutoCaulk と統合が半分のファイルで動くことはなくなり、復元用ファイルは書き込めるまで再試行され、アップデートは何も置き換えません。モデルタブ「ウェイト」: 何も塗っていないときの「適用」が、やり直しを消す空の元に戻すステップを追加しなくなりました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
@@ -281,6 +328,7 @@ Befunde ohne Behebung (N):
 - Una compilación en pausa o un nombre de archivo que no es UTF-8 válido ya no bloquean el programa.
 - Pestaña Modelo (Guardar escena), editor de mapas (editor de shaders, ventana de texto del shader, mezcla de texturas pintada, informes del optimizador), etiquetas de texturas y plantillas de menú propias: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía contando como guardado y dejaba medio archivo; la ventana de texto del shader incluso podía perder los cambios al cerrarse.
 - Conexión de IA (clave de API, token MCP, historial del chat), editor de mapas (exportación de brushes a .obj, datos del editor y tiempos de compilación tras compilar, importación de geometría, soltar un modelo, Export for Blender) y animación (archivos ROFF): si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el editor de mapas y la animación lo indican. Antes, un error al cerrar el archivo seguía contando como escrito y dejaba medio archivo; la clave de API guardada podía perderse, y la importación de geometría informaba de un error de escritura como «Cannot read».
+- Conexión de IA: si falla el guardado de una clave de API nueva, el panel sigue mostrando la clave guardada (que sigue funcionando) en lugar de «No hay ninguna clave guardada». Editor de mapas (AutoCaulk Selected, Update entities only, el índice de modelos al abrir un .bsp, la lista de comandos del diálogo de atajos, el archivo de recuperación tras un cierre inesperado) y actualizador: si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el programa lo indica; AutoCaulk y la fusión ya no trabajan con medio archivo, el archivo de recuperación se vuelve a intentar hasta que se puede escribir y una actualización no reemplaza nada. Pestaña Modelo, Pesos: «Aplicar» sin nada pintado ya no añade un paso de deshacer vacío que borraba el rehacer.
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
@@ -288,3 +336,4 @@ Befunde ohne Behebung (N):
 - Pozastavené sestavení nebo název souboru, který není platné UTF-8, už program neshodí.
 - Karta Model (Uložit scénu), editor map (editor shaderů, okno textu shaderu, malované prolínání textur, zprávy optimalizátoru), štítky textur a vlastní šablony menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve se chyba při zavírání souboru přesto počítala jako uloženo a zůstala polovina souboru; okno textu shaderu mohlo při zavření dokonce ztratit změny.
 - Připojení AI (klíč API, token MCP, historie chatu), editor map (export brushů do .obj, data editoru a časy sestavení po sestavení, import geometrie, vložení modelu přetažením, Export for Blender) a animace (soubory ROFF): když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a editor map i animace to oznámí. Dříve se chyba při zavírání souboru přesto počítala jako zapsáno a zůstala polovina souboru – uložený klíč API se mohl ztratit; import geometrie hlásil chybu zápisu jako „Cannot read“.
+- Připojení AI: když se nepodaří uložit nový klíč API, panel dál ukazuje uložený klíč (ten stále funguje) místo „Není uložen žádný klíč“. Editor map (AutoCaulk Selected, Update entities only, index modelů při otevření .bsp, seznam příkazů dialogu zkratek, soubor pro obnovení po pádu) a aktualizátor: když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a program to oznámí – AutoCaulk a slučování už nepracují s polovinou souboru, soubor pro obnovení se zkouší znovu, dokud se nepodaří zapsat, a aktualizace nic nenahradí. Karta Model, Váhy: „Použít“ bez namalovaného obsahu už nepřidává prázdný krok zpět, který mazal krok znovu.
