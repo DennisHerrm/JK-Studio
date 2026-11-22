@@ -126,6 +126,47 @@ ZEILEN = [
      "Každá část se změní na co nejméně brushů, které vyplní prostor uzavřený jejím povrchem - i modely bez dna nebo s mezerami. Plochy "
      "uvnitř (skryté za jinými plochami) nedostanou žádný brush. Jen plochy, které nic neuzavírají (samostatná stěna, plot, list), se "
      "stanou deskou za plochou. Vypnuto: jako dříve se každá rovná plocha otevřené části stane vlastní deskou (mnoho brushů)."),
+    # OBJBRUSH3 (22.11.2026): gekruemmte offene Flaechen vereinfachen
+    ("KeOb3Naeherung",
+     "Simplify curved surfaces",
+     "Gekrümmte Flächen vereinfachen",
+     "简化曲面",
+     "曲面を簡略化",
+     "Simplificar superficies curvas",
+     "Zjednodušit zakřivené plochy"),
+    ("KeOb3NaeherungGenau",
+     "0 (exact)",
+     "0 (genau)",
+     "0 (精确)",
+     "0 (正確)",
+     "0 (exacto)",
+     "0 (přesně)"),
+    ("KeOb3NaeherungTip",
+     "Fewer brushes for a small change of shape. A curved open surface (a vault, a statue, a hull) has its own plane for every triangle and "
+     "therefore becomes one brush per triangle. With a deviation above 0 such surfaces are first made of fewer, larger triangles: no point of "
+     "the new surface lies further from the model than the chosen number of units, the texture moves at most as far, edges, seams and atlas "
+     "borders stay exact. 0 (the default) converts exactly. Only with Fill volumes; closed parts stay exact.",
+     "Weniger Brushes gegen eine kleine Formabweichung. Eine gekrümmte offene Fläche (ein Gewölbe, eine Statue, ein Rumpf) hat für jedes "
+     "Dreieck eine eigene Ebene und wird darum ein Brush je Dreieck. Mit einer Abweichung über 0 werden solche Flächen vorher aus weniger, "
+     "größeren Dreiecken gebaut: kein Punkt der neuen Fläche liegt weiter vom Modell als die gewählte Zahl Einheiten, die Textur verschiebt "
+     "sich höchstens so weit, Ränder, Nähte und Atlasgrenzen bleiben genau. 0 (Vorgabe) wandelt genau um. Nur mit „Volumen füllen“; "
+     "geschlossene Teile bleiben genau.",
+     "用很小的形状偏差换取更少的画刷。弯曲的开放表面(拱顶、雕像、船体)每个三角形都有自己的平面, 因此每个三角形变成一个画刷。偏差大于 0 时, "
+     "这类表面会先用更少、更大的三角形重建: 新表面上没有任何点离模型超过所选的单位数, 纹理最多移动同样的距离, 边缘、接缝和图集边界保持精确。"
+     "0(默认)精确转换。仅在“填充体积”打开时有效; 封闭部件保持精确。",
+     "わずかな形状のずれと引き換えにブラシを減らします。曲がった開いた面(ヴォールト、彫像、船体)は三角形ごとに平面が異なるため、"
+     "三角形ごとに 1 つのブラシになります。ずれを 0 より大きくすると、そのような面を先に少数の大きな三角形で作り直します: 新しい面の"
+     "どの点もモデルから選んだ単位数より離れず、テクスチャもそれ以上ずれず、縁、継ぎ目、アトラスの境界は正確なままです。0(既定)は"
+     "正確に変換します。「体積を埋める」がオンのときだけ有効で、閉じた部品は正確なままです。",
+     "Menos brushes a cambio de un pequeño cambio de forma. Una superficie curva abierta (una bóveda, una estatua, un casco) tiene un plano "
+     "propio para cada triángulo y por eso se convierte en un brush por triángulo. Con una desviación mayor que 0, esas superficies se "
+     "rehacen antes con menos triángulos más grandes: ningún punto de la nueva superficie queda más lejos del modelo que las unidades "
+     "elegidas, la textura se desplaza como mucho lo mismo y los bordes, costuras y límites del atlas quedan exactos. 0 (predeterminado) "
+     "convierte de forma exacta. Solo con \"Rellenar volúmenes\"; las partes cerradas quedan exactas.",
+     "Méně brushů za cenu malé odchylky tvaru. Zakřivená otevřená plocha (klenba, socha, trup) má pro každý trojúhelník vlastní rovinu, a "
+     "proto se z každého trojúhelníku stane brush. S odchylkou nad 0 se takové plochy nejprve postaví z menšího počtu větších trojúhelníků: "
+     "žádný bod nové plochy neleží dál od modelu než zvolený počet jednotek, textura se posune nejvýš stejně a okraje, švy a hranice atlasu "
+     "zůstanou přesné. 0 (výchozí) převádí přesně. Jen se zapnutým \"Vyplnit objemy\"; uzavřené části zůstanou přesné."),
 ]
 
 

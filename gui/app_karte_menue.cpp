@@ -1548,6 +1548,8 @@ void einstellungenLaden() {
     ed.geoImport.vorlage = std::clamp(static_cast<int>(zahl("BhedImportPreset", 0)), 0, karte::kAchsVorlagen - 1);
     ed.geoImport.umdrehen = zahl("BhedImportFlip", 0) != 0.0F;
     ed.geoImport.volumen = zahl("BhedImportSolid", 1) != 0.0F;   // OBJBRUSH2: Volumen fuellen
+    ed.geoImport.naeherung = std::clamp(static_cast<int>(zahl("BhedImportSimplify", 0)), 0,
+                                        static_cast<int>(std::size(karte::kNaeherungStufen)) - 1);   // OBJBRUSH3 T2b
     if (const auto it = k.find("BhedImportAxes"); it != k.end()) {
         int a[6] = {0, 1, 2, 1, 1, 1};
         if (std::sscanf(it->second.c_str(), "%d %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5]) == 6) {
@@ -1933,6 +1935,7 @@ void einstellungenSpeichern() {
         k["BhedImportPreset"] = std::to_string(ed.geoImport.vorlage);   // CW-IMPORT Punkt 2
         k["BhedImportFlip"] = ed.geoImport.umdrehen ? "1" : "0";
         k["BhedImportSolid"] = ed.geoImport.volumen ? "1" : "0";   // OBJBRUSH2
+        k["BhedImportSimplify"] = std::to_string(ed.geoImport.naeherung);   // OBJBRUSH3 T2b
         char achsen[64];
         std::snprintf(achsen, sizeof(achsen), "%d %d %d %d %d %d", ed.geoImport.achse[0], ed.geoImport.achse[1], ed.geoImport.achse[2],
                       ed.geoImport.vorzeichen[0], ed.geoImport.vorzeichen[1], ed.geoImport.vorzeichen[2]);

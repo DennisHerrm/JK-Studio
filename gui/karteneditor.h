@@ -266,6 +266,8 @@ struct GeoImportZustand {
     std::size_t bilderGeschrieben = 0;    // Selbsttest: Dateien, die das letzte Einfuegen in den Import-Ordner schrieb
     // OBJBRUSH2: "Fill volumes" (karte::ZerlegOptionen::volumen, "BhedImportSolid", ab Werk an) - aus: je ebene Flaeche ein Prisma
     bool volumen = true;
+    // OBJBRUSH3 T2b: "Simplify curved surfaces" - Stufe in karte::kNaeherungStufen (0 = genau, ab Werk; "BhedImportSimplify")
+    int naeherung = 0;
 };
 
 struct TerrainZustand {

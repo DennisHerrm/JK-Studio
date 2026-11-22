@@ -148,6 +148,8 @@ karte::ZerlegOptionen optionen() {
     karte::ZerlegOptionen o;
     o.umgebung = e().geoImport.umgebung;   // OBJBRUSH: Gehrung an Aussenkanten
     o.volumen = e().geoImport.volumen;     // OBJBRUSH2: Zellen statt einer Platte je Flaeche
+    // OBJBRUSH3 T2b: gekruemmte offene Flaechen vereinfachen (nur mit Fill volumes; 0 = genau)
+    o.naeherung = karte::kNaeherungStufen[static_cast<std::size_t>(std::clamp(e().geoImport.naeherung, 0, static_cast<int>(std::size(karte::kNaeherungStufen)) - 1))];
     o.shaderVorsatz = e().geoImport.vorsatz;
     if (!o.shaderVorsatz.empty() && o.shaderVorsatz.back() != '/') { o.shaderVorsatz += '/'; }
     return o;
@@ -817,6 +819,27 @@ void geoImportDialogZeichnen() {
             einstellungenSpeichern();
         }
         ImGui::SetItemTooltip("%s", trK(Str::KeOb2VolumenTip));
+        // OBJBRUSH3 T2b: "Simplify curved surfaces" mit der groessten Abweichung in Einheiten (0 = genau, ab Werk); nur mit Fill volumes
+        {
+            ImGui::BeginDisabled(!z.volumen);
+            char stufen[5][32];
+            const char* namen[5];
+            for (int i = 0; i < 5; ++i) {
+                if (i == 0) {
+                    std::snprintf(stufen[i], sizeof(stufen[i]), "%s", trK(Str::KeOb3NaeherungGenau));
+                } else {
+                    std::snprintf(stufen[i], sizeof(stufen[i]), "%g", karte::kNaeherungStufen[i]);
+                }
+                namen[i] = stufen[i];
+            }
+            ImGui::SetNextItemWidth(ImGui::CalcTextSize(stufen[0]).x + ImGui::GetFrameHeight() * 2.0F);
+            if (ImGui::Combo((std::string(trK(Str::KeOb3Naeherung)) + "##ginaeherung").c_str(), &z.naeherung, namen, 5)) {
+                z.neu = true;
+                einstellungenSpeichern();
+            }
+            ImGui::SetItemTooltip("%s", trK(Str::KeOb3NaeherungTip));
+            ImGui::EndDisabled();
+        }
         // OBJBRUSH: der beim Oeffnen erkannte Umlauf und die Bilder, die die Datei mitbringt
         if (z.umlaufErkannt) { cjkTextWrapped("%s", trK(Str::KeObUmlauf)); }
         if (!z.modellNamen && z.ersetzt.empty()) {
