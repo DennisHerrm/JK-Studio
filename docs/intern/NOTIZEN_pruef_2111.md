@@ -338,6 +338,95 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - Nicht gelesen: der Rest von S4 (rig, explorer, blender, anim, lod, cwskelett Zeile fuer Zeile), TEMPO5 2D-Rest ausser dem Merker, die
   KAMPF-Dateien (KAMPF4 arbeitet dort).
 
+## PRUEF7 (22.11.): Model-Foto sicher, Teile nach "Remove bolt" nach dem Namen, LOD-Dateien nach dem Speichern, erster Knochen eines neuen Paars
+
+Worktree `Y:\p_ap7`, Zweig `p_pruef7` (Nachfolger von PRUEF6), Werkzeuge `Y:\werkzeuge\pruef2111` (Dateien `p7_*`; B24 aus PRUEF6
+`p6_foto_*`).
+
+### F: B24 Model-Foto (`gui/app_modelltab_ansicht.cpp:3268` modellBmp, Menue Foto, Blender-Modus fotoSpeichern)
+
+- Was war: `fopen` direkt auf die Zieldatei, `fclose` ungeprueft - ein Fehler beim Schreiben oder Schliessen (volles Laufwerk) liess eine
+  halbe .bmp an der Stelle der alten, und die Meldung sagte "Photo saved".
+- Behebung (PRUEF6): ueber `bhed::sicherSchreiben` (daneben schreiben, dann umbenennen), dieselben Bytes; scheitert es, bleibt die alte
+  Datei und die Meldung sagt "Could not save: <Pfad>".
+- Probe mb1a1 (Lauf mb_funktionen): Fehler beim Schliessen (sicherSchreibenFehlerEinbauen Stufe 2). Rot exe_p6frot (c2b54a60e): 63 OK / 1
+  FEHLER (Rueckgabe 1, Datei ersetzt 12,4 MB, "Photo saved"); gruen exe_p6fgruen (f8d3a36a6): 64 OK / 0 FEHLER (Rueckgabe 0, die alte Datei,
+  "Could not save").
+
+### F: B19 + B25 "Remove bolt" an einem Tag aus der Mitte (`gui/wof/app_modelltab_mesh.cpp:483` modellFlaechenAbgleichen, `gui/app_modelltab_cwskelett.cpp:259`)
+
+- Was war: Remove bolt nimmt einen Teil aus der Mitte der Teilliste (ein Tag der Datei; neue Bolts haengen hinten an).
+  modellFlaechenAbgleichen schnitt die Flaechen des gezeichneten Modells hinten ab (B25, M): jede Flaeche nach dem Tag zeigte Bild und Haut
+  ihres Vorgaengers (die gespeicherte Datei war richtig). Rueckgaengig haengte hinten an. Die Zustaende je Teilnummer (B19) - Auge und
+  Auswahl (ModellTab), Schneeflocke (Explorer), Edit-Poly-Auge (ENT3A) - galten danach dem Nachbarn.
+- Behebung: die Flaechen gehoeren den Teilen nach dem Namen (gleiche Namen der Reihe nach); neue Teile wie bisher (Haut-Bild bzw. das Bild
+  der Flaeche mit dem laengsten Namensanfang). Dieselbe Zuordnung zieht Auge, Auswahl, Schneeflocke und Edit-Poly-Auge nach
+  (modellTeileUmordnen, modellExplorerTeileUmordnen, modellEnt3aTeileUmordnen). Remove bolt, Strg+Z und Strg+Y gleichen sofort ab (nicht
+  erst im naechsten Bild - der Explorer kuerzt seine Listen sonst vorher hinten). Neue Teile hinten (Detach, Grundkoerper) und ihr
+  Rueckgaengig ergeben dasselbe wie bisher.
+- Probe cwmodell Teil Bolts (Lauf mb_cwmodell): kyle, der erste Tag mit Flaechen dahinter, eine Flaeche dahinter ausgeblendet; Remove bolt,
+  dann Rueckgaengig - je Name dieselben Bilder, dieselben ausgeblendeten und eingefrorenen Teile. Rot exe_p7rot (f8d3a36a6): mb_cwmodell 33
+  OK / 2 FEHLER (B19 und B20) - nach Remove bolt *hip_bl (Teil 2 von 83) 24 Flaechen mit fremdem Bild (zuerst hips_belt ohne Bild statt
+  belt.tga), das Auge auf hips_cap_l_leg_off statt hips_belt, die Schneeflocken verschoben; nach Rueckgaengig stimmte es wieder (hinten
+  angehaengt); gruen gruen exe_p7gruen: Bilder anders 0, das Auge bleibt auf hips_belt, die Schneeflocken gleich, ebenso nach Rueckgaengig
+  (mb_cwmodell 35/0); auf karte1 fc874baf7 (exe_p7ums) 35/0, D3D11 34/0. Die erste Fassung zog die Zustaende auch im Abgleich des naechsten
+  Bilds nach: mb_ap11 X19 rot (Einfuegen als Kind waehlt den neuen Teil schon mit seiner neuen Nummer, die Auswahl fiel weg; mit exe_p7rot
+  70/0) - jetzt nur gleich nach Remove bolt, Strg+Z und Strg+Y, mb_ap11 70/0.
+
+### F: B20 LOD-Dateien nach dem Speichern (`gui/app_modelltab_lod.cpp:112` md3DateienAbgleichen)
+
+- Was war: die Dateien name_1.md3 / name_2.md3 neben einer .md3 von der Platte merkte sich die Anzeige je Modellpfad und Ladestand.
+  Speichern mit erzeugten LODs schreibt sie neu; nach "Remove LODs" zeigten Gruppe und Tabelle den Stand von vor dem Speichern (ohne
+  Dateien: keine Gruppe LODs), bis das Modell neu geladen wurde.
+- Behebung: modellLodMd3Schreiben verwirft den Merker nach jeder geschriebenen Datei.
+- Probe cwmodell Teil md3: ship_part03.md3 von der Platte, Erzeugen, Speichern, Remove LODs. Rot exe_p7rot: Gruppe LODs nach Remove LODs
+  "nein", keine Dateien in der Tabelle, obwohl _1/_2 daneben liegen; gruen gruen: Gruppe LODs da, in der Tabelle ship_part03_1.md3 und
+  ship_part03_2.md3 (mb_cwmodell 35/0).
+- Offen (Befund wie B17): der Schluessel kennt die Spielordner nicht (ein Spielwechsel bei einer .md3 aus den Archiven).
+
+### F: B22 erster Knochen eines neuen Paars (`gui/app_modelltab_gewichte.cpp:661` knochenPaare)
+
+- Was war: g.paarNeu (Weights, Mirror, letzte Zeile der Paartabelle) ist eine Knochennummer und blieb ueber das Laden eines anderen Modells,
+  den Reiterwechsel und eine andere GLA stehen - die Klappliste zeigte und paarte dann den Knochen dieser Nummer im neuen Skelett.
+- Behebung: der Name wird mit gemerkt; die Nummer gilt nur, solange dort derselbe Knochen steht.
+- Probe test1411 Teil w (Lauf mb_test1411, BHED_T1411=w): ltibia waehlen (alora, _humanoid: 5), den Gonk laden (an 5 ltalus). Rot exe_p7rot:
+  mb_test1411 (w) 6 OK / 1 FEHLER - vorher ltibia (5), im Gonk erster Knochen 5 = ltalus; gruen gruen: im Gonk erster Knochen -1
+  (mb_test1411 w 7/0, D3D11 6/0).
+
+### Gegenprobe
+
+- exe_p7ums (2be4ec4bf auf karte1 fc874baf7), D3D12: mb_cwmodell 35/0, mb_ap11 70/0, mb_pfix 19/0, mb_pt 43/0, mb_ap2 68/0, mb_fix612b 39/0,
+  mb_ent3a 56/0, mb_zustand 17/0, mb_fix612c 36/0, mb_mbv 217/0, mb_md 88/0, mb_funktionen 64/0, mb_test1411 w 7/0; D3D11 mb_cwmodell 34/0;
+  vorher mit exe_p7gruen D3D11 mb_funktionen 63/0 und mb_test1411 w 6/0, D3D12 mb_mb2 41/0 und mb_test1411 p 11/0. ctest -j8 295/295, Lints
+  0/33.
+
+### Befunde (nicht behoben)
+
+- B21 bleibt (N, nicht rot gezeigt): wirkt nur im Knochenstil CAT ohne Control Rig (Seite der Mittelknochen aus den Ecken); Vorschlag wie
+  PRUEF6. Dazu `gui/app_modelltab_anim.cpp:85` skelettSchluessel (Name, Skelett, Knochenzahl): nach "Knochen aendern" am eigenen Skelett
+  (Umbenennen) bleibt die erkannte Rig-Vorlage alt.
+- B26 (N) `gui/app_modelltab_rig.cpp:183` schichtAendern legt den Schritt an, bevor feststeht, ob sich etwas aendert: Hand pose ohne
+  Handknochen (n == 0, Meldung "keine Hand"), Paste pose ohne gleichnamige Knochen (n == 0) und Delete key an einem Bild ohne Schluessel
+  legen einen leeren Rueckgaengig-Schritt an und verwerfen das Wiederholen (wie PRUEF5 bei Apply weights). Vorschlag: schichtAendern gibt
+  die Kennung zurueck, bei n == 0 `dok.abbrechen()` (nur wenn `dok.obenIst(kennung)`).
+- B27 (N, KAMPF4) `gui/app_macht.cpp:66` szenenStand: Hash aus den rohen Zeigern a.kampf/a.machtFolge - neue Plaene nach einem Neuaufbau
+  koennen dieselben Adressen bekommen; dann bleiben die Handorte (haendeSpeicher je Figur und Bild) vom alten Aufbau. Vorschlag: ein
+  Aufbauzaehler der Szene oder die shared_ptr selbst (weak_ptr) im Merker. Ebenso `:292` machtHuellenTexturen: Schluessel roher
+  GlmModel-Zeiger, die Liste waechst ohne Grenze.
+
+### Gelesen ohne Fund
+
+- S4 Zeile fuer Zeile: `app_modelltab_lod.cpp` ganz (Pfade: activeCodePage UTF-8 im Manifest, std::string-Pfade sind gueltig),
+  `app_modelltab_cwskelett.cpp` ganz (Euler wie 3ds Max, Knochenwahl, Sequenzen), `app_modelltab_anim.cpp` (Vorlage, Rig erstellen mit
+  zusammenlegen - modellRigAnlegen legt keinen Schritt an, Wurzelweg), `app_modelltab_rig.cpp` (Schluessel, Griffe, Zug, Posen, Fussplatte),
+  `app_modelltab_explorer.cpp` (Hilfen, Gruppen, Auge/Schneeflocke, Sequenzzeilen), `app_modelltab_blender.cpp` (Messen: perspektivisch
+  richtige Baryzentrik, Knochen unter der Maus, Kuerzen nach UTF-8), `app_modelltab_knochen.cpp` Zeichenrechnung (Kappen an der nahen Ebene,
+  gestrichelt perspektivisch richtig geteilt, Scheiben, Treffer).
+- Neu nach karte1: GRAS (`src/grasflaechen.cpp` Wind gegen MD9 tr_surfacesprites.cpp:202-302, Grenzen der Druecker/Wellen), KAMPF a3b
+  (`gui/gpumap_brechung.inc`: Stufen 256/128/64/32, Freigabe setzt die letzte Stufe zurueck), OBJBRUSH2 (`src/karte/geometrieimport.cpp`
+  Windungszahl, Zellbaum: Muster), TEMPO5 Teil 2 (`app_karte_xy.cpp` Drahtgitter je Entity: der Merker vergleicht Modell, Flaechen und
+  Matrix, eine wiederverwendete Entity-Adresse ist harmlos).
+
 ## Changelog
 
 #### English
@@ -348,6 +437,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - AI connection (API key, MCP token, chat history), map editor (brush export to .obj, editor data and build times after a build, geometry import, dropping a model, Export for Blender) and animation (ROFF files): when writing fails (for example on a full drive), the file on disk stays as it was, and the map editor and the animation say so. Before, a failure while closing the file still counted as written and left half a file behind - the stored API key could be lost; the geometry import reported a write error as "Cannot read".
 - AI connection: if saving a new API key fails, the panel keeps showing the stored key (which still works) instead of "No key stored". Map editor (AutoCaulk Selected, Update entities only, the model index when opening a .bsp, the command list of the shortcuts dialog, the crash-recovery file) and the updater: when writing fails (for example on a full drive), the file on disk stays as it was and the program says so - AutoCaulk and merging no longer work from half a file, the crash-recovery file is tried again until it can be written, and an update replaces nothing. Model tab, Weights: Apply with nothing painted no longer adds an empty undo step that dropped Redo.
 - Model tab, Weights: Paste after copying in a model with another skeleton (another tab or a model loaded later) puts the weights on the bones of the same name; before, the vertices hung on the bone numbers of the old skeleton.
+- Model tab: if saving a photo fails (for example on a full drive), the old file stays and the program says so, instead of "Photo saved" with half a picture. Remove bolt on a tag in the middle of the list keeps every surface on its own picture, and the eye, the selection and the freeze stay on the same parts. After saving an .md3 with generated LODs and Remove LODs, the LODs group shows the new name_1.md3 / name_2.md3 next to it. Weights mirror: after loading another model, the last row of the pair table no longer shows a bone of the old skeleton.
 
 #### Deutsch
 - Karten-Editor und Menü-Editor: Scheitert das Speichern (etwa bei vollem Laufwerk), sagt das Programm es, und die Datei auf der Platte bleibt, wie sie war. Bisher hieß ein Fehler beim Schließen der Datei trotzdem „gespeichert“, und eine halbe Karte bzw. ein halbes Menü blieb zurück.
@@ -357,6 +447,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - KI-Verbindung (API-Schlüssel, MCP-Token, Chatverlauf), Karten-Editor (Brush-Export als .obj, Editordaten und Bauzeiten nach einem Bau, Geometrie-Import, Modell ablegen, Export for Blender) und Animation (ROFF-Dateien): Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und Karten-Editor und Animation sagen es. Bisher galt ein Fehler beim Schließen der Datei trotzdem als geschrieben, und eine halbe Datei blieb zurück - der gespeicherte API-Schlüssel konnte verloren gehen; der Geometrie-Import meldete einen Schreibfehler als „Cannot read“.
 - KI-Verbindung: Scheitert das Speichern eines neuen API-Schlüssels, zeigt das Feld weiter den gespeicherten Schlüssel (er funktioniert weiter) statt „Kein Schlüssel gespeichert“. Karten-Editor (AutoCaulk Selected, Update entities only, der Modell-Index beim Öffnen einer .bsp, die Befehlsliste des Tastendialogs, die Datei für die Wiederherstellung nach einem Absturz) und Updater: Scheitert das Schreiben (etwa bei vollem Laufwerk), bleibt die Datei auf der Platte, wie sie war, und das Programm sagt es - AutoCaulk und das Zusammenführen arbeiten nicht mehr mit einer halben Datei, die Datei für die Wiederherstellung wird erneut versucht, bis sie sich schreiben lässt, und ein Update ersetzt nichts. Model-Tab, Weights: „Übernehmen“ ohne Gemaltes legt keinen leeren Rückgängig-Schritt mehr an, der das Wiederholen löschte.
 - Model-Tab, Weights: „Einfügen“ nach dem Kopieren in einem Modell mit anderem Skelett (anderer Reiter oder später geladen) setzt die Gewichte auf die Knochen gleichen Namens; bisher hingen die Ecken an den Knochennummern des alten Skeletts.
+- Model-Tab: Scheitert das Speichern eines Fotos (etwa bei vollem Laufwerk), bleibt die alte Datei und das Programm sagt es, statt „Foto gespeichert“ mit einem halben Bild. „Remove bolt“ an einem Tag in der Mitte der Liste lässt jede Fläche bei ihrem eigenen Bild, Auge, Auswahl und Schneeflocke bleiben an denselben Teilen. Nach dem Speichern einer .md3 mit erzeugten LODs und „Remove LODs“ zeigt die Gruppe LODs die neuen name_1.md3 / name_2.md3 daneben. Weights, Spiegeln: Nach dem Laden eines anderen Modells zeigt die letzte Zeile der Paartabelle keinen Knochen des alten Skeletts mehr.
 
 #### 中文
 - 地图编辑器和菜单编辑器:保存失败时(例如磁盘已满),程序会提示,磁盘上的文件保持原样。此前关闭文件时出错仍显示“已保存”,并留下半个地图或菜单。
@@ -366,6 +457,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - AI 连接(API 密钥、MCP 令牌、聊天记录)、地图编辑器(将笔刷导出为 .obj、编译后的编辑器数据和编译时间、几何导入、放置模型、Export for Blender)和动画(ROFF 文件):写入失败时(例如磁盘已满),磁盘上的文件保持原样,地图编辑器和动画会给出提示。此前关闭文件时出错仍被视为已写入,并留下半个文件——已保存的 API 密钥可能丢失;几何导入会把写入错误报告为“Cannot read”。
 - AI 连接:保存新的 API 密钥失败时,面板会继续显示已保存的密钥(它仍然可用),而不是“未保存密钥”。地图编辑器(AutoCaulk Selected、Update entities only、打开 .bsp 时的模型索引、快捷键对话框的命令列表、崩溃后恢复用的文件)和更新程序:写入失败时(例如磁盘已满),磁盘上的文件保持原样,程序会给出提示——AutoCaulk 和合并不再使用半个文件,崩溃恢复文件会反复尝试直到写入成功,更新不会替换任何文件。模型标签页“权重”:未绘制任何内容时“应用”不再添加一个会清除重做的空撤销步骤。
 - 模型标签页“权重”:在骨架不同的模型中复制后再“粘贴”(其他标签页或之后加载的模型),权重会放到同名的骨骼上;此前顶点会挂在旧骨架的骨骼编号上。
+- 模型选项卡：保存照片失败时（例如磁盘已满），旧文件保持不变，程序会给出提示，而不再显示“照片已保存”并留下半张图片。对列表中间的标签执行 Remove bolt 后，每个表面保留自己的贴图，眼睛、选择和冻结状态仍留在相同的部件上。保存带有生成 LOD 的 .md3 并执行 Remove LODs 后，LODs 组会显示旁边新的 name_1.md3 / name_2.md3。权重镜像：加载另一个模型后，配对表的最后一行不再显示旧骨架的骨骼。
 
 #### 日本語
 - マップエディターとメニューエディター: 保存に失敗したとき(ドライブがいっぱいの場合など)、プログラムがそれを知らせ、ディスク上のファイルは元のままです。これまではファイルを閉じる際のエラーでも「保存しました」と表示され、半分のマップやメニューが残っていました。
@@ -375,6 +467,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - AI 接続(API キー、MCP トークン、チャット履歴)、マップエディター(ブラシの .obj エクスポート、ビルド後のエディターデータとビルド時間、ジオメトリのインポート、モデルの配置、Export for Blender)とアニメーション(ROFF ファイル): 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、マップエディターとアニメーションがそれを知らせます。これまではファイルを閉じる際のエラーでも書き込み済みとみなされ、半分のファイルが残りました。保存した API キーが失われることもありました。ジオメトリのインポートは書き込みエラーを「Cannot read」と報告していました。
 - AI 接続: 新しい API キーの保存に失敗しても、パネルは「キーは保存されていません」ではなく保存済みのキー(引き続き使えます)を表示します。マップエディター(AutoCaulk Selected、Update entities only、.bsp を開くときのモデルインデックス、ショートカットダイアログのコマンド一覧、クラッシュ後の復元用ファイル)とアップデーター: 書き込みに失敗したとき(ドライブがいっぱいの場合など)、ディスク上のファイルは元のままで、プログラムがそれを知らせます。AutoCaulk と統合が半分のファイルで動くことはなくなり、復元用ファイルは書き込めるまで再試行され、アップデートは何も置き換えません。モデルタブ「ウェイト」: 何も塗っていないときの「適用」が、やり直しを消す空の元に戻すステップを追加しなくなりました。
 - モデルタブ「ウェイト」: 別のスケルトンのモデル(別のタブ、または後から読み込んだモデル)でコピーしたウェイトを「貼り付け」ると、同じ名前のボーンに設定されます。これまでは頂点が古いスケルトンのボーン番号に割り当てられていました。
+- モデルタブ：写真の保存に失敗したとき（ドライブがいっぱいなど）、古いファイルはそのまま残り、プログラムがそれを伝えます。以前は半分の画像のまま「写真を保存しました」と表示されていました。リストの途中にあるタグに Remove bolt を使っても、各サーフェスは自分のテクスチャのままで、目・選択・フリーズも同じパーツに残ります。生成した LOD 付きの .md3 を保存して Remove LODs を実行すると、LODs グループに隣の新しい name_1.md3 / name_2.md3 が表示されます。ウェイトのミラー：別のモデルを読み込んだ後、ペア表の最後の行に古いスケルトンのボーンが表示されなくなりました。
 
 #### Español
 - Editor de mapas y editor de menús: si falla el guardado (por ejemplo, con el disco lleno), el programa lo indica y el archivo en el disco queda como estaba. Antes, un error al cerrar el archivo seguía diciendo «guardado» y dejaba medio mapa o medio menú.
@@ -384,6 +477,7 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - Conexión de IA (clave de API, token MCP, historial del chat), editor de mapas (exportación de brushes a .obj, datos del editor y tiempos de compilación tras compilar, importación de geometría, soltar un modelo, Export for Blender) y animación (archivos ROFF): si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el editor de mapas y la animación lo indican. Antes, un error al cerrar el archivo seguía contando como escrito y dejaba medio archivo; la clave de API guardada podía perderse, y la importación de geometría informaba de un error de escritura como «Cannot read».
 - Conexión de IA: si falla el guardado de una clave de API nueva, el panel sigue mostrando la clave guardada (que sigue funcionando) en lugar de «No hay ninguna clave guardada». Editor de mapas (AutoCaulk Selected, Update entities only, el índice de modelos al abrir un .bsp, la lista de comandos del diálogo de atajos, el archivo de recuperación tras un cierre inesperado) y actualizador: si falla la escritura (por ejemplo, con el disco lleno), el archivo en el disco queda como estaba y el programa lo indica; AutoCaulk y la fusión ya no trabajan con medio archivo, el archivo de recuperación se vuelve a intentar hasta que se puede escribir y una actualización no reemplaza nada. Pestaña Modelo, Pesos: «Aplicar» sin nada pintado ya no añade un paso de deshacer vacío que borraba el rehacer.
 - Pestaña Modelo, Pesos: «Pegar» tras copiar en un modelo con otro esqueleto (otra pestaña o un modelo cargado después) pone los pesos en los huesos del mismo nombre; antes, los vértices quedaban asignados a los números de hueso del esqueleto anterior.
+- Pestaña de modelo: si falla el guardado de una foto (por ejemplo, con el disco lleno), el archivo anterior se conserva y el programa lo indica, en lugar de «Foto guardada» con media imagen. Remove bolt sobre una etiqueta en medio de la lista mantiene cada superficie con su propia imagen, y el ojo, la selección y la congelación siguen en las mismas partes. Tras guardar un .md3 con LOD generados y usar Remove LODs, el grupo LODs muestra los nuevos name_1.md3 / name_2.md3 junto a él. Espejo de pesos: tras cargar otro modelo, la última fila de la tabla de pares ya no muestra un hueso del esqueleto anterior.
 
 #### Čeština
 - Editor map a editor menu: když se uložení nepodaří (například na plném disku), program to oznámí a soubor na disku zůstane, jaký byl. Dříve chyba při zavírání souboru přesto hlásila „uloženo“ a zůstala polovina mapy či menu.
@@ -393,3 +487,4 @@ Worktree `Y:\p_ap7`, Zweig `p_pruef5` (Nachfolger von PRUEF5), Werkzeuge `Y:\wer
 - Připojení AI (klíč API, token MCP, historie chatu), editor map (export brushů do .obj, data editoru a časy sestavení po sestavení, import geometrie, vložení modelu přetažením, Export for Blender) a animace (soubory ROFF): když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a editor map i animace to oznámí. Dříve se chyba při zavírání souboru přesto počítala jako zapsáno a zůstala polovina souboru – uložený klíč API se mohl ztratit; import geometrie hlásil chybu zápisu jako „Cannot read“.
 - Připojení AI: když se nepodaří uložit nový klíč API, panel dál ukazuje uložený klíč (ten stále funguje) místo „Není uložen žádný klíč“. Editor map (AutoCaulk Selected, Update entities only, index modelů při otevření .bsp, seznam příkazů dialogu zkratek, soubor pro obnovení po pádu) a aktualizátor: když se zápis nepodaří (například na plném disku), soubor na disku zůstane, jaký byl, a program to oznámí – AutoCaulk a slučování už nepracují s polovinou souboru, soubor pro obnovení se zkouší znovu, dokud se nepodaří zapsat, a aktualizace nic nenahradí. Karta Model, Váhy: „Použít“ bez namalovaného obsahu už nepřidává prázdný krok zpět, který mazal krok znovu.
 - Karta Model, Váhy: „Vložit“ po kopírování v modelu s jinou kostrou (jiná karta nebo později načtený model) přiřadí váhy kostem stejného jména; dříve vrcholy visely na číslech kostí staré kostry.
+- Karta modelu: když se uložení fotky nezdaří (například při plném disku), starý soubor zůstane a program to oznámí, místo „Fotka uložena“ s polovinou obrázku. Remove bolt na tagu uprostřed seznamu ponechá každé ploše její vlastní texturu a oko, výběr i zmrazení zůstanou u stejných částí. Po uložení .md3 s vygenerovanými LOD a Remove LODs ukáže skupina LODs nové name_1.md3 / name_2.md3 vedle něj. Zrcadlení vah: po načtení jiného modelu už poslední řádek tabulky párů neukazuje kost starého skeletu.
