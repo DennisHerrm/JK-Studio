@@ -7,9 +7,11 @@
 //   --raster <n>       Strahlen je Richtung und Achse (Vorgabe 400, 42 Richtungen)
 //   --teile            je Teil eine Zeile
 //   --alt              das Verfahren bis rc613 (ZerlegOptionen::volumen aus: offene Teile je Flaeche ein Prisma)
+//   --t1               OBJBRUSH2 Teil 1: Zellen ohne Deckel fuer ebene Oeffnungen (ZerlegOptionen::deckel aus)
 //   --kollision <datei>  die Spielkollision (kollisionAusKarte, CM_BoxTrace) von aussen: 2000 Spuren als Punkt und als Figur, die
 //                      Entfernungen in die Datei; --gegen <datei> vergleicht mit einer frueheren Messung (spaeter = Loch, frueher)
 //   --map <datei>      die Karte mit den Brushes, einem strukturellen caulk-Raum darum und info_player_start (fuer q3map2)
+//   --raum <rand>      OBJBRUSH3: Abstand des caulk-Raums zum Netz (Vorgabe 64; groesser fuer Kameras, die das ganze Modell sehen)
 // Gemessen: Brushes, Innenbrushes (kein Strahl von aussen trifft sie zuerst), duenne (schmalste Breite unter 1) und winzige (Volumen
 // unter 1) Brushes, die Netzflaeche ohne Brush dahinter (Loch) bzw. mit Brush davor (vergraben), Strahlen von aussen: trifft das
 // Netz, aber den Brush erst spaeter (Loch der Kollision) bzw. den Brush deutlich vorher (Brush ragt heraus); Netzflaeche, die kein
@@ -457,8 +459,9 @@ std::vector<float> kollisionsProbe(const Karte& k, P mn, P mx, int zahl, const s
 int messen(int argc, char** argv) {
     std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei;
     double skala = 1.0;
+    double raumRand = 64.0;
     int raster = 400;
-    bool jeTeil = false, alt = false;
+    bool jeTeil = false, alt = false, ohneDeckel = false;
     TeilArt wahl = TeilArt::Auto;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
@@ -475,12 +478,16 @@ int messen(int argc, char** argv) {
             jeTeil = true;
         } else if (a == "--alt") {
             alt = true;
+        } else if (a == "--t1") {
+            ohneDeckel = true;
         } else if (a == "--kollision" && i + 1 < argc) {
             kollDatei = argv[++i];
         } else if (a == "--gegen" && i + 1 < argc) {
             gegenDatei = argv[++i];
         } else if (a == "--map" && i + 1 < argc) {
             mapDatei = argv[++i];
+        } else if (a == "--raum" && i + 1 < argc) {
+            raumRand = std::max(16.0, std::atof(argv[++i]));
         }
     }
     ImportNetz netz;
@@ -516,6 +523,7 @@ int messen(int argc, char** argv) {
     opt.umgebung = importUmgebung(netz);
     opt.shaderVorsatz = "textures/import/";
     opt.volumen = !alt;
+    opt.deckel = !ohneDeckel;
     std::vector<ImportPinsel> alle;
     std::vector<std::array<P, 3>> dreiecke;
     NetzUv uvs;
@@ -544,10 +552,11 @@ int messen(int argc, char** argv) {
         if (jeTeil) {
             const Ergebnis e = auswerten(nt, r.pinsel, std::max(64, raster / 4), &nu);
             std::printf("  Teil %zu %s: Dreiecke %zu, Ebenen %zu, geschlossen %d, %s, Brushes %zu, innen %zu, duenn %zu, winzig %zu, Loch %.1f %%, vergraben %.1f %% | "
-                        "Zellen fest %zu, ausgelaufen %zu, in anderen %zu, verworfen %zu, Splitter %zu%s\n",
+                        "Zellen fest %zu, ausgelaufen %zu, in anderen %zu, verworfen %zu, Splitter %zu%s | Raender %zu, eben+konvex %zu, Deckel %zu, nicht %d\n",
                         i, t.name.c_str(), r.dreiecke, r.ebenen, r.geschlossen ? 1 : 0, r.art == TeilArt::Pinsel ? "Brushes" : "Modell+Clip", e.pinsel, e.innen, e.duenn,
                         e.winzig, e.flaeche > 0 ? 100 * e.loch / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.vergraben / e.flaeche : 0.0, r.zellen.fest, r.zellen.ausgelaufen,
-                        r.zellen.inAnderen, r.zellen.verworfen, r.zellen.splitter, r.zellen.prismenGewaehlt ? ", Prismen gewaehlt" : "");
+                        r.zellen.inAnderen, r.zellen.verworfen, r.zellen.splitter, r.zellen.prismenGewaehlt ? ", Prismen gewaehlt" : "", r.zellen.raender,
+                        r.zellen.ebenKonvex, r.zellen.deckel, r.zellen.deckelNicht);
         }
         alle.insert(alle.end(), r.pinsel.begin(), r.pinsel.end());
         dreiecke.insert(dreiecke.end(), nt.begin(), nt.end());
@@ -606,7 +615,7 @@ int messen(int argc, char** argv) {
     }
     if (!mapDatei.empty() && nmn.x <= nmx.x) {
         // ein strukturelles caulk-Zimmer 64 Einheiten um das Netz (q3map2 braucht strukturelle Brushes und eine Entitaet im Freien)
-        const P a = nmn - P{64, 64, 64}, b = nmx + P{64, 64, 64};
+        const P a = nmn - P{raumRand, raumRand, raumRand}, b = nmx + P{raumRand, raumRand, raumRand};
         TeilErgebnis raum;
         raum.pinsel = {quader(a - P{16, 16, 16}, P{b.x + 16, b.y + 16, a.z}), quader(P{a.x - 16, a.y - 16, b.z}, b + P{16, 16, 16}),
                        quader(P{a.x - 16, a.y - 16, a.z}, P{a.x, b.y + 16, b.z}), quader(P{b.x, a.y - 16, a.z}, P{b.x + 16, b.y + 16, b.z}),

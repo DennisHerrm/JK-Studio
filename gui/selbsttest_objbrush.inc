@@ -1442,6 +1442,54 @@ std::vector<Schritt> schritte() {
     add(klick(std::string(ke::trK(Str::KeOb2Volumen)) + "##givolumen", "###geoimport"));
     add(pause(0.3));
     add(pruefe("OBJBRUSH2: wieder an - ein Brush", [=] { return ke::editor().geoImport.volumen && summe() == 1; }));
+    // OBJBRUSH3 T2a: eine Kiste ohne Boden, die ueber dem Boden steht (daneben ein Wuerfel am Boden - die offene Unterseite liegt nicht am
+    // Kasten des Teils): die ebene Oeffnung bekommt einen unsichtbaren Deckel, die Kiste wird ein Brush von 16 bis 80, darunter nichts
+    add(tu("OBJBRUSH3: kiste_schwebend.obj (Kiste ohne Boden auf 16, Wuerfel daneben) schreiben und oeffnen, alles als Brushes", [] {
+        neueKarte(1);
+        Schreiber k;
+        k.text += "o KisteSchwebend\nusemtl Stein\n";
+        const double a = 0, b = 64, c = 0, d = 64, u = 16, o = 80;
+        k.viereck({{{a, c, u}, {b, c, u}, {b, c, o}, {a, c, o}}}, 2);
+        k.viereck({{{b, d, u}, {a, d, u}, {a, d, o}, {b, d, o}}}, 2);
+        k.viereck({{{b, c, u}, {b, d, u}, {b, d, o}, {b, c, o}}}, 2);
+        k.viereck({{{a, d, u}, {a, c, u}, {a, c, o}, {a, d, o}}}, 2);
+        k.viereck({{{a, c, o}, {b, c, o}, {b, d, o}, {a, d, o}}}, 2);
+        // der Wuerfel 96..104 x 0..8 x 0..8 (geschlossen), im selben Teil
+        const double x0 = 96, x1 = 104, y0 = 0, y1 = 8, z0 = 0, z1 = 8;
+        k.viereck({{{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}}}, 2);
+        k.viereck({{{x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}}}, 2);
+        k.viereck({{{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}}}, 2);
+        k.viereck({{{x1, y1, z0}, {x0, y1, z0}, {x0, y1, z1}, {x1, y1, z1}}}, 2);
+        k.viereck({{{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}}}, 2);
+        k.viereck({{{x0, y1, z0}, {x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}}}, 2);
+        stufe2::testDateiSchreiben(ordner() + "\\kiste_schwebend.obj", k.text);
+        ke::editor().geoImport.skala = 1.0F;
+        (void)ke::geoImportLaden(ordner() + "\\kiste_schwebend.obj");
+        for (int& w : ke::editor().geoImport.wahl) { w = static_cast<int>(karte::TeilArt::Pinsel); }
+        ke::editor().geoImport.neu = true;
+    }));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH3: die schwebende Kiste ist ein Brush, der Wuerfel einer - und unter der offenen Unterseite liegt kein Brush", [=] {
+        std::size_t deckel = 0;
+        bool darunter = false;
+        for (const karte::TeilErgebnis& r : ke::editor().geoImport.vorschau) {
+            deckel += r.zellen.deckel;
+            for (const karte::ImportPinsel& b : r.pinsel) {
+                bool drin = !b.seiten.empty();
+                for (const karte::ImportSeite& sei : b.seiten) {
+                    // Normale (p2 - p0) x (p1 - p0); (32, 32, 8) innen, wenn hinter jeder Seite
+                    const double ux = sei.p[2].x - sei.p[0].x, uy = sei.p[2].y - sei.p[0].y, uz = sei.p[2].z - sei.p[0].z;
+                    const double vx = sei.p[1].x - sei.p[0].x, vy = sei.p[1].y - sei.p[0].y, vz = sei.p[1].z - sei.p[0].z;
+                    const double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                    drin = drin && nx * (32 - sei.p[0].x) + ny * (32 - sei.p[0].y) + nz * (8 - sei.p[0].z) < 0;
+                }
+                darunter = darunter || drin;
+            }
+        }
+        diag::detail("Knopftest: OBJBRUSH3 - " + std::to_string(summe()) + " Brushes, Deckel " + std::to_string(deckel) + ", unter der Kiste " +
+                     (darunter ? "ein Brush" : "nichts"));
+        return ke::editor().geoImport.volumen && summe() == 2 && deckel == 1 && !darunter;
+    }));
     add(tu("OBJBRUSH: Ende - neue Karte, Import und Brush-Typ wie vorher", [=] {
         neueKarte(*typVorher);
         ke::editor().geoImport = ke::GeoImportZustand{};

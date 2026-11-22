@@ -767,7 +767,8 @@ std::vector<Schritt> testerSchritte() {
     return s;
 }
 
-// BHED_P_SPIEL="name|karte|x y z nick gier;...": nur Editorbilder fuer den Spielvergleich - die .bsp als Vorlage im Spielbild,
+// BHED_P_SPIEL="name|karte|x y z nick gier;...": nur Editorbilder fuer den Spielvergleich - die .bsp als Vorlage im Spielbild (OBJBRUSH3:
+// karte mit .bsp am Ende ist ein Pfad auf der Platte; BHED_P_MSAA=n stellt die Mehrfachabtastung der Kamera),
 // Kamera wie viewpos im Spiel (cg_fov 80, 1920 x 1440), Bild nach BHED_FOTOS als p_spiel_<name>.bmp.
 std::vector<Schritt> spielvergleich(const char* liste) {
     std::vector<Schritt> s = stufe9c::einrichten();
@@ -780,7 +781,11 @@ std::vector<Schritt> spielvergleich(const char* liste) {
         if (teile.size() != 3U || std::sscanf(teile[2].c_str(), "%f %f %f %f %f", &kam[0], &kam[1], &kam[2], &kam[3], &kam[4]) != 5) { continue; }
         const std::string name = teile[0];
         s.push_back(teil13b::vorlage(teile[1], kam));
-        s.push_back(tu("editorportal: Shaderzeit fest " + name, [] { ke::spielbildZeitFest(0.0); }));
+        s.push_back(tu("editorportal: Shaderzeit fest " + name, [] {
+            ke::spielbildZeitFest(0.0);
+            // OBJBRUSH3: BHED_P_MSAA=1 - die Kamera ohne Mehrfachabtastung (Bilder, die Bildpunkt fuer Bildpunkt verglichen werden)
+            if (const char* m = std::getenv("BHED_P_MSAA"); m != nullptr && std::atoi(m) > 0) { ke::editor().kameraE.msaa = std::atoi(m); }
+        }));
         s.push_back(warteBis("editorportal: Texturen " + name, [] { return ke::kameraBilderFertig(); }, 20000));
         s.push_back(pause(1.5));
         s.push_back(stufe9c::langeWarten("editorportal: Spielbild " + name, [] { return ke::editor().echtLicht.spielbildGezeigt; }, 20000));

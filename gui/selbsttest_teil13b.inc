@@ -16,12 +16,21 @@ inline Schritt vorlage(const std::string& karte, const std::array<float, 5>& kam
         ed.karte.undo.alsGespeichertMarkieren();
         ke::neueKarte();
         std::string daten;
-        if (!ed.karteSpiel || !ed.karteSpiel->fs.dateiLesen("maps/" + karte + ".bsp", daten)) {
+        // OBJBRUSH3: endet der Name auf .bsp, ist es ein Pfad auf der Platte (eine selbst gebaute Karte, nur gelesen)
+        const bool platte = karte.size() > 4 && karte.compare(karte.size() - 4, 4, ".bsp") == 0;
+        if (platte) {
+            std::ifstream in(::bhed::utf8Pfad(karte), std::ios::binary);
+            daten.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            if (daten.empty()) {
+                meldeFehler("Teil 13b: " + karte + " nicht lesbar");
+                return;
+            }
+        } else if (!ed.karteSpiel || !ed.karteSpiel->fs.dateiLesen("maps/" + karte + ".bsp", daten)) {
             meldeFehler("Teil 13b: maps/" + karte + ".bsp nicht in den Spieldaten");
             return;
         }
         std::string f;
-        if (!ke::vorlageLaden(daten, karte + ".bsp", &f)) { meldeFehler("Teil 13b: Vorlage: " + f); }
+        if (!ke::vorlageLaden(daten, platte ? std::string("platte.bsp") : karte + ".bsp", &f)) { meldeFehler("Teil 13b: Vorlage: " + f); }
         teil11::Paar p;
         std::copy(kam.begin(), kam.end(), p.kam);
         teil11::kameraWieImSpiel(p);

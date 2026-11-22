@@ -278,6 +278,8 @@ int main(int argc, char** argv) {
     opt.shaderVorsatz = "textures/import/";
     // OBJBRUSH2: "karteobjbrush alt" - dieselben Pruefungen mit dem Verfahren bis rc613 (Prismen statt Zellen): die Faelle von OBJBRUSH2 rot
     if (argc > 1 && std::strcmp(argv[1], "alt") == 0) { opt.volumen = false; }
+    // OBJBRUSH3: "karteobjbrush t1" - Zellen wie OBJBRUSH2 Teil 1, ohne Deckel fuer ebene Oeffnungen: die Faelle von T2a rot
+    if (argc > 1 && std::strcmp(argv[1], "t1") == 0) { opt.deckel = false; }
 
     std::printf("--- Tempo: ein Boden aus 80 x 80 Kacheln (12800 Dreiecke in einer Ebene) ---\n");
     {
@@ -626,6 +628,103 @@ int main(int argc, char** argv) {
         const ImportTeil t = ausVierecken({{{{0, 0, 0}, {64, 0, 0}, {64, 64, 0}, {0, 64, 0}}}}, "blatt");
         const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
         expect("ein Brush, 8 tief unter der Flaeche", r.pinsel.size() == 1 && brushesAn(r.pinsel, 32, 32, -4) == 1 && brushesAn(r.pinsel, 32, 32, -9) == 0);
+    }
+
+    // OBJBRUSH3 T2a (22.11.2026): eine offene Stelle, die nicht am Kasten des Teils liegt (der Fuss einer Saeule ueber dem Sockel, die
+    // Enden eines Rohrs), liess alle Zellen auslaufen - dann je Flaeche ein Prisma. Ebene, konvexe Oeffnungen bekommen jetzt einen
+    // unsichtbaren Deckel (caulk).
+    const auto vieleckSaeule = [](double r, double z0, double z1, double x0, bool deckelOben) {
+        std::vector<Viereck> v;
+        for (int i = 0; i < 16; ++i) {
+            const double a0 = i * 3.14159265358979323846 / 8, a1 = (i + 1) * 3.14159265358979323846 / 8;
+            v.push_back({{{x0 + r * std::cos(a0), r * std::sin(a0), z0}, {x0 + r * std::cos(a1), r * std::sin(a1), z0}, {x0 + r * std::cos(a1), r * std::sin(a1), z1},
+                          {x0 + r * std::cos(a0), r * std::sin(a0), z1}}});
+        }
+        ImportTeil t = ausVierecken(v, "saeule");
+        if (deckelOben) {
+            const auto mitte = static_cast<std::uint32_t>(t.punkte.size());
+            t.punkte.push_back({x0, 0, z1});
+            t.uv.push_back({x0 / 64.0, 0});
+            for (int i = 0; i < 16; ++i) {
+                const auto a = static_cast<std::uint32_t>(t.punkte.size());
+                const double a0 = i * 3.14159265358979323846 / 8, a1 = (i + 1) * 3.14159265358979323846 / 8;
+                t.punkte.push_back({x0 + r * std::cos(a0), r * std::sin(a0), z1});
+                t.punkte.push_back({x0 + r * std::cos(a1), r * std::sin(a1), z1});
+                t.uv.push_back({(x0 + r * std::cos(a0)) / 64.0, r * std::sin(a0) / 64.0});
+                t.uv.push_back({(x0 + r * std::cos(a1)) / 64.0, r * std::sin(a1) / 64.0});
+                t.dreiecke.push_back({mitte, a, a + 1});
+            }
+        }
+        return t;
+    };
+    const auto anhaengen = [](ImportTeil& t, const ImportTeil& x) {
+        const auto basis = static_cast<std::uint32_t>(t.punkte.size());
+        for (std::size_t i = 0; i < x.punkte.size(); ++i) {
+            t.punkte.push_back(x.punkte[i]);
+            t.uv.push_back(x.uv[i]);
+        }
+        for (const auto& d : x.dreiecke) { t.dreiecke.push_back({basis + d[0], basis + d[1], basis + d[2]}); }
+    };
+    std::printf("--- OBJBRUSH3 T2a: eine Saeule mit offenem Fuss ueber der Unterkante des Teils (daneben ein Wuerfel am Boden) ---\n");
+    {
+        ImportTeil t = vieleckSaeule(32, 16, 128, 0, true);
+        std::vector<Viereck> w = kastenSeiten(8, 0, 8, true);
+        for (Viereck& q : w) {
+            for (auto& e : q) { e[0] += 64; }
+        }
+        anhaengen(t, ausVierecken(w, "saeule"));
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Achse in %d, unter dem Fuss in %d, Loecher der Huelle %d, Deckel %zu von %zu Raendern\n", r.pinsel.size(),
+                    brushesAn(r.pinsel, 0, 0, 64), brushesAn(r.pinsel, 0, 0, 8), huellenLoecher(t, r.pinsel), r.zellen.deckel, r.zellen.raender);
+        expect("zwei Brushes: die Saeule und der Wuerfel (vorher 18: je Flaeche ein Prisma)", r.pinsel.size() == 2);
+        expect("die Achse liegt im Brush", brushesAn(r.pinsel, 0, 0, 64) == 1);
+        expect("unter dem offenen Fuss liegt nichts", brushesAn(r.pinsel, 0, 0, 8) == 0 && brushesAn(r.pinsel, 0, 0, 15) == 0);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
+        bool deckelUnsichtbar = true;   // die Seite auf z = 16 (der Deckel) ist caulk
+        for (const ImportPinsel& b : r.pinsel) {
+            for (const ImportSeite& sei : b.seiten) {
+                const bool unten = std::fabs(sei.p[0].z - 16) < 1e-6 && std::fabs(sei.p[1].z - 16) < 1e-6 && std::fabs(sei.p[2].z - 16) < 1e-6;
+                if (unten && sei.shader != "textures/system/caulk") { deckelUnsichtbar = false; }
+            }
+        }
+        expect("der Deckel ist unsichtbar (caulk)", deckelUnsichtbar);
+    }
+    std::printf("--- OBJBRUSH3 T2a: ein Rohr mit Wandstaerke ohne Stirnflaechen - die Wand wird voll, das Loch bleibt frei ---\n");
+    {
+        ImportTeil t = ausVierecken(kastenSeiten(64, 16, 64, false), "rohr");
+        t.dreiecke.erase(t.dreiecke.begin(), t.dreiecke.begin() + 2);   // ohne Deckel: aussen offen oben und unten
+        // die Innenwand (16 .. 48), nach innen gerichtet, oben und unten offen
+        const std::vector<Viereck> innen = {
+            {{{16, 16, 16}, {16, 16, 64}, {48, 16, 64}, {48, 16, 16}}}, {{{48, 48, 16}, {48, 48, 64}, {16, 48, 64}, {16, 48, 16}}},
+            {{{16, 48, 16}, {16, 48, 64}, {16, 16, 64}, {16, 16, 16}}}, {{{48, 16, 16}, {48, 16, 64}, {48, 48, 64}, {48, 48, 16}}}};
+        anhaengen(t, ausVierecken(innen, "rohr"));
+        std::vector<Viereck> w = kastenSeiten(8, 0, 8, true);   // ein Wuerfel unten daneben: die Enden liegen nicht am Kasten
+        for (Viereck& q : w) {
+            for (auto& e : q) { e[0] += 96; }
+        }
+        anhaengen(t, ausVierecken(w, "rohr"));
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Wand in %d, Loch in %d, Loecher der Huelle %d, Deckel %zu von %zu Raendern\n", r.pinsel.size(), brushesAn(r.pinsel, 8, 32, 40),
+                    brushesAn(r.pinsel, 32, 32, 40), huellenLoecher(t, r.pinsel), r.zellen.deckel, r.zellen.raender);
+        expect("hoechstens fuenf Brushes: vier Wandstuecke und der Wuerfel (vorher neun Prismen)", r.pinsel.size() <= 5);
+        expect("die Wand ist voll", brushesAn(r.pinsel, 8, 32, 40) == 1 && brushesAn(r.pinsel, 56, 32, 40) == 1);
+        expect("das Loch bleibt frei", brushesAn(r.pinsel, 32, 32, 40) == 0);
+        expect("die Huelle ist dicht (auch die Innenwand)", huellenLoecher(t, r.pinsel) == 0);
+    }
+    std::printf("--- OBJBRUSH3 T2a: eine Flaeche im Inneren, die man durch die Oeffnung sieht, behaelt ihre Oeffnung ---\n");
+    {
+        // eine Saeule mit offenem Fuss ueber dem Boden, darin ein Boden, der nach unten schaut (von unten durch die Oeffnung zu sehen)
+        ImportTeil t = vieleckSaeule(32, 16, 128, 0, true);
+        anhaengen(t, ausVierecken({{{{-16, -16, 64}, {-16, 16, 64}, {16, 16, 64}, {16, -16, 64}}}}, "saeule"));
+        std::vector<Viereck> w = kastenSeiten(8, 0, 8, true);
+        for (Viereck& q : w) {
+            for (auto& e : q) { e[0] += 64; }
+        }
+        anhaengen(t, ausVierecken(w, "saeule"));
+        const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, opt);
+        std::printf("      %zu Brushes, Deckel %zu, nicht %d, Loecher der Huelle %d\n", r.pinsel.size(), r.zellen.deckel, r.zellen.deckelNicht, huellenLoecher(t, r.pinsel));
+        expect("kein Deckel: die Flaeche waere sonst verdeckt", r.zellen.deckel == 0 && r.zellen.deckelNicht == 2);
+        expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
     }
 
     std::printf("%s (%d Fehler)\n", g_fehler == 0 ? "OK" : "FEHLER", g_fehler);
