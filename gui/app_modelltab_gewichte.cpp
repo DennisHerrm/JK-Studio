@@ -113,6 +113,36 @@ void grenzeMelden(std::string meldung) {
     melde(meldung);
 }
 
+// PRUEF6: die Knochennamen zur Ablage von Copy (ModellGewichte::kopie). Ihre Listen tragen Knochennummern des Skeletts, aus dem kopiert
+// wurde; die Ablage gilt allen Reitern und bleibt beim Laden eines anderen Modells. Paste setzt die Gewichte deshalb nach dem Namen des
+// Knochens (wie Blender die Vertex Groups nach dem Namen zuordnet, ohne Gross-/Kleinschreibung); Knochen, die dieses Skelett nicht hat,
+// fallen weg. Bis PRUEF6 hing die Ecke an den Nummern des alten Skeletts - an fremden Knochen oder ueber die Zahl der Knochen hinaus.
+std::vector<std::string> g_kopieNamen;
+
+std::vector<modell::OrtListe> kopieFuerSkelett() {
+    const std::vector<modell::OrtListe>& kopie = gw().kopie;
+    const std::vector<std::string> namen = knochenNamen();
+    if (namen == g_kopieNamen) { return kopie; }   // dasselbe Skelett: die Nummern gelten
+    std::vector<int> neu(g_kopieNamen.size(), -1);
+    for (std::size_t i = 0; i < g_kopieNamen.size(); ++i) {
+        const std::string a = klein(g_kopieNamen[i]);
+        for (std::size_t k = 0; k < namen.size() && neu[i] < 0; ++k) {
+            if (klein(namen[k]) == a) { neu[i] = static_cast<int>(k); }
+        }
+    }
+    std::vector<modell::OrtListe> aus;
+    aus.reserve(kopie.size());
+    for (const modell::OrtListe& o : kopie) {
+        modell::OrtListe x{o.ort, {}};
+        for (const modell::KnochenGewicht& kg : o.liste) {
+            const int k = kg.knochen >= 0 && uz(kg.knochen) < neu.size() ? neu[uz(kg.knochen)] : -1;
+            if (k >= 0) { x.liste.push_back(modell::KnochenGewicht{k, kg.gewicht}); }
+        }
+        aus.push_back(std::move(x));
+    }
+    return aus;
+}
+
 // --- Sperren wie Blender (object.vertex_group_lock, vgroup_lock_all) -----------------------------------------------------
 int g_sperrGeladen = -1;   // AP11: der Ladestand, fuer den `gesperrt` gilt (geht mit den Sperren in das Fach des Reiters)
 
@@ -1022,6 +1052,7 @@ int modellGewichteKopieren() {
         if (o == nullptr) { continue; }
         g.kopie.push_back(modell::OrtListe{{o[0], o[1], o[2]}, modell::punktGewichte(in, t.lodJetzt, g.netz.ecken[uz(p)].front())});
     }
+    g_kopieNamen = knochenNamen();
     melde(text(Str::T1pKopiert, static_cast<int>(g.kopie.size())));
     return static_cast<int>(g.kopie.size());
 }
@@ -1037,14 +1068,14 @@ int modellGewichteEinfuegen(bool nachOrt) {
     }
     const int stufe = t.lodJetzt;
     int n = 0;
+    const std::vector<modell::OrtListe> kopie = kopieFuerSkelett();
     if (nachOrt) {
-        const std::vector<modell::OrtListe> kopie = g.kopie;
         const float toleranz = g.toleranz;
         n = befehl(Str::T1pEinfuegenOrt, [&](modell::Inhalt& x) { return modell::listenNachOrt(x, stufe, m, kopie, toleranz); });
     } else {
         // mehrere kopierte Punkte: ihr Mittel (wie die Liste des Weight Tools bei mehreren Ecken)
         modell::GewichtListe l;
-        for (const modell::OrtListe& k : g.kopie) {
+        for (const modell::OrtListe& k : kopie) {
             for (const modell::KnochenGewicht& kg : k.liste) {
                 const auto it = std::find_if(l.begin(), l.end(), [&](const modell::KnochenGewicht& x) { return x.knochen == kg.knochen; });
                 if (it != l.end()) {
@@ -1054,7 +1085,7 @@ int modellGewichteEinfuegen(bool nachOrt) {
                 }
             }
         }
-        for (modell::KnochenGewicht& kg : l) { kg.gewicht /= static_cast<float>(g.kopie.size()); }
+        for (modell::KnochenGewicht& kg : l) { kg.gewicht /= static_cast<float>(kopie.size()); }
         n = befehl(Str::T1pEinfuegen, [&](modell::Inhalt& x) { return modell::listeSetzen(x, stufe, m, l); });
     }
     melde(text(Str::MgGeaendert, n));

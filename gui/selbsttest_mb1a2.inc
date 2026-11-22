@@ -648,6 +648,90 @@ std::vector<Schritt> mb2Schritte() {
         g_app->mtab.an.klammer = true;
         g_app->modelDirty = true;
     }));
+    // PRUEF6: die Ablage von Copy (Weights) traegt Knochennummern des Skeletts, aus dem kopiert wurde. Paste in einem Modell mit anderem
+    // Skelett setzte sie unveraendert - die Ecke hing an fremden Knochen oder an Nummern ueber die Zahl der Knochen hinaus.
+    struct GwAblage {
+        std::vector<std::string> namen;   // die kopierten Knochen (Namen) mit ihren Gewichten
+        std::vector<float> gewichte;
+        modell::EckOrt ziel;
+        std::string kopiert;
+    };
+    auto ab = std::make_shared<GwAblage>();
+    add(tu("MB2 Weights: Copy an einer Ecke nur an ltibia/ltalus/rtibia/rtalus (Unterschenkel)", [ab] {
+        ModellTab& t = g_app->mtab;
+        t.bereich = ModellBereich::Weights;
+        t.auswahlArt = AuswahlArt::Ecke;
+        const modell::Inhalt& in = t.dok.inhalt();
+        const auto& kn = g_app->anim.bones;
+        const auto unten = [&](int k) {
+            if (k < 0 || static_cast<std::size_t>(k) >= kn.size()) { return false; }
+            const std::string& n = kn[static_cast<std::size_t>(k)].name;
+            return n == "ltibia" || n == "ltalus" || n == "rtibia" || n == "rtalus";
+        };
+        modell::EckOrt quelle;
+        for (std::size_t i = 0; i < in.teile.size() && quelle.teil < 0; ++i) {
+            const modell::Teil& tl = in.teile[i];
+            if (tl.istTag() || static_cast<std::size_t>(t.lodJetzt) >= tl.stufen.size()) { continue; }
+            for (std::size_t e = 0; e < tl.stufen[static_cast<std::size_t>(t.lodJetzt)].ecken.size(); ++e) {
+                const modell::EckOrt o{static_cast<int>(i), static_cast<int>(e)};
+                const modell::GewichtListe l = modell::punktGewichte(in, t.lodJetzt, o);
+                bool alle = !l.empty();
+                bool tibia = false;
+                for (const modell::KnochenGewicht& kg : l) {
+                    alle = alle && unten(kg.knochen);
+                    tibia = tibia || (unten(kg.knochen) && kn[static_cast<std::size_t>(kg.knochen)].name.find("tibia") != std::string::npos);
+                }
+                if (alle && tibia) {
+                    quelle = o;
+                    break;
+                }
+            }
+        }
+        if (quelle.teil < 0) {
+            meldeFehler("MB2 Weights: keine Ecke nur am Unterschenkel");
+            return;
+        }
+        for (const modell::KnochenGewicht& kg : modell::punktGewichte(in, t.lodJetzt, quelle)) {
+            ab->namen.push_back(kn[static_cast<std::size_t>(kg.knochen)].name);
+            ab->gewichte.push_back(kg.gewicht);
+            ab->kopiert += std::to_string(kg.knochen) + " " + ab->namen.back() + " " + std::to_string(kg.gewicht) + "; ";
+        }
+        t.eckenWahl = {quelle};
+        (void)modellGewichteKopieren();
+    }));
+    for (Schritt& x : mb1::laden("models/players/gonk/model.glm")) { add(std::move(x)); }
+    add(tu("MB2 Weights: Paste an der ersten Ecke des Gonk", [ab] {
+        ModellTab& t = g_app->mtab;
+        t.bereich = ModellBereich::Weights;
+        t.auswahlArt = AuswahlArt::Ecke;
+        const modell::Inhalt& in = t.dok.inhalt();
+        for (std::size_t i = 0; i < in.teile.size() && ab->ziel.teil < 0; ++i) {
+            if (!in.teile[i].istTag() && static_cast<std::size_t>(t.lodJetzt) < in.teile[i].stufen.size() &&
+                !in.teile[i].stufen[static_cast<std::size_t>(t.lodJetzt)].ecken.empty()) {
+                ab->ziel = modell::EckOrt{static_cast<int>(i), 0};
+            }
+        }
+        t.eckenWahl = {ab->ziel};
+        (void)modellGewichteEinfuegen(false);
+    }));
+    add(pruefe("MB2 Weights: Paste in ein anderes Skelett: dieselben Knochen nach dem Namen, keine fremden Nummern", [ab] {
+        const ModellTab& t = g_app->mtab;
+        const auto& kn = g_app->anim.bones;
+        const modell::GewichtListe nach = ab->ziel.teil >= 0 ? modell::punktGewichte(t.dok.inhalt(), t.lodJetzt, ab->ziel) : modell::GewichtListe{};
+        bool ok = !ab->namen.empty() && nach.size() == ab->namen.size();
+        std::string z;
+        for (const modell::KnochenGewicht& kg : nach) {
+            const bool da = kg.knochen >= 0 && static_cast<std::size_t>(kg.knochen) < kn.size();
+            const std::string name = da ? kn[static_cast<std::size_t>(kg.knochen)].name : std::string("(keiner)");
+            bool gleich = false;
+            for (std::size_t i = 0; i < ab->namen.size(); ++i) { gleich = gleich || (ab->namen[i] == name && std::fabs(ab->gewichte[i] - kg.gewicht) < 1e-6F); }
+            ok = ok && da && gleich;
+            z += std::to_string(kg.knochen) + " " + name + " " + std::to_string(kg.gewicht) + "; ";
+        }
+        diag::detail("Knopftest: MB2 Weights - Paste in " + g_app->modelPath + " (" + std::to_string(kn.size()) + " Knochen): kopiert " + ab->kopiert + "jetzt " + z +
+                     t.meldung);
+        return ok;
+    }));
     add(tu("MB2: zurueck", [] {
         modellGewichte().autoNormalisieren = true;
         g_app->mtab.bereich = ModellBereich::Ansehen;
