@@ -42,6 +42,7 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
         std::size_t rest0 = 0;
         double kameraMs = 0;
         double xyMs = 0;
+        double ruhigMs = -1.0;
         std::chrono::steady_clock::time_point vorher{};
         std::chrono::steady_clock::time_point anfang{};
     };
@@ -77,7 +78,10 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                 st->vorher = jetzt;
                 st->kameraMs = std::max(st->kameraMs, ed.kameraNeubauMs);
                 st->xyMs = std::max(st->xyMs, ed.xyNeubauMs);
-                if (b < bilder + 1) { return false; }
+                // TEMPO6: bis ruhig - keine Bilder und Vorschauen mehr unterwegs (kameraBrauchtBilder; die Kamera steht hier); die Reihe
+                // laeuft dafuer ueber die "bilder" hinaus (hoechstens 400 Bilder)
+                if (st->ruhigMs < 0.0 && !ke::kameraBrauchtBilder()) { st->ruhigMs = std::chrono::duration<double, std::milli>(jetzt - st->anfang).count(); }
+                if (b < bilder + 1 || (st->ruhigMs < 0.0 && b < 400)) { return false; }
                 diag::detail("TEMPO-PROFIL aus");
                 render::bildMessung(false);
                 g_m1Messen = false;
@@ -87,9 +91,9 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                     std::snprintf(t, sizeof(t), "%s%.1f", i == 0 ? "" : " ", st->cpu[i]);
                     erste += t;
                 }
-                char n[200];
-                std::snprintf(n, sizeof(n), " | Neubauten Geometrie %zu, Rest %zu, laengster Kamera %.1f ms, 2D %.1f ms", ed.geoNeubauten - st->geo0,
-                              ed.restNeubauten - st->rest0, st->kameraMs, st->xyMs);
+                char n[260];
+                std::snprintf(n, sizeof(n), " | Neubauten Geometrie %zu, Rest %zu, laengster Kamera %.1f ms, 2D %.1f ms | ruhig nach %.0f ms, %zu Bilder",
+                              ed.geoNeubauten - st->geo0, ed.restNeubauten - st->rest0, st->kameraMs, st->xyMs, st->ruhigMs, st->cpu.size());
                 diag::detail("TEMPO5 " + name + ": Prozessor " + zahlen(st->cpu) + " | Grafikkarte " + zahlen(st->gpu) + " | Abstand " + zahlen(st->abstand) +
                              " | erste Bilder (Prozessor) " + erste + " | gesamt " +
                              std::to_string(static_cast<int>(std::chrono::duration<double, std::milli>(jetzt - st->anfang).count())) + " ms" + n);
@@ -198,8 +202,41 @@ std::string zahlenText() {
     return t;
 }
 
+std::string zahlen6Text() {
+    const ke::tempo6::Zahlen& z = ke::tempo6::zahlen();
+    char t[800];
+    std::snprintf(t, sizeof(t),
+                  "Asset-Browser Filter %zu gelaufen, %zu gemerkt (Probe %zu, %zu Abweichungen), Vorschauen %zu im Hauptfaden, %zu im Arbeitsfaden; "
+                  "Bildlager Stufen %zu im Hauptfaden, %zu im Arbeitsfaden, %zu neu angefordert, Probe %zu Bilder %zu Abweichungen; "
+                  "Kamera Shader %zu gesucht, %zu gemerkt, Probe %zu Vergleiche %zu Abweichungen; Modell-Browser %zu Modelle gleich, %zu im Arbeitsfaden, "
+                  "%zu eingesetzt",
+                  z.assetFilterLaeufe, z.assetFilterGemerkt, z.assetFilterProbe, z.assetFilterAbweichungen, z.assetVorschauHaupt, z.assetVorschauFaden,
+                  z.bildlagerStufenHaupt, z.bildlagerStufenFaden, z.bildlagerNeuAngefordert, z.bildlagerProbe, z.bildlagerProbeAbweichungen,
+                  z.kameraShaderGesucht, z.kameraShaderGemerkt, z.kameraProbe, z.kameraProbeAbweichungen, z.modellOrdnerSofort, z.modellImFaden,
+                  z.modellEingesetzt);
+    return t;
+}
+
 Schritt zahlenMelden(const std::string& wann) {
-    return tu("TEMPO5 Zaehler " + wann, [wann] { diag::detail("TEMPO5 Zaehler " + wann + ": " + zahlenText()); });
+    return tu("TEMPO5 Zaehler " + wann, [wann] {
+        diag::detail("TEMPO5 Zaehler " + wann + ": " + zahlenText());
+        diag::detail("TEMPO6 Zaehler " + wann + ": " + zahlen6Text());
+    });
+}
+
+// TEMPO6: was der Asset-Browser zeigt (Treffer, sichtbare Zellen mit Vorschau), nachdem alle Vorschauen und Bilder da sind
+void assetMelden(std::vector<Schritt>& s, const std::string& wann) {
+    s.push_back(warteBis("TEMPO6: Asset-Browser Vorschauen fertig (" + wann + ")", [] { return !ke::assetVorschauLaeuft() && ke::kameraBilderFertig(); }, 30000));
+    s.push_back(pause(0.3));
+    s.push_back(tu("TEMPO6 Asset-Browser " + wann, [wann] {
+        std::size_t treffer = 0;
+        std::size_t zellen = 0;
+        const std::uint64_t h = ke::assetAnzeigeSumme(treffer, zellen);
+        char t[240];
+        std::snprintf(t, sizeof(t), "TEMPO6 Asset-Browser %s: %zu Treffer, %zu Zellen sichtbar, Pruefsumme %016llx", wann.c_str(), treffer, zellen,
+                      static_cast<unsigned long long>(h));
+        diag::detail(t);
+    }));
 }
 
 std::vector<Schritt> schritte() {
@@ -354,13 +391,25 @@ std::vector<Schritt> schritte() {
         add(warteBis("TEMPO5: Asset-Browser gesammelt", [] { return !ke::assetSammelnLaeuft() && !ke::assetListeAlle().empty(); }, 60000));
         add(pause(1.0));
         add(tu("TEMPO5: Asset-Browser Liste", [] { diag::detail("TEMPO5: Asset-Browser " + std::to_string(ke::assetListeAlle().size()) + " Eintraege"); }));
+        assetMelden(s, "Modelle leer");
+        add(zahlenMelden("vor asset_ruhe"));
         bildzeit(s, "asset_ruhe", nullptr);
-        const std::string wort = "crate";
-        for (std::size_t i = 1; i <= wort.size(); ++i) {
-            const std::string f = wort.substr(0, i);
-            add(handeln("assetsuche '" + f + "'", [f] { ke::assetSucheSetzen(f, 0); }));
-        }
-        add(handeln("assetsuche leeren", [] { ke::assetSucheSetzen("", 0); }));
+        add(zahlenMelden("nach asset_ruhe"));
+        // TEMPO6: je Tastendruck in der Suche (Modelle, dann Klaenge): Filter und die Vorschauen der neu sichtbaren Zellen
+        const auto assetTippen = [&add, &s](const std::string& reihe, const std::string& wort, int art) {
+            for (std::size_t i = 1; i <= wort.size(); ++i) {
+                const std::string f = wort.substr(0, i);
+                add(handeln(reihe + " '" + f + "'", [f, art] { ke::assetSucheSetzen(f, art); }));
+            }
+            add(zahlenMelden("nach " + reihe + " '" + wort + "'"));
+            assetMelden(s, reihe + " '" + wort + "'");
+            add(handeln(reihe + " leeren", [art] { ke::assetSucheSetzen("", art); }));
+        };
+        assetTippen("assetsuche", "crate", 0);
+        assetMelden(s, "Modelle wieder leer");
+        assetTippen("assetsuche_klang", "saber", 2);
+        assetMelden(s, "Klaenge leer");
+        add(tu("TEMPO6: Asset-Browser zurueck auf Modelle", [] { ke::assetSucheSetzen("", 0); }));
         add(tu("TEMPO5: Asset-Browser zu", [] {
             if (ke::assetBrowserOffen()) { ke::assetBrowserUmschalten(); }
         }));
@@ -464,6 +513,9 @@ std::vector<Schritt> schritte() {
         add(handeln("modellbrowser_ordner models/map_objects/imperial/", [] {
             if (!ke::modellBrowserOrdnerZeigen("models/map_objects/imperial/")) { meldeFehler("TEMPO5: models/map_objects/imperial/ nicht im Modell-Browser"); }
         }, 30));
+        // TEMPO6: die Modelle kommen nach und nach aus dem Arbeitsfaden - das Foto, wenn alle da sind
+        add(warteBis("TEMPO6: Modell-Browser hat alle Modelle", [] { return !ke::modellBrowserLaedt(); }, 60000));
+        add(zahlenMelden("nach modellbrowser_ordner"));
         add(tu("TEMPO5: Model Browser Ordner", [] {
             diag::detail("TEMPO5: Modell-Browser " + ke::modellBrowserOrdner() + " mit " + std::to_string(ke::modellBrowserDateien().size()) + " Modellen");
         }));
@@ -485,6 +537,24 @@ std::vector<Schritt> schritte() {
             const ke::tempo5::Zahlen& z = ke::tempo5::zahlen();
             return z.xyProbeVergleiche > 0 && z.xyProbeAbweichungen == 0;
         }));
+        if (!ke::tempo6::vorher('b')) {
+            add(pruefe("TEMPO6 Probe: Bilder mit Stufen aus dem Arbeitsfaden gleich denen aus dem Hauptfaden", [] {
+                const ke::tempo6::Zahlen& z = ke::tempo6::zahlen();
+                return z.bildlagerProbe > 0 && z.bildlagerProbeAbweichungen == 0;
+            }));
+        }
+        if (!ke::tempo6::vorher('k')) {
+            add(pruefe("TEMPO6 Probe: gemerkte Shader und Bilder der Kamera gleich neuem Suchen", [] {
+                const ke::tempo6::Zahlen& z = ke::tempo6::zahlen();
+                return z.kameraProbe > 0 && z.kameraProbeAbweichungen == 0;
+            }));
+        }
+        if (teilGewaehlt("asset") && !ke::tempo6::vorher('f')) {
+            add(pruefe("TEMPO6 Probe: die gemerkten Treffer des Asset-Browsers gleich einem neuen Filterlauf", [] {
+                const ke::tempo6::Zahlen& z = ke::tempo6::zahlen();
+                return z.assetFilterProbe > 0 && z.assetFilterAbweichungen == 0;
+            }));
+        }
     }
     add(tu("TEMPO5: Speicher am Ende", [] { leistung::speicher("TEMPO5 am Ende"); }));
     add(tu("TEMPO5: Ende, neue Karte", [] {

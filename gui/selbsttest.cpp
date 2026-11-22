@@ -77,6 +77,7 @@
 #include "bhed/fassung.h"         // D3D12-3 B1: selbsttest_grafik.inc (kFassung)
 #include "karteneditor.h"           // Stufe 1b: der Karten-Editor
 #include "karte_tempo5.h"                // TEMPO5: Schalter und Zaehler (ke_tempo5)
+#include "karte_tempo6.h"                // TEMPO6: Schalter und Zaehler (ke_tempo5)
 #include "fenster_dock.h"           // dock1: Panels herausnehmen, Anordnungen
 #include "dockvorgabe.h"            // dock4: Map Editor und Menu Editor im DockSpace
 #include "tabfenster.h"             // rc609 T1: ganze Tabs in eigenen Fenstern
