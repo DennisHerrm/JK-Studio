@@ -1031,3 +1031,124 @@ Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a5/` (siehe 14.7).
 | ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (289 s) |
 
 Alle Läufe auf dem Stand karte1 = 939ef65bb (mit a4) und a5 (Bau e1).
+
+## 15. KAMPF b1 (22.11.2026): Schüsse in Zwischensequenzen - der Abschuss wie im Spiel
+
+Zweig `p_kampf_a` (auf a5, umgesetzt auf 9ddf501f3), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `b1_*`, `b_*`, Spieldaten in `b_daten/` nur gelesen). Teil b des Auftrags (Schüsse, SET_ALT_FIRE), zugeschnitten in b1 Abschuss, b2 Geschoss und Einschlag, b3 Abwehr mit dem Schwert, b4 die übrigen Waffen. Dies ist b1.
+
+### 15.1 Was die Vorschau bis dahin tat
+
+`shotEffectsAt` (gui/app_view3d.cpp) zeichnete für jede Figur mit `ActorState::firing` einen Schuss in festem Takt (`ActorState::shotSpacingMs`: 1000 ms oder der Wert von `SET_SHOT_SPACING`, ohne den Zufall von ShootThink und ohne den Abstand der Waffe aus ChangeWeapon), mit derselben Geschwindigkeit für jede Waffe (BLASTER_VELOCITY 2300), ohne Streuung gerade auf das Blickziel, und spielte auf dem Oberkörper BOTH_ATTACK3. `SET_ALT_FIRE` las die Szene nicht. Den Klang des Schusses gab es nicht (er steht im Effekt des Mündungsblitzes, s. 15.3).
+
+Die Stellen: 79 dekompilierte Movie-Duels-Skripte mit SET_FIRE_WEAPON; SET_ALT_FIRE in 38 Zeilen (`b_altfire.tsv`). Für die Prüfung gewählt: md_gb/cin1_jedi (bd1-bd3, WP_BATTLEDROID, spawnflags 48 = Kino, `SET_SHOT_SPACING` 9000/12000/15000 in den Zeilen 12, 19, 26) und md_dd/cin2b_sith (st_door1-5, WP_BLASTER, `SET_FIRE_WEAPON true` nach `waitsignal`, Zeilen 15-75; danach `BS_DEFAULT` - dort endet das Feuern im Plan, das Weitere ist KI = Stufe 4).
+
+### 15.2 Ansatz: dieselbe Scheibe, um die Schusswaffen erweitert
+
+| Stück | OpenJK | Movie Duels |
+|---|---|---|
+| PM_Weapon (Zweig der Schusswaffen; NPCs kehren vor `weaponTime += addTime` zurück, "NPCs have their own refire logic") | bg_pmove.cpp:13327-14054 | :31836-33330 (dritte Person BOTH_ATTACK4 "from shoulder", :32846-32880) |
+| ChangeWeapon (burstSpacing je Waffe und g_spskill, NPCAI_BURST_WEAPON bei Alt-Feuer) | NPC_combat.cpp:683-1023 | :887-1573 |
+| ShootThink / WeaponThink (`shotTime = level.time + burstSpacing + Q_irand(-150, 150)`) | schon geschnitten (Stufe 1) | schon geschnitten (Stufe 1) |
+| Q3_SetAltFire (SCF_ALT_FIRE, ruft ChangeWeapon), Q3_SetShotSpacing (burstSpacing, NPCAI_BURST_WEAPON aus) | Q3_Interface.cpp:5066-5093, :3606-3624 | :5392-5418, :3839-3858 |
+| FireWeapon, CalcMuzzlePoint, WP_TraceSetStart, CreateMissile | g_weapon.cpp:1187-1573, :449-546, :91-122, :126-157 | :1830-2516, :528-702 (+ CalcMuzzlePoint2 :511-525), -, :147-177 |
+| WP_FireBlaster / WP_FireBlasterMissile | wp_blaster_rifle.cpp:115-159, :35-112 | :127-214, :41-118 |
+| WP_FireBattleDroid(+Missile), WP_FireClone(+Missile) | - (OpenJK kennt die Waffen nicht) | wp_blaster_rifle.cpp:301-410, :221-298; wp_clone.cpp:116-192, :37-107 |
+| Abschnitt `feuerFall` aus ClientEvents (EV_FIRE_WEAPON / EV_ALT_FIRE -> FireWeapon; reloadTime und Schmerz brechen ab) | (FireWeapon direkt) | g_active.cpp:2424-2479 |
+| G_AIClipShot / G_AIStartReload (g_aiReload "1": Magazin, BOTH_RELOAD, reload.mp3) | - | g_weapon.cpp:1795-1827, :1724-1792 |
+
+Die anderen Waffen stehen als `kopf` mit `unerwartet` in der Umgebung (Teil b4). `WeaponDef::werte` führt jetzt alle Zeilen eines weapons.dat-Blocks (WP_LoadWeaponParms liest daraus weaponData[]: ammotype, energypershot, firetime, muzzleeffect ...).
+
+**Was die Umgebung beantwortet** (kampf_<r>.cpp, "KAMPF b1"):
+
+| Frage | Antwort |
+|---|---|
+| renderInfo.muzzlePoint / muzzleDir (CalcMuzzlePoint) | wie cgame sie im letzten Clientbild schrieb: ORIGIN und NEGATIVE_Y des Bolzens "*flash" des Waffenmodells in der rechten Hand (cg_players.cpp:7700-7714 OJ); ohne Waffenmodell eyePoint und AngleVectors(eyeAngles) (:7716-7720). Die Vorschau rechnet sie im Skelett (`figurMuendungLage`, gui/app_view3d.cpp) und gibt sie über `SzenenHilfe::muendung` in den zweiten Durchgang |
+| ps.viewangles[PITCH] | NPC_BSCinematic mit Blickziel: desiredPitch = vectoangles(Kopf des Ziels - eigener Kopf) (NPC_behavior.cpp:256-268 OJ), NPC_UpdateAngles höchstens (60 + yawSpeed*3) * 50/1000 Grad je Denkbild (NPC_utils.cpp:323-355), ANGLE2SHORT, Klemme für NPCs -75..95 Grad (bg_pangles.cpp:1402-1419, :1496-1512; Vorgaben NPC_stats.cpp:2021-2026) |
+| ps.viewheight (ViewHeightFix) | standheight/crouchheight aus .npc "height" (Vorgabe 40 / 16) |
+| gi.trace (WP_TraceSetStart, CalcMuzzlePoint) | die Spur gegen die Welt der Vorschau (Weltspur im zweiten Durchgang) |
+| Klang und Effekt des Schusses | gemeldet über den Abschuss; cgame macht daraus Blitz, Klang und Geschoss (15.3) |
+| Q_flrand (Streuung BLASTER_NPC_SPREAD ...) | aus kampfWurf (Saat, Denkbild, Nummer) - wiederholbar |
+
+`kampfPlaeneRechnen` (src/kampfszene.cpp) rechnet einen Plan für jede Figur, die im Kinomodus (BS_CINEMATIC: NPC_BSCinematic ruft WeaponThink, NPC_behavior.cpp:237 OJ) mit einer Waffe der Blaster-Familie feuert (Movie Duels WP_BLASTER, WP_BATTLEDROID, WP_CLONECARBINE; OpenJK nur WP_BLASTER). `kampfSchussLage` rechnet ihn nach der Schwerkraft mit Mündung, Auge und Nickwinkel noch einmal (die Zeiten bleiben, Ort und Richtung der Geschosse stehen dann fest). `BHED_KAMPF_SCHUSS=0` schaltet das ab (Rot).
+
+### 15.3 Was cgame daraus macht (gui/app_schuss.cpp, neu)
+
+- **Mündungsblitz:** CG_FireWeapon setzt muzzleFlashTime und altFire (cg_weapons.cpp:2743 OJ, :5685 MD), CG_Player spielt im nächsten Bild mMuzzleEffect bzw. mAltMuzzleEffect der weapons.dat (cg_players.cpp:7740-7783 OJ, :18080-18141 MD). OpenJK: für einen NPC fest an muzzlePoint/muzzleDir dieses Bilds. Movie Duels: fest nur für die Pistolen und die Droideka, sonst über PlayEffect(effect, clientNum) als FX_RELATIVE - jedes Teilchen hängt in jedem Bild an der aktuellen Mündung (FxPrimitives.cpp:166-215).
+- **Klang:** die Klangprimitive des Mündungsblitzes (blaster/muzzle_flash.efx: sound/weapons/blaster/fire.wav). OpenJK spielt sie am Ort (CHAN_AUTO), Movie Duels auf der Figur in CHAN_WEAPON (FxScheduler.cpp:1047-1058).
+- **Geschoss:** CG_Missile wertet die Bahn in jedem Bild aus (BG_EvaluateTrajectory, TR_LINEAR: trBase + trDelta * (cg.time - trTime) / 1000) und spielt den Schuss-Effekt entlang trDelta (FX_BlasterProjectileThink). Einschlag und Spur der ersten 75 ms: Teil b2 - bis dahin die Weltspur wie vor b1 (wall_impact am ersten Treffer).
+- **Oberkörper:** beim Schuss die Animation aus dem Plan (das Stück "Schuss": PM_Weapon mit SETANIM_FLAG_HOLD), nicht mehr BOTH_ATTACK3 der Näherung. `shotEffectsAt` bleibt nur Rückfall für Waffen ohne Plan (b4) und für `BHED_KAMPF_SCHUSS=0`.
+- Die Mündungen merkt ein Speicher je Figur und Clientbild (das Skelett ist teuer, ein Teilchen fragt in jedem Bild); er hält die Pläne als weak_ptr wie die Merker aus B27.
+
+### 15.4 Was die Quelle tut (Unit-Test `kampf`, schussProbe, beide Regelwerke)
+
+- SET_FIRE_WEAPON true (Sturmtruppe, WP_BLASTER, g_spskill 2): der erste Schuss im ersten Denkbild (ShootThink: shotTime 0), EV_FIRE_WEAPON, ein Geschoss aus WP_FireBlasterMissile (blaster_proj, TR_LINEAR, ab level.time, lebt 10000 ms, 8 Abpraller). Movie Duels legt in der dritten Person BOTH_ATTACK4 "from shoulder" auf den Oberkörper (bg_pmove.cpp:32846-32880), OpenJK BOTH_ATTACK3. Schaden Movie Duels 35, OpenJK 16.
+- Geschwindigkeit 1610 je Sekunde (BLASTER_VELOCITY 2300 mal BLASTER_NPC_HARD_VEL_CUT 0,7 ab g_spskill 2; darunter BLASTER_NPC_VEL_CUT 0,5 = 1150; wp_blaster_rifle.cpp:55-64 MD, :49-58 OJ).
+- Takt: burstSpacing + Q_irand(-150, 150), auf das nächste Denkbild - Movie Duels 800 (13 Schüsse in 10 s: 900 700 800 750 950 ...), OpenJK 500 (19 Schüsse: 600 550 400 500 ...). Derselbe Plan bei derselben Saat, ein anderer bei einer anderen.
+- SET_FIRE_WEAPON false: danach kein Schuss mehr. SET_ALT_FIRE true: Q3_SetAltFire ruft ChangeWeapon - Feuerstoß (burstCount 3: vier Schüsse in Folge, EV_ALT_FIRE, Geschosse mit alt_fire), dann der Abstand des Alt-Feuers (Movie Duels 1000, OpenJK 500). SET_SHOT_SPACING 2000: 2100 1950 1950 2050.
+- Movie Duels (g_aiReload "1"): nach 30 Schüssen BOTH_RELOAD und reload.mp3, die Pause bis zum 31. Schuss 2150 ms.
+- Nichts Unerreichbares; ohne `KampfFigurWerte::schiesst` kein Schuss.
+- Grün: 188 OK, 0 FEHLER (19 neue Prüfungen). Ein Rot gibt es für den Unit-Test nicht (vor b1 gab es keinen Plan für Schützen) - das Rot zeigt der Selbsttest.
+
+### 15.5 Rot/Grün im Selbsttest `kampf` (Punkte 40 bis 45)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_SCHUSS=0` (die Näherung vor b1). Nur diese Punkte: `BHED_KAMPF_NUR_B1=1`.
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 40: bd1-bd3 (md_gb/cin1_jedi, WP_BATTLEDROID) - der erste Schuss im Denkbild nach dem Befehl, bd1 wieder nach 9000 +-150 ms, ein Geschoss je Schuss | FEHLER (kein Plan) | OK: alle drei bei 3100, bd1 wieder bei 12200 (1610 je s); bd2/bd3 erst nach 12000/15000 ms - nach dem Ende der Szene |
+| KAMPF 41: der Mündungsblitz e5/muzzle_flash an der Mündung (Movie Duels FX_RELATIVE) und sein Klang | FEHLER | OK: 1 Blitz, relativ, sound/weapons/e5/fire.mp3 |
+| KAMPF 42: nichts Unerreichbares | OK | OK |
+| KAMPF 43: st_door1-5 (md_dd/cin2b_sith, WP_BLASTER) im Takt von ChangeWeapon, BOTH_ATTACK4, Geschwindigkeit nach g_spskill | FEHLER (kein Plan) | OK: 16 Schüsse, Abstand 700-950 ms (Soll 800 +-150, g_spskill 2), alle 1610 je s |
+| KAMPF 45: das Geschoss auf seiner Bahn (st_door1, blaster/shot), vor dem Einschlag | FEHLER | OK: 100 ms nach dem Abschuss 0,00 Einheiten neben trBase + trDelta * t (Flug bis zur Welt 1089 ms) |
+| KAMPF 44: unter OpenJK ebenso, BOTH_ATTACK3 | FEHLER | OK: 13 Schüsse, 900-1150 ms (Soll 1000 +-150: die OpenJK-Vorgabe g_spskill 0, g_main.cpp:631), 1150 je s |
+| Summe (nur b1) | 3 OK, 5 FEHLER | 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+Befunde beim ersten grünen Lauf (k4), behoben bzw. am Test richtiggestellt:
+- **Der Plan endete beim letzten Schritt einer Figur.** `kampfPlaeneRechnen` rechnete bis `szenenEnde`, der Dauer der Szene aus den Schritten der Figuren; in md_gb/cin1_jedi steht der letzte bei 3000 ms, die Zwischensequenz läuft bis 12,1 s (Kamera) bzw. 13,1 s. bd1 schoss deshalb nur einmal. Im Spiel feuert ein Schütze, solange die Karte läuft. Neu: `SzenenHilfe::ablaufEndeMs` (Ende der Zeitleiste bzw. Kamerafahrt, bei einem Kartenwechsel dort) - nur für Schützen; Schwertkämpfer und Kräfte rechnen wie bisher (15.6).
+- **KAMPF 41 prüfte die Bahn mit dem Flugeffekt der E5.** Den gibt es in der Vorschau nicht: `weaponFxFor` sucht ihn neben dem Mündungsblitz (e5/npcshot, e5/shot), im Spiel nimmt cgame ihn aus missileFuncName (weapons.dat: blaster_func). Das ist Teil b2; die Bahn prüft jetzt KAMPF 45 an einer Waffe mit Flugeffekt (WP_BLASTER).
+- KAMPF 43/44 prüfen jetzt die Werte der Quelle je Schwierigkeit (ChangeWeapon NPC_combat.cpp:1124-1133 MD, :922-930 OJ; vorher nur "mindestens 600 bzw. 350 ms").
+
+### 15.6 Offen nach b1
+
+- **b2:** Einschlag (G_RunMissile je Serverbild, G_MissileImpact), der Flugeffekt je missileFuncName (die Geschosse der E5 und des Klon-Karabiners fliegen bis dahin unsichtbar - wie vor b1), die kürzere Spur der ersten 75 ms (FX_BlasterProjectileThink).
+- **b3:** Abwehr mit dem Schwert (G_ReflectMissile). **b4:** die übrigen Waffen (bis dahin die Näherung `shotEffectsAt`).
+- Schützen mit `BS_DEFAULT` (md_dd/cin2b_sith nach `st1_active`; md_egg/cin4_jedi gri10 mit SET_ALT_FIRE ab Zeile 24, Zeile 25 BS_DEFAULT) feuern über die KI - Stufe 4. Deshalb gibt es keinen Selbsttest-Punkt für Alt-Feuer in einer echten Szene; der Unit-Test prüft es.
+- Die .npc-Werte headPitchRange*/torsoPitchRange* liest die Szene nicht (Klemme mit den Vorgaben -75..95 Grad).
+- SET_WEAPON während des Plans: ps.weapon steht ab Beginn fest.
+- Fund (nicht b1): Schwertkämpfer und Figuren mit Kräften rechnen ihren Plan weiter nur bis zum letzten Schritt einer Figur (`szenenEnde`). Wo die Zwischensequenz danach weiterläuft, endet ihr Kampf früher als im Spiel. Für Schützen ist es mit `ablaufEndeMs` behoben; für die anderen ändert es die Pläne der Stufen 1-2 und a1-a5 - nur mit eigenem Auftrag.
+
+### 15.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ nennt jetzt die Schusswaffen (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`). Dabei gefunden: inhalt_es.py und inhalt_cs.py führten den englischen Schlüssel der Notiz „Force powers in cutscenes“ seit a3 im Wortlaut von a1+a2 (die Übersetzungen waren nachgezogen, der Schlüssel nicht); beide Schlüssel (Kämpfe, Machtkräfte) folgen wieder inhalt_szene.py. Keine neuen Knöpfe, keine neuen Texte im Programm (`gen_i18n.py` 7170 Texte, `gen_hilfe_orte.py` 472 Orte, beide ohne Unterschied).
+- **Handbuchbilder:** keines zeigt md_gb/cin1_jedi oder md_dd/cin2b_sith. Ändern kann sich nur ein Bild der Mission-Vorschau, das einen Schützen im Kinomodus mit Blaster, E5 oder Klon-Karabiner beim Feuern zeigt (Oberkörper aus PM_Weapon statt BOTH_ATTACK3, Takt und Geschoss anders); ein solches ist nicht bekannt.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_b1/`, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_SCHUSS=0`; Kamera der Szene md_dd/cin2b_sith ab 50 ms vor dem ersten Schuss von st_door1 alle 50 ms, 16 Bilder): `schussst_vorher.gif`, `schussst_nachher.gif`, `schussst_vorher_nachher.gif`, Einzelbilder in `einzel/`. Nachher legen die Sturmtruppen beim Schuss das Gewehr an die Schulter (BOTH_ATTACK4) und feuern versetzt im eigenen Takt; vorher feuern alle aus der Hüfte (BOTH_ATTACK3 der Näherung) im selben festen Takt.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfFigurWerte::schiesst/waffenDaten/standHoehe/hockHoehe, KampfTaktEingabe::waffeBefehle/muendung*, KampfTaktAusgabe::feuerEreignis/schuesse/schussPhase, KampfSchuss, KampfPlan::abschuesse), `include/bhed/scene.h` (SzenenHilfe::muendung, ::ablaufEndeMs, Actor::schussQuelle, Schritt AltFeuer, WeaponDef::werte, kampfSchiesst, kampfSchussLage), `src/scene.cpp`, `src/kampfszene.cpp`, `src/kampf/*` (Listen, Scheiben, Umgebung), `tests/kampf.cpp`, `gui/app_schuss.cpp` (neu), `CMakeLists.txt` (eine Zeile), `gui/app_internal.h` (WeaponFx, weaponFxFor, figurMuendungLage, schussPlanZeichnen, schussKlaengeStarten), `gui/app_view3d.cpp` (Mündungsrichtung, figurMuendungLage, Haken muendung, ablaufEndeMs, shotEffectsAt fragt zuerst den Plan), `gui/app_view3d_bedienung.inc` (eine Zeile: Klänge), `gui/app_bewegung.cpp` (eine Zeile: kampfSchussLage), `gui/selbsttest_kampf.inc` (Punkte 40-45), Handbuchtexte szene/es/cs.
+- **Ohne Schützen im Kinomodus** läuft kein neuer Code im Ablauf: `kampfSchiesst` ist falsch, `KampfPlan::abschuesse` leer, `schussPlanZeichnen` gibt false zurück und `shotEffectsAt` zeichnet wie vorher; `kampfSchussLage` überspringt jede Figur ohne Abschüsse.
+
+### 15.8 Changelog (Teil b1)
+
+- en: Mission preview: shots in cutscenes now follow the game. A figure with a blaster, a battle droid rifle or a clone carbine that the script lets fire (cinematic mode) shoots in the game's rhythm - the weapon's delay between shots with its random part, `SET_SHOT_SPACING` and `SET_ALT_FIRE` (burst fire) included, and under Movie Duels the reload after 30 shots - with the engine's firing animation, the muzzle flash at the gun's muzzle and its sound, and the bolt leaves the muzzle with the game's speed and spread (before: a fixed rhythm, the same speed for every weapon, straight at the watch target). Works with Movie Duels and OpenJK.
+- de: Mission-Vorschau: Schüsse in Zwischensequenzen folgen jetzt dem Spiel. Eine Figur mit Blaster, Kampfdroiden-Gewehr oder Klon-Karabiner, die das Skript feuern lässt (Kinomodus), schießt im Takt des Spiels – der Abstand der Waffe zwischen den Schüssen mit seinem Zufall, auch `SET_SHOT_SPACING` und `SET_ALT_FIRE` (Feuerstoß), unter Movie Duels das Nachladen nach 30 Schüssen – mit der Schussanimation der Engine, dem Mündungsfeuer an der Mündung der Waffe und seinem Klang, und das Geschoss verlässt die Mündung mit Geschwindigkeit und Streuung des Spiels (vorher: fester Takt, für jede Waffe dieselbe Geschwindigkeit, gerade auf das Blickziel). Für Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的射击现在与游戏一致。脚本让其开火(电影模式)的持爆能枪、战斗机器人步枪或克隆卡宾枪的角色,会按游戏的节奏射击——武器两次射击之间的间隔及其随机部分,包括 `SET_SHOT_SPACING` 和 `SET_ALT_FIRE`(连发),在 Movie Duels 中每 30 发后换弹——带有引擎的射击动画、枪口处的火光及其声音,弹丸以游戏的速度和散布离开枪口(之前:固定节奏,所有武器同一速度,直线射向注视目标)。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンの射撃がゲームと同じになりました。スクリプトが撃たせる(シネマティックモード)ブラスター、バトル・ドロイドのライフル、クローン・カービンを持つキャラクターは、ゲームのリズムで撃ちます(武器の射撃間隔とその乱数、`SET_SHOT_SPACING` と `SET_ALT_FIRE`(連射)を含み、Movie Duels では 30 発ごとにリロード)。エンジンの射撃アニメーション、銃口のマズルフラッシュとその音があり、弾はゲームの速度と散らばりで銃口から飛びます(以前:固定のリズム、どの武器も同じ速度、注視対象へまっすぐ)。Movie Duels と OpenJK に対応。
+- es: Vista previa de misión: los disparos en las escenas siguen ahora al juego. Una figura con bláster, fusil de droide de combate o carabina de clon a la que el script hace disparar (modo cinemático) dispara al ritmo del juego (la pausa del arma entre disparos con su parte aleatoria, también `SET_SHOT_SPACING` y `SET_ALT_FIRE` (ráfaga), y en Movie Duels la recarga tras 30 disparos), con la animación de disparo del motor, el fogonazo en la boca del arma y su sonido, y el disparo sale de la boca con la velocidad y la dispersión del juego (antes: un ritmo fijo, la misma velocidad para todas las armas, directo al objetivo de la mirada). Para Movie Duels y OpenJK.
+- cs: Náhled mise: výstřely ve filmových scénách teď odpovídají hře. Postava s blasterem, puškou bitevního droida nebo klonovou karabinou, kterou skript nechá střílet (filmový režim), střílí v rytmu hry (odstup zbraně mezi výstřely s jeho náhodnou částí, také `SET_SHOT_SPACING` a `SET_ALT_FIRE` (dávka), v Movie Duels přebíjení po 30 výstřelech), s animací střelby enginu, zábleskem u hlavně a jeho zvukem, a střela opouští hlaveň rychlostí a rozptylem hry (dříve: pevný rytmus, stejná rychlost pro všechny zbraně, přímo na cíl pohledu). Pro Movie Duels i OpenJK.
+
+### 15.9 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 188 OK, 0 FEHLER (19 neue Prüfungen zu den Schüssen) |
+| Selbsttest `kampf` nur b1 (`BHED_KAMPF_NUR_B1=1`) | grün 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER); rot (`BHED_KAMPF_SCHUSS=0`) 3 OK, 5 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 55 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 54 OK, 0 FEHLER |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 102 OK, 0 FEHLER (die Zeitprüfung academy1_intro war diesmal grün) |
+| Selbsttest `teil13c` | 8 OK, 0 FEHLER |
+| Selbsttest `teil13c` mit `BHED_TEIL13C_NUR=efxvorrat` (zählt shotEffectsAt mit) | 7 OK, 0 FEHLER |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (7170 Texte, 472 Orte) |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (283 s) |
+
+Alle Läufe auf karte1 = 9ddf501f3 mit b1 (Bau k5 ALL_BUILD, k6 behaved mit den Punkten 41/45).
