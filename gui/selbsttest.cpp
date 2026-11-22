@@ -6035,6 +6035,7 @@ std::vector<Schritt> eigenstaendigSchritte() {
 #include "selbsttest_wegerzeugung.inc"   // rc609 W3a: Erzeugung in Innenraeumen und auf Treppen
 #include "selbsttest_wegmalen.inc"   // rc609 W3b: Bereich und Pfad malen, Startpunkt per Klick
 #include "selbsttest_kampf.inc"   // KAMPF Stufe 1: Kaempfe in Zwischensequenzen (md_afif/cutscene2_sith)
+#include "selbsttest_vorschau_gras.inc"   // GRAS: Wind Bild fuer Bild, RB_GrassBend, Wellen (Movie Duels) - nach kampf (skriptOeffnen)
 #include "selbsttest_kampfpunkte.inc"   // rc609 W4: Kampfpunkte von Hand, Testroute, Abdeckung, Versetzen
 #include "selbsttest_bspmerge.inc"   // rc609 B1: Brush-Entities in fertige Karten einfuegen
 #include "selbsttest_deckung.inc"   // rc609 H2: Kampfpunkt-Vorschlaege hinter Deckung
@@ -7059,6 +7060,7 @@ void selbsttest() {
                     // rc604: nur laden, dann yavin1b mit Gras.
                     a.schritte.resize(std::min<std::size_t>(a.schritte.size(), 8));
                     for (Schritt& x : grasSchritte()) { a.schritte.push_back(std::move(x)); }
+                    for (Schritt& x : grasBiegenSchritte()) { a.schritte.push_back(std::move(x)); }
                 } else if (nurGluehen) {
                     // rc602: nur laden, dann das Gluehen der Brush-Entities.
                     a.schritte.resize(std::min<std::size_t>(a.schritte.size(), 8));
