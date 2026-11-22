@@ -7185,6 +7185,8 @@ enum class Str {
     KeObLaengste,
     KeObLaengsteTip,
     KeObVorschauOben,
+    KeOb2Volumen,
+    KeOb2VolumenTip,
     KeEchtBewegung,
     KeEchtBewegungTip,
     KeEchtWetter,

@@ -147,6 +147,7 @@ karte::NetzOptionen netzOptionen() {
 karte::ZerlegOptionen optionen() {
     karte::ZerlegOptionen o;
     o.umgebung = e().geoImport.umgebung;   // OBJBRUSH: Gehrung an Aussenkanten
+    o.volumen = e().geoImport.volumen;     // OBJBRUSH2: Zellen statt einer Platte je Flaeche
     o.shaderVorsatz = e().geoImport.vorsatz;
     if (!o.shaderVorsatz.empty() && o.shaderVorsatz.back() != '/') { o.shaderVorsatz += '/'; }
     return o;
@@ -809,6 +810,13 @@ void geoImportDialogZeichnen() {
         ImGui::SetItemTooltip("%s", trK(Str::KeCwUmdrehenTip));
         ImGui::SameLine();
         ImGui::Checkbox((std::string(trK(Str::KeGiOptimierer)) + "##gioptimierer").c_str(), &z.optimierer);
+        // OBJBRUSH2: Volumen fuellen (ab Werk an); aus: wie bis rc613 je ebene Flaeche eines offenen Teils ein Prisma
+        ImGui::SameLine();
+        if (ImGui::Checkbox((std::string(trK(Str::KeOb2Volumen)) + "##givolumen").c_str(), &z.volumen)) {
+            z.neu = true;
+            einstellungenSpeichern();
+        }
+        ImGui::SetItemTooltip("%s", trK(Str::KeOb2VolumenTip));
         // OBJBRUSH: der beim Oeffnen erkannte Umlauf und die Bilder, die die Datei mitbringt
         if (z.umlaufErkannt) { cjkTextWrapped("%s", trK(Str::KeObUmlauf)); }
         if (!z.modellNamen && z.ersetzt.empty()) {

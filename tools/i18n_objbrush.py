@@ -2,7 +2,8 @@
 """Oberflaechentexte von OBJBRUSH (19.11.2026: "Import geometry as brushes" an einer ganzen Karte geprueft).
 
 Das Fenster "Geometry to brushes": die Bilder der Datei als Texturen, der erkannte Umlauf, alle Teile auf einmal waehlen,
-die Summe. Begriffe wie die vorhandenen Texte des Fensters (KeGi*: Brushes, Model + clip, Shader prefix).
+die Summe; OBJBRUSH2 (21.11.2026): "Fill volumes". Begriffe wie die vorhandenen Texte des Fensters (KeGi*: Brushes,
+Model + clip, Shader prefix).
 Je Zeile: Kennung, English, Deutsch, 中文, 日本語, Español, Čeština.
 """
 
@@ -97,6 +98,34 @@ ZEILEN = [
      "el pequeño cuadrado naranja es la figura de prueba (32 x 32).",
      "Pohled shora (X doprava, Y nahoru): model je plochý jako mapa. Pruh ukazuje délku v jednotkách mapy, malý oranžový čtverec je "
      "testovací figura (32 x 32)."),
+    # OBJBRUSH2 (21.11.2026): Volumen statt einer Platte je Flaeche
+    ("KeOb2Volumen",
+     "Fill volumes",
+     "Volumen füllen",
+     "填充体积",
+     "体積を埋める",
+     "Rellenar volúmenes",
+     "Vyplnit objemy"),
+    ("KeOb2VolumenTip",
+     "Each part becomes as few brushes as possible that fill the space its surface encloses - also models without a bottom or with "
+     "gaps. Faces inside (hidden behind other faces) get no brush. Only surfaces that enclose nothing (a single wall, a fence, a leaf) "
+     "become a slab behind the face. Off: as before, every flat face of an open part becomes its own slab (many brushes).",
+     "Jeder Teil wird zu möglichst wenigen Brushes, die den Raum füllen, den seine Oberfläche umschließt - auch Modelle ohne Boden oder "
+     "mit Lücken. Flächen im Inneren (hinter anderen verborgen) bekommen keinen Brush. Nur Flächen, die nichts umschließen (eine einzelne "
+     "Wand, ein Zaun, ein Blatt), werden eine Platte hinter der Fläche. Aus: wie bisher wird jede ebene Fläche eines offenen Teils eine "
+     "eigene Platte (viele Brushes).",
+     "每个部件变成尽可能少的画刷, 填满其表面所包围的空间 - 没有底面或有缝隙的模型也一样。内部的面 (被其他面遮住) 不生成画刷。只有不包围"
+     "任何空间的面 (单面墙、栅栏、叶片) 才在面后生成一块板。关闭: 与以前一样, 开放部件的每个平面都生成自己的板 (画刷很多)。",
+     "各部品を、その表面が囲む空間を埋めるできるだけ少ないブラシにします - 底面のないモデルや隙間のあるモデルも同様です。内側の面 "
+     "(他の面に隠れた面) にはブラシを作りません。何も囲まない面 (一枚の壁、柵、葉) だけが面の裏に板になります。オフ: 従来どおり、開いた"
+     "部品の平らな面ごとに板を作ります (ブラシが多くなります)。",
+     "Cada parte se convierte en el menor número posible de brushes que llenan el espacio que encierra su superficie, también modelos "
+     "sin base o con huecos. Las caras interiores (ocultas tras otras caras) no reciben brush. Solo las superficies que no encierran nada "
+     "(una pared suelta, una valla, una hoja) se convierten en una placa detrás de la cara. Desactivado: como antes, cada cara plana de "
+     "una parte abierta se convierte en su propia placa (muchos brushes).",
+     "Každá část se změní na co nejméně brushů, které vyplní prostor uzavřený jejím povrchem - i modely bez dna nebo s mezerami. Plochy "
+     "uvnitř (skryté za jinými plochami) nedostanou žádný brush. Jen plochy, které nic neuzavírají (samostatná stěna, plot, list), se "
+     "stanou deskou za plochou. Vypnuto: jako dříve se každá rovná plocha otevřené části stane vlastní deskou (mnoho brushů)."),
 ]
 
 

@@ -264,6 +264,8 @@ struct GeoImportZustand {
     std::shared_ptr<const karte::ImportUmgebung> umgebung;   // die Kanten des ganzen Netzes (Gehrung der Prismen)
     bool umlaufErkannt = false;
     std::size_t bilderGeschrieben = 0;    // Selbsttest: Dateien, die das letzte Einfuegen in den Import-Ordner schrieb
+    // OBJBRUSH2: "Fill volumes" (karte::ZerlegOptionen::volumen, "BhedImportSolid", ab Werk an) - aus: je ebene Flaeche ein Prisma
+    bool volumen = true;
 };
 
 struct TerrainZustand {
