@@ -727,6 +727,83 @@ int main(int argc, char** argv) {
         expect("die Huelle ist dicht", huellenLoecher(t, r.pinsel) == 0);
     }
 
+    // OBJBRUSH3 T2b (22.11.2026): "Simplify curved surfaces" - eine gekruemmte offene Flaeche hat je Dreieck eine Ebene und wurde ein
+    // Brush je Dreieck. Mit einer Abweichung ueber 0 wird sie vorher vereinfacht; kein Punkt einer sichtbaren Seite liegt weiter als die
+    // Abweichung vom Netz, der Rand bleibt genau. 0: dasselbe Ergebnis wie ohne die Einstellung.
+    std::printf("--- OBJBRUSH3 T2b: ein Gewoelbe (Kugelkappe von innen, Halbmesser 256, 40 Grad, 992 Dreiecke) mit 0, 1, 2, 4 und 8 Einheiten Abweichung ---\n");
+    {
+        ImportTeil t;
+        t.name = "kappe";
+        t.material = "kappe";
+        t.hatUv = true;
+        const double R = 256, pi = 3.14159265358979323846;
+        const int ringe = 17, teile = 32;
+        const auto punkt = [&](int i, int j) {
+            const double th = 40.0 * pi / 180.0 * i / (ringe - 1), ph = 2 * pi * j / teile;
+            return ImportPunkt{R * std::sin(th) * std::cos(ph), R * std::sin(th) * std::sin(ph), R * std::cos(th)};
+        };
+        t.punkte.push_back(punkt(0, 0));
+        t.uv.push_back({0, 0});
+        for (int i = 1; i < ringe; ++i) {
+            for (int j = 0; j < teile; ++j) {
+                const ImportPunkt q = punkt(i, j);
+                t.punkte.push_back(q);
+                t.uv.push_back({q.x / 64.0, q.y / 64.0});
+            }
+        }
+        const auto idx = [&](int i, int j) { return i == 0 ? 0U : static_cast<std::uint32_t>(1 + (i - 1) * teile + ((j % teile) + teile) % teile); };
+        for (int j = 0; j < teile; ++j) { t.dreiecke.push_back({idx(0, 0), idx(1, j + 1), idx(1, j)}); }   // von innen zu sehen
+        for (int i = 1; i + 1 < ringe; ++i) {
+            for (int j = 0; j < teile; ++j) {
+                t.dreiecke.push_back({idx(i, j), idx(i + 1, j + 1), idx(i + 1, j)});
+                t.dreiecke.push_back({idx(i, j), idx(i, j + 1), idx(i + 1, j + 1)});
+            }
+        }
+        std::vector<std::array<mess::P, 3>> netz;
+        for (const auto& d : t.dreiecke) {
+            netz.push_back({mess::P{t.punkte[d[0]].x, t.punkte[d[0]].y, t.punkte[d[0]].z}, mess::P{t.punkte[d[1]].x, t.punkte[d[1]].y, t.punkte[d[1]].z},
+                            mess::P{t.punkte[d[2]].x, t.punkte[d[2]].y, t.punkte[d[2]].z}});
+        }
+        ZerlegOptionen o = opt;
+        const TeilErgebnis r0 = teilUmwandeln(t, TeilArt::Pinsel, o);
+        std::size_t vorher = r0.pinsel.size();
+        std::printf("      0 (exakt): %zu Brushes\n", vorher);
+        expect("0: ein Brush je ebenem Viereck (gekruemmt, 512)", r0.pinsel.size() >= 500);
+        bool gleich = true;   // 0 ist dasselbe wie die Vorgabe der Optionen
+        {
+            o.naeherung = 0.0;
+            const TeilErgebnis r00 = teilUmwandeln(t, TeilArt::Pinsel, o);
+            gleich = r00.pinsel.size() == r0.pinsel.size();
+            for (std::size_t i = 0; gleich && i < r0.pinsel.size(); ++i) {
+                gleich = r00.pinsel[i].seiten.size() == r0.pinsel[i].seiten.size();
+                for (std::size_t k = 0; gleich && k < r0.pinsel[i].seiten.size(); ++k) {
+                    const ImportSeite& a = r0.pinsel[i].seiten[k];
+                    const ImportSeite& b = r00.pinsel[i].seiten[k];
+                    gleich = a.shader == b.shader && std::memcmp(&a.p, &b.p, sizeof(a.p)) == 0 && std::memcmp(&a.st, &b.st, sizeof(a.st)) == 0;
+                }
+            }
+        }
+        expect("0 (Vorgabe): Ergebnis Bit fuer Bit wie ohne die Einstellung", gleich);
+        for (const double dlt : {1.0, 2.0, 4.0, 8.0}) {
+            o.naeherung = dlt;
+            const auto t0 = Uhr::now();
+            const TeilErgebnis r = teilUmwandeln(t, TeilArt::Pinsel, o);
+            const double ms = msSeit(t0);
+            const mess::Abweichung a = mess::abweichung(netz, r.pinsel, 0.25);
+            std::printf("      %.0f: %zu Brushes (%zu Dreiecke), Seiten -> Netz hoechstens %.3f, Netz -> Seiten hoechstens %.3f, %.0f ms\n", dlt, r.pinsel.size(),
+                        r.zellen.naeherungDreiecke, a.seiteMax, a.netzMax, ms);
+            char was[160];
+            std::snprintf(was, sizeof(was), "%.0f: weniger Brushes als bei der naechst kleineren Abweichung", dlt);
+            expect(was, r.pinsel.size() < vorher);
+            std::snprintf(was, sizeof(was), "%.0f: keine sichtbare Seite weiter als %.0f vom Netz (gemessen alle 0,25)", dlt, dlt);
+            expect(was, a.seiteProben > 0 && a.seiteMax <= dlt + 1e-3);
+            std::snprintf(was, sizeof(was), "%.0f: kein Punkt des Netzes weiter als %.0f von einer sichtbaren Seite", dlt, dlt);
+            expect(was, a.netzFern == 0 && a.netzMax <= dlt + 1e-3);
+            vorher = r.pinsel.size();
+        }
+        expect("8: hoechstens ein Viertel der Brushes von 0", vorher * 4 <= r0.pinsel.size());
+    }
+
     std::printf("%s (%d Fehler)\n", g_fehler == 0 ? "OK" : "FEHLER", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

@@ -1490,6 +1490,62 @@ std::vector<Schritt> schritte() {
                      (darunter ? "ein Brush" : "nichts"));
         return ke::editor().geoImport.volumen && summe() == 2 && deckel == 1 && !darunter;
     }));
+    // OBJBRUSH3 T2b: ein Gewoelbe (Kugelkappe von innen, je Viereck eine Ebene) - "Simplify curved surfaces" 4 vereinfacht es (weniger
+    // Brushes), 0 (Vorgabe) gibt dieselbe Zahl wie vorher
+    auto gewoelbeVorher = std::make_shared<std::size_t>(0);
+    add(tu("OBJBRUSH3: gewoelbe.obj (Kugelkappe von innen, 12 x 24 Vierecke) schreiben und oeffnen, alles als Brushes", [] {
+        neueKarte(1);
+        // gemeinsame Punkte, Abbildung von oben (x/64, y/64) - durchgehend, ohne Naehte; Umlauf wie Schreiber::viereck (Flaechen umgedreht)
+        std::string text = "o Gewoelbe\nusemtl Stein\n";
+        const auto nr = [](int i, int j) { return (i - 1) * 24 + ((j % 24) + 24) % 24 + 1; };
+        for (int i = 1; i <= 12; ++i) {
+            for (int j = 0; j < 24; ++j) {
+                const double th = 0.7 * i / 12.0, ph = 6.283185307179586 * j / 24.0;
+                const double x = 256 * std::sin(th) * std::cos(ph), y = 256 * std::sin(th) * std::sin(ph), z = 256 * std::cos(th);
+                char zl[200];
+                std::snprintf(zl, sizeof(zl), "v %g %g %g\nvt %g %g\n", x, z, -y, x / 64.0, 1.0 - y / 64.0);
+                text += zl;
+            }
+        }
+        for (int i = 1; i < 12; ++i) {
+            for (int j = 0; j < 24; ++j) {
+                const int e0 = nr(i, j), e1 = nr(i, j + 1), e2 = nr(i + 1, j + 1), e3 = nr(i + 1, j);
+                char zl[200];
+                std::snprintf(zl, sizeof(zl), "f %d/%d %d/%d %d/%d\nf %d/%d %d/%d %d/%d\n", e2, e2, e1, e1, e0, e0, e3, e3, e2, e2, e0, e0);
+                text += zl;
+            }
+        }
+        stufe2::testDateiSchreiben(ordner() + "\\gewoelbe.obj", text);
+        ke::editor().geoImport.skala = 1.0F;
+        ke::editor().geoImport.naeherung = 0;
+        (void)ke::geoImportLaden(ordner() + "\\gewoelbe.obj");
+        for (int& w : ke::editor().geoImport.wahl) { w = static_cast<int>(karte::TeilArt::Pinsel); }
+        ke::editor().geoImport.neu = true;
+    }));
+    add(pause(0.3));
+    add(tu("OBJBRUSH3: Gewoelbe genau (0) - Zahl merken, Simplify curved surfaces 4", [=] {
+        *gewoelbeVorher = summe();
+        diag::detail("Knopftest: OBJBRUSH3 - Gewoelbe genau: " + std::to_string(*gewoelbeVorher) + " Brushes");
+        ke::editor().geoImport.naeherung = 3;
+        ke::editor().geoImport.neu = true;
+    }));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH3: Simplify curved surfaces 4 - der Teil wird vereinfacht (weniger Dreiecke), nicht mehr Brushes als genau", [=] {
+        std::size_t vorher = 0, nachher = 0;
+        for (const karte::TeilErgebnis& r : ke::editor().geoImport.vorschau) {
+            vorher += r.dreiecke;
+            nachher += r.zellen.naeherungDreiecke;
+        }
+        diag::detail("Knopftest: OBJBRUSH3 - Gewoelbe mit 4: " + std::to_string(summe()) + " Brushes, Dreiecke " + std::to_string(vorher) + " -> " +
+                     std::to_string(nachher));
+        return *gewoelbeVorher > 0 && summe() <= *gewoelbeVorher && nachher > 0 && nachher < vorher;
+    }));
+    add(tu("OBJBRUSH3: zurueck auf 0", [] {
+        ke::editor().geoImport.naeherung = 0;
+        ke::editor().geoImport.neu = true;
+    }));
+    add(pause(0.3));
+    add(pruefe("OBJBRUSH3: 0 (Vorgabe) - dieselbe Zahl wie vorher", [=] { return summe() == *gewoelbeVorher; }));
     add(tu("OBJBRUSH: Ende - neue Karte, Import und Brush-Typ wie vorher", [=] {
         neueKarte(*typVorher);
         ke::editor().geoImport = ke::GeoImportZustand{};

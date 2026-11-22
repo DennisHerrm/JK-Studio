@@ -8,6 +8,9 @@
 //   --teile            je Teil eine Zeile
 //   --alt              das Verfahren bis rc613 (ZerlegOptionen::volumen aus: offene Teile je Flaeche ein Prisma)
 //   --t1               OBJBRUSH2 Teil 1: Zellen ohne Deckel fuer ebene Oeffnungen (ZerlegOptionen::deckel aus)
+//   --naeherung <d>    OBJBRUSH3 T2b: "Simplify curved surfaces" mit hoechstens d Einheiten Abweichung (ZerlegOptionen::naeherung)
+//   --abweichung       OBJBRUSH3 T2b: Abstand der sichtbaren Seiten (nicht caulk, nicht in einem anderen Brush) zum Netz und des Netzes
+//                      zu ihnen, Proben im Abstand 0,25 (hoechstens 160 je Kante eines Dreiecks)
 //   --kollision <datei>  die Spielkollision (kollisionAusKarte, CM_BoxTrace) von aussen: 2000 Spuren als Punkt und als Figur, die
 //                      Entfernungen in die Datei; --gegen <datei> vergleicht mit einer frueheren Messung (spaeter = Loch, frueher)
 //   --map <datei>      die Karte mit den Brushes, einem strukturellen caulk-Raum darum und info_player_start (fuer q3map2)
@@ -456,10 +459,159 @@ std::vector<float> kollisionsProbe(const Karte& k, P mn, P mx, int zahl, const s
     return r;
 }
 
+// OBJBRUSH3 T2b: der naechste Punkt eines Dreiecks (Ericson 5.1.5) und ein Raster von Dreiecken fuer Abstandsfragen
+P naechsterPunkt(P p, P a, P b, P c) {
+    const P ab = b - a, ac = c - a, ap = p - a;
+    const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) { return a; }
+    const P bp = p - b;
+    const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) { return b; }
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { return a + ab * (d1 / (d1 - d3)); }
+    const P cp = p - c;
+    const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) { return c; }
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { return a + ac * (d2 / (d2 - d6)); }
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) { return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))); }
+    const double den = 1.0 / (va + vb + vc);
+    return a + ab * (vb * den) + ac * (vc * den);
+}
+struct Raster {
+    std::vector<std::array<P, 3>> tri;
+    P mn{};
+    double zelle = 8;
+    int nx = 1, ny = 1, nz = 1;
+    std::vector<std::vector<std::uint32_t>> zellen;
+    void bauen(std::vector<std::array<P, 3>> t) {
+        tri = std::move(t);
+        P mx{-1e300, -1e300, -1e300};
+        mn = {1e300, 1e300, 1e300};
+        for (const auto& d : tri) {
+            for (const P& q : d) {
+                mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
+                mx = {std::max(mx.x, q.x), std::max(mx.y, q.y), std::max(mx.z, q.z)};
+            }
+        }
+        if (tri.empty()) { return; }
+        zelle = std::max(4.0, std::max({mx.x - mn.x, mx.y - mn.y, mx.z - mn.z}) / 96.0);
+        nx = static_cast<int>((mx.x - mn.x) / zelle) + 1;
+        ny = static_cast<int>((mx.y - mn.y) / zelle) + 1;
+        nz = static_cast<int>((mx.z - mn.z) / zelle) + 1;
+        zellen.assign(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz), {});
+        for (std::size_t i = 0; i < tri.size(); ++i) {
+            P a{1e300, 1e300, 1e300}, b{-1e300, -1e300, -1e300};
+            for (const P& q : tri[i]) {
+                a = {std::min(a.x, q.x), std::min(a.y, q.y), std::min(a.z, q.z)};
+                b = {std::max(b.x, q.x), std::max(b.y, q.y), std::max(b.z, q.z)};
+            }
+            besuchen(a, b, [&](std::size_t k) { zellen[k].push_back(static_cast<std::uint32_t>(i)); });
+        }
+    }
+    template <class F>
+    void besuchen(P a, P b, F f) const {
+        const auto ix = [&](double v, double m, int n) { return std::clamp(static_cast<int>(std::floor((v - m) / zelle)), 0, n - 1); };
+        const int x0 = ix(a.x, mn.x, nx), x1 = ix(b.x, mn.x, nx), y0 = ix(a.y, mn.y, ny), y1 = ix(b.y, mn.y, ny), z0 = ix(a.z, mn.z, nz), z1 = ix(b.z, mn.z, nz);
+        for (int z = z0; z <= z1; ++z) {
+            for (int y = y0; y <= y1; ++y) {
+                for (int x = x0; x <= x1; ++x) { f((static_cast<std::size_t>(z) * static_cast<std::size_t>(ny) + static_cast<std::size_t>(y)) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(x)); }
+            }
+        }
+    }
+    // kleinster Abstand von p zu einem Dreieck; sucht mit wachsendem Radius bis r
+    double abstand(P p, double r) const {
+        if (tri.empty()) { return r; }
+        for (double such = zelle; ; such *= 2) {
+            double best = 1e300;
+            besuchen(p - P{such, such, such}, p + P{such, such, such}, [&](std::size_t k) {
+                for (const std::uint32_t i : zellen[k]) { best = std::min(best, len(naechsterPunkt(p, tri[i][0], tri[i][1], tri[i][2]) - p)); }
+            });
+            if (best <= such || such >= r) { return std::min(best, r); }
+        }
+    }
+};
+struct Abweichung {
+    double seiteMax = 0, seiteMittel = 0, netzMax = 0, netzMittel = 0;
+    std::size_t seiteProben = 0, netzProben = 0, netzFern = 0;
+};
+// Proben auf einem Dreieck im Abstand h (hoechstens 160 je Kante)
+template <class F>
+void probenAuf(P a, P b, P c, double h, F f) {
+    const double kante = std::max({len(b - a), len(c - b), len(a - c)});
+    const int n = std::clamp(static_cast<int>(std::ceil(kante / h)), 1, 160);
+    for (int i = 0; i <= n; ++i) {
+        for (int j = 0; i + j <= n; ++j) {
+            const double wb = static_cast<double>(i) / n, wc = static_cast<double>(j) / n;
+            f(a * (1 - wb - wc) + b * wb + c * wc);
+        }
+    }
+}
+Abweichung abweichung(const std::vector<std::array<P, 3>>& netz, const std::vector<ImportPinsel>& pinsel, double h) {
+    Abweichung r;
+    std::vector<Koerper> k;
+    for (const ImportPinsel& b : pinsel) { k.push_back(koerperAus(b)); }
+    std::vector<std::array<P, 3>> seiten;   // die sichtbaren Seiten als Faecher
+    for (std::size_t i = 0; i < k.size(); ++i) {
+        for (std::size_t s = 0; s < k[i].fl.size(); ++s) {
+            const std::string& sh = pinsel[i].seiten[s].shader;
+            if (k[i].fl[s].size() < 3 || sh.find("caulk") != std::string::npos || sh.find("system/clip") != std::string::npos) { continue; }
+            for (std::size_t j = 1; j + 1 < k[i].fl[s].size(); ++j) { seiten.push_back({k[i].fl[s][0], k[i].fl[s][j], k[i].fl[s][j + 1]}); }
+        }
+    }
+    Raster rn, rs;
+    rn.bauen(netz);
+    rs.bauen(seiten);
+    const auto inAnderem = [&](P q, std::size_t ausser) {
+        for (std::size_t i = 0; i < k.size(); ++i) {
+            if (i == ausser || q.x < k[i].mn.x || q.y < k[i].mn.y || q.z < k[i].mn.z || q.x > k[i].mx.x || q.y > k[i].mx.y || q.z > k[i].mx.z) { continue; }
+            bool drin = true;
+            for (std::size_t e = 0; e < k[i].n.size() && drin; ++e) { drin = dot(k[i].n[e], q) - k[i].d[e] < -0.01; }
+            if (drin) { return true; }
+        }
+        return false;
+    };
+    double summe = 0;
+    for (std::size_t i = 0; i < k.size(); ++i) {
+        for (std::size_t s = 0; s < k[i].fl.size(); ++s) {
+            const std::string& sh = pinsel[i].seiten[s].shader;
+            if (k[i].fl[s].size() < 3 || sh.find("caulk") != std::string::npos || sh.find("system/clip") != std::string::npos) { continue; }
+            for (std::size_t j = 1; j + 1 < k[i].fl[s].size(); ++j) {
+                probenAuf(k[i].fl[s][0], k[i].fl[s][j], k[i].fl[s][j + 1], h, [&](P q) {
+                    if (inAnderem(q, i)) { return; }
+                    const double a = rn.abstand(q, 1e6);
+                    r.seiteMax = std::max(r.seiteMax, a);
+                    summe += a;
+                    ++r.seiteProben;
+                });
+            }
+        }
+    }
+    r.seiteMittel = r.seiteProben > 0 ? summe / static_cast<double>(r.seiteProben) : 0.0;
+    summe = 0;
+    for (const auto& d : netz) {
+        probenAuf(d[0], d[1], d[2], h, [&](P q) {
+            const double a = rs.abstand(q, 64.0);
+            if (a >= 64.0) {
+                ++r.netzFern;
+                return;
+            }
+            r.netzMax = std::max(r.netzMax, a);
+            summe += a;
+            ++r.netzProben;
+        });
+    }
+    r.netzMittel = r.netzProben > 0 ? summe / static_cast<double>(r.netzProben) : 0.0;
+    return r;
+}
+
 int messen(int argc, char** argv) {
     std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei;
     double skala = 1.0;
     double raumRand = 64.0;
+    double naeherung = 0.0;
+    bool abweichungAn = false;
     int raster = 400;
     bool jeTeil = false, alt = false, ohneDeckel = false;
     TeilArt wahl = TeilArt::Auto;
@@ -486,6 +638,10 @@ int messen(int argc, char** argv) {
             gegenDatei = argv[++i];
         } else if (a == "--map" && i + 1 < argc) {
             mapDatei = argv[++i];
+        } else if (a == "--naeherung" && i + 1 < argc) {
+            naeherung = std::max(0.0, std::atof(argv[++i]));
+        } else if (a == "--abweichung") {
+            abweichungAn = true;
         } else if (a == "--raum" && i + 1 < argc) {
             raumRand = std::max(16.0, std::atof(argv[++i]));
         }
@@ -524,6 +680,7 @@ int messen(int argc, char** argv) {
     opt.shaderVorsatz = "textures/import/";
     opt.volumen = !alt;
     opt.deckel = !ohneDeckel;
+    opt.naeherung = naeherung;
     std::vector<ImportPinsel> alle;
     std::vector<std::array<P, 3>> dreiecke;
     NetzUv uvs;
@@ -574,6 +731,12 @@ int messen(int argc, char** argv) {
                 e.flaeche > 0 ? 100 * e.ohneSeite / e.flaeche : 0.0, e.flaeche > 0 ? 100 * e.netzInnen / e.flaeche : 0.0, e.strahlNetz,
                 e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlLoch) / static_cast<double>(e.strahlNetz) : 0.0,
                 e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlAussen) / static_cast<double>(e.strahlNetz) : 0.0, e.strahlDaneben, e.strahlRueck, summe.ms, msMess);
+    if (abweichungAn) {
+        const Abweichung a = abweichung(dreiecke, alle, 0.25);
+        std::printf("ABWEICHUNG %s | Naeherung %.2f | Seiten -> Netz: groesste %.3f, Mittel %.4f, Proben %zu | Netz -> Seiten: groesste %.3f, Mittel %.4f, "
+                    "Proben %zu, ohne Seite naeher als 64: %zu\n",
+                    name.c_str(), naeherung, a.seiteMax, a.seiteMittel, a.seiteProben, a.netzMax, a.netzMittel, a.netzProben, a.netzFern);
+    }
     if (kollDatei.empty() && mapDatei.empty()) { return 0; }
     // die Brushes in eine Karte wie Insert (ohne misc_model), dann die Spielkollision und die .map
     Karte k;
