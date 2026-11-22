@@ -1152,3 +1152,76 @@ Befunde beim ersten grünen Lauf (k4), behoben bzw. am Test richtiggestellt:
 | ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (283 s) |
 
 Alle Läufe auf karte1 = 9ddf501f3 mit b1 (Bau k5 ALL_BUILD, k6 behaved mit den Punkten 41/45).
+
+## 16. KAMPF b1b (22.11.2026): der Kampf läuft bis zum Ende der Zwischensequenz
+
+Auftrag des Hauptchats nach der Abgabe von b1 (Fund 15.6): Schwertkämpfer und Figuren mit Kräften rechneten ihren Plan nur bis zum letzten Schritt einer Figur (`szenenEnde` in `kampfPlaeneRechnen`). Läuft die Zwischensequenz danach weiter (Kamera, Wartezeiten), endete ihr Kampf früher als im Spiel - im Spiel kämpft eine Figur mit `SET_FIRE_WEAPON true`, solange die Karte läuft. In JK Studio bauen Nutzer eigene Zwischensequenzen; dort kann das vorkommen.
+
+### 16.1 Behebung
+
+- `kampfPlaeneRechnen` (src/kampfszene.cpp) rechnet jetzt für alle Kämpfer bis `max(szenenEnde, SzenenHilfe::ablaufEndeMs)` (Ende der Zeitleiste bzw. der Kamerafahrt, bei einem Kartenwechsel dort; seit b1 schon für Schützen).
+- Rot: `BHED_KAMPF_ENDE_ALT=1` (bzw. `kampfEndeAltSetzen(true)`, bhed/kampf.h) - wie vorher bis zum letzten Schritt; Schützen bleiben wie in b1.
+
+### 16.2 Beleg: bis zum alten Ende ändert sich nichts (Selbsttest KAMPF 46)
+
+Je Szene werden die Pläne zweimal gebaut, mit altem und mit neuem Ende, und bis zum alten Ende verglichen (alle Stücke, Klänge, Feuer/Blitz/Stoß/Griff/Wut je Denkbild, Machtklänge, Schleifen, Zielfolgen, Effekte, Stoßbild, Abschüsse, Unerreichbares). Für Schwertkämpfer der Plan aus ihrer Quelle (KampfLauf ohne die Kopplung von Stufe 2, s. 16.4).
+
+- Selbsttest (`BHED_KAMPF_NUR_B1B=1`, 19 Szenen: md_afif cutscene2/3/7, md_dd end_sith, md_tfu cin1, md_gd cin3, md_roc cin2, md_wote cin3, md_dotf cin1/3/5, md_luke cin1 jedi/sith, md_mof cin1 jedi/sith, md_gb cin1, md_ka intro, md_po cin2, md_acc cliff): 19 von 19 gleich, rot (`BHED_KAMPF_ENDE_ALT=1`) ebenso.
+- Suche über alle 86 Movie-Duels-Szenen mit Schwertkämpfern oder Kräften (`BHED_KAMPF_B1B_LISTE=b1b_liste.txt`, aus `feuer_md.txt` und `a_macht.tsv`): 86 von 86 gleich. In 37 läuft die Zeitleiste länger als bis zum letzten Schritt einer Figur, aber in keiner geht dort ein Kampf oder eine Kraft weiter - ein Schritt beendet ihn vorher (`SET_FIRE_WEAPON false`, `remove`, Ende der Kraft). Für die Szenen von Movie Duels ändert b1b also nichts.
+- Ein erster Lauf hatte md_dotf/cin3_sith (qui4, obi4) „ungleich“ - auch rot, also zwischen zwei gleichen Aufbauten: das ist die Kopplung (16.4), deshalb der Vergleich der Pläne aus der Quelle.
+
+### 16.3 Rot/Grün an einer eigenen Szene (KAMPF 47)
+
+In keiner Movie-Duels-Szene läuft ein Kampf über den letzten Schritt hinaus (16.2: dort beendet immer ein Schritt den Kampf - `SET_FIRE_WEAPON false`, `remove`, oder die Kraft ist vorher aus). KAMPF 47 baut deshalb eine eigene kleine Zwischensequenz auf md_afif_sith, wie ein Nutzer sie baut: obi2 und ani2 aus md_afif/cutscene2_sith gehen aufeinander zu und kämpfen (dieselben Befehle wie dort), die Kamera läuft nach der Ankunft von ani2 (dem letzten Schritt einer Figur) noch 6 s weiter.
+
+| | Rot (`BHED_KAMPF_ENDE_ALT=1`) | Grün |
+|---|---|---|
+| letzter Schritt (Ankunft ani2) / Ende der Kamerafahrt | 12500 / 18600 | 12500 / 18600 |
+| bis zum letzten Schritt gleich | ja | ja |
+| Plan obi2 / ani2 bis | 13650 / 13400 | 18850 / 19400 |
+| Angriffe ab 1 s nach dem letzten Schritt (obi2 / ani2) | 0 / 0 | 10 / 10 |
+| letzter Angriff beginnt | 12650 | 18700 |
+| KAMPF 47 | FEHLER | OK |
+
+Wie am alten Ende laufen die Eingaben bis ein Denkbild nach dem Ende, und der Zug beginnt bis zu zwei Denkbilder später (rot 12650 nach 12500) - KAMPF 47 lässt deshalb drei Denkbilder nach dem Ende der Kamerafahrt zu.
+
+### 16.4 Befund Kopplung (nicht behoben, für den Nachfolger)
+
+Vergleicht man `Actor::kampf` zweier gleicher Aufbauten direkt, war md_dotf/cin3_sith (qui4/obi4 gegen mau4) ungleich - auch mit altem Ende in beiden. Ursache: gui/app_saber.cpp veröffentlicht die gekoppelten Pläne (Stufe 2: Abpraller nach Klingenkontakt) nach und nach (`kampfVeroeffentlichen` in `rechneBis`), je nachdem wie weit für die Zeichnung schon gerechnet ist; `Actor::kampf` hängt also davon ab, welche Zeit zuletzt gezeichnet wurde. Einschätzung: sichtbar wird das nicht, weil `rechneBis(T)` vor dem Zeichnen bei T alles bis T rechnet (vom Szenenanfang bzw. vom Schnappschuss, ohne Zufall von außen) - das Bild bei T hängt nur vom Plan bis T ab. Geprüft (Detailzeile im Selbsttest, keine Prüfung):
+
+md_dotf/cin3_sith bei 12 s: einmal direkt nach 12 s gesprungen, einmal nach neuem Aufbau über 6 s nach 12 s - der veröffentlichte Plan bis 12 s ist für qui4, obi4 und mau4 gleich; die Prüfsumme bis 12 s (0a4b1bc15870cdd3) ist in allen Läufen dieselbe (grün, rot, mehrere Bauten). Beim Spulen, Springen und zwischen zwei Läufen sieht der Kampf also gleich aus.
+
+Was bleibt: Wer `Actor::kampf` außerhalb der Zeichnung liest (Selbsttests, künftige Auswertungen), sieht einen Plan, der hinter der zuletzt gezeichneten Zeit noch ohne Kopplung ist. Für Vergleiche den Plan aus `Actor::kampfQuelle` rechnen (wie KAMPF 46) oder vorher bis zum Ende zeichnen lassen.
+
+### 16.5 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | 188 OK, 0 FEHLER (unverändert) |
+| Selbsttest `kampf` nur b1b (`BHED_KAMPF_NUR_B1B=1`) | grün 4 OK, 0 FEHLER; rot (`BHED_KAMPF_ENDE_ALT=1`) 3 OK, 1 FEHLER (KAMPF 47) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 57 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 56 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 102 OK, 0 FEHLER |
+| Selbsttest `teil13c`, `teil13c` efxvorrat | 8 OK, 0 FEHLER; 7 OK, 0 FEHLER |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (keine neuen Texte) |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 |
+
+Alle Läufe auf karte1 = 1f135b54d mit b1b. missionsbau bis ctest liefen auf dem Bau vor der letzten Änderung (nur die Grenze von KAMPF 47 im Selbsttest: drei statt einem Denkbild nach dem Ende); die Läufe von `kampf` danach.
+
+### 16.6 Changelog (Teil b1b)
+
+- en: Mission preview: a fight in a cutscene now goes on for as long as the cutscene runs, as in the game - also when the camera keeps rolling after the last command to a figure (before, the fighters stopped at that last command). Matters for cutscenes you build yourself; the Movie Duels cutscenes end their fights with a command of their own and look the same as before.
+- de: Mission-Vorschau: Ein Kampf in einer Zwischensequenz geht jetzt weiter, solange die Zwischensequenz läuft, wie im Spiel - auch wenn die Kamera nach dem letzten Befehl an eine Figur noch weiterläuft (vorher hörten die Kämpfer bei diesem letzten Befehl auf). Wichtig für eigene Zwischensequenzen; die Zwischensequenzen von Movie Duels beenden ihre Kämpfe mit einem eigenen Befehl und sehen aus wie vorher.
+- zh: 任务预览:过场动画中的战斗现在会像游戏中一样一直持续到过场动画结束——即使在给角色的最后一条命令之后镜头仍在继续(之前战斗者会在最后一条命令处停下)。这对你自己制作的过场动画很重要;Movie Duels 的过场动画用自己的命令结束战斗,看起来与之前相同。
+- ja: ミッションプレビュー:カットシーン中の戦闘は、ゲームと同じくカットシーンが続く限り続くようになりました。キャラクターへの最後の命令の後もカメラが動き続ける場合も同様です(以前はその最後の命令で戦闘が止まっていました)。自作のカットシーンで重要です。Movie Duels のカットシーンは独自の命令で戦闘を終えるため、見た目は以前と同じです。
+- es: Vista previa de misión: un combate en una escena sigue ahora mientras dure la escena, como en el juego, también cuando la cámara continúa tras la última orden a una figura (antes los combatientes se detenían en esa última orden). Importa en las escenas que construyes tú; las escenas de Movie Duels terminan sus combates con una orden propia y se ven como antes.
+- cs: Náhled mise: souboj ve filmové scéně teď pokračuje, dokud scéna běží, jako ve hře - i když kamera po posledním příkazu postavě ještě pokračuje (dříve bojovníci u tohoto posledního příkazu přestali). Důležité pro vlastní filmové scény; scény Movie Duels končí své souboje vlastním příkazem a vypadají jako dřív.
+
+### 16.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass ein Kampf weitergeht, solange die Zwischensequenz läuft (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine Handbuchbilder betroffen (die Szenen von Movie Duels sehen aus wie vorher, 16.2).
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (kampfEndeAltSetzen/kampfEndeAlt), `src/kampfszene.cpp`, `gui/selbsttest_kampf.inc` (Punkte 46, 47, Detailzeile Kopplung; `stossSzene` nimmt optional einen eigenen Skripttext), Handbuchtexte szene/es/cs.
+- **Ohne Kampf nach dem letzten Schritt** ändert sich kein Plan (16.2: 86 von 86 Szenen bis zum alten Ende gleich, danach nichts Neues).
