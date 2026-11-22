@@ -382,6 +382,14 @@ std::vector<Schritt> mb2Schritte() {
     add(tu("MB2 Weights: Rueckgaengig bis zur Datei", [] {
         while (g_app->mtab.dok.kannRueckgaengig()) { (void)modellRueckgaengig(); }
     }));
+    // PRUEF5: Uebernehmen ohne Malliste (n == 0) legte einen leeren Rueckgaengig-Schritt an und verwarf damit das Wiederholen
+    add(tu("MB2 Weights: Uebernehmen ohne Malliste (nach Rueckgaengig bis zur Datei)", [] { (void)modellUebernehmen(); }));
+    add(pruefe("MB2 Weights: Uebernehmen ohne Malliste: kein leerer Rueckgaengig-Schritt, das Wiederholen bleibt", [] {
+        const modell::Dokument& d = g_app->mtab.dok;
+        diag::detail("Knopftest: MB2 Weights - Uebernehmen ohne Malliste: Rueckgaengig \"" + d.rueckgaengigName() + "\", Wiederholen \"" +
+                     d.wiederholenName() + "\", " + g_app->mtab.meldung);
+        return !d.kannRueckgaengig() && d.kannWiederholen();
+    }));
     // Spiegeln ueber die Knochennamen
     add(tu("MB2 Weights: Spiegeln +X -> -X", [] { (void)modellSpiegeln(1); }));
     add(pruefe("MB2 Weights: Spiegeln findet Partner (Ecken gespiegelt, Malliste da)", [] {

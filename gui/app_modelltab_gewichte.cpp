@@ -1334,7 +1334,9 @@ int modellGewichteSpiegelnBlender(bool alleGruppen) {
 bool modellUebernehmen() {
     ModellTab& t = mt();
     int n = 0;
-    t.dok.aendern(tr(Str::MbUndoUebernehmen), [&](modell::Inhalt& x) { n = modell::uebernehmen(x); });
+    const std::uint64_t schritt = t.dok.aendern(tr(Str::MbUndoUebernehmen), [&](modell::Inhalt& x) { n = modell::uebernehmen(x); });
+    // PRUEF5: ohne Malliste kein leerer Rueckgaengig-Schritt - er verwarf das Wiederholen (wie befehl() oben)
+    if (n <= 0) { (void)t.dok.abbrechen(schritt); }
     melde(text(Str::MbGwUebernommen, n));
     return n > 0;
 }
