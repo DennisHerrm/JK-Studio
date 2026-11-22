@@ -356,3 +356,152 @@ Fenster rund 100 s je Rechnung (Selbsttest objbrush 218 s statt 20 s) - vermutli
   "Vyplnit objemy"). Zakřivené otevřené plochy (klenby, sochy, trupy) se stanou jedním brushem na trojúhelník; nad 0 se nejprve postaví z
   menšího počtu větších trojúhelníků - méně brushů za malou odchylku tvaru, žádný bod nové plochy dál od modelu než zvolené jednotky,
   okraje, švy a hranice atlasu zůstanou přesné.
+
+# OBJBRUSH4 und OBJBRUSH5 (22.11.2026): Teil 1 - Formtreue im exakten Modus, jeder Brush kommt in der Karte an
+
+Auftrag (main): Formtreue im exakten Modus (statue/tie: sichtbare Seiten bis 17/10 vom Netz), dann Tempo. OBJBRUSH4 fand mit einem
+genaueren Messweg echte Fehler, die es seit Teil 1 gibt (schon in karte1); OBJBRUSH5 fand, warum die neuen Karten im Bildlauf "leaked"
+meldeten und q3map2 "ignoring malformed structural brush: sides < 4" schrieb, und dass Brushes zwischen Rechnung und Karte verloren gingen.
+Alles in `src/karte/geometrieimport.cpp`; Messweg `tests/karteobjbrush_messen.inc`.
+
+## Messweg (OBJBRUSH4, OBJBRUSH5)
+- Fehler des alten Messwegs: `abweichung()` zaehlte Seiten, an denen ein anderer Brush Seite an Seite anliegt, als sichtbar - die "17/10
+  vom Netz" bei statue/tie waren solche verdeckten Seiten. Neu: der sichtbare Teil jeder Seite genau als Vielecke (Seite minus anliegende
+  Gegenseiten).
+- BILDSTRAHLEN: je Strahl von aussen die erste Vorderseite des Netzes gegen die erste gezeichnete Brush-Seite (caulk durchsichtig wie im
+  Spiel): "Brush spaeter" (mehr als 0,5 hinter dem Netz: Loch oder Blick durch caulk), "nur Netz" (keine gezeichnete Seite: Loch),
+  "frueher" / "nur Brushes" (eine Seite vor dem Netz oder wo das Netz nichts zeigt: Klappe, Keil); getrennt "hinter einem Brush".
+  ABWEICHUNG_SICHTBAR, ABWEICHUNG_VORN, `--wo n` (Brush/Teil/Seite der groessten Abweichungen).
+- EINFUEGEN (OBJBRUSH5): je Brush wie `importEinfuegen` ein Pinsel des Editors - fehlt er dort (unter 4 Seiten, entartet), Seiten ohne
+  Wicklung; die genauen Seiten mit Kanten unter 0,1 verschweisst wie q3map2 (strukturell unter 4 Seiten = "malformed"), strukturelle
+  duenner als 0,1, Ebenenpunkte jenseits 65536; die Zaehler des Imports (weggelassen, verdickt, detail). Damit misst die Messung, was in
+  der Karte ankommt. Die Zahlen von "vor" unten zaehlen noch alle gerechneten Brushes, auch die, die der Editor verwarf.
+
+## Ursachen und Abhilfen
+- R1 `volumen()`: `naheTri` nur fuer offene Teile - bei geschlossenen blieb eine sichtbare Seite caulk, wenn nur ein fast gleiches Dreieck
+  sie traegt (md3-Raster 1/64): Loch im Bild. Jetzt `naheBerechnen()` immer (wirkt nur in `sichtbareDreiecke`).
+- R2 `blattNeu()`: `aufteilen` legt Flaechen bis kEps jenseits des Teilers ganz auf eine Seite; in Zellen duenner als 2 kZellProbe liegt
+  dann noch Netz, und eine einzige Probe ordnete einen Splitter halb ausserhalb des Netzes fest ein (atst: 0,011 duenn, mit Textur bis 3,5
+  neben dem Netz; x_wing 3,4). Nur geschlossene Teile: so eine Zelle an Schwerpunkt und Ecken (ein Viertel zur Mitte) pruefen, uneinig -
+  leer. (Fuer alle Teile verworfen: offene Netze haben eine stetige Windungszahl, treppe 8 -> 32 Brushes, 3-5mal langsamer.)
+- R4 `volumen()`: ein Dreieck gilt nur dann als ganz in anderen Teilen, wenn auch 28 Rasterproben bis an die Kanten darin liegen (statue
+  Teil 2: Loch).
+- R6 `hinten()` schneidet mit kEps - an fast parallelen Ebenen fiel eine Seite leer oder winzig weg, der Brush bzw. die vereinte Zelle
+  (`zelleAus`) wurde groesser als die Zelle (Keile bis 32 Einheiten, einer bis an den Weltrand) oder verworfen (Loch). Jetzt genaue Ecken
+  (`hintenGenau`, `eckenGenau`, `ueberragt`); ueberragte Ebenen der Zelle werden als Seite erzwungen (`pinselAusEbenen(..., muss)`,
+  `zelleAusMit`).
+- R7 (OBJBRUSH5, "leaked"): R6 nahm fuer die Punkte winziger Seiten die Ecken der Grundwindung (bis 131072). Die .map ist damit richtig,
+  aber das Werkzeug des Bildlaufs nahm den Kasten aller Ebenenpunkte als Netzgrenze und legte den Raum bei +-630000 jenseits der Welt -
+  q3map2 verwirft ihn (BoundBrush, brush.cpp :48: map 346, bsp 340 Brushes) und meldet "leaked". Abhilfe am Werkzeug (Raum aus den
+  Raum-Brushes) und am Import: `punkteNah` - die Richtungen der Grundwindung, 64 Einheiten um den Fusspunkt der Zellmitte (q3map2 liest die
+  Punkte als float).
+- R8 (OBJBRUSH5, Messung ungleich Karte): `importEinfuegen` verwarf Pinsel, die der Editor nicht anlegen kann, wortlos (unter 4 Seiten,
+  entartet - eine Seite bleibt offen). Das sind Splitter mit fast parallelen Seiten, duenner als die Genauigkeit des Editors
+  (c_PLANE_DIST_EPSILON 0,02, c_PLANE_NORMAL_EPSILON 0,0001, ON_EPSILON 1/256): gewackelte Kiste vor 3 bis 14 je Kiste, Spielmodelle 0.
+  Jetzt prueft `pinselAusEbenen`, durch das jeder Brush kommt, mit dem Editor selbst (`editorBaut`: Pinsel aus den drei Punkten,
+  buildBRep). Kann er ihn nicht anlegen, wird er bei geschlossenen Teilen verdickt (`verdicken`: die breiten caulk-Seiten um 0,5, 0,25
+  oder 0,1 nach aussen in die feste Nachbarzelle, der Kasten des Splitters als caulk; nur wenn jede Ecke im Netz liegt und der Editor ihn
+  anlegt - schmale caulk-Streifen an Kanten bleiben, sonst ragte er heraus), sonst weggelassen (Zaehler `unbaubar`).
+- R9 (OBJBRUSH5, "malformed"): q3map2 verschweisst in CreateBrushWindings Kanten unter 0,1 (brush.cpp :387 FixWindingAccu,
+  DEGENERATE_EPSILON :159); bleiben einem strukturellen Brush weniger als 4 Seiten, meldet es "ignoring malformed structural brush: sides
+  < 4" und macht ihn detail (facebsp.cpp :361-366). Ebenso bricht ein struktureller Brush duenner als ON_EPSILON 0,1 den Baum, auch wenn
+  seine Seiten gross sind (ein flaches Tetraeder 0,02 dick ueber einer gewackelten Kistenseite: "Entity in solid", "leaked", obwohl kein
+  Brush den Startpunkt enthaelt). `haltbarMachen` macht beide schon beim Import detail (dieselbe .bsp wie q3map2 sie baut, ohne Meldung);
+  bleibt keine Seite, verwirft q3map2 ihn ohne Meldung (BoundBrush) - dann der Import auch. Die Nachbildung stimmt mit q3map2 ueberein
+  (vor: atst 7/7, statue 5/5, cave_pillar 2/2, x_wing 1/1 Meldungen; detail-Brushes prueft q3map2 nicht - Teile unter 64 sind detail).
+  Spielmodelle: atst 6, statue 6, cave_pillar 1 Brush detail (genau die, die q3map2 meldete); gewackelte Kisten 42 bis 69 (fast alle
+  Zellen sind dort Scheiben duenner als 0,1 - siehe Offen).
+
+## Messung vorher (karte1, T2b) / nachher (als Brushes, Raster 100; q3map2 -meta mit caulk-Raum 64)
+| Modell | Brushes | davon in der Karte | q3map2-Fehlerzeilen | Loch im Bild (Brush spaeter / nur Netz) | Klappe (frueher / nur Brushes) | sichtbare Seiten -> Netz |
+|---|---|---|---|---|---|---|
+| atst | 341 -> 340 | 341 -> 340 | 7 -> 0 | 168/96 -> 1/0 | 5/3 -> 0/0 | 3,546 -> 0,170 |
+| cave_pillar | 160 -> 159 | 160 -> 159 | 2 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,007 -> 0,012 |
+| cell_wall | 26 -> 19 | 26 -> 19 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,004 |
+| crate | 51 -> 51 | 51 -> 51 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,000 |
+| hall | 1635 -> 1635 | 1635 -> 1635 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,002 -> 0,002 |
+| kiste_w1 | 75 -> 77 | 68 -> 77 | 6 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,051 -> 0,059 |
+| kiste_w2 | 64 -> 58 | 57 -> 58 | - -> - | 0/2 -> 0/1 | 164/273 -> 0/0 | 16,000 -> 0,062 |
+| kiste_w3 | 74 -> 61 | 64 -> 61 | - -> - | 0/833 -> 0/0 | 86/166 -> 0/0 | 8,000 -> 0,047 |
+| kiste_w4 | 65 -> 58 | 58 -> 58 | - -> - | 0/0 -> 0/1 | 79/189 -> 0/0 | 8,000 -> 0,045 |
+| kiste_w5 | 73 -> 59 | 59 -> 59 | 3 -> 0 | 0/9 -> 0/2 | 186/314 -> 0/1 | 16,000 -> 0,070 |
+| kiste_w6 | 82 -> 76 | 72 -> 76 | - -> - | 0/1 -> 0/1 | 282/740 -> 0/0 | 99967,971 -> 0,047 |
+| kiste_w7 | 84 -> 79 | 81 -> 79 | - -> - | 19/6 -> 0/3 | 60/116 -> 0/0 | 8,000 -> 0,109 |
+| kiste_w8 | 79 -> 73 | 74 -> 73 | 7 -> 0 | 0/10 -> 0/3 | 41/67 -> 0/0 | 5,333 -> 0,063 |
+| pillar | 158 -> 158 | 158 -> 158 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,000 |
+| pillar_base | 139 -> 139 | 139 -> 139 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,000 |
+| rock | 36 -> 36 | 36 -> 36 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,002 -> 0,002 |
+| s_crate_01 | 105 -> 105 | 105 -> 105 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,000 |
+| statue_sith_lord | 1399 -> 1404 | 1399 -> 1404 | 5 -> 0 | 220/245 -> 0/0 | 0/0 -> 0/0 | 0,075 -> 0,059 |
+| tie_fighter | 731 -> 731 | 731 -> 731 | 0 -> 0 | 0/0 -> 0/0 | 1/0 -> 1/0 | 1,564 -> 1,564 |
+| treppe_offen | 8 -> 8 | 8 -> 8 | 0 -> 0 | 0/0 -> 0/0 | 0/0 -> 0/0 | 0,000 -> 0,000 |
+| x_wing_nogear | 221 -> 248 | 221 -> 248 | 1 -> 0 | 5/10 -> 0/0 | 5/5 -> 0/0 | 3,426 -> 0,013 |
+
+- kiste_w1..w8: Wuerfel 64 mit 4 x 4 Vierecken je Seite, jeder innere Punkt um -2..2 x 1/64 entlang der Normalen gewackelt (wie das
+  Raster der md3), acht Saaten. "vor" zaehlte dort Brushes, die nie in die Karte kamen; die Loecher und Keile darin waren echt.
+- Uebrig (nachher): gewackelte Kisten 1 bis 3 Strahlen "nur Netz" von 205 480 (wo ein Splitter weder anzulegen noch zu verdicken war,
+  0 bis 3 je Kiste weggelassen), atst 1 Strahl "spaeter", tie 1 "frueher" (wie vorher).
+- Kollision (`--kollision`, 2000 Spuren als Punkt und Figur, CM_BoxTrace an der Karte; je Modell als Brushes und als Clip): "Loch" gegen
+  das Netz bei allen 16 Modellen wie vorher; "frueher" (Brush ragt heraus) weniger: kiste_w5 158 -> 140, kiste_w8 115 -> 70, cell_wall
+  74 -> 71. Spaeter als vorher trifft die Figur bei atst (15), x_wing (5) und den Kisten - dort, wo vorher Keile und Klappen herausragten.
+- q3map2: 16 Modelle als Brushes und als Clip = 32 Karten, alle Rueckgabe 0, keine Zeile mit error, leaked, exceeded, backwards,
+  malformed, mirrored/duplicate/degenerate plane; jede Karte hat in der .bsp so viele Brushes wie in der .map.
+- Zeit (unter Last, nur Hinweis): rock 57 -> 139 ms, statue 116 -> 169 ms, hall 217 -> 278 ms (blattNeu rechnet bei geschlossenen
+  Teilen die Ecken jedes Blatts, dazu die Pruefung je Brush) - Teil 2.
+
+## Rot/Gruen
+- `karteobjbrush` (Unit), Block "Formtreue: geschlossene Kiste mit fast gleichen Ebenen" (6 Saaten): gegen den Code von karte1 14 FEHL
+  (Strahlen vor/hinter dem Netz, Seiten bis 32 vom Netz, "jeder Brush kommt im Editor an": 57 von 72, 63 von 71, ...; q3map2 strukturell
+  unter 4 Seiten 1 bis 7; Ebenenpunkte jenseits 65536 bis 18); jetzt 0 Fehler. Modi: t1 5 FEHL (wie bisher), alt 27 FEHL.
+- q3map2-Laeufe: vor 7/5/2/1 Meldungen (atst/statue/cave_pillar/x_wing), gewackelte Kisten 3 bis 7; neu 0.
+- Bildlauf (gebaute Karte von aussen, msaa 1, 14 Kameras je Modell, vorher gegen nachher, 7 Modelle):
+  crate, cave_pillar Bildpunkt fuer Bildpunkt gleich; atst 0,038 %, statue 0,096 %, x_wing 0,006 %, cell_wall 0,012 % der Bildpunkte anders
+  - angesehen: vorher ein schwarzer Spalt (Blick durch caulk ins Leere) neben dem linken Bein des atst, nachher dort die Flaeche des Modells.
+  kiste_w5 17,8 %: vorher ragte ein Keil bis z 32736 durch den Raum (q3map2 "Size: ... to 202, 202, 32736"), die Kameras standen in ihm und
+  sahen schwarz; nachher die Kiste mit ihrer Textur. Alle Karten des Bildlaufs ohne Fehlerzeile.
+
+## Offen
+- Gewackelte Kisten: fast jede Zelle ist eine Scheibe duenner als 0,1 (jede fast gleiche Ebene teilt den ganzen Wuerfel) - als detail
+  baut q3map2 sie sicher, aber die Kiste dichtet die Karte dann kaum ab. Besser: fast gleiche Ebenen (bis 2/64) vor dem Teilen zu einer
+  zusammenlegen - weniger Brushes, keine Scheiben. Bei den Modellen des Spiels kommt das nicht vor (keine Scheiben ausser den gemeldeten).
+- 0 bis 3 Splitter je gewackelter Kiste lassen sich weder anlegen noch verdicken (eine Ecke laege ausserhalb des Netzes): 1 bis 3 Strahlen
+  "nur Netz" von 205 480.
+
+## Geänderte gemeinsame Dateien (Teil 1)
+`include/bhed/karte/geometrieimport.h` (TeilErgebnis::Zellen: unbaubar, verdickt, q3detail). Keine Texte, kein Handbuch.
+
+## Handbuchbilder (Teil 1)
+Keine (die Bilder zeigen Fenster und Ablauf, nicht die einzelnen Brushes).
+
+## Gegenprobe (Teil 1, auf karte1 2b471d82b)
+- Selbsttests Direct3D 12: objbrush 40 OK, tutgeo 25 OK, ke_karte 397 OK, ke_bau 624 OK, teil13b 7 OK, editorportal 21 OK;
+  Direct3D 11: objbrush 39 OK. Keiner rot.
+- Lints 0 von 33. `tools/gen_i18n.py` und `tools/gen_hilfe_orte.py` ohne Unterschied.
+- karteobjbrush 0 Fehler; ctest -j8 im eigenen Bauordner: 295 von 295.
+
+## Changelog (Teil 1)
+- en: Import geometry as brushes / Convert model to brushes, exact mode: the brushes follow the model exactly - no holes, no textured flaps
+  beside the model and no wedges sticking out where faces are almost in the same plane (models on the md3 grid); every computed brush now
+  arrives in the map (thin splinters the editor cannot build are thickened into the solid instead of silently missing), and q3map2 no
+  longer reports "ignoring malformed structural brush" or a leak for imported models (brushes thinner than q3map2 can use are detail).
+- de: Import geometry as brushes / Convert model to brushes, genauer Modus: die Brushes folgen dem Modell genau - keine Löcher, keine
+  texturierten Klappen neben dem Modell und keine herausragenden Keile, wo Flächen fast in einer Ebene liegen (Modelle im md3-Raster);
+  jeder gerechnete Brush kommt jetzt in der Karte an (dünne Splitter, die der Editor nicht anlegen kann, werden ins Volumen verdickt statt
+  wortlos zu fehlen), und q3map2 meldet bei importierten Modellen kein "ignoring malformed structural brush" und kein Leck mehr (Brushes,
+  die für q3map2 zu dünn sind, werden detail).
+- zh: Import geometry as brushes / Convert model to brushes 精确模式: 画刷精确贴合模型 - 不再有孔洞, 模型旁不再有带纹理的翻片, 在几乎共面的
+  表面处不再有突出的楔形(md3 网格上的模型); 每个计算出的画刷现在都会进入地图(编辑器无法建立的细碎片会向实体内部加厚, 而不是悄悄缺失),
+  q3map2 对导入的模型不再报告 "ignoring malformed structural brush" 或泄漏(对 q3map2 来说太薄的画刷设为 detail)。
+- ja: Import geometry as brushes / Convert model to brushes の正確モード: ブラシがモデルに正確に沿うようになりました - 穴、モデル横の
+  テクスチャ付きのフラップ、ほぼ同一平面の面で突き出るくさびがなくなりました(md3 グリッド上のモデル)。計算したブラシはすべてマップに
+  入ります(エディタが作れない薄い破片は黙って欠けるのではなく内部へ厚くします)。インポートしたモデルで q3map2 が "ignoring malformed
+  structural brush" やリークを報告することもなくなりました(q3map2 には薄すぎるブラシは detail になります)。
+- es: Import geometry as brushes / Convert model to brushes, modo exacto: los brushes siguen exactamente al modelo - sin agujeros, sin
+  solapas con textura junto al modelo y sin cuñas que sobresalen donde las caras están casi en el mismo plano (modelos en la rejilla md3);
+  cada brush calculado llega ahora al mapa (las astillas finas que el editor no puede crear se engrosan hacia el sólido en lugar de faltar
+  sin aviso), y q3map2 ya no informa "ignoring malformed structural brush" ni una fuga con modelos importados (los brushes demasiado finos
+  para q3map2 pasan a detail).
+- cs: Import geometry as brushes / Convert model to brushes, přesný režim: brushe přesně sledují model - žádné díry, žádné otexturované
+  klapky vedle modelu a žádné vyčnívající klíny tam, kde plochy leží téměř v jedné rovině (modely v mřížce md3); každý spočítaný brush se
+  nyní dostane do mapy (tenké třísky, které editor nedokáže vytvořit, se zesílí dovnitř tělesa, místo aby potichu chyběly), a q3map2 u
+  importovaných modelů už nehlásí "ignoring malformed structural brush" ani únik (brushe příliš tenké pro q3map2 jsou detail).
