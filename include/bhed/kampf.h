@@ -612,6 +612,11 @@ private:
     int zeit_ = 0;
 };
 inline constexpr int kKampfDenkMs = 50;   // NPC_Think je Spielbild (sv_fps 20)
+// KAMPF b1b (src/kampfszene.cpp): Schwertkaempfer und Figuren mit Kraeften rechnen ihren Plan bis zum Ende der Zeitleiste
+// (SzenenHilfe::ablaufEndeMs) - im Spiel laeuft der Kampf weiter, solange die Karte laeuft. kampfEndeAlt(): wie vor b1b nur bis zum
+// letzten Schritt einer Figur (Rot-Lauf BHED_KAMPF_ENDE_ALT=1, oder vom Selbsttest gesetzt). Schuetzen rechnen seit b1 immer bis dahin.
+void kampfEndeAltSetzen(bool alt) noexcept;
+[[nodiscard]] bool kampfEndeAlt() noexcept;
 
 }  // namespace bhed
 

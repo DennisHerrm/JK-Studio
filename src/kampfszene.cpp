@@ -21,6 +21,7 @@
 #include "bhed/regelwerk.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -194,6 +195,22 @@ bool kampfSchussAn() noexcept {
     return an;
 }
 
+namespace {
+std::atomic<int> g_kampfEndeAlt{-1};   // -1: noch nicht gelesen (BHED_KAMPF_ENDE_ALT), 0 nein, 1 ja
+}  // namespace
+
+void kampfEndeAltSetzen(bool alt) noexcept { g_kampfEndeAlt.store(alt ? 1 : 0); }
+
+bool kampfEndeAlt() noexcept {
+    int v = g_kampfEndeAlt.load();
+    if (v < 0) {
+        const char* e = std::getenv("BHED_KAMPF_ENDE_ALT");
+        v = (e != nullptr && std::string(e) == "1") ? 1 : 0;
+        g_kampfEndeAlt.store(v);
+    }
+    return v == 1;
+}
+
 bool kampfSchiesst(const Actor& a, const ActorState& st) {
     return kampfAn() && kampfSchussAn() && st.firing && !st.removed && st.verhalten == "BS_CINEMATIC" && !a.npcType.empty() &&
            !a.echterSpieler && a.brushModel <= 0 && !a.fahrzeug.da && schussWaffeImTeil(waffeJetzt(a, st));
@@ -256,11 +273,14 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         }
         const bool macht = tMacht >= 0;
         if (ersteAn < 0.0 && !macht) { continue; }
-        const double feuerEnde = (an || letzteAus < ersteAn) ? szenenEnde : letzteAus;
-        // KAMPF b1: ein Schuetze feuert im Spiel weiter, solange die Karte laeuft - bis zum Ende der Zeitleiste (SzenenHilfe::ablaufEndeMs),
+        // KAMPF b1/b1b: im Spiel laeuft der Kampf weiter, solange die Karte laeuft - bis zum Ende der Zeitleiste (SzenenHilfe::ablaufEndeMs),
         // nicht nur bis zum letzten Schritt der Figuren (md_gb/cin1_jedi: der letzte Schritt steht bei 3000 ms, die Szene laeuft bis
-        // 13100, bd1 feuert nach SET_SHOT_SPACING 9000 wieder).
-        const double schussEnde = (an || letzteAus < ersteAn) ? std::max(szenenEnde, hilfe->ablaufEndeMs) : letzteAus;
+        // 13100, bd1 feuert nach SET_SHOT_SPACING 9000 wieder). Schuetzen seit b1, Schwertkaempfer und Kraefte seit b1b
+        // (kampfEndeAlt: wie vorher).
+        const double ablaufEnde = std::max(szenenEnde, hilfe->ablaufEndeMs);
+        const double ende = kampfEndeAlt() ? szenenEnde : ablaufEnde;
+        const double feuerEnde = (an || letzteAus < ersteAn) ? ende : letzteAus;
+        const double schussEnde = (an || letzteAus < ersteAn) ? ablaufEnde : letzteAus;
         // KAMPF b1: feuert sie mit einer Schusswaffe (BS_CINEMATIC: NPC_BSCinematic ruft WeaponThink, NPC_behavior.cpp:237 OJ)?
         int t0s = -1;
         if (ersteAn >= 0.0) {
@@ -371,7 +391,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         const int schwierigkeit = hilfe->schwierigkeit;
         // KAMPF a: eine Kraft laeuft ueber das Skript hinaus (der Blitz haelt 500 ms nach, die Animation laeuft aus) - die
         // Eingaben einer Figur mit Kraeften gehen bis zum Ende der Szene.
-        const double eingabeEnde = std::max({kaempftJe ? feuerEnde : -1.0, schiesstJe ? schussEnde : -1.0, macht ? szenenEnde : -1.0});
+        const double eingabeEnde = std::max({kaempftJe ? feuerEnde : -1.0, schiesstJe ? schussEnde : -1.0, macht ? ende : -1.0});
         const auto eingabe = [&](int zeit, KampfTaktEingabe& e) {
             const double t = static_cast<double>(zeit);
             if (t > eingabeEnde + kKampfDenkMs) { return false; }

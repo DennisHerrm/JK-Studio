@@ -580,7 +580,9 @@ std::string stossTorso(const Actor& a) {
     return t;
 }
 // Ein Szenenwechsel: Karte laden, Skript oeffnen, einmal durchlaufen (die Schwerkraft und die Wege der Ziele).
-void stossSzene(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::string& karte, const std::string& skript) {
+// KAMPF b1b: mit `text` eine eigene Zwischensequenz (BehavEd-Text) statt des Skripts aus den Spieldaten.
+void stossSzene(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::string& karte, const std::string& skript,
+                const char* text = nullptr) {
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     add(tu("KAMPF a3: Karte " + karte, [z, karte] {
         if (!z->daten) { return; }
@@ -591,8 +593,23 @@ void stossSzene(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const 
         g_app->mapDirty = true;
     }));
     add(warteBis("KAMPF a3: Karte bereit", [z] { return !z->daten || g_app->mapBereit; }, 2400));
-    add(tu("KAMPF a3: " + skript + " oeffnen", [z, skript] {
+    add(tu("KAMPF a3: " + skript + " oeffnen", [z, skript, text] {
         if (!z->daten) { return; }
+        if (text != nullptr) {
+            while (g_app->tabs.size() > 1) { reiterSchliessen(static_cast<int>(g_app->tabs.size()) - 1); }
+            g_app->doc = Document{Script{}};
+            g_app->path.clear();
+            g_app->shownName.clear();
+            g_app->skriptPfad.clear();
+            openScriptFromMemory(text, "scripts/" + skript + ".txt");
+            g_app->camTrackValid = false;
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = 0.0;
+            g_app->audioUpTo = -1.0;
+            g_app->mapDirty = true;
+            return;
+        }
         if (!skriptOeffnen(skript)) {
             z->daten = false;
             z->grund = "scripts/" + skript + " (Movie Duels) nicht in den Spielordnern";
@@ -1755,6 +1772,369 @@ void schussSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     }));
     add(warteBis("KAMPF b1: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
 }
+// --- KAMPF b1b (22.11.2026): der Kampf laeuft bis zum Ende der Zeitleiste ---------------------------------------------------------
+// Je Szene die Plaene zweimal: mit dem alten Ende (kampfEndeAlt: bis zum letzten Schritt einer Figur) und mit dem neuen (Ende der
+// Zeitleiste). Bis zum alten Ende muessen sie gleich sein - danach darf es nur weitergehen. Rot: BHED_KAMPF_ENDE_ALT=1 (beide alt).
+// Alles, was ein Plan vor der Zeit t enthaelt, als Text (die Stuecke bei t abgeschnitten).
+std::string planBis(const KampfPlan& p, double t) {
+    std::string s;
+    char b[400];
+    const auto stuecke = [&](const char* art, const std::vector<KampfStueck>& v) {
+        for (const KampfStueck& k : v) {
+            if (k.abMs >= t) { continue; }
+            std::snprintf(b, sizeof(b), "%s %s %s %.1f-%.1f %.4f %.1f %.1f %d%d%d|", art, k.zug.c_str(), k.anim.c_str(), k.abMs, std::min(k.bisMs, t),
+                          static_cast<double>(k.tempo), k.blendMs, k.versatzMs, k.angriff ? 1 : 0, k.schlag ? 1 : 0, k.schleife ? 1 : 0);
+            s += b;
+        }
+    };
+    stuecke("T", p.torso);
+    stuecke("B", p.beine);
+    for (const KampfKlang& k : p.klaenge) {
+        if (k.ms < t) { s += "K" + std::to_string(k.ms) + k.name + "|"; }
+    }
+    const auto bits = [&](const char* art, const std::vector<std::uint8_t>& v) {
+        s += art;
+        for (std::size_t i = 0; i < v.size() && p.abMs + static_cast<double>(i) * kKampfDenkMs < t; ++i) { s += std::to_string(v[i]) + ","; }
+        s += "|";
+    };
+    bits("F", p.feuert);
+    bits("L", p.blitz);
+    bits("S", p.stoss);
+    bits("G", p.griff);
+    bits("W", p.wut);
+    for (const KampfPlan::MachtKlang& k : p.machtKlaenge) {
+        if (k.ms < t) { s += "MK" + std::to_string(k.ms) + k.klang.datei + std::to_string(k.klang.kanal) + "/" + std::to_string(k.klang.figur) + "|"; }
+    }
+    for (const auto& [ms, n] : p.schleife) {
+        if (ms < t) { s += "SL" + std::to_string(ms) + n + "|"; }
+    }
+    for (const KampfPlan::ZielFolge& zf : p.zielFolgen) {
+        if (zf.ms < t) {
+            s += "Z" + std::to_string(zf.ms) + "/" + std::to_string(zf.folge.nummer) + zf.folge.torso + zf.folge.beine + zf.folge.geblockt +
+                 std::to_string(static_cast<int>(zf.folge.geworfen)) + std::to_string(static_cast<int>(zf.folge.griff)) +
+                 std::to_string(static_cast<int>(zf.folge.gegriffen)) + "|";
+        }
+    }
+    for (const KampfPlan::MachtEffekt& e : p.machtEffekte) {
+        if (e.ms < t) { s += "E" + std::to_string(e.ms) + e.effekt.datei + e.effekt.bolzen + (e.effekt.stopp ? "!" : "") + "|"; }
+    }
+    for (const auto& [von, bis] : p.stossBild) {
+        if (von < t) { s += "P" + std::to_string(von) + "-" + std::to_string(std::min(bis, t)) + "|"; }
+    }
+    for (const KampfPlan::Abschuss& ab : p.abschuesse) {
+        if (ab.ms < t) { s += "A" + std::to_string(ab.ms) + (ab.alt ? "a" : "") + std::to_string(ab.geschosse.size()) + "|"; }
+    }
+    for (const std::string& u : p.unerwartet) { s += "U" + u + "|"; }
+    return s;
+}
+// Was ein Plan ab der Zeit t noch enthaelt (Stuecke, Klaenge, Effekte, Abschuesse).
+int planAb(const KampfPlan& p, double t) {
+    int n = 0;
+    for (const KampfStueck& k : p.torso) { n += k.abMs >= t ? 1 : 0; }
+    for (const KampfStueck& k : p.beine) { n += k.abMs >= t ? 1 : 0; }
+    for (const KampfKlang& k : p.klaenge) { n += k.ms >= t ? 1 : 0; }
+    for (const KampfPlan::MachtKlang& k : p.machtKlaenge) { n += k.ms >= t ? 1 : 0; }
+    for (const KampfPlan::MachtEffekt& e : p.machtEffekte) { n += e.ms >= t ? 1 : 0; }
+    for (const KampfPlan::Abschuss& ab : p.abschuesse) { n += ab.ms >= t ? 1 : 0; }
+    return n;
+}
+// Das alte Ende wie in kampfPlaeneRechnen: die Dauer der Szene aus den Schritten der Figuren.
+double altesEnde() {
+    double e = g_app->scene.durationMs;
+    for (const Actor& a : g_app->scene.actors) {
+        for (const ActorStep& st : a.steps) {
+            if (st.endMs < 600000.0) { e = std::max(e, st.endMs); }
+        }
+    }
+    return e;
+}
+struct EndeStand {
+    std::map<std::string, std::shared_ptr<const KampfPlan>> alt;
+    double altEnde = 0.0;
+    double ablaufEnde = 0.0;
+    int szenen = 0;
+    int gleich = 0;
+    int ungleich = 0;
+    int weiter = 0;      // Szenen, in denen der Kampf nach dem alten Ende weitergeht
+    int ueberEnde = 0;   // Eintraege nach dem Ende der Zeitleiste (darf es nicht geben)
+    std::string text;
+};
+// Der Plan einer Figur zum Vergleich: bei Schwertkaempfern aus ihrer Quelle bis zum Ende gerechnet (ohne die Kopplung von Stufe 2, die
+// gui/app_saber.cpp nach und nach veroeffentlicht - je nach Stand der Zeichnung), sonst der Plan der Szene.
+std::shared_ptr<const KampfPlan> planZumVergleich(const Actor& a) {
+    if (a.kampfQuelle) {
+        KampfLauf l(a.kampfQuelle);
+        while (l.schritt()) {}
+        return std::make_shared<const KampfPlan>(l.plan());
+    }
+    return a.kampf;
+}
+bool endeAltVorgabe() {
+    const char* v = std::getenv("BHED_KAMPF_ENDE_ALT");
+    return v != nullptr && std::strcmp(v, "1") == 0;
+}
+void endeNeuBauen(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, bool alt, const std::string& was) {
+    s.push_back(tu("KAMPF b1b: " + was, [z, alt] {
+        if (!z->daten) { return; }
+        kampfEndeAltSetzen(alt || endeAltVorgabe());
+        g_app->playing = false;
+        g_app->playMs = 0.0;
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    s.push_back(warteBis("KAMPF b1b: " + was + " gebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+}
+// KAMPF b1b: eine eigene kleine Zwischensequenz wie sie ein Nutzer baut - obi2 und ani2 aus md_afif/cutscene2_sith (Movie Duels) gehen
+// aufeinander zu und kaempfen; die Kamera laeuft nach dem letzten Schritt einer Figur (Ankunft von ani2) noch 6 s weiter. Im Spiel
+// kaempfen beide so lange weiter (SET_FIRE_WEAPON bleibt "true"); vor b1b endete der Plan beim letzten Schritt.
+const char* const kB1bSzene = R"ICARUS(//Generated by BehavEd
+affect ( "obi2", FLUSH )
+{
+	set ( "SET_INVISIBLE", "false" );
+	set ( "SET_SOLID", "false" );
+	set ( "SET_NO_ACROBATICS", "true" );
+	set ( "SET_INVINCIBLE", "true" );
+	set ( "SET_WEAPON", "WP_SABER" );
+	set ( "SET_SABERACTIVE", "true" );
+	set ( "SET_NO_KNOCKBACK", "true" );
+	set ( "SET_NO_IMPACT_DAMAGE", "true" );
+	set ( "SET_NO_FORCE", "true" );
+	set ( "SET_NOAVOID", "true" );
+	set ( "SET_WALKING", "true" );
+	set ( "SET_WALKSPEED", 146.000 );
+	set ( "SET_WATCHTARGET", "ani2" );
+	set ( "SET_FIRE_WEAPON", "true" );
+	task ( "obi2_walk" )
+	{
+		set ( "SET_NAVGOAL", "obi2_nav2" );
+	}
+	do ( "obi2_walk" );
+}
+affect ( "ani2", FLUSH )
+{
+	set ( "SET_INVISIBLE", "false" );
+	set ( "SET_SOLID", "false" );
+	set ( "SET_NO_ACROBATICS", "true" );
+	set ( "SET_INVINCIBLE", "true" );
+	set ( "SET_WEAPON", "WP_SABER" );
+	set ( "SET_SABERACTIVE", "true" );
+	set ( "SET_WATCHTARGET", "obi2" );
+	set ( "SET_NO_KNOCKBACK", "true" );
+	set ( "SET_NO_IMPACT_DAMAGE", "true" );
+	set ( "SET_NO_FORCE", "true" );
+	set ( "SET_NOAVOID", "true" );
+	set ( "SET_WALKING", "true" );
+	set ( "SET_WALKSPEED", 110.000 );
+	set ( "SET_FIRE_WEAPON", "true" );
+	task ( "ani2_walk" )
+	{
+		set ( "SET_NAVGOAL", "ani2_nav2" );
+	}
+	do ( "ani2_walk" );
+	camera ( ENABLE );
+	camera ( MOVE, < 2500.000 -859.000 90.000 >, 0.000 );
+	camera ( FOLLOW, "obi2", 0.000, 0.000 );
+	camera ( ZOOM, 55.000, 0.000 );
+	wait ( "ani2_walk" );
+	wait ( 6000.000 );
+	camera ( DISABLE );
+}
+)ICARUS";
+// KAMPF 47 auf der eigenen Szene: mit dem alten Ende (BHED_KAMPF_ENDE_ALT=1, rot) endet der Plan bei der Ankunft von ani2, mit dem neuen
+// schlagen beide bis zum Ende der Kamerafahrt weiter - und bis zum alten Ende ist alles gleich.
+void endeEigeneSzene(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<EndeStand>();
+    add(tu("KAMPF b1b: eigene Szene", [z] {
+        z->daten = true;
+        z->grund.clear();
+    }));
+    stossSzene(s, z, "md_afif_sith", "kampftest/b1b_ende", kB1bSzene);
+    endeNeuBauen(s, z, true, "eigene Szene altes Ende");
+    add(tu("KAMPF b1b: eigene Szene, Plaene mit altem Ende", [z, m] {
+        m->alt.clear();
+        if (!z->daten) { return; }
+        m->altEnde = altesEnde();
+        m->ablaufEnde = std::max(g_app->timeline.durationMs, g_app->camTrack.durationMs);
+        for (const Actor& a : g_app->scene.actors) {
+            if (const std::shared_ptr<const KampfPlan> p = planZumVergleich(a)) { m->alt[a.name] = p; }
+        }
+    }));
+    endeNeuBauen(s, z, false, "eigene Szene neues Ende");
+    add(pruefeMitDaten("KAMPF 47: eine eigene Zwischensequenz, deren Kamera nach dem letzten Schritt einer Figur noch 6 s weiterlaeuft - obi2 und "
+                       "ani2 kaempfen weiter wie im Spiel bis zum Ende der Kamerafahrt; bis zum letzten Schritt ist der Plan derselbe",
+                       [z] { return z->daten ? std::string() : z->grund; }, [m] {
+                           bool gleich = true;
+                           int schlaegeDanach = 0;
+                           double letzter = 0.0;
+                           std::string text;
+                           for (const char* n : {"obi2", "ani2"}) {
+                               const int i = figur(n);
+                               if (i < 0) { return false; }
+                               const std::shared_ptr<const KampfPlan> neu = planZumVergleich(g_app->scene.actors[static_cast<std::size_t>(i)]);
+                               const auto it = m->alt.find(n);
+                               if (!neu || it == m->alt.end()) { return false; }
+                               gleich = gleich && planBis(*it->second, m->altEnde) == planBis(*neu, m->altEnde);
+                               int danach = 0;
+                               // Angriffe, die mindestens 1 s nach dem letzten Schritt beginnen (der alte Plan laeuft noch ein Denkbild und den
+                               // letzten Zug aus), und der letzte Angriff, der beginnt
+                               for (const KampfStueck& k : neu->torso) {
+                                   if (!k.angriff) { continue; }
+                                   if (k.abMs >= m->altEnde + 1000.0) { ++danach; }
+                                   letzter = std::max(letzter, k.abMs);
+                               }
+                               schlaegeDanach += danach;
+                               text += std::string(" | ") + n + ": Plan bis " + std::to_string(static_cast<int>(neu->bisMs)) + " (alt bis " +
+                                       std::to_string(static_cast<int>(it->second->bisMs)) + "), Angriffe ab 1 s nach dem letzten Schritt " + std::to_string(danach);
+                           }
+                           char t[200];
+                           std::snprintf(t, sizeof(t), "Knopftest: KAMPF 47 letzter Schritt %.0f, Kamerafahrt bis %.0f, bis dahin gleich %s, letzter Angriff %.0f",
+                                         m->altEnde, m->ablaufEnde, gleich ? "ja" : "nein", letzter);
+                           diag::detail(t + text);
+                           // wie bisher am letzten Schritt (rot: letzter Schritt 12500, letzter Angriff 12650): Eingaben bis ein Denkbild nach dem
+                           // Ende, der Zug beginnt bis zu zwei Denkbilder spaeter
+                           return gleich && m->ablaufEnde > m->altEnde + 3000.0 && schlaegeDanach >= 2 && letzter <= m->ablaufEnde + 3.0 * kKampfDenkMs;
+                       }));
+}
+// KAMPF b1b, Befund Kopplung (nur gemeldet, keine Pruefung): gui/app_saber.cpp veroeffentlicht die gekoppelten Plaene (Stufe 2) nach und
+// nach, je nachdem wie weit rechneBis gerechnet hat. Sieht der Kampf bei 12 s gleich aus, ob man direkt dorthin springt oder ueber 6 s?
+// Verglichen wird der veroeffentlichte Plan bis 12 s (er bestimmt das Bild bei 12 s) und eine Pruefsumme zum Vergleich zweier Laeufe.
+struct KoppelStand {
+    std::map<std::string, std::string> direkt;
+};
+void kopplungSichtbar(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto k = std::make_shared<KoppelStand>();
+    add(tu("KAMPF b1b: Kopplung", [z] {
+        z->daten = true;
+        z->grund.clear();
+    }));
+    stossSzene(s, z, "md_dotf_sith", "md_dotf/cin3_sith");
+    const auto springe = [&](double ms, const char* was) {
+        add(tu(std::string("KAMPF b1b: Kopplung ") + was, [z, ms] {
+            if (!z->daten) { return; }
+            g_app->playing = false;
+            g_app->playMs = ms;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF b1b: Kopplung gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        add(pause(0.3));
+    };
+    springe(12000.0, "direkt nach 12 s");
+    add(tu("KAMPF b1b: Kopplung merken", [z, k] {
+        if (!z->daten) { return; }
+        for (const Actor& a : g_app->scene.actors) {
+            if (a.kampf && a.kampfQuelle) { k->direkt[a.name] = planBis(*a.kampf, 12000.0); }
+        }
+    }));
+    endeNeuBauen(s, z, false, "Kopplung neu aufbauen");
+    springe(6000.0, "ueber 6 s");
+    springe(12000.0, "nach 12 s");
+    add(tu("KAMPF b1b: Kopplung vergleichen", [z, k] {
+        if (!z->daten) { return; }
+        std::string text;
+        std::uint64_t summe = 1469598103934665603ULL;
+        for (const Actor& a : g_app->scene.actors) {
+            if (!a.kampf || !a.kampfQuelle) { continue; }
+            const std::string jetzt = planBis(*a.kampf, 12000.0);
+            for (const char c : jetzt) { summe = (summe ^ static_cast<unsigned char>(c)) * 1099511628211ULL; }
+            const auto it = k->direkt.find(a.name);
+            text += " " + a.name + (it != k->direkt.end() && it->second == jetzt ? " gleich" : " ANDERS");
+        }
+        char t[120];
+        std::snprintf(t, sizeof(t), ", Pruefsumme bis 12 s %016llx", static_cast<unsigned long long>(summe));
+        diag::detail("Knopftest: KAMPF b1b Kopplung md_dotf/cin3_sith, direkt gesprungen gegen ueber 6 s:" + text + t);
+    }));
+}
+void endeSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<EndeStand>();
+    const std::pair<const char*, const char*> szenen[] = {
+        {"md_afif_sith", "md_afif/cutscene2_sith"}, {"md_dd_sith", "md_dd/end_sith"},      {"md_tfu_jedi", "md_tfu/cin1_jedi"},
+        {"md_gd_jedi", "md_gd/cin3_jedi"},           {"md_roc_jedi", "md_roc/cin2_jedi"},   {"md_wote_sith", "md_wote/cin3"},
+        {"md_dotf_sith", "md_dotf/cin1_sith"},       {"md_dotf_sith", "md_dotf/cin3_sith"}, {"md_luke_jedi", "md_luke/cin1_jedi"},
+        {"md_mof_sith", "md_mof/cin1_sith"},         {"md_gb_jedi", "md_gb/cin1_jedi"},       {"md_afif_sith", "md_afif/cutscene3_sith"},
+        {"md_afif_jedi", "md_afif/cutscene7_jedi"},  {"md_dotf_jedi", "md_dotf/cin5_jedi"},   {"md_ka_sith", "md_ka/intro_sith"},
+        {"md_po_sith", "md_po/cin2_sith"},           {"md_luke_sith", "md_luke/cin1_sith"},   {"md_mof_jedi", "md_mof/cin1_jedi"},
+        {"md_acc_jedi", "md_acc/cliff_jedi"}};
+    // BHED_KAMPF_B1B_LISTE=<Datei>: statt der Liste oben die Szenen der Datei (je Zeile "karte skript") - fuer die Suche nach Szenen, die
+    // nach dem letzten Schritt einer Figur weiterlaufen
+    std::vector<std::pair<std::string, std::string>> liste;
+    if (const char* d = std::getenv("BHED_KAMPF_B1B_LISTE"); d != nullptr && *d != 0) {
+        std::ifstream f(::bhed::utf8Pfad(d));
+        std::string k;
+        std::string sk;
+        while (f >> k >> sk) { liste.emplace_back(k, sk); }
+    } else {
+        for (const auto& [karte, skript] : szenen) { liste.emplace_back(karte, skript); }
+    }
+    for (const auto& [karte, skript] : liste) {
+        const std::string name = skript;
+        add(tu("KAMPF b1b: " + name, [z] {
+            z->daten = true;
+            z->grund.clear();
+        }));
+        stossSzene(s, z, karte, skript);
+        endeNeuBauen(s, z, true, name + " altes Ende");
+        add(tu("KAMPF b1b: Plaene mit altem Ende", [z, m] {
+            m->alt.clear();
+            if (!z->daten) { return; }
+            m->altEnde = altesEnde();
+            m->ablaufEnde = std::max(g_app->timeline.durationMs, g_app->camTrack.durationMs);
+            for (const Actor& a : g_app->scene.actors) {
+                if (const std::shared_ptr<const KampfPlan> p = planZumVergleich(a)) { m->alt[a.name] = p; }
+            }
+        }));
+        endeNeuBauen(s, z, false, name + " neues Ende");
+        add(tu("KAMPF b1b: vergleichen", [z, m, name] {
+            if (!z->daten) {
+                m->text += " | " + name + ": fehlt (" + z->grund + ")";
+                return;
+            }
+            ++m->szenen;
+            int ab = 0;
+            int ungleich = 0;
+            std::string wer;
+            for (const Actor& a : g_app->scene.actors) {
+                const auto it = m->alt.find(a.name);
+                const KampfPlan* alt = it == m->alt.end() ? nullptr : it->second.get();
+                const std::shared_ptr<const KampfPlan> neuHalt = planZumVergleich(a);
+                const KampfPlan* neu = neuHalt.get();
+                if (alt == nullptr && neu == nullptr) { continue; }
+                const std::string sa = alt == nullptr ? std::string() : planBis(*alt, m->altEnde);
+                const std::string sn = neu == nullptr ? std::string() : planBis(*neu, m->altEnde);
+                if (sa != sn) {
+                    ++ungleich;
+                    std::size_t i = 0;
+                    while (i < sa.size() && i < sn.size() && sa[i] == sn[i]) { ++i; }
+                    const std::size_t v = i > 60 ? i - 60 : 0;
+                    wer += " " + a.name + "(ungleich ab Zeichen " + std::to_string(i) + ": alt ..." + sa.substr(v, 160) + " / neu ..." + sn.substr(v, 160) + ")";
+                }
+                // was erst das neue Ende bringt (Schuetzen rechnen schon seit b1 in beiden bis zum Ende der Zeitleiste)
+                const int n = (neu == nullptr ? 0 : planAb(*neu, m->altEnde)) - (alt == nullptr ? 0 : planAb(*alt, m->altEnde));
+                if (n != 0) {
+                    ab += n;
+                    wer += " " + a.name + "(+" + std::to_string(n) + ")";
+                }
+                if (neu != nullptr) { m->ueberEnde += planAb(*neu, std::max(m->ablaufEnde, m->altEnde) + kKampfDenkMs + 0.5); }
+            }
+            (ungleich == 0 ? m->gleich : m->ungleich) += 1;
+            m->weiter += ab > 0 ? 1 : 0;
+            char t[200];
+            std::snprintf(t, sizeof(t), ": altes Ende %.0f, Zeitleiste %.0f, danach %d Eintraege", m->altEnde, m->ablaufEnde, ab);
+            m->text += " | " + name + t + wer;
+        }));
+    }
+    endeEigeneSzene(s, z);
+    kopplungSichtbar(s, z);
+    add(tu("KAMPF b1b: Ende wie eingestellt", [] { kampfEndeAltSetzen(endeAltVorgabe()); }));
+    add(pruefe("KAMPF 46: bis zum alten Ende (letzter Schritt einer Figur) sind die Plaene mit dem neuen Ende gleich - Stufe 1-2, a1-a5, b1",
+               [m] {
+                   diag::detail("Knopftest: KAMPF 46 " + std::to_string(m->szenen) + " Szenen, gleich " + std::to_string(m->gleich) + ", ungleich " +
+                                std::to_string(m->ungleich) + ", nach dem Ende der Zeitleiste " + std::to_string(m->ueberEnde) + m->text);
+                   return m->szenen >= 6 && m->ungleich == 0;
+               }));
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -1772,6 +2152,21 @@ std::vector<Schritt> kampfSchritte() {
     // KAMPF a5: BHED_KAMPF_NUR_A5=1 nur die Punkte der Rage und B27
     const char* nurA5 = std::getenv("BHED_KAMPF_NUR_A5");
     const bool nurA5An = nurA5 != nullptr && std::strcmp(nurA5, "1") == 0;
+    // KAMPF b1b: BHED_KAMPF_NUR_B1B=1 nur die Punkte zum Ende des Kampfs
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_B1B"); v != nullptr && std::strcmp(v, "1") == 0) {
+        add(tu("KAMPF b1b: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            g_app->leftMode = 1;
+        }));
+        kampftest::endeSchritte(s, z);
+        add(tu("KAMPF b1b: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
     // KAMPF b1: BHED_KAMPF_NUR_B1=1 nur die Punkte der Schuesse
     const char* nurB1 = std::getenv("BHED_KAMPF_NUR_B1");
     if (nurB1 != nullptr && std::strcmp(nurB1, "1") == 0) {
@@ -2230,6 +2625,7 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::griffSchritte(s, z);   // KAMPF a4
     kampftest::wutSchritte(s, z);     // KAMPF a5
     kampftest::schussSchritte(s, z);  // KAMPF b1
+    kampftest::endeSchritte(s, z);    // KAMPF b1b
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;
