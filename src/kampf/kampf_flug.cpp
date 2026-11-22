@@ -1,0 +1,280 @@
+// kampf_flug.cpp - KAMPF b2a (22.11.2026): ein Geschoss im Flug - der Server laesst es in jedem Serverbild fliegen (G_RunMissile) und
+// einschlagen (G_MissileImpact, der Zweig ohne Figur), cgame zeichnet es je Clientbild (CG_Missile mit der Denkfunktion aus funcs[]).
+// Beide Regelwerke: OpenJK code/game/g_missile.cpp, Movie Duels 9 code/game/g_missile.cpp (G_MissileImpactJKA - g_SerenityJediEngineMode
+// ist ab Werk "0", g_main.cpp:929 MD, in der Zwischensequenz ohnehin aus: G_SetSJEModeScope, g_active.cpp:12154 MD). Der Ablauf fuer
+// TR_LINEAR ohne Figuren ist in beiden derselbe; die Unterschiede stehen bei den Effekten (kampfWandEffekt, kampfFlugEffekt).
+#include "bhed/kampf.h"
+
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace bhed {
+
+namespace {
+
+constexpr int kTrLinear = 2;                        // TR_LINEAR (q_shared.h trType_t)
+constexpr std::uint32_t kSurfForcefield = 0x00010000U;   // SURF_FORCEFIELD (surfaceflags.h:84 OJ und MD)
+constexpr std::uint32_t kSurfNoImpact = 0x00080000U;     // SURF_NOIMPACT (surfaceflags.h:87)
+constexpr int kEfBounce = 0x00000010;               // EF_BOUNCE (bg_public.h:212 OJ, :389 MD)
+constexpr int kEfBounceHalf = 0x00000020;           // EF_BOUNCE_HALF
+constexpr int kEfBounceShrapnel = 0x00001000;       // EF_BOUNCE_SHRAPNEL
+constexpr int kDamageHeavyWeapClass = 0x00001000;   // DAMAGE_HEAVY_WEAP_CLASS (g_local.h:480 OJ, :518 MD)
+
+std::string klein(std::string s) {
+    for (char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    return s;
+}
+
+// EvaluateTrajectory, TR_LINEAR (bg_misc.cpp:479-482 OJ, :282-285 MD): deltaTime = (atTime - trTime) * 0.001F; VectorMA.
+void bahnBei(const KampfFlugBahn& b, int zeit, float aus[3]) {
+    const float d = static_cast<float>(zeit - b.bahnZeit) * 0.001F;
+    for (int k = 0; k < 3; ++k) { aus[k] = b.ort[k] + d * b.geschw[k]; }
+}
+
+// VectorNormalize2 (q_math.c:1175-1192): length = sqrtf, ilength = 1/length, sonst VectorClear.
+float normiert(const float v[3], float aus[3]) {
+    const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l != 0.0F) {
+        const float il = 1.0F / l;
+        for (int k = 0; k < 3; ++k) { aus[k] = v[k] * il; }
+    } else {
+        for (int k = 0; k < 3; ++k) { aus[k] = 0.0F; }
+    }
+    return l;
+}
+
+// Die Bahn, die nach dem Serverbild `zeit` gilt (die letzte mit abZeit <= zeit).
+const KampfFlugBahn& bahnNach(const KampfFlug& f, int zeit) {
+    const KampfFlugBahn* b = &f.bahnen.front();
+    for (const KampfFlugBahn& x : f.bahnen) {
+        if (x.abZeit > zeit) { break; }
+        b = &x;
+    }
+    return *b;
+}
+
+int abwaertsAuf(int t, int raster) {   // floor(t / raster) * raster, auch fuer t < 0
+    const int q = t / raster;
+    return ((t % raster) != 0 && t < 0 ? q - 1 : q) * raster;
+}
+
+}  // namespace
+
+KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur) {
+    KampfFlug f;
+    KampfFlugBahn b;
+    b.abZeit = k.bahnZeit;
+    b.bahnZeit = k.bahnZeit;
+    for (int q = 0; q < 3; ++q) {
+        b.ort[q] = k.ort[q];
+        b.geschw[q] = k.geschw[q];
+    }
+    f.bahnen.push_back(b);
+    if (k.bahn != kTrLinear) { return f; }   // TR_GRAVITY, rollende ... (Teil b4)
+    // CreateMissile: currentOrigin = org (g_weapon.cpp:153 OJ, :173 MD)
+    float cur[3] = {k.ort[0], k.ort[1], k.ort[2]};
+    // gi.trace(..., ent->owner ? ent->owner->s.number : ent->s.number, ...) - nach G_BounceMissile ist owner NULL
+    int ohne = k.besitzer;
+    int abpraller = k.abpraller;
+    int flags = k.flags;
+    // G_RunFrame laeuft fuer das neue Geschoss im Bild des Abschusses noch einmal, wenn seine Nummer hinter der des Schuetzen liegt -
+    // mit EvaluateTrajectory(level.time) = trBase, also einer Spur der Laenge 0, die nur trifft, wenn trBase in der Wand steckt
+    // (startsolid). Das verhindert WP_TraceSetStart (g_weapon.cpp:91-122 OJ); welche Nummer G_Spawn vergibt, weiss die Vorschau nicht.
+    // Die erste Bewegung ist in beiden Faellen die des naechsten Bilds.
+    for (int zeit = k.bahnZeit + kKampfDenkMs;; zeit += kKampfDenkMs) {
+        const KampfFlugBahn bahn = f.bahnen.back();
+        float ziel[3];
+        bahnBei(bahn, zeit, ziel);   // EvaluateTrajectory( &ent->s.pos, level.time, origin )
+        KampfSpur tr;
+        if (spur) {
+            tr = spur(zeit, cur, k.mins, k.maxs, ziel, ohne, k.maske);
+            ++f.spuren;
+        } else {
+            for (int q = 0; q < 3; ++q) { tr.endpos[q] = ziel[q]; }
+        }
+        for (int q = 0; q < 3; ++q) { cur[q] = tr.endpos[q]; }   // VectorCopy( tr.endpos, ent->currentOrigin )
+        if (tr.startsolid) { tr.fraction = 0.0F; }
+        // G_RunThink (g_missile.cpp:1431 OJ, :3715 MD): nextthink <= level.time -> thinkF_G_FreeEntity (CreateMissile), vor dem Einschlag
+        if (k.lebtBis > 0 && k.lebtBis <= zeit) {
+            f.ende = KampfFlugEnde::Lebenszeit;
+            f.endeZeit = zeit;
+            for (int q = 0; q < 3; ++q) { f.endeOrt[q] = cur[q]; }
+            return f;
+        }
+        if (tr.fraction == 1.0F) { continue; }
+        // "never explode or bounce on sky" (g_missile.cpp:1494-1498 OJ, :3773-3792 MD)
+        if ((tr.flaechen & kSurfNoImpact) != 0U) {
+            f.ende = KampfFlugEnde::OhneEinschlag;
+            f.endeZeit = zeit;
+            f.getroffen = tr.entity;
+            for (int q = 0; q < 3; ++q) { f.endeOrt[q] = cur[q]; }
+            return f;
+        }
+        // --- G_MissileImpact (g_missile.cpp:635-860 OJ, G_MissileImpactJKA :2822-3085 MD), der Zweig ohne Figur ---
+        if (tr.normale[0] == 0.0F && tr.normale[1] == 0.0F && tr.normale[2] == 0.0F) {
+            // "model moved into missile in flight probably..."
+            const float minus[3] = {-bahn.geschw[0], -bahn.geschw[1], -bahn.geschw[2]};
+            (void)normiert(minus, tr.normale);
+        }
+        // Die Welt und die Brush-Entities nehmen hier keinen Schaden (takedamage der Figuren, func_breakable ...: Teil b2b/c); FL_SHIELDED
+        // setzt nur misc_ion_cannon (offen).
+        const bool nimmtSchaden = false;
+        const bool kraftfeld = (tr.flaechen & kSurfForcefield) != 0U;
+        const bool ohneSplash = k.splashSchaden == 0 && k.splashWeite == 0;
+        bool abprall = (!nimmtSchaden && (flags & (kEfBounce | kEfBounceHalf)) != 0) || (kraftfeld && ohneSplash && k.waffe != "WP_NOGHRI_STICK");
+        if ((k.dflags & kDamageHeavyWeapClass) != 0) { abprall = false; }   // "heavy class missiles generally never bounce"
+        if (k.waffe == "WP_DEMP2") { abprall = false; }                       // (das Alt-Feuer der DEMP2: Teil b4)
+        const bool zweiter = !abprall && ((!nimmtSchaden && (flags & kEfBounceShrapnel) != 0) || (kraftfeld && ohneSplash));
+        if (abprall || zweiter) {
+            if (abprall) {
+                if (abpraller != 0) {
+                    if (--abpraller == 0) { flags &= ~(kEfBounce | kEfBounceHalf); }
+                }
+            } else {
+                // die Welt ist kein Schwert (other->contents & CONTENTS_LIGHTSABER: Teil b3)
+                if (--abpraller < 0) { flags &= ~kEfBounceShrapnel; }
+            }
+            // --- G_BounceMissile (g_missile.cpp:365-449 OJ, :1855-1939 MD) ---
+            // hitTime = level.previousTime + ( level.time - level.previousTime ) * trace->fraction (int <- float)
+            const int vorher = zeit - kKampfDenkMs;
+            const int trefferZeit = static_cast<int>(static_cast<float>(vorher) + static_cast<float>(kKampfDenkMs) * tr.fraction);
+            // EvaluateTrajectoryDelta, TR_LINEAR: trDelta
+            const float dot = bahn.geschw[0] * tr.normale[0] + bahn.geschw[1] * tr.normale[1] + bahn.geschw[2] * tr.normale[2];
+            KampfFlugBahn neu;
+            neu.abZeit = zeit;
+            for (int q = 0; q < 3; ++q) { neu.geschw[q] = bahn.geschw[q] + (-2.0F * dot) * tr.normale[q]; }
+            // EF_BOUNCE_SHRAPNEL / EF_BOUNCE_HALF verkuerzen und halten an (Granaten, Splitter: Teil b4) - die Blaster haben sie nicht
+            for (int q = 0; q < 3; ++q) {
+                cur[q] = tr.endpos[q] + tr.normale[q];   // VectorAdd( trace->endpos, trace->plane.normal, ent->currentOrigin )
+                neu.ort[q] = cur[q];
+            }
+            neu.bahnZeit = trefferZeit >= zeit ? zeit - 10 : trefferZeit - 10;
+            f.bahnen.push_back(neu);
+            ohne = kKampfSpurKeine;   // "now you can damage the guy you came from": owner = NULL
+            // G_MissileBounceEffect
+            KampfAbprall a;
+            a.zeit = zeit;
+            a.welt = tr.entity == kKampfSpurWelt;
+            for (int q = 0; q < 3; ++q) {
+                a.ende[q] = tr.endpos[q];
+                a.ort[q] = cur[q];
+                a.normale[q] = tr.normale[q];
+            }
+            f.abpraller.push_back(a);
+            continue;
+        }
+        // G_MissileImpacted (g_missile.cpp:501-633 OJ, :2073-2297 MD): kein Client -> EV_MISSILE_MISS, pos1 = normal, G_SetOrigin(impact_pos)
+        f.ende = KampfFlugEnde::Einschlag;
+        f.endeZeit = zeit;
+        f.getroffen = tr.entity;
+        for (int q = 0; q < 3; ++q) {
+            f.endeOrt[q] = tr.endpos[q];
+            f.normale[q] = tr.normale[q];
+        }
+        return f;
+    }
+}
+
+KampfFlugBild kampfGeschossBild(const KampfFlug& f, int cgZeit) {
+    KampfFlugBild bild;
+    if (f.bahnen.empty()) { return bild; }
+    const int abschuss = f.bahnen.front().abZeit;
+    const int schnapp = abwaertsAuf(cgZeit, kKampfDenkMs);   // cg.snap->serverTime
+    if (schnapp < abschuss) { return bild; }                  // im Schnappschuss erst ab dem Bild des Abschusses
+    const bool geendet = f.ende != KampfFlugEnde::Fliegt;
+    if (geendet && schnapp >= f.endeZeit) { return bild; }   // ET_GENERAL (Einschlag) bzw. fort (G_FreeEntity)
+    const int naechstes = schnapp + kKampfDenkMs;              // der lebende Zustand: nach diesem Serverbild
+    int trZeit = 0;
+    float delta[3]{};
+    if (geendet && naechstes >= f.endeZeit) {
+        if (f.ende != KampfFlugEnde::Einschlag) { return bild; }   // CG_Missile: "if (!cent->gent->inuse) return"
+        // G_SetOrigin: TR_STATIONARY -> lerpOrigin = currentOrigin; trTime 0, trDelta 0 -> forward aus cent->currentState (cg.snap)
+        for (int q = 0; q < 3; ++q) { bild.ort[q] = f.endeOrt[q]; }
+        const KampfFlugBahn& s = bahnNach(f, schnapp);
+        for (int q = 0; q < 3; ++q) { delta[q] = s.geschw[q]; }
+        trZeit = 0;
+    } else {
+        const KampfFlugBahn& b = bahnNach(f, naechstes);
+        bahnBei(b, cgZeit, bild.ort);   // EvaluateTrajectory( posData, cg.time, cent->lerpOrigin )
+        for (int q = 0; q < 3; ++q) { delta[q] = b.geschw[q]; }
+        trZeit = b.bahnZeit;
+    }
+    bild.sichtbar = true;
+    // FX_BlasterProjectileThink: VectorNormalize2( cent->gent->s.pos.trDelta ) bzw. ( cent->currentState.pos.trDelta ), sonst (0, 0, 1)
+    if (normiert(delta, bild.vorn) == 0.0F) {
+        const KampfFlugBahn& s = bahnNach(f, schnapp);
+        if (normiert(s.geschw, bild.vorn) == 0.0F) {
+            bild.vorn[0] = 0.0F;
+            bild.vorn[1] = 0.0F;
+            bild.vorn[2] = 1.0F;
+        }
+    }
+    // "hack the scale of the forward vector if we were just fired or bounced"
+    int dif = cgZeit - trZeit;
+    if (dif < 75) {
+        if (dif < 0) { dif = 0; }
+        const float skala = static_cast<float>(dif) / 75.0F * 0.95F + 0.05F;
+        for (float& v : bild.vorn) { v *= skala; }
+    }
+    return bild;
+}
+
+int kampfEreignisBild(int serverZeit) noexcept {
+    const int unten = abwaertsAuf(serverZeit, kKampfClientMs);
+    return unten == serverZeit ? unten : unten + kKampfClientMs;
+}
+
+std::string kampfFlugEffekt(const std::string& funktion, bool besitzerNpc, bool movieDuels) {
+    const std::string f = klein(funktion);
+    // FX_BlasterProjectileThink, FX_BlasterAltFireThink (FX_Blaster.cpp:37-90 OJ und MD): NPC -> "blaster/NPCshot", sonst
+    // cgs.effects.blasterShotEffect = "blaster/shot" (cg_weapons.cpp:401 OJ, :932 MD)
+    if (f == "blaster_func" || f == "blaster_alt_func") { return besitzerNpc ? "blaster/NPCshot" : "blaster/shot"; }
+    // FX_CloneProjectileThink, FX_CloneAltFireThink (FX_Clone.cpp:37-122 MD): cgs.effects.cloneShotEffect = "clone/projectile"
+    // (cg_weapons.cpp:971 MD), fuer jeden Besitzer
+    if (movieDuels && (f == "clone_func" || f == "clone_alt_func")) { return "clone/projectile"; }
+    return {};
+}
+
+std::string kampfWandEffekt(const std::string& waffe, bool alt, bool movieDuels) {
+    // FX_BlasterWeaponHitWall: cgs.effects.blasterWallImpactEffect = "blaster/wall_impact" (FX_Blaster.cpp:96-99, cg_weapons.cpp:404 OJ,
+    // :934 MD); FX_CloneWeaponHitWall: cgs.effects.cloneWallImpactEffect = "clone/wall_impact" (FX_Clone.cpp:131-134, cg_weapons.cpp:972 MD)
+    if (waffe == "WP_BLASTER") { return "blaster/wall_impact"; }   // cg_weapons.cpp:2943-2945 OJ, :5877-5879 MD
+    if (!movieDuels) { return {}; }
+    // cg_weapons.cpp:6000-6038 MD
+    if (waffe == "WP_BATTLEDROID" || waffe == "WP_THEFIRSTORDER" || waffe == "WP_REBELBLASTER" || waffe == "WP_REBELRIFLE" || waffe == "WP_JANGO" ||
+        waffe == "WP_DUAL_PISTOL" || waffe == "WP_DROIDEKA" || waffe == "WP_BOBA") {
+        return "blaster/wall_impact";
+    }
+    if (waffe == "WP_CLONECARBINE" || waffe == "WP_CLONERIFLE" || waffe == "WP_CLONECOMMANDO" || waffe == "WP_Z6_ROTARY_CANNON" ||
+        waffe == "WP_WRIST_BLASTER") {
+        return "clone/wall_impact";
+    }
+    // cg_weapons.cpp:6058-6074 MD: das Alt-Feuer der Klonpistolen spielt FX_CloneAltHitWall (Teil b4)
+    if ((waffe == "WP_CLONEPISTOL" || waffe == "WP_DUAL_CLONEPISTOL") && !alt) { return "clone/wall_impact"; }
+    return {};
+}
+
+std::string kampfAbprallEffekt(const std::string& waffe, bool movieDuels) {
+    // g_missile.cpp:60-64 OJ, :133-142 MD (die Bowcaster spielt eigene Effekte: Teil b4)
+    if (waffe == "WP_BLASTER" || waffe == "WP_BRYAR_PISTOL" || waffe == "WP_BLASTER_PISTOL") { return "blaster/deflect"; }
+    if (movieDuels && (waffe == "WP_SBD_BLASTER" || waffe == "WP_DUAL_PISTOL" || waffe == "WP_DUAL_CLONEPISTOL" || waffe == "WP_DROIDEKA" ||
+                       waffe == "WP_JAWA")) {
+        return "blaster/deflect";
+    }
+    return {};
+}
+
+bool kampfB2An() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_B2");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+
+}  // namespace bhed

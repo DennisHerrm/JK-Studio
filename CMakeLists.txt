@@ -151,6 +151,7 @@ add_library(bhed_core STATIC
   # woertlich geschnittene Engine-Scheibe je Regelwerk (tools/kampf_scheibe.py). Siehe bhed/kampf.h.
   src/kampfszene.cpp
   src/kampf/kampf.cpp
+  src/kampf/kampf_flug.cpp
   src/kampf/kampf_md.cpp
   src/kampf/kampf_oj.cpp
   # rc601 integ: der zentrale Schalter OpenJK / Movie Duels. Siehe

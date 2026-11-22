@@ -232,13 +232,26 @@ struct KampfSchuss {
     int art = 0;                 // methodOfDeath
     int abpraller = 0;           // bounceCount
     int maske = 0;               // clipmask
+    // KAMPF b2a: was G_RunMissile und G_MissileImpact sonst noch am Geschoss lesen
+    float mins[3]{};             // mins/maxs der Spur (die Blaster setzen keine: G_Spawn gibt einen genullten Platz)
+    float maxs[3]{};
+    int dflags = 0;              // DAMAGE_HEAVY_WEAP_CLASS: prallt nie ab
+    int splashSchaden = 0;       // splashDamage
+    int splashWeite = 0;         // splashRadius
+    int flags = 0;               // s.eFlags (EF_BOUNCE, EF_BOUNCE_HALF, EF_BOUNCE_SHRAPNEL, EF_MISSILE_STICK, EF_USE_ANGLEDELTA)
+    int besitzer = 0;            // owner->s.number (cgame: > 0 ist ein NPC, FX_BlasterProjectileThink)
 };
-// KAMPF a3: das Ergebnis einer Spur gegen die Welt (trace_t ohne Ebene).
+inline constexpr int kKampfSpurKeine = 1023;   // ENTITYNUM_NONE (q_shared.h: MAX_GENTITIES 1024 - 1)
+inline constexpr int kKampfSpurWelt = 1022;    // ENTITYNUM_WORLD
+// KAMPF a3: das Ergebnis einer Spur gegen die Welt (trace_t ohne Ebene). KAMPF b2a: dazu Ebene, Flaeche und Entity fuer G_RunMissile.
 struct KampfSpur {
     float fraction = 1.0F;
     float endpos[3]{};
     bool startsolid = false;
     bool allsolid = false;
+    float normale[3]{};          // plane.normal
+    std::uint32_t flaechen = 0;  // surfaceFlags (SURF_NOIMPACT, SURF_FORCEFIELD)
+    int entity = kKampfSpurKeine;   // entityNum: kKampfSpurKeine, kKampfSpurWelt oder eine Entity
 };
 
 // Was PM_SetAnimFinal in diesem Denkbild neu gestartet hat.
@@ -617,6 +630,77 @@ inline constexpr int kKampfDenkMs = 50;   // NPC_Think je Spielbild (sv_fps 20)
 // letzten Schritt einer Figur (Rot-Lauf BHED_KAMPF_ENDE_ALT=1, oder vom Selbsttest gesetzt). Schuetzen rechnen seit b1 immer bis dahin.
 void kampfEndeAltSetzen(bool alt) noexcept;
 [[nodiscard]] bool kampfEndeAlt() noexcept;
+
+// --- KAMPF b2a (22.11.2026): das Geschoss im Flug und sein Einschlag in der Wand -------------------------------------------------------
+// Der Server (src/kampf/kampf_flug.cpp): G_RunMissile (g_missile.cpp:1285-1500 OJ, :3550-3800 MD) laeuft fuer jedes Geschoss in jedem
+// Serverbild (G_RunFrame, alle 50 ms): EvaluateTrajectory(level.time), gi.trace von currentOrigin dorthin, G_RunThink (nextthink ->
+// G_FreeEntity), dann bei einem Treffer SURF_NOIMPACT (G_FreeEntity) oder G_MissileImpact. Hier der Zweig ohne Figuren (Teil b2a; die
+// Ghoul2-Treffer an Figuren sind Teil b2b, die Schwerter Teil b3).
+struct KampfFlugBahn {
+    int abZeit = 0;              // das Serverbild, nach dessen G_RunMissile die Bahn gilt (die erste: das Bild des Abschusses)
+    int bahnZeit = 0;            // s.pos.trTime
+    float ort[3]{};              // s.pos.trBase
+    float geschw[3]{};           // s.pos.trDelta
+};
+// G_MissileBounceEffect (g_missile.cpp:45 OJ, :119 MD) nach einem Abprall an SURF_FORCEFIELD.
+struct KampfAbprall {
+    int zeit = 0;                // das Serverbild
+    float ende[3]{};             // trace->endpos (EV_GRENADE_BOUNCE: G_TempEntity dort)
+    float ort[3]{};              // currentOrigin nach G_BounceMissile (endpos + normal; G_PlayEffect "blaster/deflect" dort)
+    float normale[3]{};          // trace->plane.normal
+    bool welt = false;           // trace->entityNum == ENTITYNUM_WORLD
+};
+enum class KampfFlugEnde : std::uint8_t {
+    Fliegt,          // nicht geendet (die Spur fehlt)
+    Einschlag,       // G_MissileImpacted: EV_MISSILE_MISS (keine Figur) - cgame spielt CG_MissileHitWall
+    Lebenszeit,      // G_RunThink: nextthink -> G_FreeEntity
+    OhneEinschlag,   // SURF_NOIMPACT ("never explode or bounce on sky"): G_FreeEntity
+};
+struct KampfFlug {
+    std::vector<KampfFlugBahn> bahnen;   // die erste aus CreateMissile, jede weitere nach G_BounceMissile
+    std::vector<KampfAbprall> abpraller;
+    KampfFlugEnde ende = KampfFlugEnde::Fliegt;
+    int endeZeit = 0;                    // das Serverbild, in dem es endete
+    float endeOrt[3]{};                  // impact_pos (trace->endpos) bzw. currentOrigin beim G_FreeEntity
+    float normale[3]{0.0F, 0.0F, 1.0F};  // pos1 (plane.normal; ohne Ebene -trDelta normiert)
+    int getroffen = kKampfSpurKeine;     // trace->entityNum
+    int spuren = 0;                      // gerechnete Spuren
+};
+// gi.trace(start, mins, maxs, end, passEntityNum, clipmask, G2_COLLIDE, 10) im Serverbild `zeit`.
+using KampfFlugSpur = std::function<KampfSpur(int zeit, const float von[3], const float mins[3], const float maxs[3], const float bis[3],
+                                              int ohne, int maske)>;
+// Den Flug Serverbild fuer Serverbild rechnen, bis er endet (spaetestens im ersten Bild ab lebtBis). Ohne Spur: Fliegt.
+[[nodiscard]] KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur);
+// Was CG_Missile im Clientbild cg.time zeigt. cg.time laeuft dem neuesten Serverbild nach (CL_SetCGameTime, cl_cgame.cpp:1643-1656 OJ):
+// cg.snap ist das Serverbild floor(cg.time / 50) * 50, das naechste ist schon gerechnet. Das Geschoss steht in cg.snap, solange es
+// ET_MISSILE ist (vom Bild des Abschusses bis vor endeZeit). CG_CalcEntityLerpPositions (cg_ents.cpp:1757-1778 OJ) liest den LEBENDEN
+// Zustand (cent->gent): die Bahn nach dem naechsten Serverbild bei cg.time, nach dem Einschlag (G_SetOrigin: TR_STATIONARY) currentOrigin.
+// CG_Missile kehrt ohne gent->inuse zurueck (cg_ents.cpp:1316 MD) - vor einem G_FreeEntity zeigt das letzte Serverbild nichts mehr.
+// FX_BlasterProjectileThink / FX_CloneProjectileThink (FX_Blaster.cpp:37-79 OJ und MD, FX_Clone.cpp:37-72 MD): forward = trDelta des
+// lebenden Zustands normiert (nach G_SetOrigin 0: die des Schnappschusses), in den ersten 75 ms nach trTime verkuerzt um
+// dif / 75 * 0.95 + 0.05 (dif = cg.time - gent->s.pos.trTime; nach G_SetOrigin ist trTime 0).
+struct KampfFlugBild {
+    bool sichtbar = false;
+    float ort[3]{};              // cent->lerpOrigin
+    float vorn[3]{};             // forward fuer PlayEffect (in den ersten 75 ms kuerzer als 1)
+};
+[[nodiscard]] KampfFlugBild kampfGeschossBild(const KampfFlug& f, int cgZeit);
+inline constexpr int kKampfClientMs = 8;   // com_maxfps 125 (shared/sys/sys_main.cpp:162 OJ)
+// Das Clientbild, in dem cgame das Ereignis eines Serverbilds sieht: CG_ProcessSnapshots wechselt zum Schnappschuss, sobald cg.time >=
+// serverTime (cg_snapshot.cpp OJ), CG_TransitionSnapshot -> CG_CheckEvents - das erste Clientbild (alle kKampfClientMs) ab serverZeit.
+[[nodiscard]] int kampfEreignisBild(int serverZeit) noexcept;
+// funcs[] (g_weaponLoad.cpp:97-126 MD, :84-107 OJ; WPN_FuncName vergleicht mit Q_stricmp): missileFuncName bzw. altmissileFuncName
+// der weapons.dat -> die Denkfunktion des Geschosses in cgame (CG_Missile: missileTrailFunc, bei alt_fire alt_missileTrailFunc) und
+// der Effekt, den sie je Clientbild spielt. besitzerNpc: owner->s.number > 0. OpenJK kennt clone_func nicht (WPN_FuncName: "does not
+// exist", kein Effekt). Leer: keine oder eine Funktion, die die Vorschau noch nicht nachspielt (Teil b4).
+[[nodiscard]] std::string kampfFlugEffekt(const std::string& funktion, bool besitzerNpc, bool movieDuels);
+// CG_MissileHitWall (cg_weapons.cpp:2917 OJ, :5850 MD): der Effekt des Einschlags in der Wand. Leer: Teil b4 (oder keiner).
+[[nodiscard]] std::string kampfWandEffekt(const std::string& waffe, bool alt, bool movieDuels);
+// G_MissileBounceEffect (g_missile.cpp:45-73 OJ, :119-151 MD): G_PlayEffect "blaster/deflect" an currentOrigin; leer: der Fall default
+// (G_TempEntity EV_GRENADE_BOUNCE -> CG_BounceEffect: grenadeBounce1/2).
+[[nodiscard]] std::string kampfAbprallEffekt(const std::string& waffe, bool movieDuels);
+// BHED_KAMPF_B2=0: Flug und Einschlag wie in b1 (Rot-Lauf).
+[[nodiscard]] bool kampfB2An() noexcept;
 
 }  // namespace bhed
 

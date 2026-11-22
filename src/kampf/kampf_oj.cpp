@@ -669,6 +669,13 @@ gentity_t* G_Spawn(void) {
     g.s.number = kSchwertAb + 256 + static_cast<int>(t_geschosse->size());   // irgendeine Nummer ohne Figur
     g.classname = "noclass";
     g.inuse = qtrue;
+    // KAMPF b2a: G_Spawn gibt einen genullten Platz (G_FreeEntity: memset, G_InitGentity) - die Vorgaben der Figur gelten nicht
+    VectorClear(g.mins);
+    VectorClear(g.maxs);
+    g.health = 0;
+    g.max_health = 0;
+    g.takedamage = qfalse;
+    g.clipmask = 0;
     return &g;
 }
 // wp_saber.cpp: ein gegriffener Jedi stoesst sich frei (WP_ForcePowerRun, :13551) - nur wer Kraefte kennt (forcePowersKnown);
@@ -1529,6 +1536,13 @@ public:
                 k.art = g.methodOfDeath;
                 k.abpraller = g.bounceCount;
                 k.maske = g.clipmask;
+                VectorCopy(g.mins, k.mins);   // KAMPF b2a: was G_RunMissile und G_MissileImpact noch lesen
+                VectorCopy(g.maxs, k.maxs);
+                k.dflags = g.dflags;
+                k.splashSchaden = g.splashDamage;
+                k.splashWeite = g.splashRadius;
+                k.flags = g.s.eFlags;
+                k.besitzer = g.owner != nullptr ? g.owner->s.number : g.s.number;
                 a.schuesse.push_back(std::move(k));
             }
             a.feuerEreignis = feuerEreignis == EV_ALT_FIRE ? 2 : 1;

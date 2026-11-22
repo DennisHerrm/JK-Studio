@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -1223,6 +1224,11 @@ void schussProbe(bool md) {
         pruefe(k.waffe == "WP_BLASTER" && k.klasse == "blaster_proj" && !k.alt && k.ort[0] == 20.0F && k.ort[2] == 40.0F && v > 1000.0F &&
                    v < 2300.0F && k.geschw[0] / v > 0.97F && k.lebtBis == 1000 + 10000 && k.abpraller == 8 && k.bahnZeit == 1000 && k.bahn == 2,
                r + "das Geschoss: " + t);
+        // KAMPF b2a: G_Spawn gibt einen genullten Platz - keine mins/maxs der Figur an der Spur von G_RunMissile; owner ist der Schuetze
+        pruefe(k.mins[0] == 0.0F && k.mins[2] == 0.0F && k.maxs[0] == 0.0F && k.maxs[2] == 0.0F && k.besitzer == 2 && k.splashSchaden == 0 &&
+                   k.splashWeite == 0 && (k.dflags & 0x00001000) == 0,
+               r + "b2a: das Geschoss ohne Kasten (mins " + std::to_string(k.mins[0]) + ", maxs " + std::to_string(k.maxs[2]) + "), Besitzer " +
+                   std::to_string(k.besitzer));
     }
     // der Takt: shotTime = level.time + burstSpacing + Q_irand(-150, 150) (ShootThink), gefeuert im ersten Denkbild danach
     bool takt = l.schuesse.size() >= 8;
@@ -1304,6 +1310,143 @@ void schussProbe(bool md) {
     }
 }
 
+// --- KAMPF b2a: das Geschoss im Flug (kampfGeschossFlug, kampfGeschossBild) ---------------------------------------------------------
+// Eine Welt aus einer Ebene x = wandX (Normale -x) mit den Flaechen `flaechen`: die Spur einer Punktbahn von `von` nach `bis`.
+KampfFlugSpur ebenenSpur(float wandX, std::uint32_t flaechen, bool ohneNormale = false, bool festStart = false) {
+    return [=](int, const float* von, const float*, const float*, const float* bis, int, int) {
+        KampfSpur t;
+        for (int q = 0; q < 3; ++q) { t.endpos[q] = bis[q]; }
+        if (festStart) {
+            t.startsolid = true;
+            t.fraction = 0.0F;
+            for (int q = 0; q < 3; ++q) { t.endpos[q] = von[q]; }
+            t.entity = kKampfSpurWelt;
+            t.normale[0] = -1.0F;
+            return t;
+        }
+        const bool hin = von[0] < wandX && bis[0] >= wandX;
+        const bool her = von[0] > wandX && bis[0] <= wandX;
+        if (!hin && !her) { return t; }
+        t.fraction = (wandX - von[0]) / (bis[0] - von[0]);
+        for (int q = 0; q < 3; ++q) { t.endpos[q] = von[q] + t.fraction * (bis[q] - von[q]); }
+        t.normale[0] = ohneNormale ? 0.0F : (hin ? -1.0F : 1.0F);
+        t.flaechen = flaechen;
+        t.entity = kKampfSpurWelt;
+        return t;
+    };
+}
+KampfSchuss bolzen() {
+    KampfSchuss k;
+    k.waffe = "WP_BATTLEDROID";
+    k.bahn = 2;
+    k.bahnZeit = 1000;
+    k.lebtBis = 11000;
+    k.geschw[0] = 1610.0F;
+    k.besitzer = 2;
+    k.abpraller = 8;
+    return k;
+}
+bool nah(float a, float b, float d = 0.01F) { return std::fabs(a - b) <= d; }
+std::string bildText(const KampfFlugBild& b) {
+    char t[160];
+    std::snprintf(t, sizeof(t), "%s ort %.2f/%.2f/%.2f vorn %.4f/%.4f/%.4f", b.sichtbar ? "sichtbar" : "nicht sichtbar", static_cast<double>(b.ort[0]),
+                  static_cast<double>(b.ort[1]), static_cast<double>(b.ort[2]), static_cast<double>(b.vorn[0]), static_cast<double>(b.vorn[1]),
+                  static_cast<double>(b.vorn[2]));
+    return t;
+}
+void flugProbe() {
+    constexpr std::uint32_t kKraftfeld = 0x00010000U;   // SURF_FORCEFIELD (surfaceflags.h:84)
+    constexpr std::uint32_t kKeinEinschlag = 0x00080000U;   // SURF_NOIMPACT
+    // Die Wand bei x = 500: 1610 je Sekunde ab 1000 ms erreichen sie nach 310,6 ms - G_RunMissile sieht es im Serverbild 1350 (die Spur
+    // von 483,0 nach 563,5), nicht im genauen Durchgang; EV_MISSILE_MISS sieht cgame im ersten Clientbild ab 1350 (1352).
+    {
+        const KampfFlug f = kampfGeschossFlug(bolzen(), ebenenSpur(500.0F, 0U));
+        pruefe(f.ende == KampfFlugEnde::Einschlag && f.endeZeit == 1350 && nah(f.endeOrt[0], 500.0F) && f.normale[0] == -1.0F && f.spuren == 7 &&
+                   f.bahnen.size() == 1 && f.abpraller.empty() && f.getroffen == kKampfSpurWelt,
+               "b2a: G_RunMissile alle 50 ms - der Einschlag im Serverbild 1350 an x = 500 (Ende " + std::to_string(static_cast<int>(f.ende)) +
+                   " bei " + std::to_string(f.endeZeit) + ", " + std::to_string(f.spuren) + " Spuren)");
+        pruefe(kampfEreignisBild(1350) == 1352 && kampfEreignisBild(1352) == 1352 && kampfEreignisBild(1000) == 1000 && kampfEreignisBild(1001) == 1008,
+               "b2a: cgame sieht das Ereignis im ersten Clientbild ab dem Serverbild (8 ms)");
+        // cgame: der lebende Zustand nach dem naechsten Serverbild, die kurze Spur der ersten 75 ms
+        const KampfFlugBild b0 = kampfGeschossBild(f, 1000);
+        const KampfFlugBild b40 = kampfGeschossBild(f, 1040);
+        const KampfFlugBild b80 = kampfGeschossBild(f, 1080);
+        pruefe(b0.sichtbar && nah(b0.ort[0], 0.0F) && nah(b0.vorn[0], 0.05F, 1e-6F) && b40.sichtbar && nah(b40.ort[0], 64.4F) &&
+                   nah(b40.vorn[0], 40.0F / 75.0F * 0.95F + 0.05F, 1e-6F) && nah(b80.vorn[0], 1.0F, 1e-6F),
+               "b2a: FX_BlasterProjectileThink - forward * (dif / 75 * 0,95 + 0,05) in den ersten 75 ms (" + bildText(b0) + " | " + bildText(b40) +
+                   " | " + bildText(b80) + ")");
+        const KampfFlugBild vor = kampfGeschossBild(f, 992);
+        const KampfFlugBild b1296 = kampfGeschossBild(f, 1296);
+        const KampfFlugBild b1304 = kampfGeschossBild(f, 1304);
+        const KampfFlugBild b1352 = kampfGeschossBild(f, 1352);
+        pruefe(!vor.sichtbar && b1296.sichtbar && nah(b1296.ort[0], 476.56F) && b1304.sichtbar && nah(b1304.ort[0], 500.0F) &&
+                   nah(b1304.vorn[0], 1.0F, 1e-6F) && !b1352.sichtbar,
+               "b2a: cg.snap - erst ab dem Bild des Abschusses, im letzten Serverbild vor dem Einschlag am Einschlag (G_SetOrigin, TR_STATIONARY), "
+               "danach nicht mehr (" + bildText(b1296) + " | " + bildText(b1304) + " | " + bildText(b1352) + ")");
+    }
+    // G_RunThink: nextthink -> G_FreeEntity, vor dem Einschlag; im letzten Serverbild davor zeigt CG_Missile nichts (gent->inuse)
+    {
+        KampfSchuss k = bolzen();
+        k.lebtBis = 1400;
+        const KampfFlug f = kampfGeschossFlug(k, ebenenSpur(100000.0F, 0U));
+        const KampfFlug g = kampfGeschossFlug(k, ebenenSpur(600.0F, 0U));   // erreicht die Wand im selben Bild 1400 (644,0)
+        pruefe(f.ende == KampfFlugEnde::Lebenszeit && f.endeZeit == 1400 && kampfGeschossBild(f, 1344).sichtbar && !kampfGeschossBild(f, 1352).sichtbar &&
+                   g.ende == KampfFlugEnde::Lebenszeit && g.endeZeit == 1400,
+               "b2a: nextthink 1400 - G_FreeEntity in diesem Bild, auch wenn die Spur dort trifft; das Bild davor zeigt nichts mehr");
+    }
+    // SURF_NOIMPACT: "never explode or bounce on sky" - fort, ohne Einschlag
+    {
+        const KampfFlug f = kampfGeschossFlug(bolzen(), ebenenSpur(500.0F, kKeinEinschlag));
+        pruefe(f.ende == KampfFlugEnde::OhneEinschlag && f.endeZeit == 1350 && !kampfGeschossBild(f, 1304).sichtbar,
+               "b2a: SURF_NOIMPACT - G_FreeEntity im Serverbild 1350, kein Einschlag");
+    }
+    // SURF_FORCEFIELD: G_BounceMissile - hitTime = 1300 + 50 * 0,2112 = 1310 (int), trTime = hitTime - 10, trBase = endpos + normal,
+    // trDelta gespiegelt; owner danach NULL; G_MissileBounceEffect im selben Bild
+    {
+        const KampfFlug f = kampfGeschossFlug(bolzen(), ebenenSpur(500.0F, kKraftfeld));
+        const bool bahn = f.bahnen.size() == 2 && f.bahnen[1].abZeit == 1350 && f.bahnen[1].bahnZeit == 1300 && nah(f.bahnen[1].ort[0], 499.0F) &&
+                          nah(f.bahnen[1].geschw[0], -1610.0F);
+        const KampfFlugBild b = kampfGeschossBild(f, 1344);   // nach dem Bild 1350 gilt schon die neue Bahn, bei cg.time 1344 zurueckgerechnet
+        pruefe(bahn && f.abpraller.size() == 1 && f.abpraller[0].zeit == 1350 && nah(f.abpraller[0].ort[0], 499.0F) && nah(f.abpraller[0].ende[0], 500.0F) &&
+                   f.ende == KampfFlugEnde::Lebenszeit && f.endeZeit == 11000 && nah(b.ort[0], 499.0F - 1.61F * 44.0F) &&
+                   nah(b.vorn[0], -(44.0F / 75.0F * 0.95F + 0.05F), 1e-6F),
+               "b2a: SURF_FORCEFIELD - G_BounceMissile (trTime 1300, ab 499 zurueck), danach fliegt es bis nextthink (" +
+                   std::to_string(f.bahnen.size()) + " Bahnen, " + bildText(b) + ")");
+        KampfSchuss mitSplash = bolzen();
+        mitSplash.splashSchaden = 10;
+        KampfSchuss schwer = bolzen();
+        schwer.dflags = 0x00001000;   // DAMAGE_HEAVY_WEAP_CLASS: nicht im ersten Zweig, aber im zweiten (SURF_FORCEFIELD ohne Splash)
+        const KampfFlug s1 = kampfGeschossFlug(mitSplash, ebenenSpur(500.0F, kKraftfeld));
+        const KampfFlug s2 = kampfGeschossFlug(schwer, ebenenSpur(500.0F, kKraftfeld));
+        pruefe(s1.ende == KampfFlugEnde::Einschlag && s1.endeZeit == 1350 && s2.abpraller.size() == 1,
+               "b2a: mit Splash kein Abprall, eine schwere Waffe prallt im zweiten Zweig ab");
+    }
+    // ohne Ebene (plane.normal 0): -trDelta normiert; startsolid: fraction 0, der Einschlag im ersten Bild
+    {
+        const KampfFlug f = kampfGeschossFlug(bolzen(), ebenenSpur(500.0F, 0U, true));
+        const KampfFlug g = kampfGeschossFlug(bolzen(), ebenenSpur(500.0F, 0U, false, true));
+        pruefe(f.ende == KampfFlugEnde::Einschlag && f.normale[0] == -1.0F && g.ende == KampfFlugEnde::Einschlag && g.endeZeit == 1050 && nah(g.endeOrt[0], 0.0F),
+               "b2a: ohne Ebene die Gegenrichtung, startsolid trifft sofort");
+    }
+    // ohne Spur (keine Kollisionskarte): fliegt bis nextthink
+    {
+        const KampfFlug f = kampfGeschossFlug(bolzen(), KampfFlugSpur{});
+        pruefe(f.ende == KampfFlugEnde::Lebenszeit && f.endeZeit == 11000 && f.spuren == 0, "b2a: ohne Welt fliegt es bis nextthink");
+    }
+    // funcs[] -> Effekt, CG_MissileHitWall, G_MissileBounceEffect
+    pruefe(kampfFlugEffekt("blaster_func", true, true) == "blaster/NPCshot" && kampfFlugEffekt("BLASTER_ALT_FUNC", false, false) == "blaster/shot" &&
+               kampfFlugEffekt("clone_func", true, true) == "clone/projectile" && kampfFlugEffekt("clone_alt_func", false, true) == "clone/projectile" &&
+               kampfFlugEffekt("clone_func", true, false).empty() && kampfFlugEffekt("bryar_func", true, true).empty(),
+           "b2a: der Flugeffekt je missileFuncName (blaster_func: NPCs blaster/NPCshot, OpenJK kennt clone_func nicht)");
+    pruefe(kampfWandEffekt("WP_BLASTER", false, false) == "blaster/wall_impact" && kampfWandEffekt("WP_BATTLEDROID", false, true) == "blaster/wall_impact" &&
+               kampfWandEffekt("WP_CLONECARBINE", true, true) == "clone/wall_impact" && kampfWandEffekt("WP_BATTLEDROID", false, false).empty() &&
+               kampfWandEffekt("WP_CLONEPISTOL", true, true).empty(),
+           "b2a: CG_MissileHitWall je Waffe und Regelwerk");
+    pruefe(kampfAbprallEffekt("WP_BLASTER", false) == "blaster/deflect" && kampfAbprallEffekt("WP_DROIDEKA", true) == "blaster/deflect" &&
+               kampfAbprallEffekt("WP_DROIDEKA", false).empty() && kampfAbprallEffekt("WP_BATTLEDROID", true).empty(),
+           "b2a: G_MissileBounceEffect (sonst EV_GRENADE_BOUNCE)");
+}
+
 int main() {
     // --- der Zufall ---
     {
@@ -1347,6 +1490,7 @@ int main() {
     zugProbe(false);
     schussProbe(true);   // KAMPF b1
     schussProbe(false);
+    flugProbe();         // KAMPF b2a
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }
