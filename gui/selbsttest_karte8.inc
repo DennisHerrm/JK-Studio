@@ -967,6 +967,26 @@ std::vector<Schritt> teilbau() {
     add(pause(1.0));
     add(pruefe("Vorlage geladen: aktiv, Kanten fuer 2D", [] { return ke::vorlageAktiv() && !ke::vorlageLinien().empty(); }));
     add(foto("karteneditor_s8_zusammen_vorlage"));
+    // PRUEF5: scheitert das Schreiben der Arbeitskopie <stamm>_teil.map (hier beim Schliessen), sagt das Fenster es und baut nicht -
+    // bis PRUEF5 lief q3map2 mit der halben Ebene (und ein Fehler beim Oeffnen hiess "die Ebene ist leer")
+    add(tu("Bauen und hinzufuegen mit Fehler beim Schliessen von _teil.map", [ebene] {
+        ke::konsoleLeeren();
+        bhed::sicherSchreibenFehlerEinbauen(2, "_teil.map");
+        ke::zusammenStarten(*ebene);
+    }));
+    add(warteSek("Schreibfehler: Zusammenfuehren beendet", [] { return ke::zusammenStand().stand == 2 || ke::zusammenStand().stand == 3; }, 300));
+    add(pruefe("Schreibfehler: Stand Fehler, Befund \"writing ..._teil.map failure\", kein Bau", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const ke::ZusammenStand& z = ke::zusammenStand();
+        std::string b;
+        bool schreib = false;
+        for (const std::string& x : z.befunde) {
+            b += " | " + x;
+            schreib = schreib || x.find("_teil.map failure") != std::string::npos;
+        }
+        diag::detail("Knopftest: Stufe 8/5c Schreibfehler: Stand " + std::to_string(z.stand) + b);
+        return z.stand == 3 && schreib;
+    }));
     add(tu("Bauen und hinzufuegen", [ebene] {
         ke::konsoleLeeren();
         ke::zusammenStarten(*ebene);

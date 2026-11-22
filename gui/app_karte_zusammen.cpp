@@ -27,6 +27,7 @@
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/zusammenfuehren.h"
 #include "bhed/regelwerk.h"
+#include "bhed/sicherschreiben.h"
 
 #include <cmath>
 #include <cstdio>
@@ -58,10 +59,9 @@ bool lesen(const std::string& pfad, std::string& d) {
     return true;
 }
 
-bool schreiben(const std::string& pfad, const std::string& d) {
-    std::ofstream f(pfadVon(pfad), std::ios::binary | std::ios::trunc);
-    return f && f.write(d.data(), static_cast<std::streamsize>(d.size()));
-}
+// PRUEF5: ueber sicherSchreiben - bis PRUEF5 trunc und der Zustand des Stroms vor dem Schliessen: ein Fehler beim Leeren
+// des Puffers liess eine halbe Arbeitskopie (.bsp, _teil.map) fuer bhed_q3map2 zurueck
+bool schreiben(const std::string& pfad, const std::string& d) { return bhed::sicherSchreiben(pfad, d); }
 
 struct Dialog {
     bool offen = false;
@@ -116,8 +116,9 @@ void befund(const std::string& t, bool fehlerArt) {
     }
 }
 
-// Die Ebene als eigene Karte: worldspawn (mit Licht der Vorlage) und was in der Ebene liegt
-bool teilKarteSchreiben(int ebene, const std::string& karte) {
+// Die Ebene als eigene Karte: worldspawn (mit Licht der Vorlage) und was in der Ebene liegt.
+// PRUEF5: 0 geschrieben, 1 nichts in der Ebene, 2 nicht geschrieben (bis PRUEF5 hiess beides "die Ebene ist leer")
+int teilKarteSchreiben(int ebene, const std::string& karte) {
     Editor& ed = e();
     const karte::Karte& k = ed.karte;
     std::string text = karte::karteSchreiben(
@@ -146,7 +147,7 @@ bool teilKarteSchreiben(int ebene, const std::string& karte) {
             }
         }
     }
-    if (mins[0] > maxs[0]) { return false; }   // nichts in der Ebene
+    if (mins[0] > maxs[0]) { return 1; }   // nichts in der Ebene
     if (g_d.lichtGitter || g_d.lichtLichter) {
         const karte::MergeLicht l = karte::mergeLichtAusHauptkarte(g_d.vorlageDaten, mins, maxs, 512.0);
         std::string welt;
@@ -168,7 +169,7 @@ bool teilKarteSchreiben(int ebene, const std::string& karte) {
         std::snprintf(z, sizeof(z), trKN(Str::KeZfLicht, l.gitterPunkte, l.lichter.size()), l.ambient, l.gitterPunkte, static_cast<int>(l.lichter.size()));
         notiz(z);
     }
-    return schreiben(karte, karte::textmodusSchreiben(text));
+    return schreiben(karte, karte::textmodusSchreiben(text)) ? 0 : 2;
 }
 
 void nachZusammenfuehren(int art);
@@ -303,8 +304,8 @@ void starten(int ebene, bool zusammen) {
         return;
     }
     const std::string teil = g_d.ordner + "/" + g_d.stamm + "_teil.map";
-    if (!teilKarteSchreiben(ebene, teil)) {
-        befund(trK(Str::KeZfLeereEbene), true);
+    if (const int t = teilKarteSchreiben(ebene, teil); t != 0) {
+        befund(t == 1 ? std::string(trK(Str::KeZfLeereEbene)) : "writing " + teil + " failure", true);
         g_st.stand = 3;
         return;
     }
