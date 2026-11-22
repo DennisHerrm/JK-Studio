@@ -128,3 +128,146 @@ mit Naeherung weniger Brushes (Entscheidung von shank noetig).
   x_wing, atst, statue, Treppe) je Brushes und Modell+Clip, vorher und nachher = 32 Karten: alle Rueckgabe 0, keine Zeile mit error,
   leaked, exceeded oder "Backwards tree volume".
 - ctest -j8 im eigenen Bauordner: 295 von 295.
+
+# OBJBRUSH3 (22.11.2026): Teil 2 - Deckel fuer ebene Oeffnungen (T2a) und gekruemmte Flaechen vereinfachen (T2b)
+
+Entscheidungen von main (22.11.): T2a exakt und ab Werk an (ebene, konvexe Oeffnungen mit unsichtbaren Deckeln schliessen, von aussen
+darf sich im Bild der gebauten Karte nichts aendern); T2b als Naeherung ab Werk aus. Mit "Fill volumes" aus aendert sich nichts.
+Zweig `p_objbrush3`. Messweg wie Teil 1, dazu `karteobjbrush messen ... --t1` (ohne Deckel), `--raum <rand>` (caulk-Raum fuer Kameras).
+
+## T2a: Deckel fuer ebene Oeffnungen
+Verfahren (`deckelSuchen`, `Bauer`, `teilUmwandeln` in `src/karte/geometrieimport.cpp`, `ZerlegOptionen::deckel`):
+1. Raender eines offenen Teils: Schleifen aus Kanten mit nur einem Dreieck (geschweisst, ohne Gegenkante). Laeuft durch einen Punkt mehr
+   als ein Rand oder hat eine Kante mehrere Dreiecke, bleibt die Stelle offen.
+2. Liegt ein Rand in einer Ebene (hoechstens 0,05 daneben) und ist er konvex (jede Ecke knickt gleich herum, zusammen eine Umdrehung),
+   schliesst ihn ein Faecher mit umgekehrtem Umlauf (Richtung nach aussen wie das Netz). Die Deckel-Dreiecke sind unsichtbar: Seiten auf
+   ihnen bleiben caulk, sie bekommen nie ein Prisma, eine Zelle wird an der Grenze Deckel/Netzflaeche geteilt.
+3. Mit Deckeln wird der Teil noch einmal in Zellen gerechnet. Genommen nur, wenn
+   - es nicht mehr Brushes ergibt (Splitter doppelt wie in Teil 1),
+   - keine sichtbare Seite ueber dem Deckel laege (jede Probe einer sichtbaren Seite liegt auf einem Netzdreieck oder ist verdeckt) und
+     keine Seite Deckel und Netzflaeche zugleich zeigt,
+   - kein Dreieck neu verdeckt wird, das vorher von aussen zu sehen war (`vonAussenSichtbar`: 64 Strahlen je Probe; ein Blick endet nur
+     an einer Flaeche, die ihm entgegen schaut).
+   Sonst bleibt es beim Ergebnis ohne Deckel (`TeilErgebnis::Zellen::deckelNicht` 1 bis 4 sagt warum).
+
+Befund beim Bau: pillar/pillar_base liefen in Teil 1 nicht wegen der Oeffnung aus, sondern wegen fast gleicher Ebenen. Das Raster 1/64 der
+md3 macht aus einer ebenen Flaeche Dreiecke mit leicht verschiedenen Ebenen; eine Zellseite lag auf Ebene A, das Netz dort auf Ebene B
+0,001 daneben - `bedeckt` fand kein Dreieck, die Probe 0,03 jenseits sprang ueber die hauchduenne Zelle nach draussen, und das ganze Innere
+lief aus. Abhilfen (nur im Zellweg, also nur mit "Fill volumes"):
+- die Probe jenseits einer Seite beim Auslaufen 0,001 statt 0,03 (`kAuslaufProbe`),
+- `bedeckt` und `sichtbareDreiecke` kennen Dreiecke anderer Ebenen, die fast in der Ebene liegen (Normale bis 0,999, jede Ecke hoechstens
+  0,06 daneben; `naheTri`, nur offene Teile, `sichtbareDreiecke` nur als Ersatz, wenn kein Dreieck der eigenen Ebene zu sehen ist),
+- verworfen: fast gleiche Ebenen beim Vorbereiten zusammenlegen (jede Ecke bis 0,03 von der Ebene). Das gab weniger Brushes (hall
+  1635 -> 1321), aber Seiten bis 0,03 neben dem Netz - im Bild der gebauten Karte feine Haarrisse zwischen Nachbarflaechen (pillar_base)
+  und bei geschlossenen Teilen Brushes vor der Flaeche (atst). Exaktheit geht vor; gekruemmte Flaechen sind Sache von T2b.
+- mit Deckeln entscheiden 28 Proben je Dreieck statt 4, ob es ein Prisma braucht (crate: eine Zelle trug ein Dreieck nur zum Teil,
+  Strahlen-Loch 0,30 %).
+
+Rot/Gruen:
+- `karteobjbrush` (ctest karte_objbrush), neu: Saeule mit offenem Fuss ueber der Unterkante des Teils (daneben ein Wuerfel am Boden),
+  Rohr mit Wandstaerke ohne Stirnflaechen, Saeule mit einer Flaeche innen, die man durch die Oeffnung sieht (kein Deckel).
+  `karteobjbrush t1` (ohne Deckel): 5 FEHL (18 statt 2 Brushes, Achse nicht im Brush; 9 statt hoechstens 5, Wand hohl; die Pruefung
+  "kein Deckel" kennt ohne Deckel keinen Grund); neu: 0 Fehler. `karteobjbrush alt` (bis rc613): 14 FEHL (9 aus Teil 1 und diese 5).
+- Selbsttest objbrush (Teil eigen): schwebende Kiste ohne Boden neben einem Wuerfel - zwei Brushes, ein Deckel, unter der Kiste nichts.
+
+### Messung Teil 1 gegen T2a (Modelle wie "Convert model to brushes", Raster 100, gleiche Strahlen)
+| Modell | Art | Brushes Teil 1 | Brushes T2a | innen | Strahlen Loch % | heraus % |
+|---|---|---|---|---|---|---|
+| crate | pinsel | 48 | 51 | 1 -> 1 | 0,01 -> 0,00 | 0,80 -> 0,78 |
+| crate | clip | 35 | 27 | 1 -> 2 | 0,00 -> 0,01 | 0,80 -> 0,80 |
+| s_crate_01 | pinsel | 115 | 105 | 8 -> 8 | 0,00 -> 0,00 | 2,31 -> 2,31 |
+| s_crate_01 | clip | 79 | 46 | 2 -> 2 | 0,00 -> 0,00 | 2,31 -> 0,00 |
+| pillar | pinsel | 158 | 158 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+| pillar | clip | 120 | 55 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+| pillar_base | pinsel | 139 | 139 | 0 -> 0 | 0,00 -> 0,00 | 1,33 -> 1,33 |
+| pillar_base | clip | 137 | 44 | 0 -> 0 | 0,00 -> 0,00 | 1,33 -> 0,01 |
+| cave_pillar | pinsel | 170 | 160 | 0 -> 0 | 0,00 -> 0,00 | 0,41 -> 0,41 |
+| cave_pillar | clip | 145 | 117 | 0 -> 0 | 0,00 -> 0,00 | 0,41 -> 0,66 |
+| rock | pinsel | 36 | 36 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+| rock | clip | 36 | 36 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+| cell_wall | pinsel | 26 | 26 | 0 -> 0 | 0,00 -> 0,00 | 8,57 -> 8,57 |
+| cell_wall | clip | 25 | 18 | 0 -> 0 | 0,00 -> 0,00 | 8,57 -> 8,30 |
+| hall | pinsel | 1635 | 1635 | 261 -> 261 | 0,00 -> 0,00 | 0,72 -> 0,72 |
+| hall | clip | 1635 | 1635 | 261 -> 261 | 0,00 -> 0,00 | 0,72 -> 0,72 |
+| x_wing_nogear | pinsel | 252 | 221 | 2 -> 2 | 0,00 -> 0,00 | 20,09 -> 10,05 |
+| x_wing_nogear | clip | 227 | 180 | 1 -> 3 | 0,00 -> 0,00 | 20,10 -> 0,02 |
+| tie_fighter | pinsel | 828 | 731 | 41 -> 44 | 0,00 -> 0,00 | 3,90 -> 0,27 |
+| tie_fighter | clip | 658 | 497 | 23 -> 24 | 0,00 -> 0,00 | 2,00 -> 0,27 |
+| atst | pinsel | 469 | 341 | 17 -> 10 | 0,03 -> 0,04 | 0,54 -> 0,12 |
+| atst | clip | 386 | 226 | 11 -> 2 | 0,00 -> 0,01 | 0,54 -> 0,12 |
+| statue_sith_lord | pinsel | 1469 | 1399 | 423 -> 385 | 0,02 -> 0,02 | 5,16 -> 5,15 |
+| statue_sith_lord | clip | 1467 | 1351 | 422 -> 345 | 0,02 -> 0,02 | 5,16 -> 5,07 |
+| treppe_offen | pinsel | 8 | 8 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+| treppe_offen | clip | 8 | 8 | 0 -> 0 | 0,00 -> 0,00 | 0,00 -> 0,00 |
+
+Als Clip-Brushes (unsichtbar, nur Kollision) deutlich weniger: pillar 120 -> 55, pillar_base 137 -> 44, tie 658 -> 497, atst 386 -> 226,
+x_wing 227 -> 180. Als sichtbare Brushes nur dort, wo sich von aussen nichts aendert: atst 469 -> 341, tie 828 -> 731, x_wing 252 -> 221,
+statue 1469 -> 1399; pillar, pillar_base, cell_wall, hall bleiben bei einem Prisma je Flaeche. Grund (Bildbeleg): die gefuellten Zellen
+von pillar_base haben ihre Unterseite in der Ebene der Fussflaechen - deren Textur laege dann auch ueber dem offenen Boden, von unten
+saehe man eine Flaeche, die das Modell nicht hat. Darum gilt fuer offene Teile: liegt eine sichtbare Seite an einer Probe ueber keinem
+Netzdreieck (und ist nicht verdeckt), bleibt es bei Prismen (`ueberLeer`); fuer Deckel genauso. Dasselbe verhindert Deckel bei pillar
+(mit Deckel 140 Brushes, aber 20 Splitter - mehr als die Prismen). crate als Brushes 48 -> 51 (Zellen, die vorher ueber fast gleiche
+Ebenen ausliefen, bleiben; heraus 0,80 -> 0,78, Strahlen-Loch 0,01 -> 0,00). x_wing als Brushes heraus 20 % -> 10 %, als Clip 0,02 %.
+"innen" (kein Strahl von aussen trifft den Brush zuerst): tie 41 -> 44, weil Brushes nicht mehr aus dem Netz ragen (heraus 3,9 % ->
+0,27 %) und dahinter liegende Teile verdeckt sind.
+
+Offen (Vorschlag): eine Zelle an der Grenze zwischen Netzdreiecken und Oeffnung teilen (wie bei zwei Atlasfeldern), statt ganz auf
+Prismen zurueckzugehen - dann wuerden pillar/pillar_base auch als sichtbare Brushes gefuellt.
+
+### Belege
+- Bild von aussen (gebaute Karte): je Modell und Stand eine Karte (Brushes, caulk-Raum, info_player_start), bhed_q3map2 -meta, die .bsp als
+  Vorlage im Spielbild des Karten-Editors (`BHED_P_SPIEL` mit Pfad, `BHED_P_MSAA=1`, 1920 x 1440, cg_fov 80), 14 Kameras je Modell
+  (8 rundum von schraeg oben, 4 von schraeg unten, oben, unten), Teil 1 gegen T2a Bildpunkt fuer Bildpunkt: Bildpunkt fuer Bildpunkt
+  gleich bei cell_wall, hall, pillar, pillar_base, rock, s_crate_01, Treppe; abweichende Bildpunkte statue 0,001 %, cave_pillar 0,016 %,
+  crate 0,020 %, atst 0,030 %, x_wing 0,063 %, tie 0,59 %. Angesehen: tie und die anderen nur Schattierungsverlaeufe entlang anders
+  zerlegter Flaechen (Form und Sichtbarkeit gleich), crate dazu ein Fleck an einer Ecke, wo in Teil 1 ein Brush herausragte.
+  Vorher (Zwischenstaende): mit Deckel und ohne die Pruefung `ueberLeer` sah man bei pillar_base von unten eine Flaeche ueber dem
+  offenen Boden (2,4 % der Bildpunkte), mit zusammengelegten Ebenen Haarrisse - beides behoben bzw. verworfen.
+- Spielkollision von aussen (`--kollision`, 2000 Spuren, gegen Teil 1): Loch (mehr als 1 hinter dem Netz) 0 bis 7 Spuren je Modell wie
+  in Teil 1; spaeter als Teil 1 vor allem pillar_base Clip (23 Punkt, 566 Figur) und x_wing (66 bis 125) - dort ragten die Brushes in Teil 1
+  heraus; frueher pillar_base Clip 181 (der Deckel am offenen Fuss).
+- bhed_q3map2 -meta: 13 Modelle als Brushes und als Clip = 26 Karten, alle Rueckgabe 0, keine Zeile mit error, leaked, exceeded oder
+  "Backwards tree volume"; dazu die 26 Karten des Bildbelegs ebenso.
+- Unit-Tests: karteobjbrush 0 Fehler (t1: 5 FEHL, alt: 14 FEHL), Selbsttests siehe Gegenprobe.
+
+### Changelog (T2a)
+- en: Convert model to brushes / Import geometry as brushes (with Fill volumes): a flat, convex opening of a part (the open foot of a pillar,
+  the ends of a pipe) gets an invisible lid, so the part is filled behind it - only where nothing visible changes. Faces of models that
+  are almost but not exactly in one plane no longer let parts run empty: far fewer brushes for
+  many game models (for example an AT-ST 469 -> 341, an X-wing 252 -> 221, as clip brushes often half), and far fewer brushes stick out
+  of the model.
+- de: Modell in Brushes umwandeln / Geometrie als Brushes importieren (mit „Volumen füllen“): eine ebene, konvexe Öffnung eines Teils (der
+  offene Fuß einer Säule, die Enden eines Rohrs) bekommt einen unsichtbaren Deckel, damit der Teil auch dahinter gefüllt wird - nur wo sich
+  sichtbar nichts ändert. Flächen von Modellen, die fast, aber nicht genau in einer Ebene liegen, lassen Teile nicht mehr
+  leerlaufen: deutlich weniger Brushes bei vielen Modellen des Spiels (etwa ein AT-ST 469 -> 341, ein X-Wing 252 -> 221,
+  als Clip-Brushes oft die Hälfte), und viel weniger Brushes ragen aus dem Modell.
+- zh: 将模型转换为画刷 / 将几何体导入为画刷(打开“填充体积”时): 部件上平坦的凸开口(柱子敞开的底部、管子的两端)会得到一个不可见的盖子,
+  使部件在其后面也被填充 - 仅在外观不变的地方。几乎但不完全在同一平面上的模型面不再使部件完全变空: 许多游戏模型的画刷
+  明显减少(例如 AT-ST 469 -> 341, X 翼战机 252 -> 221, 作为 clip 画刷常减少一半), 伸出模型的画刷也少得多。
+- ja: モデルをブラシに変換 / ジオメトリをブラシとして読み込む(「体積を埋める」がオンのとき): 部品の平らな凸の開口部(柱の開いた足元、
+  管の両端)に見えないふたを付け、その奥も埋めます - 見た目が変わらない場合だけです。ほぼ同じ平面にあるが完全には一致しないモデルの面が、
+  部品を空にしなくなりました: 多くのゲームモデルでブラシが大幅に減り(たとえば AT-ST 469 -> 341、
+  X ウイング 252 -> 221、clip ブラシではしばしば半分)、モデルからはみ出すブラシも大幅に減りました。
+- es: Convertir modelo en brushes / Importar geometría como brushes (con "Rellenar volúmenes"): una abertura plana y convexa de una parte
+  (el pie abierto de una columna, los extremos de un tubo) recibe una tapa invisible para que la parte también se rellene detrás, solo
+  donde no cambia nada visible. Las caras de modelos que están casi, pero no exactamente, en un plano ya no vacían las partes
+  por completo: muchos menos brushes en muchos modelos del juego (por ejemplo un AT-ST 469 -> 341, un X-wing
+  252 -> 221, como brushes de colisión a menudo la mitad), y sobresalen muchos menos brushes del modelo.
+- cs: Převést model na brushe / Import geometrie jako brushů (se zapnutým "Vyplnit objemy"): rovný konvexní otvor části (otevřená pata
+  sloupu, konce trubky) dostane neviditelné víko, aby se část vyplnila i za ním - jen tam, kde se viditelně nic nezmění. Plochy modelů,
+  které leží téměř, ale ne přesně v jedné rovině, už části zcela nevyprázdní: u mnoha modelů ze hry
+  výrazně méně brushů (třeba AT-ST 469 -> 341, X-wing 252 -> 221, jako clip brushe často polovina) a z modelu vyčnívá mnohem méně brushů.
+
+### Geänderte gemeinsame Dateien (T2a)
+`gui/selbsttest_teil13b.inc` (`teil13b::vorlage`: endet der Name auf .bsp, wird die Karte von der Platte gelesen),
+`gui/selbsttest_editorportal.inc` (`BHED_P_SPIEL` nimmt einen .bsp-Pfad, `BHED_P_MSAA`), `tools/handbuch/inhalt_karte9.py`, `inhalt_es.py`,
+`inhalt_cs.py` (ein Satz im Punkt "Open parts"; die HTML-Seiten erzeugt der Hauptchat). Keine neuen Oberflaechentexte.
+
+### Handbuchbilder (T2a)
+Keine: das Fenster aendert sich nicht.
+
+### Gegenprobe (T2a, nach dem Umsetzen auf karte1 d77a3c278)
+- Selbsttests Direct3D 12: objbrush 38 OK (dazu der Schritt OBJBRUSH3), tutgeo 25 OK, ke_karte 397 OK, ke_bau 624 OK; Direct3D 11: objbrush
+  37 OK. Keiner rot.
+- karteobjbrush 0 Fehler (t1: 5 FEHL). ctest -j8 im eigenen Bauordner: 295 von 295. Lints 0 von 33. `tools/gen_i18n.py` und
+  `tools/gen_hilfe_orte.py` ohne Unterschied.
