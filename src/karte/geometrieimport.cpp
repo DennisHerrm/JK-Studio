@@ -21,6 +21,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -67,10 +68,20 @@ constexpr double kGross = 131072;  // Kasten fuer CreateBrushWindings (MAX_WORLD
 // halbes Texel auseinander)
 constexpr double kStGleich = 1.0 / 2048.0;
 
+// OBJBRUSH2: Zustaende im Baum der Zellen, Abstand der Proben vor und hinter einer Flaeche
+constexpr int kLeer = 0;
+constexpr int kFest = 1;
+constexpr int kGemischt = 2;
+constexpr int kAusgelaufen = 3;   // war fest, ist ueber eine offene Seite nach aussen ausgelaufen (zaehlt wie leer)
+constexpr double kZellProbe = 0.03;
+// OBJBRUSH2: Teile mit mehr Dreiecken bleiben bei Prismen bzw. bsp (Zeit und Zahl der Zellen)
+constexpr std::size_t kZellenHoechstens = 6000;
+
 struct Ebene {
     V n;
     double d = 0;
     int quelle = -1;   // Index der Netz-Ebene, deren Flaeche hier liegt (-1: keine = caulk)
+    int netz = -1;     // OBJBRUSH2 (zellen): die Netz-Ebene, auf der sie liegt, gleich in welcher Richtung (-1: Kasten, Teilung)
 };
 
 double abst(const Ebene& e, V p) { return dot(e.n, p) - e.d; }
@@ -238,6 +249,106 @@ std::array<double, 2> stAn(const Daten& d, std::size_t tri, V q) {
     return {u * ua[0] + v * ub[0] + ww * uc[0], u * ua[1] + v * ub[1] + ww * uc[1]};
 }
 
+// OBJBRUSH2: die verallgemeinerte Windungszahl eines Netzes schnell (Barill et al. 2018, "Fast Winding Numbers for Soups and Clouds",
+// erste Ordnung): eine ferne Gruppe von Dreiecken zaehlt als ein Dipol (Summe Flaeche mal Normale in ihrem Schwerpunkt), nahe Dreiecke
+// genau mit ihrem Raumwinkel (van Oosterom und Strackee). Fern heisst weiter als dreimal der Radius der Gruppe.
+struct WindungsBaum {
+    struct Knoten {
+        V mitte{};
+        V normale{};
+        double radius = 0;
+        int a = -1;
+        int b = -1;
+        std::size_t von = 0;
+        std::size_t bis = 0;
+    };
+    std::vector<std::array<V, 3>> tri;
+    std::vector<Knoten> k;
+
+    void bauen(std::vector<std::array<V, 3>> t) {
+        tri = std::move(t);
+        k.clear();
+        if (!tri.empty()) { (void)teil(0, tri.size()); }
+    }
+
+    int teil(std::size_t von, std::size_t bis) {
+        Knoten n;
+        double summe = 0;
+        V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300}, schwer{};
+        for (std::size_t i = von; i < bis; ++i) {
+            const auto& t = tri[i];
+            const V c = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
+            const V a = cross(t[1] - t[0], t[2] - t[0]) * 0.5;
+            n.normale = n.normale + a;
+            n.mitte = n.mitte + c * len(a);
+            schwer = schwer + c;
+            summe += len(a);
+            mn = {std::min(mn.x, c.x), std::min(mn.y, c.y), std::min(mn.z, c.z)};
+            mx = {std::max(mx.x, c.x), std::max(mx.y, c.y), std::max(mx.z, c.z)};
+        }
+        n.mitte = summe > 1e-12 ? n.mitte * (1.0 / summe) : schwer * (1.0 / static_cast<double>(bis - von));
+        for (std::size_t i = von; i < bis; ++i) {
+            for (const V& q : tri[i]) { n.radius = std::max(n.radius, len(q - n.mitte)); }
+        }
+        const int ich = static_cast<int>(k.size());
+        k.push_back(n);
+        if (bis - von <= 8) {
+            k[static_cast<std::size_t>(ich)].von = von;
+            k[static_cast<std::size_t>(ich)].bis = bis;
+            return ich;
+        }
+        const V ausd = mx - mn;
+        const int achse = ausd.x >= ausd.y && ausd.x >= ausd.z ? 0 : (ausd.y >= ausd.z ? 1 : 2);
+        const auto lage = [achse](const std::array<V, 3>& t) {
+            const V c = t[0] + t[1] + t[2];
+            return achse == 0 ? c.x : (achse == 1 ? c.y : c.z);
+        };
+        const std::size_t m = von + (bis - von) / 2;
+        std::nth_element(tri.begin() + static_cast<std::ptrdiff_t>(von), tri.begin() + static_cast<std::ptrdiff_t>(m), tri.begin() + static_cast<std::ptrdiff_t>(bis),
+                         [&](const std::array<V, 3>& x, const std::array<V, 3>& y) { return lage(x) < lage(y); });
+        const int a = teil(von, m);
+        const int b = teil(m, bis);
+        k[static_cast<std::size_t>(ich)].a = a;
+        k[static_cast<std::size_t>(ich)].b = b;
+        return ich;
+    }
+
+    [[nodiscard]] double wert(V q) const {
+        double summe = 0;
+        std::vector<int> stapel;
+        if (!k.empty()) { stapel.push_back(0); }
+        while (!stapel.empty()) {
+            const Knoten& n = k[static_cast<std::size_t>(stapel.back())];
+            stapel.pop_back();
+            const V r = n.mitte - q;
+            const double ab = len(r);
+            if (ab > 3.0 * n.radius && ab > 1e-12) {
+                summe += dot(r, n.normale) / (ab * ab * ab);
+                continue;
+            }
+            if (n.a < 0) {
+                for (std::size_t i = n.von; i < n.bis; ++i) {
+                    const V a = tri[i][0] - q, b = tri[i][1] - q, c = tri[i][2] - q;
+                    const double la = len(a), lb = len(b), lc = len(c);
+                    summe += 2.0 * std::atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb);
+                }
+                continue;
+            }
+            stapel.push_back(n.a);
+            stapel.push_back(n.b);
+        }
+        return summe / (4.0 * 3.14159265358979323846);
+    }
+};
+
+}  // namespace
+
+struct ImportWindung {
+    WindungsBaum baum;
+};
+
+namespace {
+
 struct Bauer {
     const Daten& d;
     const ImportTeil& t;
@@ -251,6 +362,29 @@ struct Bauer {
     std::size_t grenze = 0;
     bool abgebrochen = false;
     const ImportUmgebung* umgebung = nullptr;   // OBJBRUSH: Gehrung der Prismen (prismen)
+    // OBJBRUSH2: der Baum der Zellen (zellen) - je Knoten die Teilungsebene, Blaetter leer oder fest; feste Zellen werden erst nach dem
+    // ganzen Baum zu Brushes (dann kennt pinselAusEbenen den Nachbarn jeder Seite)
+    struct Knoten {
+        Ebene s;
+        int vorn = -1;
+        int hint = -1;
+        signed char blatt = -1;   // -1 Knoten, 0 leer, 1 fest, 3 ausgelaufen
+    };
+    std::vector<Knoten> baum;
+    std::vector<std::vector<Ebene>> festeZellen;
+    std::vector<int> festKnoten;   // OBJBRUSH2: je fester Zelle ihr Knoten im Baum (auslaufen leert ihn)
+    V kastenMin{}, kastenMax{};
+    bool zellModus = false;
+    WindungsBaum windungen;
+    std::size_t verworfen = 0;   // OBJBRUSH2: Splitter, deren Seiten den Brush nicht schliessen
+    // OBJBRUSH2 T2: die Windungszahl des ganzen Netzes (alle Teile) und ob dieser Teil dafuer umgedreht wurde (teilUmwandeln)
+    const ImportWindung* gesamt = nullptr;
+    bool gewendet = false;
+    std::size_t inAnderen = 0;   // Zellen, die ganz in anderen Teilen liegen
+    std::size_t ausgelaufen = 0;   // OBJBRUSH2: feste Zellen, die nicht umschlossen waren (auslaufen)
+    std::size_t splitter = 0;      // OBJBRUSH2: Brushes aus Zellen, schmaler als 1
+    std::size_t zellenFest = 0;    // OBJBRUSH2: feste Zellen vor dem Auslaufen
+    bool geschlossen = false;      // OBJBRUSH2: der Teil ist geschlossen (teilUmwandeln) - nichts kann auslaufen
 
     // Ein Brush aus Halbraeumen: Windungen (CreateBrushWindings), leere Seiten weg. triFest: das Dreieck, dessen Flaeche die Seiten
     // mit einer Netz-Ebene tragen (prismen kennt es); sonst wird es unter den Dreiecken der Ebene gesucht
@@ -279,8 +413,14 @@ struct Bauer {
                 for (const V& q : w) { mitte = mitte + q; }
                 mitte = mitte * (1.0 / static_cast<double>(w.size()));
                 std::size_t treffer = triFest;
+                if (zellModus) {
+                    // OBJBRUSH2: das erste Dreieck, das von aussen sichtbar auf der Seite liegt; keins - die Seite ist innen (davor eine
+                    // feste Zelle oder ein anderer Teil): caulk
+                    const std::vector<std::size_t> sicht = sichtbareDreiecke(w, eb[i]);
+                    treffer = sicht.empty() ? static_cast<std::size_t>(-1) : sicht.front();
+                }
                 for (std::size_t tr : triJeEbene[static_cast<std::size_t>(eb[i].quelle)]) {
-                    if (treffer != static_cast<std::size_t>(-1)) { break; }
+                    if (treffer != static_cast<std::size_t>(-1) || zellModus) { break; }
                     const auto& ti = d.tri[tr];
                     const Wind dw = {d.p[ti[0]], d.p[ti[1]], d.p[ti[2]]};
                     const V tm = (dw[0] + dw[1] + dw[2]) * (1.0 / 3.0);
@@ -304,7 +444,60 @@ struct Bauer {
             if (alleClip) { s.shader = shader; }
             pin.seiten.push_back(std::move(s));
         }
-        if (pin.seiten.size() >= 4) { aus.push_back(std::move(pin)); }
+        if (pin.seiten.size() < 4) { return; }
+        // OBJBRUSH2: eine Seite unter 0,01 Flaeche faellt weg - schliessen die uebrigen den Brush dann nicht mehr (ein Splitter), waere er
+        // viel groesser als die Zelle (bis an den Rand der Welt). So einer wird nicht ausgegeben (Zellmodus; Prismen wie bisher).
+        if (zellModus) {
+            std::vector<Ebene> rest;
+            for (const ImportSeite& sei : pin.seiten) {
+                const V a = vonP(sei.p[0]), b = vonP(sei.p[1]), c = vonP(sei.p[2]);
+                const V n = norm(cross(c - a, b - a));
+                rest.push_back({n, dot(n, a), -1});
+            }
+            V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
+            for (std::size_t i = 0; i < eb.size(); ++i) {
+                Wind w = grundWindung(eb[i]);
+                for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
+                    if (j != i) { w = hinten(w, eb[j]); }
+                }
+                for (const V& q : w) {
+                    mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
+                    mx = {std::max(mx.x, q.x), std::max(mx.y, q.y), std::max(mx.z, q.z)};
+                }
+            }
+            for (std::size_t i = 0; i < rest.size(); ++i) {
+                Wind w = grundWindung(rest[i]);
+                for (std::size_t j = 0; j < rest.size() && w.size() >= 3; ++j) {
+                    if (j != i) { w = hinten(w, rest[j]); }
+                }
+                for (const V& q : w) {
+                    if (q.x < mn.x - 0.5 || q.y < mn.y - 0.5 || q.z < mn.z - 0.5 || q.x > mx.x + 0.5 || q.y > mx.y + 0.5 || q.z > mx.z + 0.5) {
+                        ++verworfen;
+                        return;
+                    }
+                }
+            }
+        }
+        if (zellModus) {
+            // OBJBRUSH2: die schmalste Breite des Brushs (ueber die Normalen seiner Seiten) - unter 1 ein Splitter
+            std::vector<V> ecken;
+            for (const ImportSeite& sei : pin.seiten) {
+                for (const ImportPunkt& q : sei.p) { ecken.push_back(vonP(q)); }
+            }
+            double schmal = 1e300;
+            for (const ImportSeite& sei : pin.seiten) {
+                const V a = vonP(sei.p[0]), b = vonP(sei.p[1]), c = vonP(sei.p[2]);
+                const V n = norm(cross(c - a, b - a));
+                double lo = 1e300, hi = -1e300;
+                for (const V& q : ecken) {
+                    lo = std::min(lo, dot(n, q));
+                    hi = std::max(hi, dot(n, q));
+                }
+                schmal = std::min(schmal, hi - lo);
+            }
+            if (schmal < 1.0) { ++splitter; }
+        }
+        aus.push_back(std::move(pin));
     }
 
     struct Poly {
@@ -325,6 +518,649 @@ struct Bauer {
             if (!benutzt[static_cast<std::size_t>(p.ebene)] && std::find(kand.begin(), kand.end(), p.ebene) == kand.end()) { kand.push_back(p.ebene); }
         }
         if (kand.empty()) { return; }   // nur Rand-Flaechen: leeres Blatt
+        const int best = teilerWaehlen(polys, kand);
+        const Ebene s = d.ebenen[static_cast<std::size_t>(best)];
+        std::vector<Poly> vorn, hint;
+        aufteilen(polys, best, vorn, hint);
+        const std::size_t g = static_cast<std::size_t>(d.gegen[static_cast<std::size_t>(best)]);
+        const char altS = benutzt[static_cast<std::size_t>(best)];
+        const char altG = d.gegen[static_cast<std::size_t>(best)] >= 0 ? benutzt[g] : 0;
+        benutzt[static_cast<std::size_t>(best)] = 1;
+        if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = 1; }
+        // Rueckseite: ohne Flaechen fest
+        Ebene hs = s;
+        hs.quelle = best;
+        pfad.push_back(hs);
+        if (hint.empty()) {
+            pinselAusEbenen(pfad);
+        } else {
+            bsp(std::move(hint), pfad, benutzt);
+        }
+        pfad.pop_back();
+        // Vorderseite: ohne Flaechen leer
+        if (!vorn.empty()) {
+            Ebene vs{s.n * -1, -s.d, d.gegen[static_cast<std::size_t>(best)]};
+            pfad.push_back(vs);
+            bsp(std::move(vorn), pfad, benutzt);
+            pfad.pop_back();
+        }
+        benutzt[static_cast<std::size_t>(best)] = altS;
+        if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = altG; }
+    }
+
+    // OBJBRUSH2 (21.11.2026): die verallgemeinerte Windungszahl des Netzes an q (Raumwinkel jedes Dreiecks, van Oosterom und Strackee;
+    // Jacobson et al. 2013): 1 im Inneren eines geschlossenen Netzes, 0 draussen; ein Netz mit Luecken (ein Modell ohne Boden) liegt
+    // dazwischen und faellt nach aussen hin ab. Ein Raum, dessen Waende nach innen zeigen, zaehlt -1 - er bleibt leer.
+    double windung(V q) const { return windungen.wert(q); }
+
+    // OBJBRUSH2 T2: die Windungszahl der anderen Teile an q (die des ganzen Netzes ohne die dieses Teils, so gerichtet wie im Netz)
+    double andere(V q) const {
+        if (gesamt == nullptr) { return 0.0; }
+        if (!geschlossen) { return gesamt->baum.wert(q); }   // nur geschlossene Teile stehen im Baum (importUmgebung)
+        return gesamt->baum.wert(q) - (gewendet ? -windung(q) : windung(q));
+    }
+
+    // Ein Blatt des Baums: fest, wenn die Probe q (knapp vor bzw. hinter einer Flaeche, die die Zelle begrenzt) im Kasten liegt und
+    // das Netz sie umschliesst (Windungszahl ueber einhalb). Die Windungszahl ist in einer Zelle ohne Flaeche ueberall gleich.
+    // OBJBRUSH2: liegt die Probe nicht in der Zelle (eine Zelle duenner als kZellProbe - die Probe laege in der Nachbarzelle, ein
+    // Splitter ausserhalb des Netzes wuerde fest), zaehlt der Schwerpunkt der Zelle; eine Zelle ohne Raum ist leer.
+    int blattNeu(V q, const std::vector<Ebene>& zelle, int& zustand) {
+        bool drin = true;
+        for (const Ebene& e : zelle) { drin = drin && abst(e, q) < -1e-7; }
+        bool raum = true;
+        if (!drin) {
+            V m{};
+            std::size_t ecken = 0;
+            double vol = 0;
+            std::vector<Wind> fl;
+            for (std::size_t i = 0; i < zelle.size(); ++i) {
+                Wind w = grundWindung(zelle[i]);
+                for (std::size_t j = 0; j < zelle.size() && w.size() >= 3; ++j) {
+                    if (j != i) { w = hinten(w, zelle[j]); }
+                }
+                if (w.size() < 3) { w.clear(); }
+                for (const V& x : w) { m = m + x; }
+                ecken += w.size();
+                fl.push_back(std::move(w));
+            }
+            if (ecken > 0) {
+                m = m * (1.0 / static_cast<double>(ecken));
+                for (std::size_t i = 0; i < zelle.size(); ++i) {
+                    if (!fl[i].empty()) { vol += std::fabs(flaeche(fl[i], zelle[i].n)) * (zelle[i].d - dot(zelle[i].n, m)) / 3.0; }
+                }
+            }
+            raum = ecken >= 4 && vol > 1e-6;
+            q = m;
+        }
+        const bool imKasten = q.x >= kastenMin.x && q.y >= kastenMin.y && q.z >= kastenMin.z && q.x <= kastenMax.x && q.y <= kastenMax.y && q.z <= kastenMax.z;
+        zustand = raum && imKasten && windung(q) > 0.5 ? kFest : kLeer;
+        baum.push_back({{}, -1, -1, static_cast<signed char>(zustand)});
+        return static_cast<int>(baum.size()) - 1;
+    }
+
+    // Die Probe neben dem groessten Vieleck der Ebene e unter polys: sein Schwerpunkt, um kZellProbe vor (seite 1) bzw. hinter (-1) ihm
+    V probeAn(const std::vector<Poly>& polys, int e, double seite) const {
+        const Poly* best = nullptr;
+        double groesste = -1;
+        for (const Poly& q : polys) {
+            if (q.ebene != e) { continue; }
+            const double f = std::fabs(flaeche(q.w, d.ebenen[static_cast<std::size_t>(e)].n));
+            if (f > groesste) {
+                groesste = f;
+                best = &q;
+            }
+        }
+        V m{};
+        if (best == nullptr || best->w.empty()) { return m; }
+        for (const V& q : best->w) { m = m + q; }
+        m = m * (1.0 / static_cast<double>(best->w.size()));
+        return m + d.ebenen[static_cast<std::size_t>(e)].n * (seite * kZellProbe);
+    }
+
+    // Der Zustand des Blatts an q (der Baum von der Wurzel; ausserhalb des Kastens leer)
+    int zustandAn(V q) const {
+        if (q.x < kastenMin.x || q.y < kastenMin.y || q.z < kastenMin.z || q.x > kastenMax.x || q.y > kastenMax.y || q.z > kastenMax.z) { return kLeer; }
+        int i = baum.empty() ? -1 : 0;
+        while (i >= 0) {
+            const Knoten& k = baum[static_cast<std::size_t>(i)];
+            if (k.blatt >= 0) { return k.blatt; }
+            i = abst(k.s, q) < 0 ? k.hint : k.vorn;
+        }
+        return kLeer;
+    }
+
+    // Liegt q in einer festen Zelle?
+    bool festAn(V q) const { return zustandAn(q) == kFest; }
+
+    // OBJBRUSH2: Zellen statt Prismen. Der Raum im Kasten des Teils wird an den Ebenen der Dreiecke geteilt (Regeln wie bsp), bis keine
+    // Flaeche mehr in einer Zelle liegt; jede Zelle ist dann leer oder fest nach der Windungszahl. Zwei feste Haelften eines Knotens
+    // bleiben eine Zelle. Fuer geschlossene Netze dieselben Zellen wie bsp, aber auch fuer Modelle ohne Boden, mit Luecken, mit Teilen
+    // ineinander: Flaechen im Inneren tragen keinen Brush mehr, und statt eines Prismas je Flaeche fuellt ein Brush das Volumen.
+    // Ohne Rekursion (ein Stein mit 2000 Flaechen teilt 2000 Ebenen tief), die Rahmen auf einem Stapel.
+    struct Rahmen {
+        std::vector<Poly> polys;   // zuerst die Flaechen der Zelle, nach dem Teilen die der Vorderseite
+        V probe{};                 // fuer ein Blatt: die Probe aus dem Elternknoten
+        int phase = 0;             // 0 teilen, 1 Rueckseite fertig, 2 Vorderseite fertig
+        int best = -1;
+        char altS = 0;
+        char altG = 0;
+        int ich = -1;
+        int zh = kLeer;
+        int kh = -1;
+        V probeV{};
+    };
+    int zellen(std::vector<Poly> polys, std::vector<Ebene>& pfad, std::vector<char>& benutzt, int& zustandAus) {
+        std::vector<Rahmen> stapel;
+        stapel.push_back({std::move(polys), V{}, 0});
+        int rz = kLeer;   // Zustand und Knoten des zuletzt fertigen Teilbaums
+        int rk = -1;
+        while (!stapel.empty() && !abgebrochen) {
+            const std::size_t i = stapel.size() - 1;
+            if (stapel[i].phase == 0) {
+                if (++knoten > grenze * 64 + 4096 || festeZellen.size() > grenze) {
+                    abgebrochen = true;
+                    break;
+                }
+                std::vector<int> kand;
+                for (const Poly& q : stapel[i].polys) {
+                    if (!benutzt[static_cast<std::size_t>(q.ebene)] && std::find(kand.begin(), kand.end(), q.ebene) == kand.end()) { kand.push_back(q.ebene); }
+                }
+                if (kand.empty()) {
+                    rk = blattNeu(stapel[i].probe, pfad, rz);
+                    stapel.pop_back();
+                    continue;
+                }
+                const int best = teilerWaehlen(stapel[i].polys, kand);
+                std::vector<Poly> vorn, hint;
+                aufteilen(stapel[i].polys, best, vorn, hint);
+                // die Flaechen auf dem Teiler liegen vorn: neben ihrem groessten Vieleck liegen die Proben beider Haelften
+                stapel[i].probeV = probeAn(vorn, best, 1.0);
+                const V probeH = probeAn(vorn, best, -1.0);
+                const std::size_t g = static_cast<std::size_t>(d.gegen[static_cast<std::size_t>(best)]);
+                stapel[i].altS = benutzt[static_cast<std::size_t>(best)];
+                stapel[i].altG = d.gegen[static_cast<std::size_t>(best)] >= 0 ? benutzt[g] : 0;
+                benutzt[static_cast<std::size_t>(best)] = 1;
+                if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = 1; }
+                stapel[i].ich = static_cast<int>(baum.size());
+                baum.push_back({d.ebenen[static_cast<std::size_t>(best)], -1, -1, -1});
+                Ebene hs = d.ebenen[static_cast<std::size_t>(best)];
+                hs.quelle = best;
+                hs.netz = best;
+                pfad.push_back(hs);
+                stapel[i].best = best;
+                stapel[i].polys = std::move(vorn);
+                stapel[i].phase = 1;
+                if (hint.empty()) {
+                    rk = blattNeu(probeH, pfad, rz);
+                } else {
+                    stapel.push_back({std::move(hint), probeH, 0});
+                }
+                continue;
+            }
+            const int best = stapel[i].best;
+            const Ebene& s = d.ebenen[static_cast<std::size_t>(best)];
+            if (stapel[i].phase == 1) {
+                // Rueckseite fertig: die Vorderseite (sie hat immer Flaechen - die auf dem Teiler)
+                stapel[i].zh = rz;
+                stapel[i].kh = rk;
+                pfad.pop_back();
+                pfad.push_back({s.n * -1, -s.d, d.gegen[static_cast<std::size_t>(best)], best});
+                stapel[i].phase = 2;
+                std::vector<Poly> vorn = std::move(stapel[i].polys);
+                const V probe = stapel[i].probeV;
+                stapel.push_back({std::move(vorn), probe, 0});
+                continue;
+            }
+            // beide Seiten fertig
+            const Ebene vs = pfad.back();
+            pfad.pop_back();
+            Ebene hs = s;
+            hs.quelle = best;
+            hs.netz = best;
+            benutzt[static_cast<std::size_t>(best)] = stapel[i].altS;
+            if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[static_cast<std::size_t>(d.gegen[static_cast<std::size_t>(best)])] = stapel[i].altG; }
+            const int zh = stapel[i].zh, zv = rz;
+            baum[static_cast<std::size_t>(stapel[i].ich)].hint = stapel[i].kh;
+            baum[static_cast<std::size_t>(stapel[i].ich)].vorn = rk;
+            const int kv = rk;
+            rk = stapel[i].ich;
+            if (zh == kFest && zv == kFest) {
+                rz = kFest;
+            } else {
+                if (zh == kFest) {
+                    festeZellen.push_back(pfad);
+                    festeZellen.back().push_back(hs);
+                    festKnoten.push_back(stapel[i].kh);
+                }
+                if (zv == kFest) {
+                    festeZellen.push_back(pfad);
+                    festeZellen.back().push_back(vs);
+                    festKnoten.push_back(kv);
+                }
+                rz = zh == kLeer && zv == kLeer ? kLeer : kGemischt;
+            }
+            stapel.pop_back();
+        }
+        zustandAus = abgebrochen ? kGemischt : rz;
+        return rk;
+    }
+
+    // Zellen fuer den ganzen Teil, danach Prismen fuer die Dreiecke, hinter denen keine feste Zelle liegt (eine einzelne Flaeche, ein
+    // Zaun, ein Blatt - was kein Volumen umschliesst) und vor denen auch keine (Flaechen im Inneren fallen weg). false: abgebrochen.
+    bool volumen(double dicke) {
+        if (d.p.empty()) { return false; }
+        kastenMin = kastenMax = d.p[0];
+        for (const V& q : d.p) {
+            kastenMin = {std::min(kastenMin.x, q.x), std::min(kastenMin.y, q.y), std::min(kastenMin.z, q.z)};
+            kastenMax = {std::max(kastenMax.x, q.x), std::max(kastenMax.y, q.y), std::max(kastenMax.z, q.z)};
+        }
+        // der Kasten des Teils schliesst die Zellen (ein Modell ohne Boden endet an seiner Unterkante)
+        std::vector<Ebene> pfad = {{{1, 0, 0}, kastenMax.x, -1}, {{-1, 0, 0}, -kastenMin.x, -1}, {{0, 1, 0}, kastenMax.y, -1},
+                                   {{0, -1, 0}, -kastenMin.y, -1}, {{0, 0, 1}, kastenMax.z, -1}, {{0, 0, -1}, -kastenMin.z, -1}};
+        std::vector<Poly> polys;
+        std::vector<std::array<V, 3>> alle;
+        for (std::size_t i = 0; i < d.tri.size(); ++i) {
+            polys.push_back({{d.p[d.tri[i][0]], d.p[d.tri[i][1]], d.p[d.tri[i][2]]}, d.triEbene[i]});
+            alle.push_back({d.p[d.tri[i][0]], d.p[d.tri[i][1]], d.p[d.tri[i][2]]});
+        }
+        windungen.bauen(std::move(alle));
+        std::vector<char> benutzt(d.ebenen.size(), 0);
+        int zustand = kLeer;
+        (void)zellen(std::move(polys), pfad, benutzt, zustand);
+        if (abgebrochen) { return false; }
+        if (zustand == kFest) {
+            festeZellen.push_back(pfad);
+            festKnoten.push_back(0);
+        }
+        zellenFest = festeZellen.size();
+        if (!geschlossen) { auslaufen(); }   // ein geschlossenes Netz hat keine offene Stelle
+        zellModus = true;   // pinselAusEbenen: Seiten mit einer festen Zelle davor sind innen
+        zellenVereinen();
+        for (const Zelle& z : vereint) {
+            if (inAnderemTeil(z)) {
+                ++inAnderen;
+                continue;
+            }
+            zelleAusgeben(z.eb, 0);
+        }
+        // Dreiecke ohne Brush dahinter und davor: als Prisma (nach den ausgegebenen Brushes - eine Zelle, die keinen Brush ergab, laesst
+        // ihre Flaechen nicht ohne)
+        std::vector<std::vector<Ebene>> halb;   // je Brush seine Halbraeume
+        std::vector<std::pair<V, V>> kasten;
+        for (const ImportPinsel& pin : aus) {
+            std::vector<Ebene> h;
+            V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
+            for (const ImportSeite& sei : pin.seiten) {
+                const V a = vonP(sei.p[0]), b = vonP(sei.p[1]), c = vonP(sei.p[2]);
+                const V n = norm(cross(c - a, b - a));
+                h.push_back({n, dot(n, a), -1});
+                for (const ImportPunkt& q : sei.p) {
+                    const V v = vonP(q);
+                    mn = {std::min(mn.x, v.x), std::min(mn.y, v.y), std::min(mn.z, v.z)};
+                    mx = {std::max(mx.x, v.x), std::max(mx.y, v.y), std::max(mx.z, v.z)};
+                }
+            }
+            halb.push_back(std::move(h));
+            kasten.emplace_back(mn, mx);
+        }
+        const auto imBrush = [&](V q) {
+            for (std::size_t k = 0; k < halb.size(); ++k) {
+                const V& mn = kasten[k].first;
+                const V& mx = kasten[k].second;
+                if (q.x < mn.x - 0.1 || q.y < mn.y - 0.1 || q.z < mn.z - 0.1 || q.x > mx.x + 0.1 || q.y > mx.y + 0.1 || q.z > mx.z + 0.1) { continue; }
+                bool drin = true;
+                for (const Ebene& e : halb[k]) {
+                    if (abst(e, q) > 1e-4) {
+                        drin = false;
+                        break;
+                    }
+                }
+                if (drin) { return true; }
+            }
+            return false;
+        };
+        std::vector<char> rest(d.tri.size(), 0);
+        bool irgendein = false;
+        for (std::size_t i = 0; i < d.tri.size(); ++i) {
+            const V n = d.ebenen[static_cast<std::size_t>(d.triEbene[i])].n;
+            const V a = d.p[d.tri[i][0]], b = d.p[d.tri[i][1]], c = d.p[d.tri[i][2]];
+            static constexpr double kW[4][3] = {{1.0 / 3, 1.0 / 3, 1.0 / 3}, {4.0 / 6, 1.0 / 6, 1.0 / 6}, {1.0 / 6, 4.0 / 6, 1.0 / 6}, {1.0 / 6, 1.0 / 6, 4.0 / 6}};
+            for (const auto& w : kW) {
+                const V q = a * w[0] + b * w[1] + c * w[2];
+                if (!imBrush(q - n * kZellProbe) && !imBrush(q + n * kZellProbe)) {
+                    rest[i] = 1;
+                    break;
+                }
+            }
+            // OBJBRUSH2 T2: ein Dreieck ganz im Volumen anderer Teile ist von aussen nicht zu sehen
+            if (rest[i] != 0 && gesamt != nullptr) {
+                bool verdeckt = true;
+                for (const auto& w : kW) { verdeckt = verdeckt && andere(a * w[0] + b * w[1] + c * w[2]) > 0.5; }
+                if (verdeckt) { rest[i] = 0; }
+            }
+            irgendein = irgendein || rest[i] != 0;
+        }
+        zellModus = false;
+        if (irgendein) { prismen(dicke, &rest); }
+        return true;
+    }
+
+    // Dieselbe Abbildung der Texturkoordinaten (und derselbe Shader) zweier Dreiecke einer Ebene: die st der Ecken von b, aus a affin
+    // fortgesetzt, treffen die von b bis auf ganze Wiederholungen des Bilds (prismen, zelleAusgeben)
+    bool abbildungGleich(std::size_t a, std::size_t b) const {
+        if (alleClip) { return true; }
+        if (!triShader.empty() && triShader[a] != triShader[b]) { return false; }
+        if (!t.hatUv) { return true; }
+        double ganzS = 0, ganzT = 0;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::array<double, 2> soll = stAn(d, a, d.p[d.tri[b][k]]);
+            const std::array<double, 2>& ist = d.uv[d.triUv[b][k]];
+            if (k == 0) {
+                ganzS = std::round(soll[0] - ist[0]);
+                ganzT = std::round(soll[1] - ist[1]);
+            }
+            if (std::fabs(soll[0] - ist[0] - ganzS) > kStGleich || std::fabs(soll[1] - ist[1] - ganzT) > kStGleich) { return false; }
+        }
+        return true;
+    }
+
+    // OBJBRUSH2: die Dreiecke der Ebene e.quelle, deren Stueck auf der Seite w (Flaeche ueber 0,01) von aussen zu sehen ist - vor ihrem
+    // Schwerpunkt oder einer seiner Ecken (ein Fuenftel zur Mitte hin) liegt weder eine feste Zelle noch ein anderer Teil. Eine Seite
+    // kann halb innen liegen (die Vorderseite einer Stufe, die unten an die naechste stoesst).
+    std::vector<std::size_t> sichtbareDreiecke(const Wind& w, const Ebene& e) const {
+        std::vector<std::size_t> r;
+        if (e.quelle < 0 || static_cast<std::size_t>(e.quelle) >= triJeEbene.size()) { return r; }
+        for (const std::size_t tr : triJeEbene[static_cast<std::size_t>(e.quelle)]) {
+            Wind x = {d.p[d.tri[tr][0]], d.p[d.tri[tr][1]], d.p[d.tri[tr][2]]};
+            for (std::size_t k = 0; k < w.size() && x.size() >= 3; ++k) {
+                const V kn = norm(cross(w[(k + 1) % w.size()] - w[k], e.n));
+                x = hinten(x, Ebene{kn, dot(kn, w[k]), -1});
+            }
+            if (x.size() < 3 || std::fabs(flaeche(x, e.n)) <= 0.01) { continue; }
+            V m{};
+            for (const V& q : x) { m = m + q; }
+            m = m * (1.0 / static_cast<double>(x.size()));
+            std::vector<V> proben = {m};
+            for (const V& q : x) { proben.push_back(q + (m - q) * 0.2); }
+            for (const V& q : proben) {
+                const V vor = q + e.n * kZellProbe;
+                if (!festAn(vor) && andere(vor) <= 0.5) {
+                    r.push_back(tr);
+                    break;
+                }
+            }
+        }
+        return r;
+    }
+
+    // Liegt p (auf der Netz-Ebene e) in einem Dreieck dieser oder der entgegengesetzten Ebene? (bis 0,05 neben dem Rand)
+    bool bedeckt(int e, V p) const {
+        const auto auf = [&](int ebene) {
+            if (ebene < 0 || static_cast<std::size_t>(ebene) >= triJeEbene.size()) { return false; }
+            const V n = d.ebenen[static_cast<std::size_t>(ebene)].n;
+            for (const std::size_t tr : triJeEbene[static_cast<std::size_t>(ebene)]) {
+                bool drin = true;
+                for (std::size_t k = 0; k < 3 && drin; ++k) {
+                    const V a = d.p[d.tri[tr][k]], b = d.p[d.tri[tr][(k + 1) % 3]];
+                    const double l = len(b - a);
+                    drin = l < 1e-9 || dot(cross(b - a, p - a), n) / l >= -0.05;
+                }
+                if (drin) { return true; }
+            }
+            return false;
+        };
+        return auf(e) || auf(d.gegen[static_cast<std::size_t>(e)]);
+    }
+
+    // Alle Blaetter unter dem Knoten leer
+    void leeren(int wurzel) {
+        std::vector<int> st = {wurzel};
+        while (!st.empty()) {
+            const int k = st.back();
+            st.pop_back();
+            if (k < 0) { continue; }
+            Knoten& kn = baum[static_cast<std::size_t>(k)];
+            if (kn.blatt >= 0) {
+                kn.blatt = static_cast<signed char>(kAusgelaufen);
+                continue;
+            }
+            st.push_back(kn.vorn);
+            st.push_back(kn.hint);
+        }
+    }
+
+    // OBJBRUSH2: eine feste Zelle, die ueber eine Seite ohne Netzflaeche an eine leere Zelle grenzt, ist nicht umschlossen (eine Mulde,
+    // eine Tuer, eine offene Stelle - die Windungszahl allein fuellte sie): sie wird leer, und das so lange, bis keine mehr auslaeuft.
+    // Offen sein darf ein Teil nur zu seinem Kasten hin (ein Modell ohne Boden endet an seiner Unterkante, eine Wand ohne Rueckseite an
+    // ihrer). Proben je Seite: der Schwerpunkt und die Ecken ein Fuenftel zur Mitte hin.
+    void auslaufen() {
+        std::vector<char> lebt(festeZellen.size(), 1);
+        bool weiter = true;
+        while (weiter) {
+            weiter = false;
+            for (std::size_t z = 0; z < festeZellen.size(); ++z) {
+                if (lebt[z] == 0) { continue; }
+                const std::vector<Ebene>& eb = festeZellen[z];
+                bool leck = false;
+                for (std::size_t i = 0; i < eb.size() && !leck; ++i) {
+                    if (eb[i].netz < 0) { continue; }   // der Kasten
+                    Wind w = grundWindung(eb[i]);
+                    for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
+                        if (j != i) { w = hinten(w, eb[j]); }
+                    }
+                    if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 0.01) { continue; }
+                    V m{};
+                    for (const V& q : w) { m = m + q; }
+                    m = m * (1.0 / static_cast<double>(w.size()));
+                    std::vector<V> proben = {m};
+                    for (const V& q : w) { proben.push_back(q + (m - q) * 0.2); }
+                    for (const V& q : proben) {
+                        // jenseits: fest - kein Leck; leer nur dann, wenn es draussen ist (ausgelaufen oder Windungszahl unter einhalb) -
+                        // eine leere Zelle im Inneren (ein Splitter, dessen Probe neben ihm lag) laesst nichts auslaufen
+                        const V jenseits = q + eb[i].n * kZellProbe;
+                        const int z2 = zustandAn(jenseits);
+                        if (z2 == kFest || bedeckt(eb[i].netz, q)) { continue; }
+                        if (z2 != kAusgelaufen && windung(jenseits) > 0.5) { continue; }
+                        leck = true;
+                        break;
+                    }
+                }
+                if (leck) {
+                    lebt[z] = 0;
+                    leeren(festKnoten[z]);
+                    ++ausgelaufen;
+                    weiter = true;
+                }
+            }
+        }
+        std::vector<std::vector<Ebene>> bleibt;
+        std::vector<int> bleibtKnoten;
+        for (std::size_t z = 0; z < festeZellen.size(); ++z) {
+            if (lebt[z] == 0) { continue; }
+            bleibt.push_back(std::move(festeZellen[z]));
+            bleibtKnoten.push_back(festKnoten[z]);
+        }
+        festeZellen = std::move(bleibt);
+        festKnoten = std::move(bleibtKnoten);
+    }
+
+    // OBJBRUSH2: eine Seite kann nur eine Abbildung zeigen. Ueberdeckt eine sichtbare Seite einer festen Zelle Dreiecke mit verschiedener
+    // Abbildung (ein Atlas, zwei Felder auf einer Flaeche), wird die Zelle an einer Kante geteilt, die zwei solche Dreiecke trennt
+    // (senkrecht zur Flaeche) - wie prismen nur Dreiecke gleicher Abbildung zusammenlegt.
+    void zelleAusgeben(const std::vector<Ebene>& eb, int tiefe) {
+        if (!alleClip && tiefe < 24) {
+            for (std::size_t i = 0; i < eb.size(); ++i) {
+                if (eb[i].quelle < 0 || static_cast<std::size_t>(eb[i].quelle) >= triJeEbene.size()) { continue; }
+                Wind w = grundWindung(eb[i]);
+                for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
+                    if (j != i) { w = hinten(w, eb[j]); }
+                }
+                if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 0.01) { continue; }
+                // die Dreiecke der Ebene, die von aussen sichtbar auf der Seite liegen (innen: caulk, die Abbildung zaehlt nicht)
+                const std::vector<std::size_t> drauf = sichtbareDreiecke(w, eb[i]);
+                for (std::size_t a = 0; a < drauf.size(); ++a) {
+                    for (std::size_t b = a + 1; b < drauf.size(); ++b) {
+                        if (abbildungGleich(drauf[a], drauf[b])) { continue; }
+                        // eine Kante des einen Dreiecks, jenseits derer das andere ganz liegt
+                        for (int seite = 0; seite < 2; ++seite) {
+                            const std::size_t ta = seite == 0 ? drauf[a] : drauf[b], tb = seite == 0 ? drauf[b] : drauf[a];
+                            for (std::size_t k = 0; k < 3; ++k) {
+                                const V p0 = d.p[d.tri[ta][k]], p1 = d.p[d.tri[ta][(k + 1) % 3]];
+                                const V kn = norm(cross(p1 - p0, eb[i].n));
+                                const Ebene te{kn, dot(kn, p0), -1};
+                                bool getrennt = true;
+                                for (std::size_t m = 0; m < 3 && getrennt; ++m) { getrennt = abst(te, d.p[d.tri[tb][m]]) >= -kEps; }
+                                if (!getrennt) { continue; }
+                                // teilt die Ebene die Seite wirklich?
+                                bool vorn = false, hint = false;
+                                for (const V& q : w) {
+                                    vorn = vorn || abst(te, q) > kEps;
+                                    hint = hint || abst(te, q) < -kEps;
+                                }
+                                if (!vorn || !hint) { continue; }
+                                std::vector<Ebene> h = eb, v = eb;
+                                h.push_back(te);
+                                v.push_back({te.n * -1, -te.d, -1});
+                                zelleAusgeben(h, tiefe + 1);
+                                zelleAusgeben(v, tiefe + 1);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pinselAusEbenen(eb);
+    }
+
+    // OBJBRUSH2: eine feste Zelle mit nur den Ebenen, die eine Seite tragen (doppelte einmal - die des Netzes vor der des Kastens), ihrem
+    // Volumen und Kasten
+    struct Zelle {
+        std::vector<Ebene> eb;
+        double vol = 0;
+        V mn{}, mx{};
+        std::vector<V> ecken;
+    };
+
+    // OBJBRUSH2 T2: liegt die Zelle ganz im Volumen anderer Teile? Proben: ihre Mitte und jede Ecke ein Hundertstel zur Mitte hin
+    bool inAnderemTeil(const Zelle& z) const {
+        if (gesamt == nullptr || z.ecken.empty()) { return false; }
+        V mitte{};
+        for (const V& q : z.ecken) { mitte = mitte + q; }
+        mitte = mitte * (1.0 / static_cast<double>(z.ecken.size()));
+        if (andere(mitte) <= 0.5) { return false; }
+        for (const V& q : z.ecken) {
+            if (andere(q + (mitte - q) * 0.01) <= 0.5) { return false; }
+        }
+        return true;
+    }
+    std::vector<Zelle> vereint;
+
+    static Zelle zelleAus(const std::vector<Ebene>& eb) {
+        Zelle z;
+        std::vector<Wind> fl;
+        z.mn = {1e300, 1e300, 1e300};
+        z.mx = {-1e300, -1e300, -1e300};
+        V mitte{};
+        std::size_t ecken = 0;
+        for (std::size_t i = 0; i < eb.size(); ++i) {
+            // doppelt: dieselbe Ebene schon vorher (bzw. spaeter mit Netzflaeche, wenn diese keine hat)
+            bool doppelt = false;
+            for (std::size_t j = 0; j < eb.size() && !doppelt; ++j) {
+                if (j == i || dot(eb[j].n, eb[i].n) < 1 - 1e-9 || std::fabs(eb[j].d - eb[i].d) > 1e-6) { continue; }
+                doppelt = (eb[j].quelle >= 0 && eb[i].quelle < 0) || ((eb[j].quelle >= 0) == (eb[i].quelle >= 0) && j < i);
+            }
+            if (doppelt) { continue; }
+            Wind w = grundWindung(eb[i]);
+            for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
+                if (j != i) { w = hinten(w, eb[j]); }
+            }
+            if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 1e-6) { continue; }
+            for (const V& q : w) {
+                mitte = mitte + q;
+                z.ecken.push_back(q);
+                z.mn = {std::min(z.mn.x, q.x), std::min(z.mn.y, q.y), std::min(z.mn.z, q.z)};
+                z.mx = {std::max(z.mx.x, q.x), std::max(z.mx.y, q.y), std::max(z.mx.z, q.z)};
+            }
+            ecken += w.size();
+            z.eb.push_back(eb[i]);
+            fl.push_back(std::move(w));
+        }
+        if (ecken == 0) { return z; }
+        mitte = mitte * (1.0 / static_cast<double>(ecken));
+        for (std::size_t i = 0; i < z.eb.size(); ++i) { z.vol += std::fabs(flaeche(fl[i], z.eb[i].n)) * (z.eb[i].d - dot(z.eb[i].n, mitte)) / 3.0; }
+        return z;
+    }
+
+    // OBJBRUSH2: das Teilen schneidet feste Bereiche an Ebenen, die von Flaechen anderswo herkommen - es entstehen Scheiben und Splitter.
+    // Zwei feste Zellen, die eine Seite gegeneinander haben und zusammen konvex sind (die Zelle aus allen uebrigen Ebenen hat genau ihr
+    // Volumen), werden eine. Der Reihe nach, bis keine mehr passt.
+    void zellenVereinen() {
+        vereint.clear();
+        for (const std::vector<Ebene>& z : festeZellen) {
+            Zelle c = zelleAus(z);
+            if (c.vol > 1e-9) { vereint.push_back(std::move(c)); }
+        }
+        const auto schluessel = [](const V& n, double dd) {
+            return std::make_tuple(std::llround(n.x * 1e4), std::llround(n.y * 1e4), std::llround(n.z * 1e4), std::llround(dd * 64));
+        };
+        std::vector<char> lebt(vereint.size(), 1);
+        std::vector<char> neu(vereint.size(), 1);   // geaendert seit dem letzten Durchgang: nur solche Paare werden neu geprueft
+        bool weiter = true;
+        while (weiter) {
+            weiter = false;
+            std::vector<char> neuDanach(vereint.size(), 0);
+            std::map<std::tuple<long long, long long, long long, long long>, std::vector<std::size_t>> anEbene;
+            for (std::size_t i = 0; i < vereint.size(); ++i) {
+                if (lebt[i] == 0) { continue; }
+                for (const Ebene& e : vereint[i].eb) { anEbene[schluessel(e.n, e.d)].push_back(i); }
+            }
+            for (std::size_t a = 0; a < vereint.size(); ++a) {
+                if (lebt[a] == 0) { continue; }
+                bool vereinigt = false;
+                for (std::size_t ea = 0; ea < vereint[a].eb.size() && !vereinigt; ++ea) {
+                    const Ebene& e = vereint[a].eb[ea];
+                    const auto it = anEbene.find(schluessel(e.n * -1, -e.d));
+                    if (it == anEbene.end()) { continue; }
+                    for (const std::size_t b : it->second) {
+                        if (b == a || lebt[b] == 0 || (neu[a] == 0 && neu[b] == 0)) { continue; }
+                        const Zelle& A = vereint[a];
+                        const Zelle& B = vereint[b];
+                        if (A.mn.x > B.mx.x + 0.01 || B.mn.x > A.mx.x + 0.01 || A.mn.y > B.mx.y + 0.01 || B.mn.y > A.mx.y + 0.01 || A.mn.z > B.mx.z + 0.01 ||
+                            B.mn.z > A.mx.z + 0.01) {
+                            continue;
+                        }
+                        // alle Ebenen beider ausser der gemeinsamen
+                        std::vector<Ebene> u;
+                        for (const Ebene& x : A.eb) {
+                            if (!(dot(x.n, e.n) > 1 - 1e-9 && std::fabs(x.d - e.d) < 1e-6)) { u.push_back(x); }
+                        }
+                        for (const Ebene& x : B.eb) {
+                            if (!(dot(x.n, e.n) < -1 + 1e-9 && std::fabs(x.d + e.d) < 1e-6)) { u.push_back(x); }
+                        }
+                        Zelle c = zelleAus(u);
+                        const double soll = A.vol + B.vol;
+                        if (std::fabs(c.vol - soll) > 1e-6 * soll + 1e-6) { continue; }
+                        vereint[a] = std::move(c);
+                        lebt[b] = 0;
+                        neuDanach[a] = 1;
+                        vereinigt = true;
+                        weiter = true;
+                        break;
+                    }
+                }
+            }
+            neu = std::move(neuDanach);
+        }
+        std::vector<Zelle> r;
+        for (std::size_t i = 0; i < vereint.size(); ++i) {
+            if (lebt[i] != 0) { r.push_back(std::move(vereint[i])); }
+        }
+        vereint = std::move(r);
+    }
+
+    // SelectSplitPlaneNum: Kandidaten aus den noch nicht benutzten Ebenen (bsp, zellen)
+    int teilerWaehlen(const std::vector<Poly>& polys, const std::vector<int>& kand) const {
         int best = kand.front();
         long long bestWert = -1;
         const std::size_t schritt = std::max<std::size_t>(1, kand.size() / 24);
@@ -354,15 +1190,19 @@ struct Bauer {
                 best = kand[ci];
             }
         }
-        const Ebene s = d.ebenen[static_cast<std::size_t>(best)];
-        std::vector<Poly> vorn, hint;
+        return best;
+    }
+
+    // Die Flaechen an der Ebene best teilen (bsp, zellen): gleich ausgerichtet auf dem Teiler vorn, entgegengesetzt hinten
+    void aufteilen(std::vector<Poly>& polys, int best, std::vector<Poly>& vorn, std::vector<Poly>& hint) const {
+        const Ebene& s = d.ebenen[static_cast<std::size_t>(best)];
         for (Poly& p : polys) {
             if (p.ebene == best) {
-                vorn.push_back(std::move(p));   // gleich ausgerichtet auf dem Teiler: Rand der Vorderseite
+                vorn.push_back(std::move(p));
                 continue;
             }
             if (d.gegen[static_cast<std::size_t>(best)] == p.ebene) {
-                hint.push_back(std::move(p));   // entgegengesetzt: Rand der Rueckseite
+                hint.push_back(std::move(p));
                 continue;
             }
             Wind a, b;
@@ -385,30 +1225,6 @@ struct Bauer {
             }
         }
         polys.clear();
-        const std::size_t g = static_cast<std::size_t>(d.gegen[static_cast<std::size_t>(best)]);
-        const char altS = benutzt[static_cast<std::size_t>(best)];
-        const char altG = d.gegen[static_cast<std::size_t>(best)] >= 0 ? benutzt[g] : 0;
-        benutzt[static_cast<std::size_t>(best)] = 1;
-        if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = 1; }
-        // Rueckseite: ohne Flaechen fest
-        Ebene hs = s;
-        hs.quelle = best;
-        pfad.push_back(hs);
-        if (hint.empty()) {
-            pinselAusEbenen(pfad);
-        } else {
-            bsp(std::move(hint), pfad, benutzt);
-        }
-        pfad.pop_back();
-        // Vorderseite: ohne Flaechen leer
-        if (!vorn.empty()) {
-            Ebene vs{s.n * -1, -s.d, d.gegen[static_cast<std::size_t>(best)]};
-            pfad.push_back(vs);
-            bsp(std::move(vorn), pfad, benutzt);
-            pfad.pop_back();
-        }
-        benutzt[static_cast<std::size_t>(best)] = altS;
-        if (d.gegen[static_cast<std::size_t>(best)] >= 0) { benutzt[g] = altG; }
     }
 
     // Offene Netze: planare, konvexe Flaechen als Prisma nach hinten.
@@ -418,7 +1234,7 @@ struct Bauer {
     // eine Brush-Seite zeigen kann: derselbe Shader und dieselbe affine Abbildung der Texturkoordinaten - Kacheln aus einem Atlas
     // nutzen je ein Feld des Bilds, an der Kachelkante springt die Abbildung (vorher bekam die ganze Flaeche die Abbildung EINES
     // Dreiecks, daneben lag das falsche Feld). Clip-Brushes tragen keine Textur, dort zaehlt nur die Form.
-    void prismen(double dicke) {
+    void prismen(double dicke, const std::vector<char>* nur = nullptr) {
         struct Vieleck {
             std::vector<std::uint32_t> p;   // Punkte (geschweisst), Umlauf wie die Dreiecke
             std::size_t tri = 0;            // ein Dreieck des Vielecks: gibt Shader und Abbildung
@@ -427,29 +1243,15 @@ struct Bauer {
         };
         const auto kante = [](std::uint32_t von, std::uint32_t nach) { return (static_cast<std::uint64_t>(von) << 32U) | nach; };
         // dieselbe Abbildung: die st der Ecken von b, aus a affin fortgesetzt, treffen die von b
-        const auto vereinbar = [&](std::size_t a, std::size_t b) {
-            if (alleClip) { return true; }
-            if (!triShader.empty() && triShader[a] != triShader[b]) { return false; }
-            if (!t.hatUv) { return true; }
-            // bis auf ganze Wiederholungen des Bilds (dieselbe fuer alle drei Ecken): Kacheln, deren st je Kachel bei 0 neu beginnen
-            double ganzS = 0, ganzT = 0;
-            for (std::size_t k = 0; k < 3; ++k) {
-                const std::array<double, 2> soll = stAn(d, a, d.p[d.tri[b][k]]);
-                const std::array<double, 2>& ist = d.uv[d.triUv[b][k]];
-                if (k == 0) {
-                    ganzS = std::round(soll[0] - ist[0]);
-                    ganzT = std::round(soll[1] - ist[1]);
-                }
-                if (std::fabs(soll[0] - ist[0] - ganzS) > kStGleich || std::fabs(soll[1] - ist[1] - ganzT) > kStGleich) { return false; }
-            }
-            return true;
-        };
+        // bis auf ganze Wiederholungen des Bilds (dieselbe fuer alle drei Ecken): Kacheln, deren st je Kachel bei 0 neu beginnen
+        const auto vereinbar = [&](std::size_t a, std::size_t b) { return abbildungGleich(a, b); };
         for (std::size_t e = 0; e < d.ebenen.size(); ++e) {
             const Ebene& eb = d.ebenen[e];
             std::vector<Vieleck> v;
             std::unordered_map<std::uint64_t, std::size_t> besitzer;   // gerichtete Kante -> Vieleck (die erste, liegt ein Dreieck doppelt)
             v.reserve(triJeEbene[e].size());
             for (const std::size_t tr : triJeEbene[e]) {
+                if (nur != nullptr && (*nur)[tr] == 0) { continue; }   // OBJBRUSH2: das Dreieck traegt schon eine Zelle
                 Vieleck x;
                 x.p = {d.tri[tr][0], d.tri[tr][1], d.tri[tr][2]};
                 x.tri = tr;
@@ -692,7 +1494,9 @@ std::vector<char> nutztAusschnitt(const ImportTeil& t, const image::Image& bild)
 
 std::shared_ptr<const ImportUmgebung> importUmgebung(const ImportNetz& n) {
     auto u = std::make_shared<ImportUmgebung>();
+    std::vector<std::array<V, 3>> alle;
     for (const ImportTeil& t : n.teile) {
+        const bool zu = teilGeschlossen(t);   // OBJBRUSH2 T2: nur geschlossene Teile umschliessen sicher ein Volumen
         for (const auto& d : t.dreiecke) {
             if (d[0] >= t.punkte.size() || d[1] >= t.punkte.size() || d[2] >= t.punkte.size()) { continue; }
             const V p[3] = {vonP(t.punkte[d[0]]), vonP(t.punkte[d[1]]), vonP(t.punkte[d[2]])};
@@ -700,8 +1504,12 @@ std::shared_ptr<const ImportUmgebung> importUmgebung(const ImportNetz& n) {
             if (len(nn) < 1e-6) { continue; }
             const V nu = norm(nn);
             for (int k = 0; k < 3; ++k) { u->kanten[kantenLage(p[k], p[(k + 1) % 3])].push_back({nu.x, nu.y, nu.z}); }
+            if (zu) { alle.push_back({p[0], p[1], p[2]}); }
         }
     }
+    auto w = std::make_shared<ImportWindung>();   // OBJBRUSH2 T2
+    w->baum.bauen(std::move(alle));
+    u->windung = std::move(w);
     return u;
 }
 
@@ -932,15 +1740,43 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
     }
     r.detail = !r.geschlossen || groesste < o.detailGroesse;
     if (d.tri.empty()) { return r; }
-    const auto bauen = [&](bool clip, std::size_t grenze, bool& ok) {
+    // notfall: bricht das Teilen in Zellen ab (zu viele Brushes), Prismen statt nichts - nicht beim Versuch von Auto
+    const auto bauen = [&](bool clip, std::size_t grenze, bool& ok, bool notfall) {
         Bauer b{d, t, {}, {}, clip ? o.clip : teilShader(t, o), {}, o.caulk, clip, 0, grenze, false};
         b.umgebung = o.umgebung.get();
+        b.gesamt = o.umgebung ? o.umgebung->windung.get() : nullptr;   // OBJBRUSH2 T2
+        b.gewendet = !gewendet.dreiecke.empty();
+        b.geschlossen = r.geschlossen;
         if (!clip && t.dreieckShader.size() == t.dreiecke.size()) {
             for (const std::size_t q : d.triQuelle) { b.triShader.push_back(t.dreieckShader[q]); }
         }
         b.triJeEbene.assign(d.ebenen.size(), {});
         for (std::size_t i = 0; i < d.tri.size(); ++i) { b.triJeEbene[static_cast<std::size_t>(d.triEbene[i])].push_back(i); }
-        if (r.geschlossen) {
+        if (o.volumen && d.tri.size() <= kZellenHoechstens) {
+            // OBJBRUSH2: Zellen; bricht es ab (zu viele Brushes), Prismen wie bisher
+            const bool zellenOk = b.volumen(o.dicke);
+            if (!zellenOk && (notfall || !r.geschlossen)) {
+                b.aus.clear();
+                b.abgebrochen = false;
+                b.prismen(o.dicke);
+            } else if (zellenOk && !r.geschlossen) {
+                // Ein offener Teil, der kaum Volumen umschliesst (eine gekruemmte Wand, Gelaende), zerfaellt in Zellen zu Splittern: dann
+                // bleibt es bei einem Prisma je Flaeche - Zellen nur, wenn sie weniger Brushes ergeben, jeder Splitter doppelt gezaehlt
+                Bauer p{d, t, {}, {}, b.shader, b.triShader, o.caulk, clip, 0, grenze, false};
+                p.umgebung = b.umgebung;
+                p.triJeEbene = b.triJeEbene;
+                p.prismen(o.dicke);
+                if (b.aus.size() + b.splitter >= p.aus.size()) {
+                    b.aus = std::move(p.aus);
+                    r.zellen.prismenGewaehlt = true;
+                }
+            }
+            r.zellen.fest = b.zellenFest;
+            r.zellen.ausgelaufen = b.ausgelaufen;
+            r.zellen.inAnderen = b.inAnderen;
+            r.zellen.verworfen = b.verworfen;
+            r.zellen.splitter = b.splitter;
+        } else if (r.geschlossen) {
             std::vector<Bauer::Poly> polys;
             for (std::size_t i = 0; i < d.tri.size(); ++i) { polys.push_back({{d.p[d.tri[i][0]], d.p[d.tri[i][1]], d.p[d.tri[i][2]]}, d.triEbene[i]}); }
             std::vector<Ebene> pfad;
@@ -963,11 +1799,11 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
         for (const std::string& sh : t.dreieckShader) { nurTextures = nurTextures && shaderUnterTextures(sh); }
         // OBJBRUSH: ein offener Teil (oder einer mit Shadern ausserhalb von textures/) wird in jedem Fall Modell+Clip - nicht erst
         // als Brushes rechnen und verwerfen (die doppelte Zeit bei jedem Laden)
-        if (r.geschlossen && nurTextures) { r.pinsel = bauen(false, o.maxPinsel, ok); }
+        if (r.geschlossen && nurTextures) { r.pinsel = bauen(false, o.maxPinsel, ok, false); }
         art = (r.geschlossen && ok && nurTextures) ? TeilArt::Pinsel : TeilArt::ModellClip;
-        if (art == TeilArt::ModellClip) { r.pinsel = bauen(true, std::max<std::size_t>(o.maxPinsel, 4096), ok); }
+        if (art == TeilArt::ModellClip) { r.pinsel = bauen(true, std::max<std::size_t>(o.maxPinsel, 4096), ok, true); }
     } else {
-        r.pinsel = bauen(wahl == TeilArt::ModellClip, std::max<std::size_t>(o.maxPinsel, 4096), ok);
+        r.pinsel = bauen(wahl == TeilArt::ModellClip, std::max<std::size_t>(o.maxPinsel, 4096), ok, true);
     }
     r.art = art;
     for (ImportPinsel& p : r.pinsel) { p.detail = r.detail || art == TeilArt::ModellClip; }

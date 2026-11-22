@@ -127,8 +127,12 @@ enum class TeilArt { Auto, Pinsel, ModellClip };
 // OBJBRUSH: die Umgebung eines Teils - die gerichteten Kanten aller Dreiecke des ganzen Netzes (Lage auf 1/1000 wie beim
 // Verschweissen) mit der Normalen ihres Dreiecks. Damit kennt ein Prisma den Nachbarn jenseits seiner Kante, auch wenn er zu einem
 // anderen Teil gehoert (assimp trennt je Material).
+struct ImportWindung;   // OBJBRUSH2: die Windungszahl des ganzen Netzes (ein Baum, geometrieimport.cpp)
 struct ImportUmgebung {
     std::map<std::array<long long, 6>, std::vector<std::array<double, 3>>> kanten;
+    // OBJBRUSH2: die Dreiecke der geschlossenen Teile fuer die Windungszahl - liegt eine Zelle eines Teils ganz im Volumen anderer Teile
+    // (ein Bolzen im Rumpf), bekommt sie keinen Brush. Offene Teile umschliessen kein sicheres Volumen (eine Stadt: Loecher).
+    std::shared_ptr<const ImportWindung> windung;
 };
 [[nodiscard]] std::shared_ptr<const ImportUmgebung> importUmgebung(const ImportNetz& n);
 
@@ -142,6 +146,9 @@ struct ZerlegOptionen {
     double dicke = 8.0;            // Prisma fuer offene Flaechen
     double detailGroesse = 64.0;   // Teile, deren groesste Kante kleiner ist, werden detail
     std::size_t maxPinsel = 256;   // Auto: mehr Brushes -> Modell+Clip
+    // OBJBRUSH2: Volumen fuellen - die Teile werden in Zellen geteilt, die das Netz umschliesst (ein Brush je Zelle, Flaechen im Inneren
+    // ohne Brush); nur was kein Volumen umschliesst, wird ein Prisma. false: wie bis rc613 (offene Teile: je Flaeche ein Prisma)
+    bool volumen = true;
 };
 
 struct TeilErgebnis {
@@ -151,6 +158,12 @@ struct TeilErgebnis {
     std::size_t dreiecke = 0;
     std::size_t ebenen = 0;          // verschiedene Ebenen (planare Flaechen)
     std::vector<ImportPinsel> pinsel;   // Pinsel: die Geometrie; Modell+Clip: die Clip-Brushes
+    // OBJBRUSH2 (Volumen fuellen): feste Zellen, davon ausgelaufen (nicht umschlossen), in anderen Teilen, verworfene Splitter, Brushes
+    // aus Zellen schmaler als 1, Prismen statt Zellen gewaehlt (gekruemmte offene Flaeche)
+    struct Zellen {
+        std::size_t fest = 0, ausgelaufen = 0, inAnderen = 0, verworfen = 0, splitter = 0;
+        bool prismenGewaehlt = false;
+    } zellen;
 };
 
 [[nodiscard]] bool teilGeschlossen(const ImportTeil& t);
