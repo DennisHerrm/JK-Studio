@@ -630,6 +630,33 @@ std::vector<Schritt> funktionenSchritte() {
         diag::detail("Knopftest: MB1 Foto - " + std::to_string(breite) + " breit");
         return ok && kopf[0] == 'B' && breite >= 1920;
     }));
+    // B24 (PRUEF6): das Foto (Menue Foto) schrieb mit fopen direkt in die Zieldatei, fclose ungeprueft - ein Fehler beim Schliessen liess
+    // eine halbe .bmp an der Stelle der alten und keine Meldung. Probe: der Fehler beim Schliessen (sicherSchreiben, Stufe 2; der alte Code
+    // geht nicht durch sicherSchreiben und schreibt still weiter).
+    add(pruefe("MB1 Foto mit Schreibfehler: die alte Datei bleibt, die Meldung sagt es", [] {
+        const std::string name = "mb1_foto_schreibfehler.bmp";
+        const std::string pfad = (fotoOrdner().empty() ? std::string(".") : fotoOrdner()) + "\\" + name;
+        const std::string alt = "alte Datei";
+        if (!sicherSchreiben(pfad, alt)) { return false; }
+        sicherSchreibenFehlerEinbauen(2, name);
+        const bool gespeichert = modellFotoSpeichern(pfad, 1920);
+        sicherSchreibenFehlerEinbauen(0);
+        std::string inhalt;
+        if (std::FILE* f = std::fopen(pfad.c_str(), "rb")) {
+            char puffer[4096];
+            std::size_t n = 0;
+            while ((n = std::fread(puffer, 1, sizeof puffer, f)) > 0) { inhalt.append(puffer, n); }
+            std::fclose(f);
+        }
+        char erwartet[600];
+        std::snprintf(erwartet, sizeof erwartet, tr(Str::MbSpFehler), pfad.c_str());
+        const std::string meldung = g_app->mtab.meldung;
+        diag::detail("Knopftest: MB1 Foto mit Schreibfehler - Rueckgabe " + std::to_string(gespeichert ? 1 : 0) + ", Datei " + std::to_string(inhalt.size()) +
+                     " Bytes (" + (inhalt == alt ? "die alte" : "ersetzt") + "), Meldung \"" + meldung + "\"");
+        std::error_code ec;
+        std::filesystem::remove(utf8Pfad(pfad), ec);
+        return !gespeichert && inhalt == alt && meldung == erwartet;
+    }));
     // --- Pruefhilfen ---------------------------------------------------------------------------
     const auto hat = [](modell::BefundArt art) {
         for (const modell::Befund& b : modellBefunde()) {

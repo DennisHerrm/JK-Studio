@@ -29,6 +29,7 @@
 #include "bhed/modell/g2.h"
 #include "bhed/modell/posiert.h"
 #include "bhed/modell/rig.h"
+#include "bhed/sicherschreiben.h"   // B24 (PRUEF6): das Foto wie die anderen Schreiber des Model-Tabs
 
 #include <algorithm>
 #include <array>
@@ -3265,11 +3266,15 @@ bool modellFotoMitUeberlagerung(int breite, std::vector<unsigned char>& rgba, in
 
 // --- Foto --------------------------------------------------------------------------------------
 
+// B24 (PRUEF6): ueber bhed::sicherSchreiben wie die anderen Schreiber des Model-Tabs (erst daneben, dann umbenennen) - bis hier fopen
+// direkt in die Zieldatei und fclose ungeprueft: ein Fehler beim Schreiben oder Schliessen (volles Laufwerk) liess eine halbe .bmp an der
+// Stelle der alten. Die Bytes sind dieselben.
 bool modellBmp(const std::string& pfad, int w, int h, const std::vector<unsigned char>& rgba) {
-    std::FILE* f = std::fopen(pfad.c_str(), "wb");
-    if (f == nullptr) { return false; }
     const auto bild = static_cast<std::uint32_t>(w) * static_cast<std::uint32_t>(h) * 4U;
-    unsigned char kopf[54] = {'B', 'M'};
+    std::string daten(54U + static_cast<std::size_t>(bild), '\0');
+    auto* kopf = reinterpret_cast<unsigned char*>(daten.data());
+    kopf[0] = 'B';
+    kopf[1] = 'M';
     const auto u32 = [&](int at, std::uint32_t v) {
         for (int k = 0; k < 4; ++k) { kopf[at + k] = static_cast<unsigned char>(v >> (8 * k)); }
     };
@@ -3281,20 +3286,22 @@ bool modellBmp(const std::string& pfad, int w, int h, const std::vector<unsigned
     kopf[26] = 1;
     kopf[28] = 32;
     u32(34, bild);
-    bool ok = std::fwrite(kopf, 1, sizeof kopf, f) == sizeof kopf;
-    std::vector<unsigned char> zeile(static_cast<std::size_t>(w) * 4U);
-    for (int y = 0; y < h && ok; ++y) {
+    for (int y = 0; y < h; ++y) {
         const unsigned char* q = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4U;
+        unsigned char* zeile = kopf + 54U + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4U;
         for (int x = 0; x < w; ++x) {   // RGBA -> BGRA
             zeile[static_cast<std::size_t>(x) * 4U + 0U] = q[x * 4 + 2];
             zeile[static_cast<std::size_t>(x) * 4U + 1U] = q[x * 4 + 1];
             zeile[static_cast<std::size_t>(x) * 4U + 2U] = q[x * 4 + 0];
             zeile[static_cast<std::size_t>(x) * 4U + 3U] = 255;
         }
-        ok = std::fwrite(zeile.data(), 1, zeile.size(), f) == zeile.size();
     }
-    std::fclose(f);
-    return ok;
+    std::string fehler;
+    if (!sicherSchreiben(pfad, daten, &fehler)) {
+        diag::detail("Model-Tab: Foto - " + fehler);
+        return false;
+    }
+    return true;
 }
 
 bool modellFotoSpeichern(const std::string& pfad, int breite) {
@@ -3303,12 +3310,17 @@ bool modellFotoSpeichern(const std::string& pfad, int breite) {
     int bw = 0;
     int bh = 0;
     // mb1a2: mit der Ueberlagerung der Ansicht (bis 1a-1 nur das gezeichnete Modell)
-    const bool ok = modellFotoMitUeberlagerung(breite, rgba, bw, bh) && modellBmp(pfad, bw, bh, rgba);
+    const bool foto = modellFotoMitUeberlagerung(breite, rgba, bw, bh);
+    const bool ok = foto && modellBmp(pfad, bw, bh, rgba);
     if (ok) {
         char z[400];
         std::snprintf(z, sizeof z, tr(Str::MbFotoGespeichert), pfad.c_str(), bw, bh);
         t.meldung = z;
         diag::detail(std::string("Model-Tab: ") + z);
+    } else if (foto) {   // B24 (PRUEF6): das Schreiben scheiterte - die alte Datei bleibt, die Meldung sagt es
+        char z[600];
+        std::snprintf(z, sizeof z, tr(Str::MbSpFehler), pfad.c_str());
+        t.meldung = z;
     }
     return ok;
 }
