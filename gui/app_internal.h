@@ -4350,6 +4350,12 @@ const std::vector<int>& machtBrechungRechtecke();
 void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::KlingenQuad>& aus, int nurFigur = -1);
 // Die Orte von CG_ForcePushBodyBlur: Auge, lower_lumbar, Haende, Knie, Ellbogen - so viele, wie das Modell hat (hoechstens 8).
 int figurSchlierenPunkte(const Actor& a, const App::ActorAssets& assets, double ms, float punkte[8][3]);
+// KAMPF a4: renderInfo.headPoint der Figur zur Zeit ms (Auge und 8 Einheiten nach unten im Bolzen, cg_players.cpp:7509 OJ) -
+// dort zeichnet cgame die roten Schlieren am Gegriffenen.
+bool figurKopfPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float kopf[3]);
+// KAMPF a4: ein Bolzen (Flaeche) oder Knochen des gezeichneten Skeletts zur Zeit ms (G2API_AddBolt: erst die Flaeche, dann der
+// Knochen) - force/grip_neck sitzt am Knochen "cervical".
+bool figurKnochenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, const std::string& name, float punkt[3]);
 // Das Bild der ersten Stufe eines Effektshaders (in texCache gemerkt), nullptr ohne Shader.
 const TextureSet::Tex* effektShaderBild(const std::string& shader);
 // Pruefung 4a: renderInfo.eyePoint aus dem headBolt (kopfBolzen) zur Zeit ms;

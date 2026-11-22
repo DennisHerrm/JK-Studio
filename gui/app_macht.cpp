@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <tuple>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,12 @@ int blitzBei(const KampfPlan& p, double ms) {
     if (ms < p.abMs || p.blitz.empty()) { return 0; }
     const auto i = static_cast<std::size_t>((ms - p.abMs) / static_cast<double>(kKampfDenkMs));
     return i < p.blitz.size() ? p.blitz[i] : 0;
+}
+// KAMPF a4: KampfTaktAusgabe::griff des Serverbilds, das zur Zeit ms gilt (2: FP_GRIP aktiv)
+int griffBei(const KampfPlan& p, double ms) {
+    if (ms < p.abMs || p.griff.empty()) { return 0; }
+    const auto i = static_cast<std::size_t>((ms - p.abMs) / static_cast<double>(kKampfDenkMs));
+    return i < p.griff.size() ? p.griff[i] : 0;
 }
 
 // Die Haende je Figur und Clientbild (das Skelett ist teuer; ein Bild fragt dieselben Zeiten oft).
@@ -94,6 +101,36 @@ Haende haendeBei(std::size_t ai, double ms) {
 }
 
 // AnglesToAxis (q_math.c): axis[0] vorn, axis[1] links, axis[2] oben.
+// KAMPF a4: der Knochen "cervical" (force/grip_neck) und renderInfo.headPoint (die roten Schlieren) je Figur und Clientbild
+struct KopfOrte {
+    bool halsDa = false;
+    float hals[3]{};
+    bool kopfDa = false;
+    float kopf[3]{};
+};
+std::map<std::size_t, std::map<long long, KopfOrte>>& kopfSpeicher() {
+    static auto* m = new std::map<std::size_t, std::map<long long, KopfOrte>>;
+    return *m;
+}
+const KopfOrte& kopfOrteBei(std::size_t ai, double ms) {
+    auto& je = kopfSpeicher()[ai];
+    const auto k = static_cast<long long>(std::llround(ms / kClientMs));
+    if (const auto it = je.find(k); it != je.end()) { return it->second; }
+    KopfOrte o;
+    if (ai < g_app->scene.actors.size() && ai < g_app->actorAssets.size() && g_app->actorAssets[ai]) {
+        const Actor& a = g_app->scene.actors[ai];
+        o.halsDa = figurKnochenPunkt(a, *g_app->actorAssets[ai], ms, "cervical", o.hals);
+        o.kopfDa = figurKopfPunkt(a, *g_app->actorAssets[ai], ms, o.kopf);
+    }
+    if (je.size() > 4096) { je.erase(je.begin(), std::next(je.begin(), 2048)); }
+    return je.emplace(k, o).first->second;
+}
+bool halsBei(std::size_t ai, double ms, float org[3]) {
+    const KopfOrte& o = kopfOrteBei(ai, ms);
+    for (int k = 0; k < 3; ++k) { org[k] = o.hals[k]; }
+    return o.halsDa;
+}
+
 void winkelAchsen(const float w[3], float vorn[3], float links[3], float oben[3]) {
     constexpr float kGrad = 3.14159265358979323846F / 180.0F;
     const float sy = std::sin(w[1] * kGrad);
@@ -121,11 +158,79 @@ unsigned saatVon(std::size_t ai, long long bild, int hand) {
 
 }  // namespace
 
+// Die Effekte des Servers (G_PlayEffect: EV_PLAY_EFFECT_ID) - Movie Duels beim Abwehren des Blitzes, am Hals des Gegriffenen
+// (force/grip_neck bei cg_outcastpusheffect "1", wp_saber.cpp:47577 MD). An einem Bolzen mit iLoopTime haelt cgame eine
+// Schleife (CFxScheduler::PlayEffect -> ScheduleLoopedEffect, FxScheduler.cpp:1159-1163 und :225-272 MD): jeder Aufruf spielt den
+// Effekt und setzt die Schleife auf "naechstes Mal in repeatDelay, Schluss in iLoopTime"; AddLoopedEffects (:313-338) spielt ihn
+// dann alle repeatDelay ms, bis die Zeit um ist - nach dem letzten Aufruf also noch iLoopTime lang.
+static void machtServerEffekte(std::size_t ai, const KampfPlan& p, double nowMs, std::vector<EffectInstance>& out) {
+    constexpr double kAlterMs = kFensterMs * 4.0;   // so lange zeigt ein Effekt des Servers noch etwas
+    // je Effekt, Figur und Bolzen die Zeiten der Aufrufe (fuer die Schleife)
+    std::map<std::tuple<std::string, int, std::string>, std::vector<double>> aufrufe;
+    for (const KampfPlan::MachtEffekt& m : p.machtEffekte) {
+        if (m.effekt.dauer > 0 && !m.effekt.bolzen.empty()) { aufrufe[{m.effekt.datei, m.effekt.figur, m.effekt.bolzen}].push_back(m.ms); }
+    }
+    for (const KampfPlan::MachtEffekt& m : p.machtEffekte) {
+        if (m.ms > nowMs) { continue; }
+        const double schleifeMs = (m.effekt.dauer > 1 && !m.effekt.bolzen.empty()) ? static_cast<double>(m.effekt.dauer) : 0.0;
+        if (m.ms < nowMs - kAlterMs - schleifeMs) { continue; }
+        std::string pfad = m.effekt.datei;
+        if (pfad.size() > 4 && pfad.compare(pfad.size() - 4, 4, ".efx") == 0) { pfad.resize(pfad.size() - 4); }
+        const efx::Effect* fx = effectByName(pfad);
+        if (fx == nullptr) { continue; }
+        // die Zeiten, zu denen cgame ihn spielt: der Aufruf selbst und die Schleife bis zum naechsten Aufruf bzw. ihrem Ende
+        std::vector<double> zeiten{m.ms};
+        if (schleifeMs > 0.0 && fx->repeatDelay > 0) {
+            const std::vector<double>& alle = aufrufe[{m.effekt.datei, m.effekt.figur, m.effekt.bolzen}];
+            const auto it = std::upper_bound(alle.begin(), alle.end(), m.ms);
+            const double naechster = it == alle.end() ? 1.0e300 : *it;
+            const auto takt = static_cast<double>(fx->repeatDelay);
+            // "mNextTime < theFxHelper.mTime" im ersten Clientbild danach; Schluss, wenn mLoopStopTime < mTime nach dem Spielen
+            for (double t = m.ms + takt; t < naechster && t <= nowMs; t += takt) {
+                const double bild = std::floor(t / kClientMs) * kClientMs + kClientMs;
+                if (bild >= naechster) { break; }
+                zeiten.push_back(bild);
+                if (m.ms + schleifeMs < bild) { break; }
+            }
+        }
+        for (const double t0 : zeiten) {
+            if (t0 > nowMs || t0 < nowMs - kAlterMs) { continue; }
+            EffectInstance e;
+            e.effect = fx;
+            for (int k = 0; k < 3; ++k) {
+                e.origin[k] = m.effekt.ort[k];
+                e.normal[k] = m.effekt.richtung[k];
+            }
+            if (!m.effekt.bolzen.empty()) {
+                // an einem Bolzen: dort, wo er an der Figur im Bild steht (EV_PLAY_EFFECT_ID mit boltIndex)
+                if (const Actor* f = figurZuNummer(m.effekt.figur)) {
+                    const auto fi = static_cast<std::size_t>(f - g_app->scene.actors.data());
+                    const std::string bolzen = m.effekt.bolzen;
+                    e.anker = [fi, bolzen](double ms, float org[3], float fwd[3]) {
+                        fwd[0] = 0.0F;
+                        fwd[1] = 0.0F;
+                        fwd[2] = 1.0F;
+                        const double tc = std::floor(ms / kClientMs) * kClientMs;
+                        if (bolzen == "cervical") { return halsBei(fi, tc, org); }
+                        const Haende h = haendeBei(fi, tc);
+                        for (int k = 0; k < 3; ++k) { org[k] = bolzen == "*r_hand" ? h.r[k] : h.l[k]; }
+                        return true;
+                    };
+                }
+            }
+            e.startMs = t0;
+            e.seed = saatVon(ai, static_cast<long long>(t0), 7);
+            out.push_back(std::move(e));
+        }
+    }
+}
+
 std::vector<EffectInstance> machtEffekteBei(double nowMs) {
     std::vector<EffectInstance> out;
     if (!g_app->showEffects) { return out; }
     if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
         haendeSpeicher().clear();
+        kopfSpeicher().clear();
         g_haendeStand = stand;
     }
     // cg_SerenityJediEngineMode "0" (cg_main.cpp:753 MD): Movie Duels spielt dieselben Dateien wie OpenJK
@@ -135,8 +240,10 @@ std::vector<EffectInstance> machtEffekteBei(double nowMs) {
     const bool md = regelwerkMovieDuels();
     for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
         const Actor& a = g_app->scene.actors[ai];
-        if (!a.kampf || a.kampf->blitz.empty()) { continue; }
+        if (!a.kampf) { continue; }
         const KampfPlan& p = *a.kampf;
+        machtServerEffekte(ai, p, nowMs, out);   // KAMPF a4: auch ohne Blitz (der Griff: force/grip_neck)
+        if (p.blitz.empty()) { continue; }
         if (std::find_if(p.blitz.begin(), p.blitz.end(), [](std::uint8_t b) { return b != 0; }) == p.blitz.end()) { continue; }
         if (linie == nullptr) {
             linie = effectByName("force/lightning");
@@ -194,38 +301,6 @@ std::vector<EffectInstance> machtEffekteBei(double nowMs) {
                 out.push_back(e);
             }
         }
-        // Die Effekte des Servers (G_PlayEffect: EV_PLAY_EFFECT) - Movie Duels beim Abwehren des Blitzes.
-        for (const KampfPlan::MachtEffekt& m : p.machtEffekte) {
-            if (m.ms > nowMs || m.ms < nowMs - kFensterMs * 4.0) { continue; }
-            std::string pfad = m.effekt.datei;
-            if (pfad.size() > 4 && pfad.compare(pfad.size() - 4, 4, ".efx") == 0) { pfad.resize(pfad.size() - 4); }
-            const efx::Effect* fx = effectByName(pfad);
-            if (fx == nullptr) { continue; }
-            EffectInstance e;
-            e.effect = fx;
-            for (int k = 0; k < 3; ++k) {
-                e.origin[k] = m.effekt.ort[k];
-                e.normal[k] = m.effekt.richtung[k];
-            }
-            if (!m.effekt.bolzen.empty()) {
-                // an einem Bolzen: dort, wo die Hand der Figur im Bild steht (EV_PLAY_EFFECT_ID mit boltIndex)
-                if (const Actor* f = figurZuNummer(m.effekt.figur)) {
-                    const auto fi = static_cast<std::size_t>(f - g_app->scene.actors.data());
-                    const bool rechts = m.effekt.bolzen == "*r_hand";
-                    e.anker = [fi, rechts](double ms, float org[3], float fwd[3]) {
-                        const Haende h = haendeBei(fi, std::floor(ms / kClientMs) * kClientMs);
-                        for (int k = 0; k < 3; ++k) { org[k] = rechts ? h.r[k] : h.l[k]; }
-                        fwd[0] = 0.0F;
-                        fwd[1] = 0.0F;
-                        fwd[2] = 1.0F;
-                        return true;
-                    };
-                }
-            }
-            e.startMs = m.ms;
-            e.seed = saatVon(ai, static_cast<long long>(m.ms), 7);
-            out.push_back(std::move(e));
-        }
     }
     return out;
 }
@@ -239,16 +314,21 @@ void machtKlaengeStarten(double vonMs, double bisMs) {
             if (k.klang.kanal < 0 || k.klang.datei.empty()) { continue; }   // Stimmen (G_AddVoiceEvent): offen
             const Actor* f = figurZuNummer(k.klang.figur);
             if (f == nullptr) { continue; }
+            std::string datei = k.klang.datei;
+            if (!datei.empty() && datei[0] == '*') {   // KAMPF a4: CG_CustomSound (EV_WATER_CLEAR: "*gasp.wav")
+                datei = eigenerKlangDatei(f->name, datei);
+                if (datei.empty()) { continue; }
+            }
             const ActorState st = f->at(k.ms);
             const auto kanal = static_cast<sound::Kanal>(std::clamp(k.klang.kanal, 0, static_cast<int>(sound::Kanal::Music)));
             if (kanal == sound::Kanal::Auto) {
                 // G_Sound: EV_GENERAL_SOUND am Ort der Entity - nur im Snapshot (wp_saber.cpp:11126 OJ)
-                (void)spieleRaumKlang(k.klang.datei, st.pos, sound::Kanal::Auto, k.ms, true);
+                (void)spieleRaumKlang(datei, st.pos, sound::Kanal::Auto, k.ms, true);
                 continue;
             }
             // G_SoundOnEnt( ent, kanal, ... ): auf der Figur, ein neuer Klang schneidet den vorigen ihres Kanals ab
             KlangWunsch w;
-            w.datei = k.klang.datei;
+            w.datei = datei;
             w.quelle = "macht";
             w.figur = f->name;
             w.kanal = kanal;
@@ -699,6 +779,7 @@ void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::Klingen
     }
     if (const std::uint64_t stand = szenenStand(); stand != g_schlierenStand) {
         schlierenSpeicher().clear();
+        kopfSpeicher().clear();
         g_schlierenStand = stand;
     }
     const bool md = regelwerkMovieDuels();
@@ -736,6 +817,34 @@ void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::Klingen
                 if (waffe == "WP_NONE" || waffe == "WP_MELEE" || (waffe == "WP_SABER" && !st.saberActive)) {
                     schliereDazu(h.r, tc, nowMs, cam, vorn, links, oben, bild, false, aus);
                 }
+            }
+        }
+        // KAMPF a4: der Griff - wer greift (forcePowersActive & FP_GRIP), zeigt rote Schlieren an handLPoint, wer gegriffen wird
+        // (EF_FORCE_GRIPPED), am headPoint (CG_ForcePushBlur( ..., qtrue ), cg_players.cpp:7802-7812 OJ; Movie Duels :18285-18295 mit
+        // cg_outcastpusheffect != 2, Vorgabe 1)
+        if (a.kampf && !a.kampf->griff.empty()) {
+            for (double tc = erstes; tc <= letztes; tc += kClientMs) {
+                if (griffBei(*a.kampf, tc) != 2) { continue; }
+                if (!bildGeholt) {
+                    bild = schlierenBild();
+                    bildGeholt = true;
+                }
+                const Haende h = haendeBei(ai, tc);
+                schliereDazu(h.l, tc, nowMs, cam, vorn, links, oben, bild, true, aus);
+            }
+        }
+        if (!a.machtGegriffen.empty()) {
+            for (double tc = erstes; tc <= letztes; tc += kClientMs) {
+                bool an = false;
+                for (const auto& g : a.machtGegriffen) { an = an || (g.first <= tc && g.second > tc); }
+                if (!an) { continue; }
+                const KopfOrte& o = kopfOrteBei(ai, tc);
+                if (!o.kopfDa) { continue; }
+                if (!bildGeholt) {
+                    bild = schlierenBild();
+                    bildGeholt = true;
+                }
+                schliereDazu(o.kopf, tc, nowMs, cam, vorn, links, oben, bild, true, aus);
             }
         }
         // das Ziel: forcePushTime > cg.time -> CG_ForcePushBodyBlur (Auge, lower_lumbar, Haende, Knie, Ellbogen)

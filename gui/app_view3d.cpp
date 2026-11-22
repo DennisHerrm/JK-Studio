@@ -5337,6 +5337,38 @@ bool figurKopfBolzen(const Actor& a, const App::ActorAssets& assets, const Actor
     engineVectoangles(achse, augenWinkel);
     return true;
 }
+// KAMPF a4: renderInfo.headPoint (cg_players.cpp:7495-7510 OJ, Movie Duels gleich): eyePoint aus dem headBolt, dann
+// "estimate where the neck would be": 8 Einheiten entlang NEGATIVE_Z des Bolzens. hals: cervicalBolt != -1 - das Skelett hat den
+// Knochen "cervical" (G2API_AddBolt, g_client.cpp:1172 OJ).
+bool figurKopfPunktBei(const Actor& a, const App::ActorAssets& assets, const ActorState& st, double ms, float kopf[3], bool& hals) {
+    std::string modell;
+    std::string typ = a.npcType;
+    for (char& c : typ) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    if (const auto it = g_app->npcMap.find(typ); it != g_app->npcMap.end()) { modell = it->second.playerModel; }
+    std::string klasse = a.klasse;
+    for (char& c : klasse) { c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); }
+    const int spiel = regelwerkJediOutcast() ? kRegelwerkJediOutcast
+                      : regelwerkMovieDuels() ? kRegelwerkMovieDuels : kRegelwerkOpenJK;
+    const std::string bolzen = kopfBolzen(modell, assets.model.animFile, klasse, spiel);
+    if (bolzen.empty()) { return false; }
+    ActorDraw d;
+    std::vector<BoneMatrix> welt;
+    float fw[16];
+    if (!figurPose(a, assets, st, ms, d, welt, fw)) { return false; }
+    BoneMatrix bm{};
+    if (!boltMatrix(*d.model, surfaceIndex(*d.model, bolzen), welt, *d.anim, bm)) {
+        const int b = boneIndex(*d.anim, bolzen);
+        if (b < 0 || static_cast<std::size_t>(b) >= welt.size()) { return false; }
+        bm = welt[static_cast<std::size_t>(b)];
+    }
+    for (int r = 0; r < 3; ++r) {
+        const float auge = fw[r * 4 + 0] * bm.m[0][3] + fw[r * 4 + 1] * bm.m[1][3] + fw[r * 4 + 2] * bm.m[2][3] + fw[r * 4 + 3];
+        const float z = fw[r * 4 + 0] * bm.m[0][2] + fw[r * 4 + 1] * bm.m[1][2] + fw[r * 4 + 2] * bm.m[2][2];
+        kopf[r] = auge - 8.0F * z;   // VectorMA( eyePoint, 8, NEGATIVE_Z, headPoint )
+    }
+    hals = boneIndex(*d.anim, "cervical") >= 0;
+    return true;
+}
 }  // namespace
 
 // rc608: CG_G2PlayerAngles, CG_CheckLookTarget und CG_UpdateLookAngles (cg_players.cpp OJ 1711-1803, 2405-2457,
@@ -5486,6 +5518,28 @@ void figurKopfGier(const Actor& a, const ActorState& st, ActorDraw& d) {
     }
 }
 
+bool figurKopfPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float kopf[3]) {
+    bool hals = false;
+    return figurKopfPunktBei(a, assets, a.at(ms), ms, kopf, hals);
+}
+
+bool figurKnochenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, const std::string& name, float punkt[3]) {
+    ActorDraw d;
+    std::vector<BoneMatrix> welt;
+    float fw[16];
+    if (!figurPose(a, assets, a.at(ms), ms, d, welt, fw)) { return false; }
+    BoneMatrix bm{};
+    if (!boltMatrix(*d.model, surfaceIndex(*d.model, name), welt, *d.anim, bm)) {
+        const int b = boneIndex(*d.anim, name);
+        if (b < 0 || static_cast<std::size_t>(b) >= welt.size()) { return false; }
+        bm = welt[static_cast<std::size_t>(b)];
+    }
+    for (int r = 0; r < 3; ++r) {
+        punkt[r] = fw[r * 4 + 0] * bm.m[0][3] + fw[r * 4 + 1] * bm.m[1][3] + fw[r * 4 + 2] * bm.m[2][3] + fw[r * 4 + 3];
+    }
+    return true;
+}
+
 bool figurAugenPunkt(const Actor& a, const App::ActorAssets& assets, double ms, float auge[3]) {
     float w[3];
     return figurKopfBolzen(a, assets, a.at(ms), ms, auge, w);
@@ -5523,6 +5577,11 @@ void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& 
     h.haende = [daten](const Actor& a, double ms, float l[3], float r[3]) {
         const App::ActorAssets* d = daten(a);
         return d != nullptr && figurHaende(a, *d, ms, l, r);
+    };
+    // KAMPF a4: der Kopf (renderInfo.headPoint) fuer den Griff - im Zustand, den der Griff dem Ziel gibt
+    h.kopfPunkt = [daten](const Actor& a, const ActorState& st, double ms, float k[3], bool& hals) {
+        const App::ActorAssets* d = daten(a);
+        return d != nullptr && figurKopfPunktBei(a, *d, st, ms, k, hals);
     };
 }
 
@@ -6257,13 +6316,25 @@ std::shared_ptr<const std::map<std::string, std::vector<std::shared_ptr<const La
             if (a.name != figur || liste.empty() || a.halbBreite <= 0.0F) { continue; }
             std::vector<LaufStoss> frei;
             for (const LaufStoss& ls : liste) {
-                if (!a.at(ls.ms).moving) { frei.push_back(ls); }
+                // KAMPF a4: die Denkbilder eines Griffs (setzen) gehoeren zusammen - nur das erste muss die Figur stehend treffen; danach
+                // ist sie schon auf dem Weg des Griffs (im zweiten Durchgang "moving")
+                const bool griffWeiter = ls.setzen && !frei.empty() && frei.back().setzen && ls.ms - frei.back().ms <= kNavDenkMs + 0.5;
+                if (griffWeiter || !a.at(ls.ms).moving) { frei.push_back(ls); }
             }
             if (frei.empty()) { continue; }
             // KAMPF a3: die Stoesse der Machtkraefte kommen vor denen aus G_Damage in die Liste - nach der Zeit ordnen
             std::stable_sort(frei.begin(), frei.end(), [](const LaufStoss& x, const LaufStoss& y) { return x.ms < y.ms; });
-            const ActorState st = a.at(frei.front().ms);
-            LaufZustand start = laufZustandBei(a, frei.front().ms);
+            // KAMPF a4: der Anfang ohne die Stosswege des vorigen Aufbaus (sonst haengt er an einem Stoss, den es nicht mehr gibt -
+            // so beim Griff, wenn er in einem Durchgang frueher begann als im naechsten)
+            std::string figurKlein = a.name;
+            for (char& c : figurKlein) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            const std::vector<std::shared_ptr<const LaufPlan>>* alteWege = nullptr;
+            if (g_app->stossWege) {
+                if (const auto it = g_app->stossWege->find(figurKlein); it != g_app->stossWege->end()) { alteWege = &it->second; }
+            }
+            const Actor ohne = actorOhneStossWege(a, alteWege);
+            const ActorState st = ohne.at(frei.front().ms);
+            LaufZustand start = laufZustandBei(ohne, frei.front().ms);
             for (int k = 0; k < 3; ++k) { start.ort[static_cast<std::size_t>(k)] = st.pos[k]; }
             LaufWerte w;
             w.halbBreite = a.halbBreite;

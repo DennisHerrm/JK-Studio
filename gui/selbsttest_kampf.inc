@@ -900,7 +900,8 @@ void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
             }
         }
         diag::detail("Knopftest: KAMPF 20b: " + m->geworfen + " bei " + std::to_string(static_cast<int>(t)) + " ms, nach 1 s " +
-                     std::to_string(static_cast<int>(weg)) + " Einheiten weiter, Weg aus dem Wurf " + (ausWurf ? "ja" : "nein"));
+                     std::to_string(static_cast<int>(weg)) + " Einheiten weiter, Weg aus dem Wurf " + (ausWurf ? "ja" : "nein") +
+                     " | Schwert aus ab " + std::to_string(static_cast<int>(b.machtSchwertAusMs)));   // KAMPF a4: SaberDeactivate am Ziel
         return weg > 8.0F && ausWurf;
     }));
     add(pruefeMitDaten("KAMPF 21b: nichts Unerreichbares beim echten Stoss (md_gd/cin3_jedi)", fehlt, [m] {
@@ -931,6 +932,323 @@ void stossSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     }));
     stossFotos(s, z, "dooku4", "stosswurf", 200.0, 100.0, 16);
 }
+// --- KAMPF a4: der Griff (SET_FORCE_GRIP) - md_roc/cin2_jedi: dok3 greift obi5 -------------------------------------------
+// BHED_KAMPF_NUR_GRIFF=1: nur diese Punkte. Rot: BHED_KAMPF_GRIFF=0 (SET_FORCE_GRIP aus, der Stand vor a4).
+// Das Denkbild, in dem SET_FORCE_GRIP "true" der Figur `name` wirkt (das Skript laeuft am Ende von NPC_Think: das naechste).
+double ersterGriffBefehl(const std::string& name) {
+    const int i = figur(name.c_str());
+    if (i < 0) { return 0.0; }
+    double t = -1.0;
+    for (const ActorStep& st : g_app->scene.actors[static_cast<std::size_t>(i)].steps) {
+        if (st.kind != ActorStep::Kind::Macht || st.text != "FP_GRIP" || st.value < 0.5F) { continue; }
+        const double d = (std::floor(st.startMs / kKampfDenkMs) + 1.0) * kKampfDenkMs;
+        if (t < 0.0 || d < t) { t = d; }
+    }
+    return t < 0.0 ? 0.0 : t;
+}
+struct GriffStand {
+    int werfer = -1;
+    int ziel = -1;
+    double befehl = 0.0;
+    double ab = -1.0;    // erstes Denkbild mit FP_GRIP aktiv
+    double bis = -1.0;   // letztes
+    double aus = -1.0;   // Denkbild, in dem SET_FORCE_GRIP false wirkt
+    int regelVorher = 0;
+};
+void griffLesen(GriffStand& m) {
+    m.werfer = figur("dok3");
+    m.ziel = figur("obi5");
+    m.befehl = ersterGriffBefehl("dok3");
+    m.ab = -1.0;
+    m.bis = -1.0;
+    m.aus = -1.0;
+    if (m.werfer < 0) { return; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m.werfer)];
+    for (const ActorStep& st : a.steps) {
+        if (st.kind == ActorStep::Kind::Macht && st.text == "FP_GRIP" && st.value < 0.5F) {
+            m.aus = (std::floor(st.startMs / kKampfDenkMs) + 1.0) * kKampfDenkMs;
+        }
+    }
+    if (!a.kampf) { return; }
+    for (std::size_t i = 0; i < a.kampf->griff.size(); ++i) {
+        if (a.kampf->griff[i] != 2) { continue; }
+        const double t = a.kampf->abMs + static_cast<double>(i) * kKampfDenkMs;
+        if (m.ab < 0.0) { m.ab = t; }
+        m.bis = t;
+    }
+}
+std::string griffAnims(const KampfPlan* p) {
+    std::string t;
+    if (p == nullptr) { return "-"; }
+    for (const KampfStueck& k : p->torso) {
+        t += "T" + std::to_string(static_cast<int>(k.abMs)) + "-" + std::to_string(static_cast<int>(k.bisMs)) + ":" + (k.anim.empty() ? "-" : k.anim) + " ";
+    }
+    for (const KampfStueck& k : p->beine) {
+        t += "B" + std::to_string(static_cast<int>(k.abMs)) + "-" + std::to_string(static_cast<int>(k.bisMs)) + ":" + (k.anim.empty() ? "-" : k.anim) + " ";
+    }
+    return t;
+}
+// Wo dok3 und obi5 beim Befehl stehen (fuer das Protokoll: wann die Spur von handLPoint obi5 trifft)
+std::string griffLage(const GriffStand& m, double t) {
+    if (m.werfer < 0 || m.ziel < 0) { return "-"; }
+    const ActorState a = g_app->scene.actors[static_cast<std::size_t>(m.werfer)].at(t);
+    const ActorState b = g_app->scene.actors[static_cast<std::size_t>(m.ziel)].at(t);
+    const auto ort = [](const ActorState& x) {
+        return "(" + std::to_string(static_cast<int>(x.pos[0])) + " " + std::to_string(static_cast<int>(x.pos[1])) + " " +
+               std::to_string(static_cast<int>(x.pos[2])) + ")";
+    };
+    return std::to_string(static_cast<int>(t)) + " ms: dok3 " + ort(a) + " Blick " + std::to_string(static_cast<int>(a.angles[1])) + ", obi5 " +
+           ort(b) + (b.moving ? " laeuft" : " steht");
+}
+// Die ersten Stoesse und Griffe an einer Figur (Actor::machtWurf) fuer das Protokoll
+std::string griffStoesse(const Actor& b) {
+    std::string t = "Schwert aus ab " + std::to_string(static_cast<int>(b.machtSchwertAusMs)) + ", " + std::to_string(b.machtWurf.size()) + " Stoesse:";
+    for (std::size_t i = 0; i < b.machtWurf.size() && i < 4; ++i) {
+        const LaufStoss& ls = b.machtWurf[i];
+        t += " " + std::to_string(static_cast<int>(ls.ms)) + (ls.setzen ? (ls.gegriffen ? "G" : "L") : "W") + "(" +
+             std::to_string(static_cast<int>(ls.tempo[0])) + "," + std::to_string(static_cast<int>(ls.tempo[1])) + "," +
+             std::to_string(static_cast<int>(ls.tempo[2])) + ";" + std::to_string(ls.pmZeit) + ")";
+    }
+    return t;
+}
+// Was der Plan des Werfers vor dem Griff an der Figur `ziel` meldete (Starts, Wurf, Griff), die ersten Denkbilder
+std::string griffFolgenText(const Actor& a, int ziel) {
+    std::string t;
+    if (!a.kampf) { return t; }
+    int n = 0;
+    for (const KampfPlan::ZielFolge& zf : a.kampf->zielFolgen) {
+        if (zf.folge.nummer != ziel + 1 || n >= 6) { continue; }
+        ++n;
+        t += std::to_string(static_cast<int>(zf.ms)) + (zf.folge.griff ? "G" : "") + (zf.folge.geworfen ? "W" : "") + (zf.folge.schwertAus ? "S" : "") + ":";
+        for (const KampfAnimStart& s : zf.folge.starts) { t += s.anim + " "; }
+    }
+    return t;
+}
+void griffFotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const char* praefix, double vorMs, double schrittMs, int zahl) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    for (int i = 0; i < zahl; ++i) {
+        // Die Kamera der Szene zeigt in dieser Zeit meist ani5 - die freie Kamera steht seitlich der Linie dok3 - obi5 (beim Befehl),
+        // 190 Einheiten von der Mitte, 20 ueber den Fuessen, und bleibt fuer alle Fotos stehen.
+        add(tu("KAMPF a4: freie Kamera, Foto " + std::to_string(i), [z, vorMs, schrittMs, i] {
+            if (!z->daten) { return; }
+            const double t0 = ersterGriffBefehl("dok3");
+            const int a = figur("dok3");
+            const int b = figur("obi5");
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, t0 - vorMs) + i * schrittMs;
+            if (a >= 0 && b >= 0) {
+                const ActorState sa = g_app->scene.actors[static_cast<std::size_t>(a)].at(t0);
+                const ActorState sb = g_app->scene.actors[static_cast<std::size_t>(b)].at(t0);
+                float dx = sb.pos[0] - sa.pos[0];
+                float dy = sb.pos[1] - sa.pos[1];
+                const float l = std::max(std::sqrt(dx * dx + dy * dy), 1.0F);
+                dx /= l;
+                dy /= l;
+                const float mx = (sa.pos[0] + sb.pos[0]) * 0.5F;
+                const float my = (sa.pos[1] + sb.pos[1]) * 0.5F;
+                g_app->cam.pos[0] = mx - dy * 190.0F;
+                g_app->cam.pos[1] = my + dx * 190.0F;
+                g_app->cam.pos[2] = sa.pos[2] + 20.0F;
+                g_app->cam.angles[0] = 0.0F;
+                g_app->cam.angles[1] = std::atan2(my - g_app->cam.pos[1], mx - g_app->cam.pos[0]) * 180.0F / 3.14159265F;
+                g_app->cam.angles[2] = 0.0F;
+            }
+            g_app->throughCamera = false;
+            g_app->cameraSelected = false;
+            g_app->showEntities = false;   // ohne die Symbole der Entities (nur fuer die Fotos)
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a4: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s_%02d", praefix, i);
+        add(foto(name));
+    }
+    add(tu("KAMPF a4: zurueck zur Kamera der Szene", [z] {
+        g_app->throughCamera = true;
+        g_app->showEntities = true;
+        g_app->mapDirty = true;
+    }));
+}
+void griffSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<GriffStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF a4: Daten", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_roc_jedi", "md_roc/cin2_jedi");
+    add(pruefeMitDaten("KAMPF 26: dok3 greift obi5 mit SET_FORCE_GRIP (md_roc/cin2_jedi) - ForceGrip, BOTH_FORCEGRIP_HOLD, bis die Kraft endet",
+                       fehlt, [m] {
+        griffLesen(*m);
+        if (m->werfer < 0 || m->ziel < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        bool halten = false;
+        if (a.kampf) {
+            for (const KampfStueck& k : a.kampf->torso) { halten = halten || (k.anim == "BOTH_FORCEGRIP_HOLD" && std::fabs(k.abMs - m->befehl) < 1.0); }
+        }
+        diag::detail("Knopftest: KAMPF 26 dok3: Befehl wirkt im Denkbild " + std::to_string(static_cast<int>(m->befehl)) + ", FP_GRIP aktiv " +
+                     std::to_string(static_cast<int>(m->ab)) + "-" + std::to_string(static_cast<int>(m->bis)) + " | Oberkoerper " +
+                     griffAnims(a.kampf.get()));
+        // "false": ab dem Denkbild des Befehls ruft niemand ForceGrip; das letzte Halten setzte forcePowerDuration = level.time + 100
+        // (wp_saber.cpp:10539 OJ / :35978 MD), WP_ForcePowersUpdate stoppt die Kraft, sobald sie abgelaufen ist (:14341-14350 OJ) -
+        // das letzte Denkbild mit FP_GRIP ist das des Befehls + 50
+        diag::detail("Knopftest: KAMPF 26 dok3: SET_FORCE_GRIP false wirkt im Denkbild " + std::to_string(static_cast<int>(m->aus)) + " | " +
+                     griffLage(*m, m->befehl));
+        return std::fabs(m->ab - m->befehl) < 1.0 && m->aus > 0.0 && std::fabs(m->bis - (m->aus + 50.0)) < 1.0 && halten;
+    }));
+    add(pruefeMitDaten("KAMPF 27: obi5 wird gewuergt - EF_FORCE_GRIPPED, BOTH_CHOKE3 am ganzen Koerper, das Schwert geht aus (saberoffquick)",
+                       fehlt, [m] {
+        if (m->werfer < 0 || m->ziel < 0 || m->ab < 0.0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(m->ziel)];
+        std::string gehalten;
+        for (const auto& [x, y] : b.machtGegriffen) { gehalten += std::to_string(static_cast<int>(x)) + "-" + std::to_string(static_cast<int>(y)) + " "; }
+        bool torso = false;
+        bool beine = false;
+        if (b.machtFolge) {
+            for (const KampfStueck& k : b.machtFolge->torso) { torso = torso || k.anim == "BOTH_CHOKE3"; }
+            for (const KampfStueck& k : b.machtFolge->beine) { beine = beine || k.anim == "BOTH_CHOKE3"; }
+        }
+        bool klang = false;
+        std::string klaenge;
+        if (a.kampf) {
+            for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) {
+                klaenge += std::to_string(static_cast<int>(k.ms)) + ":" + std::to_string(k.klang.figur) + ":" + k.klang.datei + " ";
+                klang = klang || k.klang.datei == "sound/weapons/saber/saberoffquick.wav";
+            }
+        }
+        const bool schwertVor = b.at(m->ab - 100.0).saberActive;
+        const bool schwertNach = b.at(m->ab + 1000.0).saberActive;
+        diag::detail("Knopftest: KAMPF 27 obi5: gehalten " + (gehalten.empty() ? std::string("nie") : gehalten) + "| Folgen " + griffAnims(b.machtFolge.get()) +
+                     "| Schwert vorher " + (schwertVor ? "an" : "aus") + ", 1 s danach " + (schwertNach ? "an" : "aus") + " (aus ab " +
+                     std::to_string(static_cast<int>(b.machtSchwertAusMs)) + ") | Klaenge " + klaenge);
+        return !b.machtGegriffen.empty() && std::fabs(b.machtGegriffen.front().first - m->ab) < 1.0 && torso && beine && schwertVor && !schwertNach &&
+               klang;
+    }));
+    add(pruefeMitDaten("KAMPF 28: obi5 verlaesst den Skriptweg, solange der Griff ihn traegt, und faellt danach (ein Weg wie beim Rueckstoss)",
+                       fehlt, [m] {
+        if (m->ziel < 0 || m->ab < 0.0) { return false; }
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(m->ziel)];
+        const ActorState vor = b.at(m->ab);
+        const ActorState mitte = b.at(m->ab + 1000.0);
+        const ActorState los = b.at(m->bis + 50.0);
+        const ActorState spaeter = b.at(m->bis + 500.0);
+        const auto abstand = [](const ActorState& x, const ActorState& y) {
+            const float dx = x.pos[0] - y.pos[0];
+            const float dy = x.pos[1] - y.pos[1];
+            const float dz = x.pos[2] - y.pos[2];
+            return std::sqrt(dx * dx + dy * dy + dz * dz);
+        };
+        bool ausGriff = false;
+        if (g_app->stossWege) {
+            const auto it = g_app->stossWege->find("obi5");
+            if (it != g_app->stossWege->end()) {
+                for (const ActorStep& st : b.steps) {
+                    for (const std::shared_ptr<const LaufPlan>& p : it->second) {
+                        ausGriff = ausGriff || (st.kind == ActorStep::Kind::WalkTo && p && st.lauf == p);
+                    }
+                }
+            }
+        }
+        const auto ort = [](const ActorState& x) {
+            return "(" + std::to_string(static_cast<int>(x.pos[0])) + " " + std::to_string(static_cast<int>(x.pos[1])) + " " +
+                   std::to_string(static_cast<int>(x.pos[2])) + ")";
+        };
+        diag::detail("Knopftest: KAMPF 28 obi5: beim Griff " + ort(vor) + ", 1 s danach " + ort(mitte) + ", beim Loslassen " + ort(los) +
+                     ", 500 ms danach " + ort(spaeter) + " | Weg aus dem Griff " + (ausGriff ? "ja" : "nein") + ", Stoesse " +
+                     std::to_string(b.machtWurf.size()));
+        return abstand(vor, mitte) > 8.0F && ausGriff && spaeter.pos[2] <= los.pos[2] + 0.5F;
+    }));
+    add(pruefeMitDaten("KAMPF 29: Movie Duels - force/grip_neck am Hals (cg_outcastpusheffect 1) und rote Schlieren an Hand und Kopf", fehlt, [m] {
+        if (m->werfer < 0 || m->ziel < 0 || m->ab < 0.0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        int hals = 0;
+        if (a.kampf) {
+            for (const KampfPlan::MachtEffekt& e : a.kampf->machtEffekte) {
+                hals += (e.effekt.datei == "force/grip_neck" && e.effekt.bolzen == "cervical" && e.effekt.dauer == 3000) ? 1 : 0;
+            }
+        }
+        const double mitte = m->ab + 1000.0;
+        int imBild = 0;
+        for (const EffectInstance& e : machtEffekteBei(mitte)) { imBild += e.anker ? 1 : 0; }
+        int spaet = 0;
+        for (const EffectInstance& e : machtEffekteBei(m->bis + 1500.0)) { spaet += e.anker ? 1 : 0; }
+        int ende = 0;
+        for (const EffectInstance& e : machtEffekteBei(m->bis + 3000.0 + 2500.0)) { ende += e.anker ? 1 : 0; }
+        std::vector<gpu::KlingenQuad> hand;
+        std::vector<gpu::KlingenQuad> kopf;
+        std::vector<gpu::KlingenQuad> nach;
+        machtSchlierenBei(mitte, g_app->cam, hand, m->werfer);
+        machtSchlierenBei(mitte, g_app->cam, kopf, m->ziel);
+        machtSchlierenBei(m->bis + 400.0, g_app->cam, nach, m->ziel);
+        diag::detail("Knopftest: KAMPF 29: grip_neck " + std::to_string(hals) + " Aufrufe; im Bild 1 s nach dem Griff " + std::to_string(imBild) +
+                     ", 1,5 s nach dem Loslassen " + std::to_string(spaet) + " (Schleife 3000 ms), danach " + std::to_string(ende) +
+                     " | rote Schlieren an der Hand " + std::to_string(hand.size()) + ", am Kopf " + std::to_string(kopf.size()) + ", nach dem Loslassen " +
+                     std::to_string(nach.size()));
+        return hals >= 50 && imBild >= 1 && spaet >= 1 && ende == 0 && hand.size() >= 30U && kopf.size() >= 30U && nach.empty();
+    }));
+    add(pruefeMitDaten("KAMPF 30: nichts Unerreichbares beim Griff (md_roc/cin2_jedi)", fehlt, [m] {
+        if (m->werfer < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        if (a.kampf && !a.kampf->unerwartet.empty()) { diag::detail("Knopftest: KAMPF 30 dok3: unerwartet " + a.kampf->unerwartet.front()); }
+        return a.kampf && a.kampf->unerwartet.empty();
+    }));
+    griffFotos(s, z, "griff", 300.0, 200.0, 18);
+    add(tu("KAMPF a4: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a4: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 31: unter OpenJK ebenso - ForceGrip, BOTH_CHOKE3, Schleife grip.mp3, kein grip_neck", fehlt, [m] {
+        griffLesen(*m);
+        if (m->werfer < 0 || m->ziel < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->werfer)];
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(m->ziel)];
+        bool schleife = false;
+        int hals = 0;
+        if (a.kampf) {
+            for (const auto& [ab, name] : a.kampf->schleife) { schleife = schleife || name == "sound/weapons/force/grip.mp3"; }
+            for (const KampfPlan::MachtEffekt& e : a.kampf->machtEffekte) { hals += e.effekt.datei == "force/grip_neck" ? 1 : 0; }
+        }
+        bool choke = false;
+        if (b.machtFolge) {
+            for (const KampfStueck& k : b.machtFolge->torso) { choke = choke || k.anim == "BOTH_CHOKE3"; }
+        }
+        diag::detail("Knopftest: KAMPF 31 unter OpenJK: FP_GRIP aktiv " + std::to_string(static_cast<int>(m->ab)) + "-" +
+                     std::to_string(static_cast<int>(m->bis)) + ", Schleife grip.mp3 " + (schleife ? "ja" : "nein") + ", grip_neck " +
+                     std::to_string(hals) + " | obi5 " + griffAnims(b.machtFolge.get()) +
+                     (a.kampf && !a.kampf->unerwartet.empty() ? " | unerwartet " + a.kampf->unerwartet.front() : std::string()));
+        // OpenJK: die Taste ist ab dem Befehl gehalten (griff 1); ForceGrip setzt schon im ersten Denkbild BOTH_FORCEGRIP_HOLD und
+        // weaponTime, greift aber erst einige Denkbilder spaeter (die Zeiten stehen im Protokoll) - so rechnet es die geschnittene Quelle
+        std::string takte;
+        for (double t = m->befehl - 50.0; t <= m->befehl + 600.0 && a.kampf; t += kKampfDenkMs) {
+            const double i = (t - a.kampf->abMs) / kKampfDenkMs;
+            const auto bi = static_cast<std::size_t>(std::max(i, 0.0));
+            takte += bi < a.kampf->griff.size() ? std::to_string(a.kampf->griff[bi]) : std::string("-");
+        }
+        diag::detail("Knopftest: KAMPF 31 dok3: griff je Denkbild ab " + std::to_string(static_cast<int>(m->befehl - 50.0)) + ": " + takte +
+                     " | Oberkoerper " + griffAnims(a.kampf.get()) + " | aus " + std::to_string(static_cast<int>(m->aus)) + " | " +
+                     griffLage(*m, m->befehl) + " | " + griffLage(*m, m->ab) + " | obi5 " + griffStoesse(b) + " | Folgen " + griffFolgenText(a, m->ziel));
+        const bool ok = m->ab >= m->befehl && m->ab <= m->befehl + 1000.0 && std::fabs(m->bis - (m->aus + 50.0)) < 1.0 && schleife && hals == 0 &&
+                        choke && a.kampf->unerwartet.empty() && !regelwerkMovieDuels();
+        return ok;
+    }));
+    griffFotos(s, z, "griffoj", 300.0, 200.0, 18);
+    add(tu("KAMPF a4: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a4: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -942,7 +1260,10 @@ std::vector<Schritt> kampfSchritte() {
     // die des Stosses
     const char* nurStoss = std::getenv("BHED_KAMPF_NUR_STOSS");
     const bool nurStossAn = nurStoss != nullptr && std::strcmp(nurStoss, "1") == 0;
-    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || (v != nullptr && std::strcmp(v, "1") == 0)) {
+    // KAMPF a4: BHED_KAMPF_NUR_GRIFF=1 nur die Punkte des Griffs
+    const char* nurGriff = std::getenv("BHED_KAMPF_NUR_GRIFF");
+    const bool nurGriffAn = nurGriff != nullptr && std::strcmp(nurGriff, "1") == 0;
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || nurGriffAn || (v != nullptr && std::strcmp(v, "1") == 0)) {
         add(tu("KAMPF a: Fenster 2560 x 1440", [z] {
             z->skala = g_app->uiScale;
             z->saatVorher = g_app->settings.kampfSaat;
@@ -950,8 +1271,9 @@ std::vector<Schritt> kampfSchritte() {
             if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
             g_app->leftMode = 1;
         }));
-        if (!nurStossAn) { kampftest::machtSchritte(s, z); }
-        kampftest::stossSchritte(s, z);
+        if (!nurStossAn && !nurGriffAn) { kampftest::machtSchritte(s, z); }
+        if (!nurGriffAn) { kampftest::stossSchritte(s, z); }
+        if (!nurStossAn) { kampftest::griffSchritte(s, z); }
         add(tu("KAMPF a: Fenster zurueck", [z] {
             g_app->uiScale = z->skala;
             g_app->settings.kampfSaat = z->saatVorher;
@@ -1378,6 +1700,7 @@ std::vector<Schritt> kampfSchritte() {
                        }));
     kampftest::machtSchritte(s, z);
     kampftest::stossSchritte(s, z);
+    kampftest::griffSchritte(s, z);   // KAMPF a4
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;
