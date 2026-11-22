@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -167,6 +169,9 @@ void senkrecht(const float loc[3], float width, float height, float licht, float
         }
         loc2[2] = static_cast<float>(loc2[2] + std::sin(angle * 2.5) * windsway);          // :397
     }
+    if (r.wiegen > 0.0F || r.drueckerZahl > 0 || r.wellenZahl > 0) {
+        grasBiegen(loc, loc2, height, hangdown, r);                                       // :1022 MD9
+    }
     float right[3];
     if (flattened) {
         // :400 - DEG2RAD(loc[0]): die x-Koordinate als Winkel
@@ -299,6 +304,402 @@ void windSetzen(float tempo, const float richtung[3], Rahmen& r) noexcept {
     r.blasWind[0] = cy * targetspeed;
     r.blasWind[1] = sy * targetspeed;
     r.blasWind[2] = 0.0F;
+}
+
+namespace {
+
+// flrand (q_math.c:230-239 OpenJK): holdrand des Renderers, (holdrand >> 17) * (max - min) / QRAND_MAX + min.
+float flrand(std::uint32_t& holdrand, float lo, float hi) noexcept {
+    holdrand = (holdrand * 214013U) + 2531011U;
+    float result = static_cast<float>(holdrand >> 17U);
+    result = ((result * (hi - lo)) / static_cast<float>(32768)) + lo;
+    return result;
+}
+
+// AngleVectors (q_math.c:1314) nur forward, Rollen 0: M_PI ist float (q_math.h:40), sinf/cosf.
+void vorwaerts(float nick, float gier, float out[3]) noexcept {
+    constexpr float kMpi = 3.14159265358979323846F;
+    const float zuBogen = kMpi * 2 / 360;
+    float angle = gier * zuBogen;
+    const float sy = std::sin(angle);
+    const float cy = std::cos(angle);
+    angle = nick * zuBogen;
+    const float sp = std::sin(angle);
+    const float cp = std::cos(angle);
+    out[0] = cp * cy;
+    out[1] = cp * sy;
+    out[2] = -sp;
+}
+
+}  // namespace
+
+void windBild(WindStand& s, int zeitMs, float tempo, const float richtung[3]) noexcept {
+    if (zeitMs == s.letzteZeit) { return; }   // :115
+    if (zeitMs < s.letzteZeit) {
+        // :118-125 - die Zeit liegt VOR dem letzten Bild (r_windSpeed "0")
+        s.boe = 5;
+        s.tempo = 0.0F;
+        s.naechsteBoe = 0;
+        s.boeRest = 0;
+        s.grasWind[0] = s.grasWind[1] = s.grasWind[2] = 0.0F;
+    }
+    // :202-219 MD (:197-213 OpenJK) - R_GetWindSpeed liefert immer true
+    float targetspeed = tempo;
+    targetspeed *= 0.02F;
+    if (targetspeed >= 1.0) {
+        s.boe = 300 / targetspeed;
+    } else {
+        s.boe = 0;
+    }
+    // :221-240 MD - Boeen
+    if (targetspeed > 0 && s.boe != 0.0F) {
+        if (s.boeRest > 0) {
+            targetspeed = static_cast<float>(targetspeed * (1.0 + s.boeRest));
+            s.boeRest = static_cast<float>(s.boeRest - static_cast<float>(zeitMs - s.letzteZeit) * (1.0 / 2500.0));
+            if (s.boeRest <= 0) {
+                s.naechsteBoe = static_cast<int>(static_cast<float>(zeitMs) + s.boe * 1000 * flrand(s.zufall, 1.0F, 4.0F));
+            }
+        } else if (zeitMs >= s.naechsteBoe) {
+            s.boeRest = flrand(s.zufall, 0.75F, 1.5F);
+        }
+    }
+    // :242-251 MD - vectoangles (q_math.c:616) der waagerechten Windrichtung
+    float gier = 0.0F;
+    {
+        const float x = richtung[0];
+        const float y = richtung[1];
+        if (y == 0 && x == 0) {
+            gier = 0;
+        } else {
+            constexpr float kMpi = 3.14159265358979323846F;
+            if (x != 0.0F) {
+                gier = (std::atan2(y, x) * 180 / kMpi);
+            } else if (y > 0) {
+                gier = 90;
+            } else {
+                gier = 270;
+            }
+            if (gier < 0) { gier += 360; }
+        }
+    }
+    float nick = static_cast<float>(-90.0 + targetspeed);   // :253
+    if (nick > -45.0) { nick = -45.0F; }
+    float zielGras[3];
+    vorwaerts(nick, gier, zielGras);                      // :267-268
+    zielGras[2] = static_cast<float>(zielGras[2] - 1.0);
+    float zielBlas[3];
+    vorwaerts(0.0F, gier, zielBlas);                      // :272-273
+    // :276-286 MD - Daempfung
+    const float dampfactor = static_cast<float>(1.0 - 0.1F);   // r_windDampFactor "0.1"
+    const float dtime = static_cast<float>(static_cast<float>(zeitMs - s.letzteZeit) * (1.0 / static_cast<float>(50)));
+    const float ratio = std::pow(dampfactor, dtime);
+    if (std::fabs(targetspeed - s.tempo) > ratio) {
+        s.tempo = targetspeed - ratio * (targetspeed - s.tempo);
+    }
+    // :290-296 MD - VectorScale, VectorSubtract, VectorMA (o = v + b * s)
+    for (int k = 0; k < 3; ++k) {
+        zielBlas[k] = zielBlas[k] * s.tempo;
+        const float diff = zielBlas[k] - s.blasWind[k];
+        s.blasWind[k] = zielBlas[k] + diff * -ratio;
+    }
+    for (int k = 0; k < 3; ++k) {
+        const float diff = zielGras[k] - s.grasWind[k];
+        s.grasWind[k] = zielGras[k] + diff * -ratio;
+    }
+    s.letzteZeit = zeitMs;   // :298
+}
+
+void windAus(const WindStand& s, Rahmen& r) noexcept {
+    r.windTempo = s.tempo;
+    for (int k = 0; k < 3; ++k) {
+        r.grasWind[k] = s.grasWind[k];
+        r.blasWind[k] = s.blasWind[k];
+    }
+}
+
+namespace {
+
+constexpr float kWelleTempo = 1400.0F;    // GRASS_WAVE_SPEED, Einheiten je Sekunde
+constexpr float kWelleRuhe = 1.6F;        // GRASS_WAVE_SETTLE, Sekunden bis das Gras wieder steht
+constexpr float kWelleUnten = 160.0F;     // GRASS_WAVE_BELOW
+constexpr float kWelleOben = 96.0F;       // GRASS_WAVE_ABOVE
+
+// RB_GrassWaveBend (:590-686 MD9): biegt die Spitze eines Halms in den Wellen, die an ihm vorbeilaufen.
+void wellenBiegen(const float loc[3], float loc2[3], float h, const Rahmen& r) noexcept {
+    float bx = 0.0F;
+    float by = 0.0F;
+    float bz = 0.0F;
+    for (int i = 0; i < r.wellenZahl; ++i) {
+        const Welle* w = r.wellen[i];
+        const float dz = loc[2] - w->ort[2];
+        if (dz < -kWelleUnten || dz > kWelleOben) { continue; }
+        const float dx = loc[0] - w->ort[0];
+        const float dy = loc[1] - w->ort[1];
+        const float d2 = dx * dx + dy * dy;
+        const float r2 = w->reichweite * w->reichweite;
+        if (d2 >= r2) { continue; }
+        const float d = std::sqrt(d2);
+        float ux = 0.0F;
+        float uy = 0.0F;
+        if (d > 0.5F) {
+            ux = dx / d;
+            uy = dy / d;
+        } else {
+            const float a = loc[0] * 12.9898F + loc[1] * 78.233F;
+            ux = std::cos(a);
+            uy = std::sin(a);
+        }
+        float cone = 1.0F;
+        if (w->typ != 2 && d > 32.0F) {   // Stoss und Ziehen: ein Kegel vor dem, der sie benutzt
+            cone = (ux * w->richtung[0] + uy * w->richtung[1] - 0.35F) / 0.4F;
+            if (cone <= 0.0F) { continue; }
+            if (cone > 1.0F) { cone = 1.0F; }
+            cone = cone * cone * (3.0F - 2.0F * cone);
+        }
+        const float tp = w->alter - d / kWelleTempo;   // Sekunden, seit die Front den Halm passierte
+        if (tp <= 0.0F) { continue; }
+        // sofort flach, dann federt er mit etwas Ueberschwingen zurueck
+        const float ramp = tp < 0.06F ? tp / 0.06F : 1.0F;
+        const float sw = ramp * std::exp(-2.2F * tp) * std::cos(tp * 3.5F) * cone * (1.0F - d2 / r2);
+        const float sd = w->typ == 1 ? -sw : sw;
+        bx += ux * sd;
+        by += uy * sd;
+        bz += std::fabs(sw);
+    }
+    if (bz <= 0.0F) { return; }
+    const float len = std::sqrt(bx * bx + by * by);
+    if (len > 1.0F) {
+        bx /= len;
+        by /= len;
+    }
+    if (bz > 1.0F) { bz = 1.0F; }
+    float strength = r.wellenStaerke;
+    if (strength > 2.0F) { strength = 2.0F; }
+    loc2[0] += bx * h * 1.2F * strength;
+    loc2[1] += by * h * 1.2F * strength;
+    loc2[2] -= bz * h * 0.7F * strength;
+    if (loc2[2] < loc[2] + h * 0.1F) { loc2[2] = loc[2] + h * 0.1F; }
+}
+
+}  // namespace
+
+void welleDazu(WellenStand& s, int zeit, const float ort[3], const float richtung[2], int typ, float reichweite) noexcept {
+    int slot = s.zahl;   // :521-536
+    if (slot == kWellenMax) {
+        slot = 0;   // die aelteste ersetzen
+        for (int i = 1; i < kWellenMax; ++i) {
+            if (s.wellen[i].zeit < s.wellen[slot].zeit) { slot = i; }
+        }
+    } else {
+        ++s.zahl;
+    }
+    Welle* w = &s.wellen[slot];   // :538-556
+    w->zeit = zeit;
+    for (int k = 0; k < 3; ++k) { w->ort[k] = ort[k]; }
+    w->typ = typ >= 0 && typ <= 2 ? typ : 0;
+    const float len = std::sqrt(richtung[0] * richtung[0] + richtung[1] * richtung[1]);
+    if (len > 0.001F) {
+        w->richtung[0] = richtung[0] / len;
+        w->richtung[1] = richtung[1] / len;
+    } else {
+        // keine waagerechte Richtung (Blick gerade nach oben oder unten): rundum
+        w->richtung[0] = 1.0F;
+        w->richtung[1] = 0.0F;
+        w->typ = w->typ == 1 ? 1 : 2;
+    }
+    w->reichweite = reichweite < 64.0F ? 64.0F : reichweite > 2048.0F ? 2048.0F : reichweite;
+    w->alter = 0.0F;
+}
+
+void wellenSammeln(WellenStand& s, int jetzt) noexcept {
+    for (int i = 0; i < s.zahl;) {   // :570-583
+        Welle* w = &s.wellen[i];
+        const float alter = static_cast<float>(jetzt - w->zeit) * 0.001F;
+        if (jetzt < w->zeit - 250 || alter > w->reichweite / kWelleTempo + kWelleRuhe) {
+            s.wellen[i] = s.wellen[--s.zahl];
+            continue;
+        }
+        w->alter = alter;
+        ++i;
+    }
+}
+
+bool welleErreicht(const Welle& w, const float mins[3], const float maxs[3]) noexcept {
+    const float cx = w.ort[0] < mins[0] ? mins[0] : w.ort[0] > maxs[0] ? maxs[0] : w.ort[0];   // :805-812
+    const float cy = w.ort[1] < mins[1] ? mins[1] : w.ort[1] > maxs[1] ? maxs[1] : w.ort[1];
+    const float ex = w.ort[0] - cx;
+    const float ey = w.ort[1] - cy;
+    return !(ex * ex + ey * ey > w.reichweite * w.reichweite || w.ort[2] - kWelleUnten > maxs[2] ||
+             w.ort[2] + kWelleOben < mins[2]);
+}
+
+WellenBefehl wellenBefehl(int cgZeit, const float lerpOrigin[3], const float fwd[3], int typ, float reichweite) {
+    // cg_players.cpp:5181-5182 MD9 (va), tr_init.cpp:1643-1651 (atoi/atof je Wort)
+    char text[256];
+    std::snprintf(text, sizeof(text), "%d %.0f %.0f %.0f %.3f %.3f %d %.0f", cgZeit, static_cast<double>(lerpOrigin[0]),
+                  static_cast<double>(lerpOrigin[1]), static_cast<double>(lerpOrigin[2]), static_cast<double>(fwd[0]),
+                  static_cast<double>(fwd[1]), typ, static_cast<double>(reichweite));
+    char* p = text;
+    const auto wort = [&p]() {
+        while (*p == ' ') { ++p; }
+        char* anfang = p;
+        while (*p != ' ' && *p != 0) { ++p; }
+        if (*p == ' ') { *p++ = 0; }
+        return anfang;
+    };
+    WellenBefehl b;
+    b.zeit = std::atoi(wort());
+    for (float& k : b.ort) { k = static_cast<float>(std::atof(wort())); }
+    b.richtung[0] = static_cast<float>(std::atof(wort()));
+    b.richtung[1] = static_cast<float>(std::atof(wort()));
+    b.typ = std::atoi(wort());
+    b.reichweite = static_cast<float>(std::atof(wort()));
+    return b;
+}
+
+WellenStand wellenZu(const std::vector<WellenEreignis>& ereignisse, int jetzt) {
+    WellenStand s;
+    int zuletzt = 0;   // das letzte Bild, in dem gesammelt wurde
+    // RB_GrassGatherWaves in jedem Clientbild zuletzt < f < bis (8 ms), solange Wellen laufen
+    const auto bilderBis = [&](int bis) {
+        for (int f = zuletzt + 8; f < bis && s.zahl > 0; f += 8) { wellenSammeln(s, f); }
+    };
+    for (const WellenEreignis& e : ereignisse) {
+        if (e.ausgefuehrt > jetzt) { break; }
+        bilderBis(e.ausgefuehrt);
+        welleDazu(s, e.befehl.zeit, e.befehl.ort, e.befehl.richtung, e.befehl.typ, e.befehl.reichweite);
+        wellenSammeln(s, e.ausgefuehrt);   // dasselbe Bild zeichnet danach das Gras
+        zuletzt = e.ausgefuehrt;
+    }
+    bilderBis(jetzt);
+    wellenSammeln(s, jetzt);
+    return s;
+}
+
+void drueckerDazu(const float ursprung[3], float skalaX, const float auge[3], float pushRadius, float liste[kDrueckerMax][4],
+                  float abstaende[kDrueckerMax], int& zahl) noexcept {
+    // :719-724 VectorSubtract, VectorLengthSquared
+    const float delta[3] = {ursprung[0] - auge[0], ursprung[1] - auge[1], ursprung[2] - auge[2]};
+    const float dist = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+    constexpr float kRange = 2048.0F;   // GRASS_PUSH_RANGE
+    if (dist > kRange * kRange) { return; }
+    float scale = skalaX > 0.0F ? skalaX : 1.0F;   // :726-730
+    if (scale > 4.0F) { scale = 4.0F; }
+    const float radius = 32.0F * scale * pushRadius;   // GRASS_PUSH_RADIUS * scale * r_grassPushRadius
+    if (radius < 1.0F) { return; }
+    // :738-760 - die naechsten an der Kamera behalten
+    int slot = zahl;
+    if (slot == kDrueckerMax) {
+        slot = 0;
+        for (int j = 1; j < kDrueckerMax; ++j) {
+            if (abstaende[j] > abstaende[slot]) { slot = j; }
+        }
+        if (dist >= abstaende[slot]) { return; }
+    } else {
+        ++zahl;
+    }
+    for (int k = 0; k < 3; ++k) { liste[slot][k] = ursprung[k]; }
+    liste[slot][3] = radius;
+    abstaende[slot] = dist;
+}
+
+bool drueckerErreicht(const float p[4], const float mins[3], const float maxs[3]) noexcept {
+    const float r = p[3];   // :789-795
+    return !(p[0] + r < mins[0] || p[0] - r > maxs[0] || p[1] + r < mins[1] || p[1] - r > maxs[1] ||
+             p[2] - 2.25F * r > maxs[2] || p[2] + 1.25F * r < mins[2]);
+}
+
+void grasBiegen(const float loc[3], float loc2[3], float height, int hangdown, const Rahmen& r) noexcept {
+    if (hangdown != 0) { return; }   // :822-825
+    const float h = std::fabs(height);
+    if (r.wiegen > 0.0F) {
+        // :828-844 - Wiegen und Boeen ueber das Feld, auf allem Gras (auch mit eigenem ssWind / ssWindIdle)
+        const float t = static_cast<float>(r.zeitMs);
+        const float w = r.wiegen;
+        const float angle = (loc[0] + loc[1]) * 0.02F + t * 0.0015F;
+        const float sway = h * 0.12F * w;
+        loc2[0] += std::cos(angle) * sway;
+        loc2[1] += std::sin(angle) * sway;
+        const float gust = 0.5F + 0.5F * std::sin(t * 0.0009F - (loc[0] * 0.8F + loc[1] * 0.6F) * 0.006F);
+        const float lean = h * w * gust * gust * (0.45F + 0.06F * std::sin(t * 0.006F + (loc[0] + loc[1]) * 0.05F));
+        loc2[0] += 0.8F * lean;
+        loc2[1] += 0.6F * lean;
+        loc2[2] -= 0.3F * lean;
+    }
+    if (r.wellenZahl > 0) { wellenBiegen(loc, loc2, h, r); }   // :844-847
+    if (r.drueckerZahl <= 0) { return; }   // :851-854
+    // :856-892 - weg von jedem, der darin steht
+    float bx = 0.0F;
+    float by = 0.0F;
+    float bz = 0.0F;
+    for (int i = 0; i < r.drueckerZahl; ++i) {
+        const float* p = r.druecker[i];
+        const float rad = p[3];
+        const float dz = loc[2] - p[2];
+        if (dz < -2.25F * rad || dz > 1.25F * rad) { continue; }
+        const float dx = loc[0] - p[0];
+        const float dy = loc[1] - p[1];
+        const float d2 = dx * dx + dy * dy;
+        if (d2 >= rad * rad) { continue; }
+        const float d = std::sqrt(d2);
+        float s = 1.0F - d / rad;
+        s = s * s * (3.0F - 2.0F * s);
+        if (d > 0.5F) {
+            bx += dx / d * s;
+            by += dy / d * s;
+        } else {
+            // direkt unter dem Fuss: nach einer Richtung aus der Stelle des Halms umfallen
+            const float a = loc[0] * 12.9898F + loc[1] * 78.233F;
+            bx += std::cos(a) * s;
+            by += std::sin(a) * s;
+        }
+        bz += s;
+    }
+    if (bz <= 0.0F) { return; }
+    const float len = std::sqrt(bx * bx + by * by);   // :897-913
+    if (len > 1.0F) {
+        bx /= len;
+        by /= len;
+    }
+    if (bz > 1.0F) { bz = 1.0F; }
+    float strength = r.druck;
+    if (strength > 2.0F) { strength = 2.0F; }
+    loc2[0] += bx * h * 0.9F * strength;
+    loc2[1] += by * h * 0.9F * strength;
+    loc2[2] -= bz * h * 0.6F * strength;
+    if (loc2[2] < loc[2] + h * 0.1F) { loc2[2] = loc[2] + h * 0.1F; }
+}
+
+const WindStand& WindVerlauf::zu(int zeitMs, float tempo, const float richtung[3]) {
+    zeitMs = std::max(zeitMs, 0);
+    if (tempo != tempo_ || richtung[0] != richtung_[0] || richtung[1] != richtung_[1] || richtung[2] != richtung_[2] ||
+        marken_.empty()) {
+        tempo_ = tempo;
+        for (int k = 0; k < 3; ++k) { richtung_[k] = richtung[k]; }
+        marken_.assign(1, WindStand{});
+        stand_ = WindStand{};
+        schritt_ = 0;
+    }
+    const int ziel = zeitMs / 8;
+    if (ziel < schritt_) {
+        const auto m = static_cast<std::size_t>(ziel / kMarke);
+        stand_ = marken_[m];
+        schritt_ = static_cast<int>(m) * kMarke;
+    }
+    while (schritt_ < ziel) {
+        ++schritt_;
+        windBild(stand_, schritt_ * 8, tempo_, richtung_);
+        ++gerechnet_;
+        if (schritt_ % kMarke == 0 && marken_.size() == static_cast<std::size_t>(schritt_ / kMarke)) {
+            marken_.push_back(stand_);
+        }
+    }
+    ergebnis_ = stand_;
+    if (zeitMs > schritt_ * 8) {
+        windBild(ergebnis_, zeitMs, tempo_, richtung_);
+        ++gerechnet_;
+    }
+    return ergebnis_;
 }
 
 void kandidaten(const SurfaceSprite& ss, const Ecke e[3], std::vector<Kandidat>& aus) {

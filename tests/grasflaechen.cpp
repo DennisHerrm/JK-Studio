@@ -254,6 +254,107 @@ int main() {
                    nah(r.blasWind[0], 20.0F),
                "Wind 1000 nach +x: Tempo 20, Gras um 20 Grad geneigt");
     }
+    // --- GRAS: der Wind Bild fuer Bild (R_SurfaceSpriteFrameUpdate, MD :109-298) ---
+    // Sollwerte aus einer unabhaengigen float32-Nachrechnung (numpy, Bilder alle 8 ms ab 0, holdrand 0x89abcdef).
+    {
+        const float x[3] = {1.0F, 0.0F, 0.0F};
+        gras::WindVerlauf v30;
+        const gras::WindStand& s30 = v30.zu(8000, 30.0F, x);
+        pruefe(s30.tempo == 0.0F && s30.blasWind[0] == 0.0F && nah(s30.grasWind[0], 0.010472F, 1e-5F),
+               "Wind 30: curWindSpeed bleibt 0 (|Ziel 0,6 - 0| < ratio 0,983), die Halme neigen sich nicht");
+        gras::WindVerlauf v120;
+        pruefe(nah(v120.zu(8, 120.0F, x).tempo, 0.040119F, 1e-5F) && nah(v120.zu(8, 120.0F, x).boeRest, 1.077049F, 1e-5F),
+               "Wind 120, erstes Bild: Boee Q_flrand(0,75, 1,5) = 1,077, curWindSpeed 0,0401");
+        pruefe(nah(v120.zu(1000, 120.0F, x).tempo, 3.410836F, 1e-4F) && nah(v120.zu(1000, 120.0F, x).blasWind[0], 2.679249F, 1e-4F),
+               "Wind 120 nach 1 s: in der Boee 3,41, der Blaswind 2,68");
+        const gras::WindStand s10 = v120.zu(10000, 120.0F, x);
+        pruefe(nah(s10.tempo, 3.377850F, 1e-4F) && s10.naechsteBoe == 220160 && nah(s10.grasWind[0], 0.041876F, 1e-5F),
+               "Wind 120 nach 10 s: curWindSpeed bleibt nach der Boee bei 3,378 haengen (Schwelle), naechste Boee 220,16 s");
+        const gras::WindStand s4 = v120.zu(4000, 120.0F, x);   // zurueck: aus dem Zwischenstand
+        gras::WindVerlauf frisch;
+        const gras::WindStand& f4 = frisch.zu(4000, 120.0F, x);
+        pruefe(s4.tempo == f4.tempo && s4.grasWind[0] == f4.grasWind[0] && s4.blasWind[0] == f4.blasWind[0] &&
+                   s4.zufall == f4.zufall && nah(f4.tempo, 3.377850F, 1e-4F),
+               "Spulen: 10 s -> 4 s gibt denselben Stand wie frisch bis 4 s");
+        gras::WindVerlauf v500;
+        pruefe(nah(v500.zu(2500, 500.0F, x).tempo, 12.610397F, 1e-3F), "Wind 500 nach 2,5 s: 12,61");
+        gras::WindVerlauf v0;
+        const gras::WindStand& s0 = v0.zu(60000, 0.0F, x);
+        pruefe(s0.tempo == 0.0F && s0.blasWind[0] == 0.0F && s0.blasWind[1] == 0.0F && s0.boeRest == 0.0F,
+               "ohne Wind: nach 60 s alles 0 wie vorher (dasselbe Bild)");
+    }
+    // --- GRAS Teil 2/3: RB_GrassBend (MD9 :820-913), von Hand nachgerechnet ---
+    {
+        gras::Rahmen r = sicht(0, 0, 0, 0);
+        r.druck = 1.0F;
+        const float fig[1][4] = {{0.0F, 0.0F, 24.0F, 32.0F}};
+        r.druecker = fig;
+        r.drueckerZahl = 1;
+        const float loc[3] = {16.0F, 0.0F, 0.0F};
+        float loc2[3] = {16.0F, 0.0F, 20.0F};
+        gras::grasBiegen(loc, loc2, 20.0F, 0, r);
+        // d 16 von 32: s = 0,5 -> 0,5^2 (3 - 1) = 0,5; x += 0,5*20*0,9, z -= 0,5*20*0,6
+        pruefe(nah(loc2[0], 25.0F) && nah(loc2[1], 0.0F) && nah(loc2[2], 14.0F), "Figur 16 neben dem Halm drueckt ihn 9 weg, 6 tiefer");
+        float haengt[3] = {16.0F, 0.0F, -20.0F};
+        gras::grasBiegen(loc, haengt, 20.0F, 1, r);
+        pruefe(haengt[0] == 16.0F && haengt[2] == -20.0F, "hangdown biegt nichts (:822)");
+        float drueber[3] = {16.0F, 0.0F, 20.0F};
+        const float hoch[1][4] = {{0.0F, 0.0F, -60.0F, 32.0F}};   // dz = 60 > 1,25 r
+        r.druecker = hoch;
+        gras::grasBiegen(loc, drueber, 20.0F, 0, r);
+        pruefe(drueber[0] == 16.0F && drueber[2] == 20.0F, "Figur 60 tiefer erreicht den Halm nicht (dz > 1,25 r)");
+    }
+    {
+        // grass_wave: Stoss am Ursprung nach +x, Halm 100 weiter, Alter 0,1 s
+        gras::WellenStand ws;
+        const float o[3] = {0.0F, 0.0F, 0.0F};
+        const float d[2] = {2.0F, 0.0F};
+        gras::welleDazu(ws, 1000, o, d, 0, 640.0F);
+        pruefe(ws.zahl == 1 && nah(ws.wellen[0].richtung[0], 1.0F) && ws.wellen[0].reichweite == 640.0F, "R_GrassAddWave: Richtung normiert");
+        gras::wellenSammeln(ws, 1100);
+        pruefe(nah(ws.wellen[0].alter, 0.1F, 1e-6F), "RB_GrassGatherWaves: Alter 0,1 s");
+        gras::Rahmen r = sicht(0, 0, 0, 0);
+        const gras::Welle* lokal[1] = {&ws.wellen[0]};
+        r.wellen = lokal;
+        r.wellenZahl = 1;
+        r.wellenStaerke = 1.0F;
+        const float loc[3] = {100.0F, 0.0F, 0.0F};
+        float loc2[3] = {100.0F, 0.0F, 20.0F};
+        gras::grasBiegen(loc, loc2, 20.0F, 0, r);
+        // tp = 0,1 - 100/1400; s = tp/0,06 * e^(-2,2 tp) * cos(3,5 tp) * (1 - 100^2/640^2) = 0,43408
+        pruefe(nah(loc2[0], 110.418F, 1e-2F) && nah(loc2[2], 13.923F, 1e-2F), "Welle: Halm 10,4 weg, 6,1 tiefer");
+        float hinten[3] = {-100.0F, 0.0F, 20.0F};
+        const float loch[3] = {-100.0F, 0.0F, 0.0F};
+        gras::grasBiegen(loch, hinten, 20.0F, 0, r);
+        pruefe(hinten[0] == -100.0F && hinten[2] == 20.0F, "Welle: hinter dem Stossenden (ausserhalb des Kegels) nichts");
+        gras::wellenSammeln(ws, 3000);
+        pruefe(ws.zahl == 1, "Welle lebt bis 640/1400 + 1,6 s");
+        gras::wellenSammeln(ws, 3100);
+        pruefe(ws.zahl == 0, "Welle nach 2,06 s fertig");
+        const float zu[2] = {0.0F, 0.0F};
+        gras::welleDazu(ws, 0, o, zu, 0, 5000.0F);
+        pruefe(ws.wellen[0].typ == 2 && ws.wellen[0].reichweite == 2048.0F, "ohne waagerechte Richtung: rundum, Reichweite bis 2048");
+        for (int i = 1; i <= 4; ++i) { gras::welleDazu(ws, 100 * i, o, d, 1, 512.0F); }
+        pruefe(ws.zahl == 4 && ws.wellen[0].zeit == 400, "die fuenfte ersetzt die aelteste");
+    }
+    {
+        const float org[3] = {100.6F, -50.4F, 20.4F};
+        const float fwd[3] = {0.70711F, 0.70711F, 0.0F};
+        const gras::WellenBefehl b = gras::wellenBefehl(1234, org, fwd, 0, 640.0F);
+        pruefe(b.zeit == 1234 && b.ort[0] == 101.0F && b.ort[1] == -50.0F && b.ort[2] == 20.0F && b.richtung[0] == 0.707F &&
+                   b.typ == 0 && b.reichweite == 640.0F,
+               "grass_wave: Ort auf ganze Einheiten, Richtung auf 3 Stellen wie im Befehl der cgame");
+        std::vector<gras::WellenEreignis> ev(2);
+        ev[0].befehl = b;
+        ev[0].ausgefuehrt = 1242;
+        ev[1].befehl = gras::wellenBefehl(1500, org, fwd, 2, 448.0F);
+        ev[1].ausgefuehrt = 1508;
+        const gras::WellenStand a = gras::wellenZu(ev, 2000);
+        const gras::WellenStand a2 = gras::wellenZu(ev, 2000);
+        pruefe(a.zahl == 2 && a2.zahl == 2 && a.wellen[0].alter == a2.wellen[0].alter && nah(a.wellen[0].alter, 0.766F, 1e-4F),
+               "Wellen aus der Zeit: bei 2 s beide, gleich bei jedem Aufruf");
+        pruefe(gras::wellenZu(ev, 1241).zahl == 0 && gras::wellenZu(ev, 5000).zahl == 0, "vor dem Befehl keine, nach 5 s keine");
+    }
     // --- Patches wie R_SubdividePatchToGrid / RB_SurfaceGrid ------------
     {
         // 3x3: ein Bogen in x (Mitte 64 hoch), in y flach; Licht 100 + 10 i + 20 j.
