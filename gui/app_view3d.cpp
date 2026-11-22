@@ -4365,6 +4365,7 @@ const efx::Effect* effectByName(const std::string& name) {
 // BLASTER_VELOCITY ist 2300 (weapons.h:180).
 std::vector<EffectInstance> shotEffectsAt(double nowMs);
 void machtHuelleGezeichnet();   // gui/app_macht.cpp (KAMPF a: fuer den Selbsttest)
+void machtWutGezeichnet();     // gui/app_macht.cpp (KAMPF a5: fuer den Selbsttest)
 
 WeaponFx weaponFxFor(const std::string& typ) {
     WeaponFx out;

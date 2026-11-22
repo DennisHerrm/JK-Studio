@@ -4332,9 +4332,17 @@ std::string machtSchleifeBei(const Actor& a, double ms);
 // Wird die Figur zur Zeit ms geschockt (ps.powerups[PW_SHOCKED] > cg.time) und zeigt cgame in diesem Bild die Huelle
 // (Q_flrand(0, 1) > 0.4, cg_players.cpp:4760 OJ)? Dann der Shader (gfx/misc/electric bzw. fullbodyelectric2) und die Helligkeit.
 bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& shader, float& hell);
+// KAMPF a5: die Rage - FP_RAGE ist im letzten Denkbild aktiv; cgame zeichnet die Figur dann in jedem Bild noch einmal rot (RF_RGB_TINT
+// 255, 0, 0) mit gfx/misc/electric bzw. fullbodyelectric2 (cg_players.cpp:4916-4936 OJ, :6941-6958 MD).
+bool machtWutHuelle(const Actor& a, std::size_t ai, double ms, std::string& shader);
 // Das Modell ganz mit dem Shader der Huelle (texturenMitShader, FigurFarbe::Entity), je Netz und Shader einmal gebaut;
-// nullptr: der Shader ist nicht zeichenbar.
-const ModelTextures* machtHuellenTexturen(const GlmModel& model, const std::string& shader);
+// nullptr: der Shader ist nicht zeichenbar. KAMPF a5 (B27): der Eintrag haengt am Besitzer des Modells (weak_ptr), nicht an der Adresse.
+const ModelTextures* machtHuellenTexturen(const std::shared_ptr<const App::ActorAssets>& besitzer, const GlmModel& model,
+                                          const std::string& shader);
+// KAMPF a5 (B27), fuer den Selbsttest: der Ort des Bolzens `name` der Figur ai zur Zeit ms (fuellt den Speicher der Orte) und ob der
+// Speicher dafuer einen Eintrag haelt.
+bool machtOrtFuerTest(std::size_t ai, double ms, const std::string& name, float org[3]);
+[[nodiscard]] bool machtOrtGemerkt(std::size_t ai, double ms, const std::string& name);
 // KAMPF a3b: das Bild des Stosses. OpenJK zeichnet die Brechung (CG_ForcePushRefraction -> gpu::zeichneBrechung), Movie Duels mit
 // seiner Vorgabe cg_outcastpusheffect "1" die Schlieren am Werfer (CG_ForcePushBlur); beide die Schlieren am gestossenen oder
 // widerstehenden Ziel (forcePushTime, CG_ForcePushBodyBlur). Rot: BHED_KAMPF_STOSSBILD=0; g_kampfStossBildAus schaltet es fuer den

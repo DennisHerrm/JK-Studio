@@ -68,18 +68,47 @@ std::map<std::size_t, std::map<long long, Haende>>& haendeSpeicher() {
     static auto* m = new std::map<std::size_t, std::map<long long, Haende>>;
     return *m;
 }
-std::uint64_t g_haendeStand = 0;
 // Der Stand der Szene: ein neuer Aufbau (oder ein neuer Plan nach einem Klingenkontakt) legt neue Plaene an.
-std::uint64_t szenenStand() {
-    std::uint64_t h = 0xCBF29CE484222325ULL ^ static_cast<std::uint64_t>(g_app->scene.actors.size());
-    for (const Actor& a : g_app->scene.actors) {
-        h ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a.kampf.get()));
-        h *= 0x100000001B3ULL;
-        h ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a.machtFolge.get()));
-        h *= 0x100000001B3ULL;
-    }
-    return h;
+// KAMPF a5 (B27, PRUEF7): der Merker haelt die Plaene je Figur als weak_ptr. Vorher stand hier ein Hash der rohen Zeiger
+// a.kampf / a.machtFolge - ein neuer Plan an der Adresse eines freigegebenen (make_shared nimmt oft denselben Speicher) traf die
+// alten Eintraege der Haende, Koepfe und Schlieren. Solange der Merker einen weak_ptr haelt, kann kein neuer Plan im Speicher des
+// alten liegen (make_shared: der Block lebt bis zum letzten weak_ptr), und ein abgelaufener zaehlt immer als neu.
+// Rot: BHED_KAMPF_B27_VORHER=1 vergleicht wieder die rohen Zeiger (der Stand vor der Behebung).
+bool b27Vorher() {
+    static const bool v = [] {
+        const char* e = std::getenv("BHED_KAMPF_B27_VORHER");
+        return e != nullptr && e[0] == '1';
+    }();
+    return v;
 }
+struct SzenenMerker {
+    bool gesetzt = false;
+    std::vector<std::weak_ptr<const KampfPlan>> plaene;   // je Figur kampf, machtFolge
+    std::vector<const KampfPlan*> roh;                     // nur fuer den Rot-Lauf
+};
+// true: seit dem letzten Aufruf mit diesem Merker gibt es neue Plaene (oder andere Figuren) - die Speicher sind veraltet.
+bool szeneNeu(SzenenMerker& m) {
+    const std::vector<Actor>& as = g_app->scene.actors;
+    bool neu = !m.gesetzt || m.plaene.size() != as.size() * 2;
+    for (std::size_t i = 0; i < as.size() && !neu; ++i) {
+        const std::shared_ptr<const KampfPlan>* jetzt[2] = {&as[i].kampf, &as[i].machtFolge};
+        for (std::size_t k = 0; k < 2 && !neu; ++k) {
+            neu = b27Vorher() ? m.roh[i * 2 + k] != jetzt[k]->get() : m.plaene[i * 2 + k].lock() != *jetzt[k];
+        }
+    }
+    if (!neu) { return false; }
+    m.gesetzt = true;
+    m.plaene.clear();
+    m.roh.clear();
+    for (const Actor& a : as) {
+        m.plaene.emplace_back(a.kampf);
+        m.plaene.emplace_back(a.machtFolge);
+        m.roh.push_back(a.kampf.get());
+        m.roh.push_back(a.machtFolge.get());
+    }
+    return true;
+}
+SzenenMerker g_haendeMerker;
 
 Haende haendeBei(std::size_t ai, double ms) {
     auto& alle = haendeSpeicher();
@@ -125,6 +154,30 @@ const KopfOrte& kopfOrteBei(std::size_t ai, double ms) {
     if (je.size() > 4096) { je.erase(je.begin(), std::next(je.begin(), 2048)); }
     return je.emplace(k, o).first->second;
 }
+// KAMPF a5: ein Bolzen bzw. Knochen beim Namen (force/rage2 und force/heal2 an "thoracic", misc/breath an "*head_eyes")
+struct BolzenOrt {
+    bool da = false;
+    float p[3]{};
+};
+std::map<std::size_t, std::map<std::pair<std::string, long long>, BolzenOrt>>& bolzenSpeicher() {
+    static auto* m = new std::map<std::size_t, std::map<std::pair<std::string, long long>, BolzenOrt>>;
+    return *m;
+}
+bool bolzenBei(std::size_t ai, double ms, const std::string& name, float org[3]) {
+    auto& je = bolzenSpeicher()[ai];
+    const auto k = std::make_pair(name, static_cast<long long>(std::llround(ms / kClientMs)));
+    auto it = je.find(k);
+    if (it == je.end()) {
+        BolzenOrt o;
+        if (ai < g_app->scene.actors.size() && ai < g_app->actorAssets.size() && g_app->actorAssets[ai]) {
+            o.da = figurKnochenPunkt(g_app->scene.actors[ai], *g_app->actorAssets[ai], ms, name, o.p);
+        }
+        if (je.size() > 4096) { je.erase(je.begin(), std::next(je.begin(), 2048)); }
+        it = je.emplace(k, o).first;
+    }
+    for (int i = 0; i < 3; ++i) { org[i] = it->second.p[i]; }
+    return it->second.da;
+}
 bool halsBei(std::size_t ai, double ms, float org[3]) {
     const KopfOrte& o = kopfOrteBei(ai, ms);
     for (int k = 0; k < 3; ++k) { org[k] = o.hals[k]; }
@@ -167,11 +220,18 @@ static void machtServerEffekte(std::size_t ai, const KampfPlan& p, double nowMs,
     constexpr double kAlterMs = kFensterMs * 4.0;   // so lange zeigt ein Effekt des Servers noch etwas
     // je Effekt, Figur und Bolzen die Zeiten der Aufrufe (fuer die Schleife)
     std::map<std::tuple<std::string, int, std::string>, std::vector<double>> aufrufe;
+    // KAMPF a5: G_StopEffect (EV_STOP_EFFECT -> CFxScheduler::StopEffect, FxScheduler.cpp): die Schleife dieses Effekts an diesem
+    // Bolzen endet; was schon gespielt ist, laeuft aus.
+    std::map<std::tuple<std::string, int, std::string>, std::vector<double>> stopps;
     for (const KampfPlan::MachtEffekt& m : p.machtEffekte) {
+        if (m.effekt.stopp) {
+            stopps[{m.effekt.datei, m.effekt.figur, m.effekt.bolzen}].push_back(m.ms);
+            continue;
+        }
         if (m.effekt.dauer > 0 && !m.effekt.bolzen.empty()) { aufrufe[{m.effekt.datei, m.effekt.figur, m.effekt.bolzen}].push_back(m.ms); }
     }
     for (const KampfPlan::MachtEffekt& m : p.machtEffekte) {
-        if (m.ms > nowMs) { continue; }
+        if (m.ms > nowMs || m.effekt.stopp) { continue; }
         const double schleifeMs = (m.effekt.dauer > 1 && !m.effekt.bolzen.empty()) ? static_cast<double>(m.effekt.dauer) : 0.0;
         if (m.ms < nowMs - kAlterMs - schleifeMs) { continue; }
         std::string pfad = m.effekt.datei;
@@ -183,7 +243,11 @@ static void machtServerEffekte(std::size_t ai, const KampfPlan& p, double nowMs,
         if (schleifeMs > 0.0 && fx->repeatDelay > 0) {
             const std::vector<double>& alle = aufrufe[{m.effekt.datei, m.effekt.figur, m.effekt.bolzen}];
             const auto it = std::upper_bound(alle.begin(), alle.end(), m.ms);
-            const double naechster = it == alle.end() ? 1.0e300 : *it;
+            double naechster = it == alle.end() ? 1.0e300 : *it;
+            if (const auto st = stopps.find({m.effekt.datei, m.effekt.figur, m.effekt.bolzen}); st != stopps.end()) {
+                const auto si = std::lower_bound(st->second.begin(), st->second.end(), m.ms);
+                if (si != st->second.end()) { naechster = std::min(naechster, *si); }
+            }
             const auto takt = static_cast<double>(fx->repeatDelay);
             // "mNextTime < theFxHelper.mTime" im ersten Clientbild danach; Schluss, wenn mLoopStopTime < mTime nach dem Spielen
             for (double t = m.ms + takt; t < naechster && t <= nowMs; t += takt) {
@@ -212,6 +276,7 @@ static void machtServerEffekte(std::size_t ai, const KampfPlan& p, double nowMs,
                         fwd[2] = 1.0F;
                         const double tc = std::floor(ms / kClientMs) * kClientMs;
                         if (bolzen == "cervical") { return halsBei(fi, tc, org); }
+                        if (bolzen != "*l_hand" && bolzen != "*r_hand") { return bolzenBei(fi, tc, bolzen, org); }   // KAMPF a5
                         const Haende h = haendeBei(fi, tc);
                         for (int k = 0; k < 3; ++k) { org[k] = bolzen == "*r_hand" ? h.r[k] : h.l[k]; }
                         return true;
@@ -228,10 +293,10 @@ static void machtServerEffekte(std::size_t ai, const KampfPlan& p, double nowMs,
 std::vector<EffectInstance> machtEffekteBei(double nowMs) {
     std::vector<EffectInstance> out;
     if (!g_app->showEffects) { return out; }
-    if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
+    if (szeneNeu(g_haendeMerker)) {
         haendeSpeicher().clear();
         kopfSpeicher().clear();
-        g_haendeStand = stand;
+        bolzenSpeicher().clear();
     }
     // cg_SerenityJediEngineMode "0" (cg_main.cpp:753 MD): Movie Duels spielt dieselben Dateien wie OpenJK
     // (cgs.effects.forceLightning / forceLightningWide, nicht die _md-Fassungen).
@@ -369,14 +434,28 @@ std::string machtSchleifeBei(const Actor& a, double ms) {
     return s;
 }
 
-const ModelTextures* machtHuellenTexturen(const GlmModel& model, const std::string& shader) {
-    static auto* speicher = new std::map<std::pair<const GlmModel*, std::string>, ModelTextures>;
+// KAMPF a5 (B27, PRUEF7): der Eintrag gilt nur, solange sein Besitzer (die ActorAssets mit dem Modell) lebt - ein neues Modell an
+// derselben Adresse (modelCache gibt ein Modell frei, ein anderes entsteht dort) traf vorher die Bilder des alten. Rot:
+// BHED_KAMPF_B27_VORHER=1 (nur der rohe Zeiger zaehlt).
+const ModelTextures* machtHuellenTexturen(const std::shared_ptr<const App::ActorAssets>& besitzer, const GlmModel& model,
+                                          const std::string& shader) {
+    struct Eintrag {
+        std::weak_ptr<const App::ActorAssets> besitzer;
+        ModelTextures bilder;
+    };
+    static auto* speicher = new std::map<std::pair<const GlmModel*, std::string>, Eintrag>;
     auto it = speicher->find({&model, shader});
-    if (it == speicher->end()) {
-        it = speicher->emplace(std::make_pair(&model, shader), texturenMitShader(model, shader, FigurFarbe::Entity)).first;
-        if (it->second.stufen.empty()) { diag::info("Machtkraefte: Huelle " + shader + " nicht zeichenbar"); }
+    if (it != speicher->end() && !b27Vorher() && it->second.besitzer.lock() != besitzer) {
+        speicher->erase(it);
+        it = speicher->end();
     }
-    return it->second.stufen.empty() ? nullptr : &it->second;
+    if (it == speicher->end()) {
+        // abgelaufene Besitzer zuerst aufraeumen (ihre Bilder braucht niemand mehr)
+        for (auto a = speicher->begin(); a != speicher->end();) { a = a->second.besitzer.expired() ? speicher->erase(a) : std::next(a); }
+        it = speicher->emplace(std::make_pair(&model, shader), Eintrag{besitzer, texturenMitShader(model, shader, FigurFarbe::Entity)}).first;
+        if (it->second.bilder.stufen.empty()) { diag::info("Machtkraefte: Huelle " + shader + " nicht zeichenbar"); }
+    }
+    return it->second.bilder.stufen.empty() ? nullptr : &it->second.bilder;
 }
 
 namespace {
@@ -384,6 +463,19 @@ int g_huellenGezeichnet = 0;
 }  // namespace
 void machtHuelleGezeichnet() { ++g_huellenGezeichnet; }
 int machtHuellenGezeichnet() { return g_huellenGezeichnet; }
+// KAMPF a5: die rote Huelle der Rage (fuer den Selbsttest)
+namespace {
+int g_wutGezeichnet = 0;
+}  // namespace
+void machtWutGezeichnet() { ++g_wutGezeichnet; }
+int machtWutHuellenGezeichnet() { return g_wutGezeichnet; }
+// KAMPF a5 (B27), fuer den Selbsttest: der Speicher der Orte an Bolzen (force/rage2, force/heal2, misc/breath)
+bool machtOrtFuerTest(std::size_t ai, double ms, const std::string& name, float org[3]) { return bolzenBei(ai, ms, name, org); }
+bool machtOrtGemerkt(std::size_t ai, double ms, const std::string& name) {
+    const auto& alle = bolzenSpeicher();
+    const auto it = alle.find(ai);
+    return it != alle.end() && it->second.count(std::make_pair(name, static_cast<long long>(std::llround(ms / kClientMs)))) != 0;
+}
 
 bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& shader, float& hell) {
     if (a.machtSchock.empty()) { return false; }
@@ -405,6 +497,22 @@ bool machtSchockHuelle(const Actor& a, std::size_t ai, double ms, std::string& s
     int helligkeit = 255;
     if (dif < 500) { helligkeit = static_cast<int>(std::floor((static_cast<float>(dif) - 500.0F) / 500.0F * 255.0F)); }
     hell = static_cast<float>(static_cast<unsigned char>(helligkeit)) / 255.0F;
+    shader = ((z >> 3) & 1U) != 0U ? "gfx/misc/electric" : "gfx/misc/fullbodyelectric2";
+    return true;
+}
+
+// KAMPF a5: die Rage (cg_players.cpp:4916-4936 OJ, :6941-6958 MD): solange FP_RAGE aktiv ist, zeichnet cgame die Figur in jedem Bild
+// noch einmal mit RF_RGB_TINT (255, 0, 0, 255) und gfx/misc/electric bzw. fullbodyelectric2 (rand() & 1). cgame liest dabei
+// cent->gent->client->ps.forcePowersActive - den Stand des Servers, also des letzten Denkbilds.
+static int wutBei(const KampfPlan& p, double ms) {
+    if (ms < p.abMs || p.wut.empty()) { return 0; }
+    const auto i = static_cast<std::size_t>((ms - p.abMs) / static_cast<double>(kKampfDenkMs));
+    return i < p.wut.size() ? p.wut[i] : 0;
+}
+bool machtWutHuelle(const Actor& a, std::size_t ai, double ms, std::string& shader) {
+    if (!a.kampf || (wutBei(*a.kampf, ms) & 1) == 0) { return false; }
+    const double cgZeit = std::floor(ms / kClientMs) * kClientMs;
+    const unsigned z = saatVon(ai, static_cast<long long>(cgZeit / kClientMs), 13);
     shader = ((z >> 3) & 1U) != 0U ? "gfx/misc/electric" : "gfx/misc/fullbodyelectric2";
     return true;
 }
@@ -504,9 +612,10 @@ void machtBrechungenBei(double nowMs, const Camera& cam, int breite, int hoehe, 
     if (viewProj != nullptr) { g_brechRechtecke.clear(); }
     // Movie Duels: cg_outcastpusheffect "1" - die Schlieren statt der Brechung (machtSchlierenBei)
     if (!kampfStossBildAn() || regelwerkMovieDuels() || breite <= 0 || hoehe <= 0 || g_app->scene.actors.empty()) { return; }
-    if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
+    if (szeneNeu(g_haendeMerker)) {
         haendeSpeicher().clear();
-        g_haendeStand = stand;
+        kopfSpeicher().clear();
+        bolzenSpeicher().clear();
     }
     const int cgZeit = static_cast<int>(std::floor(nowMs));   // cg.time (ganze ms)
     float vorn[3];
@@ -735,7 +844,7 @@ struct SchlierenOrte {
     int n = 0;
     float p[8][3]{};
 };
-std::uint64_t g_schlierenStand = 0;
+SzenenMerker g_schlierenMerker;
 std::map<std::size_t, std::map<long long, SchlierenOrte>>& schlierenSpeicher() {
     static auto* m = new std::map<std::size_t, std::map<long long, SchlierenOrte>>;
     return *m;
@@ -773,14 +882,14 @@ namespace {
 
 void machtSchlierenBei(double nowMs, const Camera& cam, std::vector<gpu::KlingenQuad>& aus, int nurFigur) {
     if (!kampfStossBildAn() || g_app->scene.actors.empty()) { return; }
-    if (const std::uint64_t stand = szenenStand(); stand != g_haendeStand) {
+    if (szeneNeu(g_haendeMerker)) {
         haendeSpeicher().clear();
-        g_haendeStand = stand;
+        kopfSpeicher().clear();
+        bolzenSpeicher().clear();
     }
-    if (const std::uint64_t stand = szenenStand(); stand != g_schlierenStand) {
+    if (szeneNeu(g_schlierenMerker)) {
         schlierenSpeicher().clear();
         kopfSpeicher().clear();
-        g_schlierenStand = stand;
     }
     const bool md = regelwerkMovieDuels();
     float vorn[3];

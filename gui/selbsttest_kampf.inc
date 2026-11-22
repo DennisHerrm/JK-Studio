@@ -1249,6 +1249,222 @@ void griffSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     }));
     add(warteBis("KAMPF a4: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
 }
+// --- KAMPF a5: die Rage (SET_FORCE_RAGE) - md_wote/cin3: lukepilot3 (md_luke_sith) in der Rage; B27 ---------------------------
+// BHED_KAMPF_NUR_A5=1: nur diese Punkte. Rot: BHED_KAMPF_A5=0 (SET_FORCE_RAGE/HEAL/PULL aus, der Stand vor a5); B27 rot:
+// BHED_KAMPF_B27_VORHER=1 (die Merker der Vorschau vergleichen die rohen Zeiger).
+// Das Denkbild, in dem SET_FORCE_<kraft> "true" der Figur `name` wirkt (WP_CheckForcedPowers im naechsten ClientThink).
+double ersterKraftBefehl(const std::string& name, const char* kraft) {
+    const int i = figur(name.c_str());
+    if (i < 0) { return 0.0; }
+    double t = -1.0;
+    for (const ActorStep& st : g_app->scene.actors[static_cast<std::size_t>(i)].steps) {
+        if (st.kind != ActorStep::Kind::Macht || st.text != kraft || st.value < 0.5F) { continue; }
+        const double d = (std::floor(st.startMs / kKampfDenkMs) + 1.0) * kKampfDenkMs;
+        if (t < 0.0 || d < t) { t = d; }
+    }
+    return t < 0.0 ? 0.0 : t;
+}
+struct WutStand {
+    int figur = -1;
+    double befehl = 0.0;
+    double ab = -1.0;    // erstes Denkbild mit FP_RAGE aktiv
+    double bis = -1.0;   // letztes
+    int huellenVorher = 0;
+    int regelVorher = 0;
+    // B27
+    std::shared_ptr<const KampfPlan> echt;   // der Plan der Szene (zurueck nach der Probe)
+    bool gefuellt = false;
+    bool gleicheAdresse = false;
+};
+void wutLesen(WutStand& m) {
+    m.figur = figur("lukepilot3");
+    m.befehl = ersterKraftBefehl("lukepilot3", "FP_RAGE");
+    m.ab = -1.0;
+    m.bis = -1.0;
+    if (m.figur < 0) { return; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m.figur)];
+    if (!a.kampf) { return; }
+    for (std::size_t i = 0; i < a.kampf->wut.size(); ++i) {
+        if ((a.kampf->wut[i] & 1) == 0) { continue; }
+        const double t = a.kampf->abMs + static_cast<double>(i) * kKampfDenkMs;
+        if (m.ab < 0.0) { m.ab = t; }
+        m.bis = t;
+    }
+}
+// Wie viele Effekte `datei` die Vorschau zur Zeit ms zeigt (machtEffekteBei) und wie viele davon an einem Bolzen stehen, der sich findet.
+int wutEffekte(const char* datei, double ms, int* angeheftet = nullptr) {
+    const efx::Effect* fx = effectByName(datei);
+    int n = 0;
+    int am = 0;
+    for (EffectInstance& e : machtEffekteBei(ms)) {
+        if (fx == nullptr || e.effect != fx) { continue; }
+        ++n;
+        float org[3];
+        float fwd[3];
+        if (e.anker && e.anker(ms, org, fwd)) { ++am; }
+    }
+    if (angeheftet != nullptr) { *angeheftet = am; }
+    return n;
+}
+// Fotos durch die Kamera der Szene (sie zeigt in md_wote/cin3 um die Rage lukepilot3), ab vorMs vor dem Befehl alle schrittMs.
+void wutFotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::shared_ptr<WutStand>& m, const char* praefix, double vorMs,
+              double schrittMs, int zahl) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    for (int i = 0; i < zahl; ++i) {
+        add(tu("KAMPF a5: Zeit fuer Foto " + std::to_string(i), [z, m, vorMs, schrittMs, i] {
+            if (!z->daten) { return; }
+            g_app->throughCamera = true;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, ersterKraftBefehl("lukepilot3", "FP_RAGE") - vorMs) + i * schrittMs;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF a5: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s_%02d", praefix, i);
+        add(foto(name));
+    }
+}
+void wutSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<WutStand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF a5: Daten", [z] {
+        z->daten = true;
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_wote_sith", "md_wote/cin3");
+    add(pruefeMitDaten("KAMPF 32: lukepilot3 (md_wote/cin3) geraet mit SET_FORCE_RAGE in die Rage - ForceRage, rage.mp3, Schleife rageloop.wav, 5000 ms",
+                       fehlt, [m] {
+                           wutLesen(*m);
+                           if (m->figur < 0) { return false; }
+                           const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->figur)];
+                           bool klang = false;
+                           bool schleife = false;
+                           if (a.kampf) {
+                               for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) {
+                                   klang = klang || (k.klang.datei == "sound/weapons/force/rage.mp3" && std::fabs(k.ms - m->befehl) < 1.0);
+                               }
+                               for (const auto& [ab, name] : a.kampf->schleife) { schleife = schleife || name == "sound/weapons/force/rageloop.wav"; }
+                           }
+                           diag::detail("Knopftest: KAMPF 32 lukepilot3: Befehl wirkt " + std::to_string(static_cast<int>(m->befehl)) + ", FP_RAGE aktiv " +
+                                        std::to_string(static_cast<int>(m->ab)) + "-" + std::to_string(static_cast<int>(m->bis)) + ", rage.mp3 " +
+                                        (klang ? "ja" : "nein") + ", Schleife " + (schleife ? "ja" : "nein") + ", Plan " +
+                                        (a.kampf ? std::to_string(static_cast<int>(a.kampf->abMs)) + "-" + std::to_string(static_cast<int>(a.kampf->bisMs)) : std::string("keiner")));
+                           // die Rage dauert FORCE_RAGE_DURATION * forceSpeedValue[2] = 5000 ms (bis WP_ForcePowersUpdate sie stoppt) - oder bis zum Ende
+                           // des Plans
+                           const bool dauer = a.kampf && (std::fabs(m->bis - (m->ab + 5000.0)) <= 50.0 || std::fabs(m->bis - a.kampf->bisMs) < 1.0);
+                           return m->befehl > 0.0 && std::fabs(m->ab - m->befehl) < 1.0 && dauer && klang && schleife;
+                       }));
+    add(pruefeMitDaten("KAMPF 33: force/rage2 an der Brust, solange die Rage laeuft (Movie Duels dazu misc/breath am Kopf)", fehlt, [m] {
+        if (m->ab < 0.0) { return false; }
+        int amVorher = 0;
+        int amMitte = 0;
+        int amNach = 0;
+        const int vorher = wutEffekte("force/rage2", m->ab - 500.0, &amVorher);
+        const int mitte = wutEffekte("force/rage2", m->ab + 1500.0, &amMitte);
+        const int nach = wutEffekte("force/rage2", m->bis + 3000.0, &amNach);
+        const int atem = wutEffekte("misc/breath", m->ab + 100.0);
+        diag::detail("Knopftest: KAMPF 33 force/rage2: 500 ms davor " + std::to_string(vorher) + ", 1,5 s danach " + std::to_string(mitte) + " (" +
+                     std::to_string(amMitte) + " an der Brust), 3 s nach dem Ende " + std::to_string(nach) + "; misc/breath " + std::to_string(atem));
+        return vorher == 0 && mitte > 0 && amMitte == mitte && nach == 0 && (regelwerkMovieDuels() ? atem > 0 : atem == 0);
+    }));
+    add(tu("KAMPF a5: Huellen zaehlen, 1 s in der Rage", [z, m] {
+        if (!z->daten || m->ab < 0.0) { return; }
+        m->huellenVorher = machtWutHuellenGezeichnet();
+        g_app->throughCamera = true;
+        g_app->playing = false;
+        g_app->playMs = m->ab + 1000.0;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a5: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    add(pruefeMitDaten("KAMPF 34: die rote Huelle der Rage wird gezeichnet (cg_players.cpp:4916 OJ, :6941 MD)", fehlt, [m] {
+        const int n = machtWutHuellenGezeichnet() - m->huellenVorher;
+        diag::detail("Knopftest: KAMPF 34 rote Huelle " + std::to_string(n) + " mal gezeichnet");
+        return n > 0;
+    }));
+    add(pruefeMitDaten("KAMPF 35: nichts Unerreichbares bei der Rage (md_wote/cin3)", fehlt, [m] {
+        if (m->figur < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->figur)];
+        if (a.kampf && !a.kampf->unerwartet.empty()) { diag::detail("Knopftest: KAMPF 35 lukepilot3: unerwartet " + a.kampf->unerwartet.front()); }
+        return a.kampf && a.kampf->unerwartet.empty();
+    }));
+    // B27: ein neuer Plan an derselben Adresse - der Merker der Vorschau muss die gemerkten Orte verwerfen. Gemerkt wird ein Ort 3 s vor
+    // der Rage (dort spielt kein Effekt, das Zeichnen fuellt den Speicher fuer diese Zeit nicht wieder).
+    add(tu("KAMPF a5 B27: Plan A im Puffer, Ort an der Brust gemerkt", [z, m] {
+        if (!z->daten || m->figur < 0) { return; }
+        Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->figur)];
+        if (!a.kampf) { return; }
+        m->echt = a.kampf;
+        alignas(KampfPlan) static unsigned char puffer[sizeof(KampfPlan)];
+        a.kampf = std::shared_ptr<const KampfPlan>(new (puffer) KampfPlan(*m->echt), [](const KampfPlan* x) { x->~KampfPlan(); });
+        const double t = std::max(m->ab - 3000.0, 100.0);
+        (void)machtEffekteBei(t);   // der Merker sieht Plan A
+        float org[3];
+        m->gefuellt = machtOrtFuerTest(static_cast<std::size_t>(m->figur), t, "thoracic", org) &&
+                      machtOrtGemerkt(static_cast<std::size_t>(m->figur), t, "thoracic");
+        std::weak_ptr<const KampfPlan> alt = a.kampf;
+        a.kampf.reset();   // Plan A freigegeben ...
+        m->gleicheAdresse = alt.expired();
+        // ... Plan B im selben Speicher (die Vorschau haelt A nur noch als weak_ptr)
+        a.kampf = std::shared_ptr<const KampfPlan>(new (puffer) KampfPlan(*m->echt), [](const KampfPlan* x) { x->~KampfPlan(); });
+        (void)machtEffekteBei(t + 500.0);
+    }));
+    add(pruefeMitDaten("KAMPF 36: B27 - ein neuer Plan an der Adresse des alten verwirft die gemerkten Orte (weak_ptr statt roher Zeiger)", fehlt, [m] {
+        const double t = std::max(m->ab - 3000.0, 100.0);
+        const bool bleibt = m->figur >= 0 && machtOrtGemerkt(static_cast<std::size_t>(m->figur), t, "thoracic");
+        diag::detail(std::string("Knopftest: KAMPF 36 B27: Ort mit Plan A gemerkt ") + (m->gefuellt ? "ja" : "nein") + ", Plan B " +
+                     (m->gleicheAdresse ? "an derselben Adresse" : "anderswo") + ", nach Plan B noch gemerkt " + (bleibt ? "ja" : "nein"));
+        return m->gefuellt && m->gleicheAdresse && !bleibt;
+    }));
+    add(tu("KAMPF a5 B27: der Plan der Szene zurueck", [z, m] {
+        if (!z->daten || m->figur < 0 || !m->echt) { return; }
+        g_app->scene.actors[static_cast<std::size_t>(m->figur)].kampf = m->echt;
+        m->echt.reset();
+        g_app->mapDirty = true;
+    }));
+    wutFotos(s, z, m, "wut", 300.0, 100.0, 16);
+    add(tu("KAMPF a5: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a5: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 37: unter OpenJK ebenso - ForceRage, rage.mp3, rageloop.wav, force/rage2, kein misc/breath", fehlt, [m] {
+        wutLesen(*m);
+        if (m->figur < 0) { return false; }
+        const Actor& a = g_app->scene.actors[static_cast<std::size_t>(m->figur)];
+        bool klang = false;
+        bool schleife = false;
+        int rage2 = 0;
+        int atem = 0;
+        if (a.kampf) {
+            for (const KampfPlan::MachtKlang& k : a.kampf->machtKlaenge) { klang = klang || k.klang.datei == "sound/weapons/force/rage.mp3"; }
+            for (const auto& [ab, name] : a.kampf->schleife) { schleife = schleife || name == "sound/weapons/force/rageloop.wav"; }
+            for (const KampfPlan::MachtEffekt& e : a.kampf->machtEffekte) {
+                rage2 += (e.effekt.datei == "force/rage2" && !e.effekt.stopp) ? 1 : 0;
+                atem += e.effekt.datei == "misc/breath.efx" ? 1 : 0;
+            }
+        }
+        diag::detail("Knopftest: KAMPF 37 unter OpenJK: FP_RAGE aktiv " + std::to_string(static_cast<int>(m->ab)) + "-" + std::to_string(static_cast<int>(m->bis)) +
+                     ", rage.mp3 " + (klang ? "ja" : "nein") + ", Schleife " + (schleife ? "ja" : "nein") + ", force/rage2 " + std::to_string(rage2) +
+                     ", misc/breath " + std::to_string(atem) + (a.kampf && !a.kampf->unerwartet.empty() ? " | unerwartet " + a.kampf->unerwartet.front() : std::string()));
+        return std::fabs(m->ab - m->befehl) < 1.0 && klang && schleife && rage2 == 1 && atem == 0 && a.kampf && a.kampf->unerwartet.empty() &&
+               !regelwerkMovieDuels();
+    }));
+    wutFotos(s, z, m, "wutoj", 300.0, 100.0, 16);
+    add(tu("KAMPF a5: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF a5: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+}
 }  // namespace kampftest
 
 std::vector<Schritt> kampfSchritte() {
@@ -1263,7 +1479,10 @@ std::vector<Schritt> kampfSchritte() {
     // KAMPF a4: BHED_KAMPF_NUR_GRIFF=1 nur die Punkte des Griffs
     const char* nurGriff = std::getenv("BHED_KAMPF_NUR_GRIFF");
     const bool nurGriffAn = nurGriff != nullptr && std::strcmp(nurGriff, "1") == 0;
-    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || nurGriffAn || (v != nullptr && std::strcmp(v, "1") == 0)) {
+    // KAMPF a5: BHED_KAMPF_NUR_A5=1 nur die Punkte der Rage und B27
+    const char* nurA5 = std::getenv("BHED_KAMPF_NUR_A5");
+    const bool nurA5An = nurA5 != nullptr && std::strcmp(nurA5, "1") == 0;
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_MACHT"); nurStossAn || nurGriffAn || nurA5An || (v != nullptr && std::strcmp(v, "1") == 0)) {
         add(tu("KAMPF a: Fenster 2560 x 1440", [z] {
             z->skala = g_app->uiScale;
             z->saatVorher = g_app->settings.kampfSaat;
@@ -1271,9 +1490,10 @@ std::vector<Schritt> kampfSchritte() {
             if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
             g_app->leftMode = 1;
         }));
-        if (!nurStossAn && !nurGriffAn) { kampftest::machtSchritte(s, z); }
-        if (!nurGriffAn) { kampftest::stossSchritte(s, z); }
-        if (!nurStossAn) { kampftest::griffSchritte(s, z); }
+        if (!nurStossAn && !nurGriffAn && !nurA5An) { kampftest::machtSchritte(s, z); }
+        if (!nurGriffAn && !nurA5An) { kampftest::stossSchritte(s, z); }
+        if (!nurStossAn && !nurA5An) { kampftest::griffSchritte(s, z); }
+        if (!nurStossAn && !nurGriffAn) { kampftest::wutSchritte(s, z); }   // KAMPF a5
         add(tu("KAMPF a: Fenster zurueck", [z] {
             g_app->uiScale = z->skala;
             g_app->settings.kampfSaat = z->saatVorher;
@@ -1701,6 +1921,7 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::machtSchritte(s, z);
     kampftest::stossSchritte(s, z);
     kampftest::griffSchritte(s, z);   // KAMPF a4
+    kampftest::wutSchritte(s, z);     // KAMPF a5
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;
         g_app->settings.kampfSaat = z->saatVorher;

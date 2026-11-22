@@ -149,6 +149,7 @@ namespace bhed::gui {
 // gui/app_view3d.cpp - fuer den Messteil efxbahn (selbsttest_teil13c.inc, EFXGRENZE)
 std::vector<EffectInstance> shotEffectsAt(double nowMs);
 int machtHuellenGezeichnet();   // gui/app_macht.cpp (KAMPF a): wie oft die Huelle des Schocks gezeichnet wurde
+int machtWutHuellenGezeichnet();   // gui/app_macht.cpp (KAMPF a5): wie oft die rote Huelle der Rage gezeichnet wurde
 
 namespace {
 

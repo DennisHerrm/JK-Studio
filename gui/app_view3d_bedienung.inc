@@ -3881,8 +3881,12 @@ void drawMapView() {
                             std::string schockShader;
                             float hell = 0.0F;
                             const Actor& sa = g_app->scene.actors[static_cast<std::size_t>(a.figur)];
+                            // KAMPF a5 (B27): der Besitzer des Netzes (figurNetzImBild nimmt es aus actorAssets der Figur)
+                            static const std::shared_ptr<const App::ActorAssets> kKeinBesitzer;
+                            const std::shared_ptr<const App::ActorAssets>& huellenBesitzer =
+                                static_cast<std::size_t>(a.figur) < g_app->actorAssets.size() ? g_app->actorAssets[static_cast<std::size_t>(a.figur)] : kKeinBesitzer;
                             if (machtSchockHuelle(sa, static_cast<std::size_t>(a.figur), g_app->playMs, schockShader, hell)) {
-                                if (const ModelTextures* ht = machtHuellenTexturen(netz, schockShader)) {
+                                if (const ModelTextures* ht = machtHuellenTexturen(huellenBesitzer, netz, schockShader)) {
                                     gpu::FigurLicht hl = licht;
                                     hl.entityFarbe[0] = hell;
                                     hl.entityFarbe[1] = hell;
@@ -3892,6 +3896,21 @@ void drawMapView() {
                                     g_app->gpuAufrufe += nh;
                                     g_app->gpuFiguren2 += nh;
                                     if (nh > 0) { machtHuelleGezeichnet(); }
+                                }
+                            }
+                            // KAMPF a5: die Rage - dieselbe Figur noch einmal rot (RF_RGB_TINT 255, 0, 0) mit gfx/misc/electric bzw.
+                            // fullbodyelectric2 (cg_players.cpp:4916-4936 OJ, :6941-6958 MD)
+                            if (machtWutHuelle(sa, static_cast<std::size_t>(a.figur), g_app->playMs, schockShader)) {
+                                if (const ModelTextures* ht = machtHuellenTexturen(huellenBesitzer, netz, schockShader)) {
+                                    gpu::FigurLicht hl = licht;
+                                    hl.entityFarbe[0] = 1.0F;
+                                    hl.entityFarbe[1] = 0.0F;
+                                    hl.entityFarbe[2] = 0.0F;
+                                    std::string fh;
+                                    const int nh = gpu::zeichneFigur(netz, ht, skin, fw, vp, &fh, &hl, g_app->showCaps);
+                                    g_app->gpuAufrufe += nh;
+                                    g_app->gpuFiguren2 += nh;
+                                    if (nh > 0) { machtWutGezeichnet(); }
                                 }
                             }
                         }
