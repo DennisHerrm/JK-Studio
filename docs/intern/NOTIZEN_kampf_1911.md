@@ -911,3 +911,123 @@ Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a4/` (siehe 13.7).
 | ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (328 s) |
 
 Alle Läufe auf dem Stand karte1 = fc874baf7 (GRAS 1-3, PRUEF5/6) mit a4 (Bau e3); auf 617b8570a gaben die Baue e1 (vor der Behebung des Anfangs der Stoßwege: unter OpenJK der Sprung von obi5) und e2 dieselben Zahlen. zeitleiste1 auf e2 neben den Gegenproben einmal mit „md_am_sith - Filmdurchgang“ unter Last (84,65 gegen 43,61 ms je Bild), allein wiederholt nur academy1_intro.
+
+## 14. KAMPF a5 (22.11.2026): Machtwut, Ziehen und Heilen aus dem Skript - und B27
+
+Zweig `p_kampf_a` (auf a4), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `a5_*`). Auftrag des Hauptchats: SET_FORCE_RAGE (md_wote/cin3) und die JKA-Befehle SET_FORCE_HEAL/SET_FORCE_PULL wie im Spiel aus der Quelle, dazu B27 aus PRUEF7 (die Merker in gui/app_macht.cpp hingen an rohen Zeigern).
+
+### 14.1 Die Stellen in den Skripten (aus `a_macht.tsv`)
+
+| Regelwerk | Skript:Zeile | Figur | Befehl | Kamera |
+|---|---|---|---|---|
+| MD | md_wote/cin3:27, :28 | lukepilot3 (md_luke_sith) | SET_FORCE_RAGE_LEVEL 3, SET_FORCE_RAGE true (Signal luke_rage, ~17,2 s), 50 ms später das Skript selbst SET_ANIM_BOTH BOTH_FORCE_RAGE mit HOLDTIME -1 | ja |
+| JKA | vjun1/kyle_heal:4, :6 | kyle | SET_FORCE_HEAL true, 6 s später false | nein (target_scriptrunner hinter trigger_once, wenn Kyle eine Zone betritt) |
+| JKA | vjun1/runcover:14, :16 | kyle | SET_FORCE_HEAL true, 3 s später false | nein |
+| JKA | yavin1/rosh_puzzle:44 | npc_roshFollow (NPC_Rosh_Penin, yavin1b) | SET_FORCE_PULL true (danach öffnet das Skript die Tür mit use open_door) | ja (Kamera aus dem aufrufenden Skript) |
+
+**Herkunft im Spiel:** `Q3_SetForcePower` setzt das Bit in ps.forcePowersForced; im nächsten ClientThink ruft `WP_CheckForcedPowers` (wp_saber.cpp:14160 ff. OJ, :48660 ff. MD) für FP_RAGE einmal `ForceRage`, für FP_HEAL einmal `ForceHeal`, für FP_PULL einmal `ForceThrow( self, qtrue )` (Movie Duels im Kameramodus `ForceThrow_JKA`) und löscht das Bit jeweils ("do only once").
+
+**Was die Vorschau bis dahin tat:** die Szene las die Befehle als Schritt `Macht` ("FP_RAGE", "FP_HEAL", "FP_PULL"), `machtImTeil` (src/kampfszene.cpp) reichte sie nicht durch; ForceRage, ForceHeal, WP_Start/StopForceHealEffects und jedi_rage_stop beantwortete die Umgebung mit `unerwartet`. In md_wote/cin3 sah man nur die Skriptanimation BOTH_FORCE_RAGE - kein Klang, keine Schleife, kein Glühen, keine rote Hülle.
+
+### 14.2 Ansatz: dieselbe Scheibe, um Rage und Heilen erweitert
+
+| Stück | OpenJK | Movie Duels |
+|---|---|---|
+| ForceRage | wp_saber.cpp:12225-12308 | :42448-42552 (mit der NPC-Grenze blockPoints/forcePower >= 75 und CG_PlayEffectBolted misc/breath am headBolt, :42542) |
+| Abschnitt `rageLauf` = Fall FP_RAGE aus WP_ForcePowerRun (alle 500 ms bei Stufe 3 2 Gesundheit, PW_INVINCIBLE unter 2, timescale nur für den Spieler) | :13876-13931 | wp_force_power_run :47719-47790 |
+| WP_ForcePowerStart / Stop, Fall FP_RAGE (rage.mp3 auf CHAN_ITEM, s.loopSound rageloop.wav, force/rage2 an chestBolt mit iLoopTime = Dauer; beim Stopp forceRageRecoveryTime, Schleife aus, Jedi_RageStop, G_StopEffect) | schon geschnitten (:12708, :13175) | schon geschnitten (:45844, :46540) |
+| WP_DebounceForceDeactivateTime, Jedi_RageStop / jedi_rage_stop, Jedi_Aggression / jedi_aggression (dazu npc_is_sith_lord) | :10027, AI_Jedi.cpp:740, :638 | :34373, AI_Jedi.cpp:1558, :1391, :297 |
+| ForceHeal, WP_StartForceHealEffects (force/heal2 an chestBolt, 3000 ms), WP_StopForceHealEffects, FP_MaxForceHeal, FP_ForceHealInterval | :10196, :10080, :10125, :10170, :10191 | :35139, :35093, :35105, :35116, :35134 |
+| Abschnitt `heilLauf` = Fall FP_HEAL aus WP_ForcePowerRun | :13353-13426 | :47030-47092 |
+| Abschnitt `zugLauf` = Fall FP_PULL aus WP_ForcePowerRun (leer: `break`; WP_ForcePowerStart setzt FP_PULL aktiv) | :13486-13487 | ebenso |
+| Ziehen | ForceThrow (pull), schon geschnitten (a3) | ForceThrow_JKA (pull), schon geschnitten (a3) |
+
+**Was die Umgebung beantwortet** (kampf_<r>.cpp, "KAMPF a5"):
+
+| Frage | Antwort |
+|---|---|
+| chestBolt, headBolt | die Bolzen eines Standard-Skeletts (G_SetG2PlayerModelInfo, g_client.cpp:1171-1180 OJ, :1681-1691 MD): "thoracic" bzw. "*head_eyes" - als Marken, an denen G_PlayEffect/G_StopEffect/CG_PlayEffectBolted sie mit Namen melden; die Vorschau sucht den Ort im gezeichneten Skelett (figurKnochenPunkt) |
+| G_PlayEffect an einem Bolzen (OpenJK) | gemeldet wie unter Movie Duels seit a4 (Tafel der Effektnamen wie CS_EFFECTS) |
+| G_StopEffect (EV_STOP_EFFECT) | gemeldet als Effekt mit `stopp`: die Vorschau beendet die Schleife dieses Effekts an diesem Bolzen (CFxScheduler::StopEffect: nur die Schleife, gespielte Teilchen laufen aus) |
+| CG_PlayEffectBolted (Movie Duels ForceRage) | gemeldet als Effekt am Bolzen ohne Schleife (`client`) |
+| health, stats[STAT_MAX_HEALTH] | aus `Actor::gesundheitStart` (NPC_Begin: Karte, .npc, Schwierigkeit) - nur für Figuren mit Kräften; die Kämpfer der Stufe 1 und 2 rechnen wie bisher mit 100. Die Vorschau zieht keinen Schaden ab (Teil c): ForceHeal findet volle Gesundheit und kehrt zurück - wie im Spiel bei einer unverletzten Figur |
+| NPCInfo->stats.aggression, stats.sex | Vorgaben von NPC_ParseParms (3 bzw. SEX_MALE); aggression liest nur die KI (Stufe 4) |
+| g_sex (OpenJK, nur für den Spieler) | "f" (g_main.cpp:630) |
+| gi.G2API_ClearSkinGore (WP_ForcePowerStop, FP_HEAL: geheilt über ein Drittel) | still - Wunden am Modell zeichnet die Vorschau nicht (Teil c), ohne Wunden ändert der Aufruf nichts |
+
+### 14.3 B27: die Merker der Vorschau an weak_ptr
+
+Befund PRUEF7 (Schwere N): `szenenStand()` in gui/app_macht.cpp hashte die rohen Zeiger `a.kampf` / `a.machtFolge` aller Figuren; danach entschieden die Speicher der Hände, Köpfe und Schlieren, ob sie veraltet sind. Ein neuer Plan, der an der Adresse eines freigegebenen liegt (make_shared nimmt oft denselben Block), ergab denselben Hash - die Vorschau zeichnete dann an den Orten des alten Plans. Ebenso merkte `machtHuellenTexturen` die Hüllen der Figur nach dem Zeiger des Netzes.
+
+Behebung: ein `SzenenMerker` je Speicher hält die Pläne je Figur als `weak_ptr` (`szeneNeu`). Solange er einen hält, kann kein neuer Plan im Speicher des alten liegen; ein abgelaufener zählt immer als neu. `machtHuellenTexturen(besitzer, netz, shader)` merkt sich zu jedem Eintrag den Besitzer des Netzes (die `ActorAssets` der Figur) als `weak_ptr` und baut neu, wenn er nicht mehr derselbe ist; abgelaufene Einträge werden dabei aufgeräumt. Dazu kam ein dritter Speicher für Bolzen beim Namen (`bolzenBei`: "thoracic", "*head_eyes"), der mit den anderen verworfen wird.
+
+Rot im selben Bau: `BHED_KAMPF_B27_VORHER=1` vergleicht wieder die rohen Zeiger. KAMPF 36 legt den Plan von lukepilot3 in einen festen Puffer (Plan A), merkt einen Ort an der Brust 3 s vor der Rage (dort spielt kein Effekt), gibt A frei und legt Plan B in denselben Puffer: grün ist der gemerkte Ort danach verworfen, rot bleibt er ("nach Plan B noch gemerkt ja").
+
+### 14.4 Was die Quelle tut (Unit-Test `kampf`, wutProbe, heilProbe, zugProbe, beide Regelwerke)
+
+- SET_FORCE_RAGE true (Stufe 3, Schwert, Gesundheit 100): WP_CheckForcedPowers ruft im Denkbild des Befehls einmal ForceRage - FP_RAGE aktiv, rage.mp3 auf CHAN_ITEM, s.loopSound rageloop.wav, force/rage2 an "thoracic" mit iLoopTime 5000 (FORCE_RAGE_DURATION 10000 * forceSpeedValue[2] 0,5); Movie Duels dazu misc/breath.efx am "*head_eyes" (CG_PlayEffectBolted). Stufe 3 setzt keine Animation.
+- Nach 5000 ms stoppt WP_ForcePowersUpdate die Kraft: WP_ForcePowerStop meldet G_StopEffect force/rage2, die Schleife ist aus (letztes Denkbild mit FP_RAGE 100-102 Denkbilder nach dem Befehl).
+- Stufe 1: BOTH_FORCE_RAGE mit SETANIM_BOTH (die Beine stehen); mit 9 Gesundheit und ohne FP_RAGE der .npc keine Rage.
+- SET_FORCE_HEAL bei voller Gesundheit: nichts (ForceHeal kehrt zurück). Bei 60 von 100 (Stufe 2): FP_HEAL aktiv, heal.mp3, force/heal2 an der Brust (3000 ms); ein NPC heilt alle 200 ms 1 Punkt (FORCE_HEAL_INTERVAL, wp_saber.cpp:13400 OJ), höchstens 25 (MAX_FORCE_HEAL_HARD für NPCs) - danach WP_ForcePowerStop mit G_StopEffect force/heal2. Stufe 1: BOTH_FORCEHEAL_START.
+- SET_FORCE_PULL true: ForceThrow mit pull im Denkbild des Befehls (Movie Duels ForceThrow_JKA) - BOTH_FORCEPULL, pull.wav (beide Regelwerke, auch Movie Duels nimmt .wav), das Ziel vorn wird zum Werfer gezogen (ps.velocity x negativ).
+- Nichts Unerreichbares in allen drei (beim Heilen meldete G2API_ClearSkinGore - jetzt still, s. 14.2).
+- Grün: 169 OK, 0 FEHLER (29 neue Prüfungen, beide Regelwerke). Ein Rot gibt es für den Unit-Test nicht: vor a5 beantwortete die Umgebung ForceRage/ForceHeal mit `unerwartet` - das Rot zeigt der Selbsttest.
+
+### 14.5 Rot/Grün im Selbsttest `kampf` (Punkte 32 bis 37)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_A5=0` (SET_FORCE_RAGE/HEAL/PULL aus - der Stand von a4), für B27 `BHED_KAMPF_B27_VORHER=1`. Nur diese Punkte: `BHED_KAMPF_NUR_A5=1`.
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 32: lukepilot3 (md_wote/cin3) gerät mit SET_FORCE_RAGE in die Rage - ForceRage, rage.mp3, Schleife rageloop.wav, 5000 ms | FEHLER (keine Rage) | OK: der Befehl wirkt im Denkbild 17500, FP_RAGE aktiv 17500-22500, rage.mp3 und Schleife |
+| KAMPF 33: force/rage2 an der Brust, solange die Rage läuft (Movie Duels dazu misc/breath am Kopf) | FEHLER | OK: 500 ms davor 0, 1,5 s danach 5 Effekte (alle an der Brust), 3 s nach dem Ende 0; misc/breath 1 |
+| KAMPF 34: die rote Hülle der Rage wird gezeichnet | FEHLER (0) | OK (2 im Bild 1 s in der Rage) |
+| KAMPF 35: nichts Unerreichbares bei der Rage | OK | OK |
+| KAMPF 36: B27 - ein neuer Plan an der Adresse des alten verwirft die gemerkten Orte | OK (B27 behoben) / FEHLER mit `BHED_KAMPF_B27_VORHER=1` ("nach Plan B noch gemerkt ja") | OK ("nach Plan B noch gemerkt nein"; Plan B an derselben Adresse) |
+| KAMPF 37: unter OpenJK ebenso - rage.mp3, rageloop.wav, force/rage2, kein misc/breath | FEHLER | OK: FP_RAGE aktiv 17500-22500 |
+| Summe (nur a5) | 4 OK, 4 FEHLER; B27-Rot 7 OK, 1 FEHLER | 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+Ziehen in einer echten Szene (yavin1b, yavin1/rosh_puzzle unter OpenJK) war als KAMPF 38 geplant: allein geöffnet erreicht das Skript den Befehl nicht - npc_roshFollow findet keinen Weg zum Laufziel rosh_puzzle (2465 Einheiten, die Statuszeile meldet es), und `wait("go_rosh_puzzle")` endet nie; im Spiel hat yavin1/pre_rosh_puzzle ihn vorher hingebracht. Das Ziehen prüft deshalb nur der Unit-Test (beide Regelwerke).
+
+Bilder für den Nutzer: `Y:/werkzeuge/kampf/bilder_a5/` (siehe 14.7).
+
+### 14.6 Offen nach a5
+
+- Schaden: die Rage zieht Gesundheit ab, das Heilen füllt sie auf - die Vorschau rechnet beides in der Scheibe, zeigt aber keinen Schaden (Teil c). Deshalb heilt SET_FORCE_HEAL in der Vorschau nie (die Figur ist unverletzt), so wie im Spiel bei voller Gesundheit.
+- Ziehen in einer echten Szene: siehe 14.5 (rosh_puzzle allein geöffnet erreicht den Befehl nicht).
+- Movie Duels: jedi_rage_stop ändert NPCInfo->stats.aggression (nur KI, Stufe 4); NPC_SetPainEvent/Stimmen bleiben gemeldet bzw. still wie in a1-a4.
+- Aus a4 (13.6) weiter offen: die Drehung des Gegriffenen am Weg (NPC_UpdateAngles - in md_roc/cin2 schaut obi5 schon zu dok3, ohne sichtbare Wirkung) und die ~300 ms Skriptanimation nach dem Loslassen (dafür bräuchte das Ziel einen eigenen Pmove mit PM_Footsteps) - beides nicht klein, nicht gemacht.
+- Die Neigung und die Animation des Spielers im Kameramodus (cg_view.cpp "matrix mode" bei FP_RAGE gilt nur für den Spieler selbst).
+
+### 14.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Machtkräfte in Zwischensequenzen“ nennt jetzt Machtwut, Ziehen und Heilen (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py`). Keine neuen Knöpfe, keine neuen Texte im Programm (`gen_i18n.py` 7167 Texte, `gen_hilfe_orte.py` 472 Orte, beide ohne Unterschied). Handbuchbilder ändern sich nicht (keines zeigt md_wote/cin3).
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_a5/`, Fotos 2538 breit, nichts verkleinert; vorher = derselbe Bau mit `BHED_KAMPF_A5=0`; Kamera der Szene, ab 300 ms vor dem Befehl alle 100 ms, 16 Bilder): `wut_*` (Movie Duels: lukepilot3 mit rotem Glühen an der Brust, rot flackernder Hülle und dem Atem am Kopf), `wutoj_*` (OpenJK), je vorher/nachher/beide, Einzelbilder in `einzel/`.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfFigurWerte::gesundheit/maxGesundheit, KampfMachtEffekt::stopp/client, KampfTaktAusgabe::wut/heilen, KampfPlan::wut), `src/kampf/kampf.cpp`, `src/kampfszene.cpp` (machtImTeil, BHED_KAMPF_A5, Gesundheit aus Actor::gesundheitStart), `src/kampf/*` (Listen, Scheiben, Umgebung), `tests/kampf.cpp`, `gui/app_macht.cpp` (B27, bolzenBei, G_StopEffect, rote Hülle), `gui/app_internal.h` (machtWutHuelle, machtHuellenTexturen mit Besitzer, Testhaken), `gui/app_view3d_bedienung.inc` (rote Hülle neben der Hülle des Schocks), `gui/app_view3d.cpp` (eine Deklaration), `gui/selbsttest.cpp` (eine Deklaration), `gui/selbsttest_kampf.inc` (Punkte 32-37), Handbuchtexte szene/es/cs.
+- **Ohne Rage, Heilen oder Ziehen im Skript** läuft kein neuer Code im Ablauf: `machtImTeil` sieht keinen Schritt, `KampfPlan::wut` ist leer bzw. 0, `machtWutHuelle` kehrt sofort zurück, `machtServerEffekte` findet keinen Stopp. Geändert für alle Figuren mit Kräften: health und stats[STAT_MAX_HEALTH] kommen aus `Actor::gesundheitStart` statt fest 100 (der Blitz, der Stoß und der Griff lesen von der eigenen Gesundheit nur `health <= 0`); die Merker der Vorschau vergleichen weak_ptr statt Zeiger (dasselbe Ergebnis, solange kein Plan an einer alten Adresse liegt).
+
+### 14.8 Changelog (Teil a5)
+
+- en: Mission preview: Force rage, pull and heal in cutscenes now play as in the game. SET_FORCE_RAGE sends the figure into a rage for as long as the game lets it last (Luke in md_wote/cin3: five seconds) with the engine's sound and loop, the glow at the chest and the body flickering red; SET_FORCE_PULL pulls whoever stands in front of the figure towards it; SET_FORCE_HEAL heals only a hurt figure, as in the game. Works under Movie Duels and OpenJK. Fixed: after a scene was rebuilt, the preview could reuse the positions of hands and heads it had kept for the old scene.
+- de: Mission-Vorschau: Machtwut, Ziehen und Heilen in Zwischensequenzen laufen jetzt wie im Spiel. SET_FORCE_RAGE versetzt die Figur so lange in Machtwut, wie das Spiel sie hält (Luke in md_wote/cin3: fünf Sekunden), mit Klang und Schleife der Engine, dem Glühen an der Brust und rot flackerndem Körper; SET_FORCE_PULL zieht, wer vor der Figur steht, zu ihr hin; SET_FORCE_HEAL heilt wie im Spiel nur eine verletzte Figur. Unter Movie Duels und OpenJK. Behoben: Nach einem Neuaufbau der Szene konnte die Vorschau Orte von Händen und Köpfen weiterverwenden, die sie sich für die alte Szene gemerkt hatte.
+- zh: 任务预览:过场动画中的原力狂暴、原力拉和原力治疗现在与游戏中一样。SET_FORCE_RAGE 让角色进入狂暴,持续时间与游戏相同(md_wote/cin3 中的卢克:五秒),带有引擎的声音与循环、胸前的光芒和闪烁红光的身体;SET_FORCE_PULL 把站在角色前方的人拉向它;SET_FORCE_HEAL 与游戏中一样只治疗受伤的角色。适用于 Movie Duels 和 OpenJK。已修复:场景重建后,预览可能沿用为旧场景记住的手和头的位置。
+- ja: ミッションプレビュー:カットシーンのフォース・レイジ、プル、ヒールがゲームと同じように再生されるようになりました。SET_FORCE_RAGE でキャラクターはゲームが続ける間(md_wote/cin3 のルーク:5 秒)レイジ状態になり、エンジンの音とループ、胸の光、赤く明滅する体が出ます。SET_FORCE_PULL は前に立つ相手を引き寄せ、SET_FORCE_HEAL はゲームと同じく傷ついたキャラクターだけを回復します。Movie Duels と OpenJK の両方で動作します。修正:シーンを組み直した後、古いシーン用に覚えていた手や頭の位置をプレビューが使い続けることがありました。
+- es: Vista previa de misión: la ira, la atracción y la curación de la Fuerza en las escenas se reproducen ahora como en el juego. SET_FORCE_RAGE pone a la figura en ira de la Fuerza mientras el juego la mantiene (Luke en md_wote/cin3: cinco segundos), con el sonido y el bucle del motor, el brillo en el pecho y el cuerpo parpadeando en rojo; SET_FORCE_PULL atrae hacia la figura a quien tiene delante; SET_FORCE_HEAL cura, como en el juego, solo a una figura herida. Funciona con Movie Duels y OpenJK. Corregido: tras reconstruir una escena, la vista previa podía seguir usando las posiciones de manos y cabezas que había guardado para la escena anterior.
+- cs: Náhled mise: zuřivost, přitažení a léčení Síly ve filmových scénách teď probíhají jako ve hře. SET_FORCE_RAGE uvede postavu do zuřivosti Síly na tak dlouho, jak ji hra drží (Luke v md_wote/cin3: pět sekund), se zvukem a smyčkou enginu, září na hrudi a červeně jiskřícím tělem; SET_FORCE_PULL přitáhne k postavě toho, kdo stojí před ní; SET_FORCE_HEAL léčí jako ve hře jen zraněnou postavu. Funguje pod Movie Duels i OpenJK. Opraveno: po novém sestavení scény mohl náhled dál používat polohy rukou a hlav, které si zapamatoval pro starou scénu.
+
+### 14.9 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | grün 169 OK, 0 FEHLER (29 neue Prüfungen zu Rage, Heilen, Ziehen) |
+| Selbsttest `kampf` nur a5 (`BHED_KAMPF_NUR_A5=1`) | grün 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER); rot (`BHED_KAMPF_A5=0`) 4 OK, 4 FEHLER; B27-rot (`BHED_KAMPF_B27_VORHER=1`) 7 OK, 1 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 49 OK, 0 FEHLER |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 48 OK, 0 FEHLER |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung „academy1_intro - Filmdurchgang ohne längere Bilder“ |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (289 s) |
+
+Alle Läufe auf dem Stand karte1 = 939ef65bb (mit a4) und a5 (Bau e1).
