@@ -870,9 +870,12 @@ void kiAbschnitt(const char* frage, float breite) {
             const bool speichern = ImGui::Button(tr(Str::KiKeySave));
             { if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) { ImGui::SetTooltip("%s", tr(Str::KiKeySaveHint)); } }   // H2
             if (speichern && s.schluessel[0] != '\0') {
-                s.schluesselDa = schreibeGeheim(kSchluesselDatei, s.schluessel);
+                // PRUEF5: scheitert das Speichern, bleibt der alte Schluessel auf der Platte (sicherSchreiben, PRUEF4) und wird
+                // benutzt - bis PRUEF5 hiess es dann "kein Schluessel", und Delete key fehlte bis zum Neustart
+                const bool gespeichert = schreibeGeheim(kSchluesselDatei, s.schluessel);
+                s.schluesselDa = gespeichert || s.schluesselDa;
                 SecureZeroMemory(s.schluessel, sizeof(s.schluessel));
-                protokolliere("Chat", "key", s.schluesselDa ? "stored (encrypted)" : "could not store");
+                protokolliere("Chat", "key", gespeichert ? "stored (encrypted)" : "could not store");
             }
             if (s.schluesselDa) {
                 ImGui::SameLine();

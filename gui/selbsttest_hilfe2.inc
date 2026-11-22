@@ -836,6 +836,64 @@ std::vector<Schritt> kiMenue() {
     return s;
 }
 
+// --- 13. PRUEF5: "Save key" scheitert - der alte Schluessel bleibt, das Panel zeigt ihn weiter ------
+// BHED_H2_NUR=schluessel. Der Fehler beim Schliessen kommt ueber sicherSchreibenFehlerEinbauen (nur ki_schluessel.bin). Bis
+// PRUEF5 setzte ein gescheitertes Speichern "kein Schluessel" (gui/ki.cpp kiAbschnitt), obwohl seit PRUEF4 der alte auf der
+// Platte bleibt und benutzt wird - der Knopf Delete key fehlte bis zum Neustart.
+std::string kiSchluesselKlar() {
+    std::ifstream f(std::filesystem::path(platform::settingsDirectory() + "\\ki_schluessel.bin"), std::ios::binary);
+    if (!f) { return {}; }
+    std::ostringstream o;
+    o << f.rdbuf();
+    std::string klar;
+    return ki::oeffnen(o.str(), klar) ? klar : std::string("?");
+}
+
+std::vector<Schritt> kiSchluessel() {
+    std::vector<Schritt> s;
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    static int protokollVorher = 0;
+    add(tu("H2 Schluessel: Claude fragen an, Helfer offen", [] {
+        g_app->settings.kiChat = true;
+        hilfeOeffnen();
+        hilfeFrageSetzen("");
+    }));
+    add(pause(0.4));
+    add(klick(tr(Str::KiSection), "###hilfe"));
+    add(pause(0.3));
+    add(klick("##kischluessel", "###hilfe"));
+    add(tippe("pruef5-alt"));
+    add(klick(tr(Str::KiKeySave), "###hilfe"));
+    add(pause(0.3));
+    add(pruefe("H2 Schluessel: der erste Schluessel ist gespeichert (Datei, Knopf Delete key)", [] {
+        return kiSchluesselKlar() == "pruef5-alt" && finde(tr(Str::KiKeyDelete), "###hilfe", 0, false) != nullptr;
+    }));
+    add(klick("##kischluessel", "###hilfe"));
+    add(tippe("pruef5-neu"));
+    add(tu("H2 Schluessel: Fehler beim Schliessen von ki_schluessel.bin einbauen", [] {
+        protokollVorher = kiSicht().protokoll;
+        bhed::sicherSchreibenFehlerEinbauen(2, "ki_schluessel.bin");
+    }));
+    add(klick(tr(Str::KiKeySave), "###hilfe"));
+    add(pause(0.3));
+    add(pruefe("H2 Schluessel: Speichern scheitert - der alte Schluessel bleibt in der Datei, das Panel zeigt ihn weiter (Delete key)", [] {
+        bhed::sicherSchreibenFehlerEinbauen(0);
+        const bool knopf = finde(tr(Str::KiKeyDelete), "###hilfe", 0, false) != nullptr;
+        const std::string klar = kiSchluesselKlar();
+        diag::detail("Knopftest: H2 Schluessel - nach dem gescheiterten Speichern: Datei " + std::string(klar == "pruef5-alt" ? "alt" : klar.empty() ? "fehlt" : "anders") +
+                     ", Delete key " + (knopf ? "da" : "fehlt") + ", Protokoll +" + std::to_string(kiSicht().protokoll - protokollVorher));
+        return kiSicht().protokoll == protokollVorher + 1 && klar == "pruef5-alt" && knopf;
+    }));
+    add(tu("H2 Schluessel: Schluessel weg, Claude fragen aus, Helfer zu", [] {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(platform::settingsDirectory() + "\\ki_schluessel.bin"), ec);
+        g_app->settings.kiChat = false;
+        hilfeSchliessen();
+    }));
+    add(pause(0.3));
+    return s;
+}
+
 // Die Bilder der neuen Tutorials (BHED_EDITORTEST=handbuch, BHED_HB_NUR=hilfe2,
 // BHED_SPRACHE, BHED_FOTOS): die Tour im Programm mit ihrer Hervorhebung.
 std::vector<Schritt> handbuchFotos() {
@@ -912,6 +970,7 @@ std::vector<Schritt> schritte() {
         if (mit("spielordner")) { for (Schritt& x : spielordner()) { s.push_back(std::move(x)); } }
         if (mit("helfer")) { for (Schritt& x : helfer()) { s.push_back(std::move(x)); } }
         if (mit("ki")) { for (Schritt& x : kiMenue()) { s.push_back(std::move(x)); } }
+        if (mit("schluessel")) { for (Schritt& x : kiSchluessel()) { s.push_back(std::move(x)); } }   // PRUEF5
         return s;
     }
     for (Schritt& x : mission()) { s.push_back(std::move(x)); }
@@ -927,6 +986,7 @@ std::vector<Schritt> schritte() {
     for (Schritt& x : spielordner()) { s.push_back(std::move(x)); }
     for (Schritt& x : helfer()) { s.push_back(std::move(x)); }
     for (Schritt& x : kiMenue()) { s.push_back(std::move(x)); }
+    for (Schritt& x : kiSchluessel()) { s.push_back(std::move(x)); }   // PRUEF5
     return s;
 }
 
