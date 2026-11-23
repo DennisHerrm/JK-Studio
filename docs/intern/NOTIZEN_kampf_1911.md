@@ -1489,3 +1489,136 @@ Die Punkte von b1 und b2a zum Flug bis zur Wand (KAMPF 45, 49, 50, 51) nehmen je
 
 Alle Läufe auf karte1 = 7965a9c13 mit b2b1 (Bau e1 ALL_BUILD, derselbe Baum wie die Themen-Commits). Die Geschütze bleiben in ihren drei Gruppen grün: die neue Regel der contents und der Blick zur Zeit der Spur ändern dort nichts Geprüftes.
 
+
+## 19. KAMPF c1 (23.11.2026): der Schaden der Kampf-Geschosse
+
+Zweig `p_kampf_a` (auf b2b1), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `c1_*`). Zuschnitt b2b1 -> c1 -> b3 -> c2 (b2b_plan.md); main hat entschieden: c1 über den vorhandenen Fixpunkt von `hurtTodeBerechnen`, eine Quelle für Zeichnung und Schaden, keine zweite Kopplung wie in gui/app_saber.cpp.
+
+### 19.1 Was die Vorschau bis dahin tat (b2b1)
+
+- Ein Kampf-Geschoss endete an der Figur, die es traf (EV_MISSILE_HIT, CG_MissileHitPlayer), aber ohne G_Damage: keine Lebenspunkte, kein Schmerz, kein Tod, kein Rückstoß.
+- Ein Toter feuerte weiter: die Eingaben von `kampfPlaeneRechnen` (src/kampfszene.cpp) endeten nur, wenn die Figur entfernt war (`removed`), nicht beim Tod - das galt für alle Pläne (Schützen, Schwertkämpfer der Stufen 1 und 2, Kräfte).
+- Eine Schmerzanimation aus G_Damage (Geschütze seit rc608) erreichte den Plan der Figur nicht so, wie sie im Spiel am Oberkörper steht: mit SETANIM_BOTH bekam der Oberkörper keinen Timer (der Plan sah keine Skriptanimation), mit der Universal directional pain von Movie Duels galt der Timer für die ganze Animation statt `torsoAnimTimer = 400`.
+
+### 19.2 Quellen
+
+| Stelle | OpenJK | Movie Duels 9 |
+|---|---|---|
+| G_MissileImpacted: G_Damage( other, ent, ent->owner, velocity, impact_pos, damage, dflags, methodOfDeath, hitLoc ) | g_missile.cpp:501-633 (G_Damage :540-542) | :2073-2297 (G_Damage :2118) |
+| velocity = EvaluateTrajectoryDelta, Länge 0: (0, 0, 1) | g_missile.cpp:511-515 | :2086-2091 |
+| G_RunMissile: trHitLoc aus G2CollisionMap (G2_FRONTFACE, hitEnt->health), G_GetHitLocFromSurfName | g_missile.cpp:1392-1410 | :3670-3695 |
+| G_Damage: knockback 0, wenn ein NPC dasselbe Team trifft | g_combat.cpp:6017-6023 | :9521-9528 |
+| G_Damage "//two clients": Gegner, Verbündeter, der leere else-Zweig | g_combat.cpp:6526-6660 | :10220-10410 |
+| G_LocationDamage (g_gundismemberment Vorgabe 1), nur g_standard_humanoid ohne NPC_IsNotDismemberable | - | g_combat.cpp:7903-8035, :10041-10054, g_main.cpp:949, NPC_IsNotDismemberable :8694-8727 |
+| GEntity_PainFunc -> NPC_Pain: "hit by a teammate" spielt die Schmerzanimation (NPC_ChoosePainAnimation) | NPC_reactions.cpp:408-560 | NPC_reactions.cpp:463 ff. |
+| "Universal directional pain animation": Sperren, painCooldownTime, Q_irand(0, 3), G_Knockdown in der Hocke, G_PickPainAnim, torsoAnimTimer = 400 | - | g_missile.cpp:2121-2173 |
+| G_PickPainAnim (HL_NONE: G_GetHitLocation) | - | g_combat.cpp:1893-1960 |
+| WP_DoingForcedAnimationForForcePowers | - | wp_saber.cpp:49399-49414 |
+| NPC_Think: health <= 0 -> DeadThink, kein NPC_ExecuteBState (kein WeaponThink) | NPC.cpp:2392-2403 | :2853-2864 |
+| ClientEvents EV_FIRE_WEAPON: PM_PainAnim( torsoAnim ) -> cancel_firing | - (feuert) | g_active.cpp:2424-2479 |
+
+### 19.3 Ansatz
+
+- **Eine Quelle** (gui/app_schuss.cpp `kampfTrefferSammeln`): die Treffer kommen aus DENSELBEN Flügen, die die Ansicht zeichnet (`flugBei`, der Speicher je Figur und Plan). EV_MISSILE_HIT an einer Figur und EV_MISSILE_MISS an einer Entity (nicht Welt) werden je Serverbild zu einem `KampfTreffer` (damage, dflags, methodOfDeath, impact_pos, die Bahn nach dem letzten Abprall als velocity, die erste G2-Kollision der Spur).
+- **Der Fixpunkt** (gui/app_view3d.cpp `hurtTodeBerechnen`): die Treffer laufen in der 50-ms-Schleife neben den Geschützen (G_RunFrame) - G_Damage über `gDamage` mit einem Client als Angreifer (`KampfAngriff`): knockback 0 unter einem Team, der Zweig "//two clients" (`kampfTeamRegel`), in Movie Duels G_LocationDamage (`kampfOrtSchaden`), der Trefferort aus der G2-Kollision (`geschuetzTrefferOrt`, nur wenn hitEnt->health), Tod -> `AblaufWelt::HurtTod` (Leiche, deathscript, die Szene zeigt den Tod), sonst GEntity_PainFunc (NPC_Pain wie bei den Geschützen). Was daraus folgt (Schmerz, Tod, Stoß), gilt wie bei den Geschützen im nächsten Aufbau (prepareScene, "bis die Liste gleich bleibt"); die neuen Pläne geben neue Flüge, die neuen Flüge neue Treffer.
+- **Universal directional pain** (Movie Duels, g_missile.cpp:2121-2173): die Sperren an den Animationen des Getroffenen wörtlich aus der Scheibe (`kampfMdTrefferSchmerzGesperrt`: PM_PainAnim, BG_InDeathAnim, PM_InKataAnim, PM_InKnockDown, PM_SaberInMassiveBounce, WP_DoingForcedAnimationForForcePowers - neu geschnitten), painCooldownTime, Q_irand(0, 3), in der Hocke G_Knockdown (nicht nachgebildet, gezählt), sonst G_PickPainAnim mit torsoAnimTimer = 400 (SETANIM_LEGS bei PM_InCartwheel). Die Lage von Beinen und Oberkörper: die Schmerzen dieses Durchgangs, sonst die Szene kurz vor dem Treffer ohne die Schmerzen des vorigen Durchgangs.
+- **Der Schmerz im Plan** (src/scene.cpp, `ActorStep::schmerz`): NPC_SetAnim mit SETANIM_FLAG_HOLD setzt auch bei SETANIM_BOTH den Timer des Oberkörpers, die Universal directional pain danach 400 ms - so sieht `kampfPlaeneRechnen` den Schmerz als Skriptanimation des Oberkörpers (torsoSkript), und der Plan entscheidet wörtlich (ClientEvents MD: PM_PainAnim -> cancel_firing). Das Bild ändert sich dadurch nicht (der Oberkörper folgt den Beinen, die dieselbe Animation spielen).
+- **Tote denken nicht mehr** (src/kampfszene.cpp): die Eingaben eines Plans enden im ersten Denkbild nach dem Tod (`Actor::getoetetMs`) - NPC_Think ruft dann DeadThink statt NPC_ExecuteBState. Das gilt für jeden Plan (Schützen, Schwertkämpfer, Kräfte) und jeden Tod (Skript-kill, trigger_hurt, Geschütz, Kampf-Geschoss).
+- `BHED_KAMPF_C1=0`: wie b2b1 (Rot) - kein Schaden aus Kampf-Geschossen, Tote denken weiter, der Schmerz ohne Timer am Oberkörper.
+- **Die Folgen nach der Spur** (`kKampfNachTrefferMs`, bhed/kampf.h): G_RunFrame lässt die Figuren vor den Geschossen denken - die Spur des Serverbilds T sieht die Figur nach ihrem Denken in T, aber vor dem G_Damage dieses Bilds. Die Schmerzanimation und der Tod aus einem Treffer in T stehen darum in der Szene ab T + 0,01 ms (im Bild nicht zu sehen). Ohne das sah die Spur von T schon die Folgen ihres eigenen Treffers (die Todeslage der Figur, die Drehanimation endet mit dem Tod ...), traf nicht mehr, und der Fixpunkt pendelte zwischen Treffer und Fehlschuss (gefunden am Fall KAMPF 60: Tod in einem Durchgang, kein Tod im nächsten).
+- **Die Todeslage** (`SzenenHilfe::kampfTodLage`, `TodLage::trefferOrt`): player_die bekommt aus G_Damage pos1 = impact_pos, hitLoc und damage - G_PickDeathAnim nimmt den hitLoc des Treffers, nicht den aus dem Punkt (G_GetHitLocation nur bei HL_NONE).
+
+### 19.4 Was die Quelle tut (Unit-Test `kampf`, schadenProbe, beide Regelwerke)
+
+- Zwei NPCs in TEAM_ENEMY: der leere else-Zweig (health bleibt), knockback 0; ein Klon trifft einen Droiden: Gegner, mit Rückstoß.
+- Ein NPC trifft den Spieler im selben Team aus Versehen: kein Schaden, mit ihm als Feind (attacker->enemy == targ) schon; der Spieler in TEAM_FREE nimmt Schaden („evil player hit“).
+- Zwei verbündete NPCs (TEAM_PLAYER): OpenJK zieht ab, Movie Duels nicht; Splash unter Verbündeten nimmt nichts (OpenJK); TEAM_SOLO ist in Movie Duels immer Gegner.
+- G_LocationDamage: Kopf 1,8, Bein 0,8, Fuß 0,7, Brust von vorn 1,2; NPC_IsNotDismemberable (Superkampfdroide, Droideka ja, Sturmtruppler nein).
+- Die Sperren der Universal directional pain aus der Scheibe (Schmerz am Oberkörper, Niederwurf, Rage, Tod - nicht die Grundhaltung); PM_CrouchAnim, PM_InCartwheel.
+- Der Flug merkt die erste G2-Kollision am Treffer.
+- 225 OK, 0 FEHLER (16 neue Prüfungen).
+
+### 19.5 Rot/Grün im Selbsttest `kampf` (Punkte 58 bis 63)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_C1=0` (b2b1). Nur diese Punkte: `BHED_KAMPF_NUR_C1=1` (KAMPF 64, die Zählung, nur mit `BHED_KAMPF_C1_ZAEHLEN=1`).
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 58: st_door1 trifft st_door2 (md_dd/cin2b_sith, Movie Duels, beide TEAM_ENEMY) im Serverbild 4250 - G_Damage zwischen zwei Clients desselben Teams: take 9 (damage 35, Trefferort 14 am Netz: 0,25), Lebenspunkte bleiben 40 (der leere else-Zweig), knockback 0; NPC_Pain spielt BOTH_PAIN9 (ab 4250,01, als Schritt der Figur), damit sperrt PM_PainAnim die Universal directional pain; der gezeichnete Flug ist derselbe | FEHLER: kein Schaden | OK |
+| KAMPF 59: der Schmerz erreicht den Plan des Schützen st_door2 - sein Plan beginnt im Denkbild 4400 (dem ersten mit Feuern) mit BOTH_PAIN9 am Oberkörper und dem Timer 350 (bis 4750); geschossen wird trotzdem bei 4400, weil PM_Weapon die Schussanimation mit SETANIM_FLAG_OVERRIDE setzt, bevor ClientEvents nach PM_PainAnim fragt (bg_pmove.cpp:32639 MD) | FEHLER | OK |
+| KAMPF 60: der Tod - st_door2 mit SET_PLAYER_TEAM TEAM_PLAYER und SET_HEALTH 1 stirbt am ersten Treffer von st_door1 („on opposite team“), getötet bei 4250 (+0,01), im Ablauf (Leiche, deathscript), danach kein Stück seines Plans mehr (DeadThink) | FEHLER: kein Schaden | OK |
+| KAMPF 61: unter OpenJK - st_door2 trifft st_door4 (dasselbe Team: Lebenspunkte bleiben, NPC_Pain) und den Spieler (Gegner: 100 -> 94), keine Universal directional pain | FEHLER | OK |
+| KAMPF 62: Gegner - cl2 (Klon, TEAM_PLAYER) trifft bd2 (Superkampfdroide, TEAM_ENEMY) in md_egg/cin3_jedi: take 35, Lebenspunkte 1000 -> 965, NPC_Pain BOTH_PAIN2; der Droide ist nicht zerlegbar (kein G_LocationDamage) | FEHLER | OK |
+| KAMPF 63: Spulen und Springen - nach Sprüngen auf 9000, 2000, 4300, 0 und Abspielen dieselben Treffer, derselbe Schaden und dieselben gezeichneten Flüge | FEHLER: keine Treffer | OK |
+| Summe (nur c1) | 2 OK, 6 FEHLER (die zwei Standardzeilen) | 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+### 19.6 Zählung (KAMPF 64)
+
+`BHED_KAMPF_NUR_C1=1 BHED_KAMPF_C1_ZAEHLEN=1 BHED_KAMPF_C1_LISTE=c1_liste_alle.txt` (die 86 Szenen aus b1b_liste.txt und die 17 aus b2b_liste.txt, md_dd/cin2b_sith steht in beiden): 103 Szenen, 18 Treffer, 0 Tote, 14 mit Schmerz, 0-mal G_Knockdown in der Hocke, 0 mit Teil b3 offen; 4 Figuren mit Plan sterben (bd50 in md_sn/end_jedi und end_jedi2, je zweimal gezählt), danach 0 Stücke. Mit `BHED_KAMPF_C1=0` ebenfalls 0 Stücke nach dem Tod: in den Szenen des Spiels endet kein Plan erst nach dem Tod - das Weiterfeuern eines Toten zeigt nur KAMPF 60.
+
+| Szene | Treffer (Abschuss -> Serverbild) |
+|---|---|
+| md_dd/cin2b_sith | st_door1 -> st_door2 bei 4250, 4950, 5650, 6350: take 9/19/9/9, Lebenspunkte bleiben 40 (TEAM_ENEMY), je NPC_Pain BOTH_PAIN9 |
+| md_dd/cin2_jedi | st_door1 -> st_door2 bei 18600 und 20300: take 0 (st_door2 hat SET_INVINCIBLE true: FL_GODMODE, G_Damage endet vor dem Schaden), bei 20300 die Universal directional pain BOTH_PAIN9 („auch im Gottmodus“); st_door2 -> Entity #134 bei 20650 (keine Entity, die Schaden nimmt) |
+| md_egg/cin3_jedi, cin3_sith | cl2 -> bd2 bei 10650: take 35, Lebenspunkte 1000 -> 965, NPC_Pain BOTH_PAIN2 |
+| die übrigen 98 | keine Treffer an Figuren |
+
+### 19.7 Drei Funde unterwegs (alle behoben)
+
+- **Der Fixpunkt pendelte** (gefunden an KAMPF 60): Die Spur des Serverbilds T sah die Figur mit den Folgen ihres eigenen Treffers (Tod in T: Todeslage, die Drehanimation endet mit dem Tod) - im nächsten Durchgang kein Treffer, im übernächsten wieder einer; nach drei Durchgängen blieb ein Stand, in dem der Tod im Ablauf stand, aber nicht in der Szene. Behoben mit `kKampfNachTrefferMs` (19.3).
+- **Schmerz ohne Tod löste keinen neuen Aufbau aus:** die Bedingung des Fixpunkts fragte nur nach Toden, Brüchen, Benutzungen und Würfen; ein Treffer, der nur Schmerz oder Rückstoß gab, stand in `App::schmerzen`, aber nicht in der Szene (bis ein späterer Aufbau aus anderem Grund kam). Jetzt auch dann (mit `BHED_KAMPF_C1=0` wie vorher). Das gilt auch für die Geschütze (rc608) - deren Gegenproben bleiben grün.
+- **Der erste Denkplan nahm eine laufende Oberkörperanimation nicht:** `kampfPlaeneRechnen` gab ein Skript-/Schmerz-Oberteil nur im Denkbild nach dem Setzen in den Plan; beginnt der Plan erst später (st_door2 feuert ab 4400, getroffen bei 4250), fehlte sie (ps.torsoAnim und torsoAnimTimer stehen im Spiel schon). Jetzt im ersten Denkbild des Plans auch eine laufende.
+
+### 19.8 Beide Regelwerke
+
+Der Zweig "//two clients" ist in beiden fast gleich - bis auf die Verbündeten: OpenJK zieht einem NPC in TEAM_PLAYER, den ein anderer NPC in TEAM_PLAYER trifft, die Lebenspunkte ab ("else if ( targTeam == TEAM_PLAYER )", g_combat.cpp:6588 OJ), Movie Duels nur, wenn der Spieler beteiligt ist (:10305-10306 MD); TEAM_SOLO ist in Movie Duels immer Gegner. G_LocationDamage (Höhe und Seite am Kasten, g_gundismemberment ab Werk 1) und die Universal directional pain gibt es nur in Movie Duels. Den Schaden selbst bestimmt der Schuss (KampfSchuss::schaden aus WP_FireBlaster usw., Teil b1, je g_spskill).
+
+### 19.9 Offen nach c1
+
+- **Teil b3:** die Abwehr mit dem Schwert und die Rüstung (Movie Duels: Beskar, Boba) - solche Treffer rechnen keinen Schaden (`KampfFlug::offen`).
+- **G_Knockdown** in der Hocke (Universal directional pain) ist nicht nachgebildet, nur gezählt (KAMPF 64) - auch nicht bei den Geschützen.
+- **Die Gun-Dismemberment** von Movie Duels (gun_shot in G_Damage, G_DoGunDismemberment in player_die: Kopf, Arme beim tödlichen Schuss) - die Vorschau zerlegt keine Figuren (auch nicht mit dem Schwert).
+- **NPC_Pain:** BSET_PAIN/BSET_FLEE (painscript, fleescript) laufen nicht; ein Treffer aus dem eigenen Team ruft in der Hälfte der Fälle EV_FFWARN statt des Schmerzlauts (G_AddVoiceEvent) - die Vorschau spielt immer den Schmerzlaut. G_FriendlyFireReaction (Gottmodus) und G_SetEnemy (attacker->enemy) gibt es ohne Kampf-KI nicht; `attacker->enemy` ist im Kinomodus keiner.
+- **FP_RAGE / FP_PROTECT** des Getroffenen (Schaden geteilt, Rage unsterblich) - die Pläne der Stufe a kennen die Rage, G_Damage fragt sie noch nicht.
+- **Eine Leiche**, die ein Geschoss trifft (player_die mit PM_DEAD: zuckt), nimmt keinen Schaden (wie bei den Geschützen).
+- **Die Geschütze** (rc608) haben dieselben Lücken an derselben Stelle: kein G_LocationDamage (MD), die Bedingungen der Universal directional pain unvollständig (ohne PM_PainAnim & Co., der Cooldown nur mit Animation, der Wurf erst nach der Hocke) - Befund an main, nicht geändert.
+- Die Kopplung der Schwertkämpfer (gui/app_saber.cpp) kann nach dem Aufbau einen neuen Plan veröffentlichen; dann rechnet die Zeichnung die Flüge neu - trifft ein Bolzen dann einen Schwertkämpfer anders, sieht man das Bild der neuen Flüge, der Schaden bleibt der des Aufbaus (in keiner der 17 Szenen mit Schützen steht ein Schwertkämpfer im Weg).
+
+### 19.10 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass ein Treffer den Schaden des Spiels anrichtet (Team, Lebenspunkte, Zucken, Tod mit Todesanimation, Leiche und Todesskript) und eine tote Figur nicht weiter kämpft und feuert; Lichtschwerter wehren Geschosse noch nicht ab (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine neuen Texte im Programm.
+- **Handbuchbilder:** keines zeigt md_dd/cin2(b), md_egg/cin3 oder md_sn/end_jedi. Ändern kann sich ein Bild der Mission-Vorschau, in dem ein Kino-Geschoss eine Figur trifft (bis zum Ende ihrer Schmerzanimation; ein Tod) oder eine Figur mit Plan stirbt (danach kein Zug mehr). Ein solches Bild ist nicht bekannt.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_c1/`, Fotos 2538 breit, nichts verkleinert, freie Kamera seitlich an st_door2, 40 ms je Foto ab 100 ms vor dem Treffer, GIF 120 ms je Bild; vorher = derselbe Bau mit `BHED_KAMPF_C1=0`): `c1st_vorher.gif` (der Bolzen endet an st_door2, nichts geschieht), `c1st_nachher.gif` (st_door2 zuckt mit BOTH_PAIN9), `c1st_vorher_nachher.gif`, Einzelbilder in `einzel/`.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfSpur/KampfFlug::flaeche, g2Punkt; kampfTeamRegel, kampfOrtSchaden, kampfNichtZerlegbar, kampfMdTrefferSchmerzGesperrt, kampfMdHockAnim/RadAnim, kKampfNachTrefferMs, kampfC1An), `include/bhed/scene.h` (SchmerzAufruf::nurBeine, ActorStep::schmerz, SzenenHilfe::kampfTodLage), `include/bhed/todesanim.h` und `src/todesanim.cpp` (TodLage::trefferOrt), `src/kampf/kampf_flug.cpp`, `kampf_intern.h`, `kampf_md.cpp`, `kampf_md_liste.txt` und `kampf_md_scheibe.inc` (neu geschnitten: WP_DoingForcedAnimationForForcePowers), `src/kampfszene.cpp` (DeadThink, die laufende Oberkörperanimation im ersten Denkbild), `src/scene.cpp` (Schmerz-Timer, Tod ab T + 0,01 ms, Todeslage), `gui/app_internal.h` (App::KampfSchaden, KampfTreffer, kampfTrefferSammeln), `gui/app_schuss.cpp`, `gui/app_view3d.cpp` (hurtTodeBerechnen, die Bedingung des Fixpunkts, kampfTodLage), `gui/selbsttest_kampf.inc` (Punkte 58-64), `tests/kampf.cpp`, Handbuchtexte szene/es/cs.
+
+### 19.11 Changelog (Teil c1)
+
+- en: Mission preview: bolts in cutscenes now do the game's damage. A blaster, battle droid or clone bolt that hits a figure runs the game's damage with the shooter as attacker: a figure on the shooter's own team only flinches, an opponent loses health, flinches or dies with death animation, corpse and death script, and a figure that died stops fighting and firing (before: bolts did no damage, and dead figures kept firing). Lightsabers do not block bolts yet. Works with Movie Duels and OpenJK.
+- de: Mission-Vorschau: Geschosse in Zwischensequenzen richten jetzt den Schaden des Spiels an. Trifft ein Blaster-, Kampfdroiden- oder Klon-Geschoss eine Figur, rechnet die Vorschau den Schaden des Spiels mit dem Schützen als Angreifer: Eine Figur aus seinem Team zuckt nur, ein Gegner verliert Lebenspunkte, zuckt oder stirbt mit Todesanimation, Leiche und Todesskript, und eine tote Figur kämpft und feuert nicht weiter (vorher: Geschosse richteten keinen Schaden an, und Tote feuerten weiter). Lichtschwerter wehren Geschosse noch nicht ab. Für Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的弹丸现在会造成游戏中的伤害。爆能枪、战斗机器人或克隆人的弹丸击中角色时,预览以射手为攻击者计算游戏中的伤害:射手同队的角色只会抽搐,对手会失去生命值、抽搐或死亡,并有死亡动画、尸体和死亡脚本,死去的角色不再战斗和射击(之前:弹丸不造成伤害,死去的角色继续射击)。光剑尚不能挡开弹丸。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンの弾がゲームと同じダメージを与えるようになりました。ブラスター、バトル・ドロイド、クローンの弾がキャラクターに当たると、射手を攻撃者としてゲームのダメージを計算します。射手と同じチームのキャラクターはひるむだけで、敵は体力を失い、ひるむか、死亡アニメーション・死体・デススクリプトとともに死にます。死んだキャラクターはそれ以上戦わず、撃ちません(以前:弾はダメージを与えず、死んだキャラクターも撃ち続けていました)。ライトセーバーはまだ弾を防ぎません。Movie Duels と OpenJK に対応。
+- es: Vista previa de misión: los disparos en las escenas causan ahora el daño del juego. Cuando un disparo de bláster, de droide de combate o de clon da en una figura, la vista previa calcula el daño del juego con el tirador como atacante: una figura de su mismo equipo solo se estremece, un adversario pierde salud, se estremece o muere con animación de muerte, cadáver y script de muerte, y una figura muerta deja de luchar y de disparar (antes: los disparos no causaban daño y los muertos seguían disparando). Los sables de luz aún no desvían los disparos. Para Movie Duels y OpenJK.
+- cs: Náhled mise: střely ve filmových scénách teď způsobují poškození jako ve hře. Když střela blasteru, bitevního droida nebo klona zasáhne postavu, náhled spočítá poškození ze hry se střelcem jako útočníkem: postava z jeho týmu se jen škubne, protivník ztratí zdraví, škubne sebou nebo zemře s animací smrti, mrtvolou a skriptem smrti a mrtvá postava přestane bojovat i střílet (dříve: střely nezpůsobovaly poškození a mrtví stříleli dál). Světelné meče zatím střely neodrážejí. Pro Movie Duels i OpenJK.
+
+### 19.12 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | 225 OK, 0 FEHLER (16 neue Prüfungen) |
+| Selbsttest `kampf` nur c1 (`BHED_KAMPF_NUR_C1=1`) | grün 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER); rot (`BHED_KAMPF_C1=0`) 2 OK, 6 FEHLER (die zwei Standardzeilen) |
+| Selbsttest `kampf` Zählung (`BHED_KAMPF_C1_ZAEHLEN=1`, 103 Szenen) | grün: 18 Treffer, 14 mit Schmerz, 0 Tote, 0 G_Knockdown, 0 Teil b3; 4 Figuren mit Plan sterben, 0 Stücke danach; rot (die beiden Szenen mit Tod) ebenso 0 Stücke danach |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 72 OK, 0 FEHLER (b2b1: 66; dazu KAMPF 58-63) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 71 OK, 0 FEHLER |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 102 OK, 0 FEHLER (die Zeitprüfung academy1_intro war diesmal grün) |
+| Selbsttest `teil13c` | 8 OK, 0 FEHLER |
+| Selbsttest `teil13c` mit `BHED_TEIL13C_NUR=efxvorrat` | 7 OK, 0 FEHLER |
+| Selbsttest `geschuetze` (der Fixpunkt baut jetzt auch bei Schmerz ohne Tod neu auf) | 14 OK, 0 FEHLER |
+| Selbsttest `geschuetzanim` | 5 OK, 0 FEHLER |
+| Selbsttest `geschuetze` mit `BHED_GESCHUETZ_BILD=1` | 3 OK, 0 FEHLER |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (keine neuen Texte) |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (4:19 min) |
+
+Alle Läufe auf karte1 = d4eca474a mit c1 (Bau e2 ALL_BUILD, derselbe Baum wie die Themen-Commits).
