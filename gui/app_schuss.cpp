@@ -136,6 +136,9 @@ KampfSpur ausSchussSpur(const SchussSpur& t) {
     }
     k.flaechen = t.flaechenFlags;
     k.entity = t.entity == kSchussWelt ? kKampfSpurWelt : t.entity == kSchussKeine ? kKampfSpurKeine : t.entity;
+    // KAMPF c1: G2CollisionMap[0] (der Trefferort)
+    k.flaeche = t.flaeche;
+    for (int q = 0; q < 3; ++q) { k.g2Punkt[q] = t.g2Punkt[q]; }
     return k;
 }
 // b2a (und BHED_KAMPF_B2B=0): ohne die Figuren
@@ -398,6 +401,50 @@ const KampfFlug* schussFlugVon(std::size_t ai, std::size_t n, std::size_t g) {
     const KampfPlan* p = schussPlan(ai);
     if (p == nullptr || !kampfB2An() || n >= p->abschuesse.size() || g >= p->abschuesse[n].geschosse.size()) { return nullptr; }
     return &flugBei(ai, n, g);
+}
+
+std::vector<KampfTreffer> kampfTrefferSammeln() {
+    std::vector<KampfTreffer> aus;
+    if (!kampfC1An() || !kampfB2An() || !kampfB2bAn()) { return aus; }
+    for (std::size_t ai = 0; ai < g_app->scene.actors.size(); ++ai) {
+        const KampfPlan* p = schussPlan(ai);
+        if (p == nullptr) { continue; }
+        for (std::size_t n = 0; n < p->abschuesse.size(); ++n) {
+            for (std::size_t g = 0; g < p->abschuesse[n].geschosse.size(); ++g) {
+                const KampfSchuss& k = p->abschuesse[n].geschosse[g];
+                const KampfFlug& f = flugBei(ai, n, g);
+                const bool figur = f.ende == KampfFlugEnde::Treffer;
+                // EV_MISSILE_MISS an einer Entity (nicht Welt, nicht keine): G_Damage, wenn sie takedamage hat (das entscheidet
+                // hurtTodeBerechnen ueber entitySchaden: Geschuetze, func_breakable, misc_model_breakable, Fallen)
+                const bool entity = f.ende == KampfFlugEnde::Einschlag && f.getroffen != kKampfSpurWelt && f.getroffen != kKampfSpurKeine &&
+                                    f.getroffen >= 0 && f.getroffen < kSchussFigur;
+                if (!figur && !entity) { continue; }
+                KampfTreffer t;
+                t.ms = f.endeZeit;
+                t.schuetze = ai;
+                t.abschuss = n;
+                t.geschoss = g;
+                t.ziel = f.getroffen;
+                t.figur = figur;
+                t.schaden = k.schaden;
+                t.dflags = k.dflags;
+                t.art = k.art;
+                const KampfFlugBahn& b = f.bahnen.back();   // die Bahn nach dem letzten Abprall
+                for (int q = 0; q < 3; ++q) {
+                    t.punkt[q] = f.endeOrt[q];
+                    t.richtung[q] = b.geschw[q];
+                    t.g2Punkt[q] = f.g2Punkt[q];
+                }
+                // "if ( VectorLength( velocity ) == 0 ) velocity[2] = 1; // stepped on a grenade" (g_missile.cpp:512-515 OJ, :2088-2091 MD)
+                if (t.richtung[0] == 0.0F && t.richtung[1] == 0.0F && t.richtung[2] == 0.0F) { t.richtung[2] = 1.0F; }
+                t.flaeche = f.flaeche;
+                t.offen = f.offen;
+                aus.push_back(std::move(t));
+            }
+        }
+    }
+    std::stable_sort(aus.begin(), aus.end(), [](const KampfTreffer& x, const KampfTreffer& y) { return x.ms < y.ms; });
+    return aus;
 }
 
 // KAMPF b1 (gui/app_view3d.cpp figurBilderSetzen): rechnet der Plan den Abschuss dieser Figur (KampfPlan::abschuesse)? Dann setzt

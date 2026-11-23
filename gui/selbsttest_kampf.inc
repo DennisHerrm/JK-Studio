@@ -2618,6 +2618,398 @@ void b2bSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
                        "CG_MissileHitPlayer clone/flesh_impact (cg_weapons.cpp:6254-6256 MD)",
                        fehlt, [] { return trefferWieImSpiel("cl2", "bd2", "57"); }));
 }
+// --- KAMPF c1 (23.11.2026): der Schaden der Kampf-Geschosse --------------------------------------------------------------------------
+// G_MissileImpacted -> G_Damage mit dem Schuetzen als Angreifer (hurtTodeBerechnen, ueber den Fixpunkt von prepareScene), die Movie-Duels-
+// Schmerzanimation, der Tod (deathscript, Leiche) und dass ein Toter nicht weiter feuert (DeadThink). Rot: BHED_KAMPF_C1=0.
+const App::KampfSchaden* schadenVon(const char* schuetze, const char* ziel) {
+    const int i = figur(schuetze);
+    const int z = figur(ziel);
+    if (i < 0 || z < 0) { return nullptr; }
+    for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+        if (k.schuetze == static_cast<std::size_t>(i) && k.ziel == kSchussFigur + z) { return &k; }
+    }
+    return nullptr;
+}
+std::string schadenText(const App::KampfSchaden& k) {
+    const std::string wer = k.schuetze < g_app->scene.actors.size() ? g_app->scene.actors[k.schuetze].name : "?";
+    std::string wen = "#" + std::to_string(k.ziel);
+    if (k.ziel >= kSchussFigur && static_cast<std::size_t>(k.ziel - kSchussFigur) < g_app->scene.actors.size()) {
+        wen = g_app->scene.actors[static_cast<std::size_t>(k.ziel - kSchussFigur)].name;
+    }
+    static const char* const folge[] = {"Gegner", "Verbuendet", "Nichts"};
+    char t[400];
+    if (k.ziel < kSchussFigur) {
+        std::snprintf(t, sizeof(t), "%s -> Entity #%d bei %.0f ms: damage %d (G_Damage an der Entity, wenn sie takedamage hat)", wer.c_str(), k.ziel, k.ms,
+                      k.schaden);
+        return t;
+    }
+    std::snprintf(t, sizeof(t), "%s -> %s bei %.0f ms: damage %d, take %d, Ort %d, Team %s%s, Lebenspunkte %d -> %d%s%s%s%s%s%s%s%s", wer.c_str(),
+                  wen.c_str(), k.ms, k.schaden, k.take, k.trefferOrt, folge[std::min(k.teamFolge, 2)], k.knockbackNull ? " (knockback 0)" : "",
+                  k.vorher, k.nachher, k.tot ? " (tot)" : "", k.schmerz.empty() ? "" : ", NPC_Pain ", k.schmerz.c_str(),
+                  k.universal.empty() ? "" : ", Universal ", k.universal.c_str(), k.umwerfen ? ", G_Knockdown (Hocke)" : "",
+                  k.offen.empty() ? "" : ", offen ", k.offen.c_str());
+    return t;
+}
+// Steht die Schmerzanimation von k in der Szene - in SzenenHilfe::schmerzen dieses Aufbaus und als Schritt der Figur (ab dem Treffer plus
+// kKampfNachTrefferMs)?
+bool schmerzInSzene(const App::KampfSchaden& k, const std::string& anim) {
+    if (anim.empty() || k.ziel < kSchussFigur) { return false; }
+    const Actor& a = g_app->scene.actors[static_cast<std::size_t>(k.ziel - kSchussFigur)];
+    bool liste = false;
+    for (const SchmerzAufruf& s : g_app->schmerzen) {
+        liste = liste || (s.figur == a.name && s.anim == anim && std::fabs(s.ms - k.ms - kKampfNachTrefferMs) < 1e-6);
+    }
+    bool schritt = false;
+    for (const ActorStep& x : a.steps) {
+        schritt = schritt || (x.kind == ActorStep::Kind::Anim && x.schmerz && x.text == anim && std::fabs(x.startMs - k.ms - kKampfNachTrefferMs) < 1e-6);
+    }
+    return liste && schritt;
+}
+// Was der Plan einer Figur nach der Zeit t noch enthaelt (Stuecke, Abschuesse, Klaenge) - nach dem Tod nichts mehr (DeadThink).
+int planNach(const Actor& a, double t) {
+    if (!a.kampf) { return 0; }
+    int n = 0;
+    for (const KampfStueck& k : a.kampf->torso) { n += k.abMs > t + 1e-6 ? 1 : 0; }
+    for (const KampfStueck& k : a.kampf->beine) { n += k.abMs > t + 1e-6 ? 1 : 0; }
+    for (const KampfPlan::Abschuss& ab : a.kampf->abschuesse) { n += ab.ms > t + 1e-6 ? 1 : 0; }
+    return n;
+}
+struct C1Stand {
+    std::string original;
+    std::string text;
+    double schmerzAb = -1.0;
+    double schmerzBis = -1.0;
+    std::string schmerzAnim;
+    std::vector<int> abschuesseVorher;
+    int regelVorher = 0;
+    std::vector<App::KampfSchaden> merk;
+};
+void c1Fotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const char* praefix, const char* wer, const char* wen) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto w = std::make_shared<FotoWahl>();
+    const std::string a = wer;
+    const std::string b = wen;
+    add(tu("KAMPF c1: Ort der Fotos", [z, w, a, b] {
+        *w = FotoWahl{};
+        if (!z->daten) { return; }
+        const TrefferWahl t = ersterTreffer(a.c_str());
+        const int zi = figur(b.c_str());
+        if (!t.da || zi < 0) { return; }
+        const ActorState st = g_app->scene.actors[static_cast<std::size_t>(zi)].at(static_cast<double>(t.f.endeZeit));
+        const KampfFlugBahn& bahn = t.f.bahnen.front();
+        float d[3] = {bahn.geschw[0], bahn.geschw[1], 0.0F};
+        const float l = std::max(std::sqrt(d[0] * d[0] + d[1] * d[1]), 1.0F);
+        d[0] /= l;
+        d[1] /= l;
+        const float seite[3] = {-d[1], d[0], 0.0F};
+        w->ab = static_cast<double>(kampfEreignisBild(t.f.endeZeit));
+        for (int q = 0; q < 3; ++q) {
+            w->ziel[q] = st.pos[q];
+            w->kamera[q] = st.pos[q] + seite[q] * 150.0F - d[q] * 40.0F;
+        }
+        w->ziel[2] += 10.0F;
+        w->kamera[2] += 30.0F;
+        w->da = true;
+    }));
+    for (int i = 0; i < 30; ++i) {
+        add(tu("KAMPF c1: Zeit fuer Foto " + std::to_string(i), [z, w, i] {
+            if (!z->daten || !w->da) { return; }
+            for (int q = 0; q < 3; ++q) { g_app->cam.pos[q] = w->kamera[q]; }
+            const float waag = std::hypot(w->ziel[0] - w->kamera[0], w->ziel[1] - w->kamera[1]);
+            g_app->cam.angles[0] = std::atan2(w->kamera[2] - w->ziel[2], waag) * 180.0F / 3.14159265F;
+            g_app->cam.angles[1] = std::atan2(w->ziel[1] - w->kamera[1], w->ziel[0] - w->kamera[0]) * 180.0F / 3.14159265F;
+            g_app->cam.angles[2] = 0.0F;
+            g_app->throughCamera = false;
+            g_app->cameraSelected = false;
+            g_app->showEntities = false;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, w->ab - 100.0) + i * 40.0;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF c1: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char fotoName[32];
+        std::snprintf(fotoName, sizeof(fotoName), "%s_%02d", praefix, i);
+        add(foto(fotoName));
+    }
+    add(tu("KAMPF c1: Kamera der Szene", [] {
+        g_app->throughCamera = true;
+        g_app->showEntities = true;
+    }));
+}
+void c1Schritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<C1Stand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    add(tu("KAMPF c1: Daten", [z] {
+        z->daten = true;
+        z->grund.clear();
+        g_app->uiScale = z->fotoSkala;
+    }));
+    stossSzene(s, z, "md_dd_sith", "md_dd/cin2b_sith");
+    add(tu("KAMPF c1: Text der Szene", [z, m] {
+        if (!z->daten) { return; }
+        m->original = skriptText();
+        for (const App::KampfSchaden& k : g_app->kampfSchaeden) { diag::detail("Knopftest: KAMPF c1 md_dd/cin2b_sith " + schadenText(k)); }
+    }));
+    // KAMPF 58: zwei Sturmtruppler (TEAM_ENEMY) - der leere else-Zweig von "//two clients": health bleibt; GEntity_PainFunc (NPC_Pain: "hit
+    // by a teammate" spielt die Schmerzanimation); knockback 0 ("an NPC fired ... on same team"); Movie Duels die Universal directional pain
+    add(pruefeMitDaten("KAMPF 58: st_door1 trifft st_door2 (md_dd/cin2b_sith, beide TEAM_ENEMY) - G_Damage zwischen zwei Clients desselben "
+                       "Teams: Lebenspunkte bleiben, knockback 0, Schmerz (NPC_Pain bzw. die Universal directional pain von Movie Duels) "
+                       "in der Szene; der gezeichnete Flug ist derselbe",
+                       fehlt, [] {
+                           const App::KampfSchaden* k = schadenVon("st_door1", "st_door2");
+                           if (k == nullptr) {
+                               diag::detail("Knopftest: KAMPF 58 kein Schaden von st_door1 an st_door2 (" + std::to_string(g_app->kampfSchaeden.size()) +
+                                            " Eintraege)");
+                               return false;
+                           }
+                           const KampfFlug* f = schussFlugVon(k->schuetze, k->abschuss, k->geschoss);
+                           const bool gleicherFlug = f != nullptr && f->ende == KampfFlugEnde::Treffer && static_cast<double>(f->endeZeit) == k->ms &&
+                                                     f->getroffen == k->ziel;
+                           const bool schmerz = schmerzInSzene(*k, k->schmerz) || schmerzInSzene(*k, k->universal);
+                           diag::detail("Knopftest: KAMPF 58 " + schadenText(*k) + "; gezeichneter Flug " + (gleicherFlug ? "derselbe" : "ANDERS") +
+                                        "; Schmerz in der Szene " + (schmerz ? "ja" : "nein"));
+                           return k->teamFolge == static_cast<int>(KampfTeamFolge::Nichts) && k->vorher == k->nachher && k->take > 0 &&
+                                  k->knockbackNull && gleicherFlug && schmerz && (!regelwerkMovieDuels() || !k->universal.empty() || !k->schmerz.empty());
+                       }));
+    // KAMPF 59: der Schmerz des getroffenen Schuetzen st_door2 erreicht seinen Plan - NPC_SetAnim( SETANIM_BOTH, pain, OVERRIDE | HOLD )
+    // setzt ps.torsoAnim und torsoAnimTimer, der Plan bekommt ihn im ersten Denkbild danach als Skriptanimation des Oberkoerpers. Ob er
+    // dann feuert, entscheidet die Quelle woertlich: PM_Weapon setzt die Schussanimation mit SETANIM_FLAG_OVERRIDE (bg_pmove.cpp:32639 MD),
+    // bevor ClientEvents PM_PainAnim( torsoAnim ) fragt (g_active.cpp:2424-2479 MD) - der Schuss im Schmerz faellt darum nicht aus.
+    add(pruefeMitDaten("KAMPF 59: der Schmerz des getroffenen Schuetzen erreicht seinen Plan - st_door2 bekommt BOTH_PAIN* im ersten "
+                       "Denkbild nach dem Treffer als Oberkoerper mit dem Timer bis zum Ende der Animation (NPC_SetAnim SETANIM_BOTH | HOLD)",
+                       fehlt, [] {
+                           const App::KampfSchaden* k = schadenVon("st_door1", "st_door2");
+                           const int i = figur("st_door2");
+                           if (k == nullptr || i < 0) { return false; }
+                           const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+                           const std::string anim = !k->universal.empty() ? k->universal : k->schmerz;
+                           const std::shared_ptr<const KampfQuelle> q = a.schussQuelle ? a.schussQuelle : a.kampfQuelle;
+                           // das erste Denkbild des Plans nach dem Treffer (der Plan beginnt mit dem ersten Denkbild, in dem er feuert)
+                           int denk = (static_cast<int>(k->ms) / kKampfDenkMs + 1) * kKampfDenkMs;
+                           if (q && q->abZeit > denk) { denk = q->abZeit; }
+                           const ActorState st = a.at(static_cast<double>(denk) - 0.5);
+                           const double bis = st.torsoTimerBisMs;
+                           std::string eingabe = "keine";
+                           bool gut = false;
+                           if (q) {
+                               for (const KampfTaktEingabe& e : q->eingaben) {
+                                   if (e.zeit != denk) { continue; }
+                                   eingabe = e.torsoSkript + " Timer " + std::to_string(e.torsoSkriptTimer);
+                                   gut = !anim.empty() && e.torsoSkript == anim && std::abs(static_cast<double>(e.torsoSkriptTimer) - (bis - denk)) < 1.0;
+                               }
+                           }
+                           std::string schuesse;
+                           int imSchmerz = 0;
+                           if (a.kampf) {
+                               for (const KampfPlan::Abschuss& ab : a.kampf->abschuesse) {
+                                   schuesse += " " + std::to_string(static_cast<int>(ab.ms));
+                                   if (ab.ms > k->ms + 1e-6 && ab.ms < bis - 1e-6) { ++imSchmerz; }
+                               }
+                           }
+                           std::string plan;
+                           if (a.kampf) {
+                               for (const KampfStueck& p : a.kampf->torso) {
+                                   if (p.abMs >= k->ms - 100.0 && p.abMs <= bis + 100.0) { plan += " " + std::to_string(static_cast<int>(p.abMs)) + ":" + p.anim; }
+                               }
+                           }
+                           diag::detail("Knopftest: KAMPF 59 st_door2 Schmerz " + anim + " ab " + std::to_string(static_cast<int>(k->ms)) +
+                                        ", Oberkoerper bis " + std::to_string(static_cast<int>(bis)) + "; Eingabe im Denkbild " + std::to_string(denk) +
+                                        ": " + eingabe + "; Abschuesse:" + schuesse + " (im Schmerz " + std::to_string(imSchmerz) +
+                                        "); Oberkoerper des Plans:" + plan);
+                           return gut;
+                       }));
+    add(tu("KAMPF c1: Merken fuer Spulen", [z, m] {
+        if (!z->daten) { return; }
+        m->merk = g_app->kampfSchaeden;
+    }));
+    // KAMPF 63: Spulen und Springen - die Zeitleiste springt vor und zurueck und spielt; Schaden und Fluege bleiben dieselben
+    for (const double ms : {9000.0, 2000.0, 4300.0, 0.0}) {
+        add(tu("KAMPF c1: springen " + std::to_string(static_cast<int>(ms)), [z, ms] {
+            if (!z->daten) { return; }
+            g_app->playing = false;
+            g_app->playMs = ms;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF c1: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    }
+    add(tu("KAMPF c1: spielen", [z] {
+        if (!z->daten) { return; }
+        g_app->playMs = 3800.0;
+        g_app->playing = true;
+    }));
+    add(pause(1.5));
+    add(tu("KAMPF c1: anhalten", [] { g_app->playing = false; }));
+    add(pruefeMitDaten("KAMPF 63: Spulen und Springen - nach Spruengen und Abspielen dieselben Treffer, derselbe Schaden und dieselben "
+                       "gezeichneten Fluege (eine Quelle: flugBei)",
+                       fehlt, [m] {
+                           const std::vector<KampfTreffer> jetzt = kampfTrefferSammeln();
+                           std::size_t gleich = 0;
+                           for (const App::KampfSchaden& k : m->merk) {
+                               bool da = false;
+                               for (const KampfTreffer& t : jetzt) {
+                                   da = da || (t.schuetze == k.schuetze && t.abschuss == k.abschuss && t.geschoss == k.geschoss &&
+                                               static_cast<double>(t.ms) == k.ms && t.ziel == k.ziel);
+                               }
+                               bool schaden = false;
+                               for (const App::KampfSchaden& n : g_app->kampfSchaeden) {
+                                   schaden = schaden || (n.schuetze == k.schuetze && n.ms == k.ms && n.ziel == k.ziel && n.take == k.take &&
+                                                         n.nachher == k.nachher && n.schmerz == k.schmerz && n.universal == k.universal);
+                               }
+                               gleich += (da && schaden) ? 1U : 0U;
+                           }
+                           diag::detail("Knopftest: KAMPF 63 " + std::to_string(gleich) + " von " + std::to_string(m->merk.size()) +
+                                        " Treffern gleich nach dem Springen (" + std::to_string(jetzt.size()) + " Treffer jetzt)");
+                           return !m->merk.empty() && gleich == m->merk.size() && jetzt.size() == m->merk.size();
+                       }));
+    c1Fotos(s, z, "c1st", "st_door1", "st_door2");
+    // KAMPF 60: der Tod - st_door2 in TEAM_PLAYER mit 1 Lebenspunkt (ein Zusatz am Anfang seines Blocks): der erste Treffer von st_door1
+    // toetet ihn ("on opposite team"), danach kein Plan mehr (DeadThink: kein WeaponThink)
+    add(tu("KAMPF c1: Fall Tod", [z, m] {
+        if (!z->daten) { return; }
+        const std::string neu = mitZusatz(m->original, "st_door2", "\tset ( \"SET_PLAYER_TEAM\", \"TEAM_PLAYER\" );\r\n\tset ( \"SET_HEALTH\", 1 );\r\n");
+        if (neu.empty()) {
+            z->daten = false;
+            z->grund = "st_door2 nicht im Text";
+            return;
+        }
+        textOeffnen(neu, "scripts/md_dd/cin2b_sith.txt");
+    }));
+    add(warteBis("KAMPF c1: Fall gebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.3));
+    add(pruefeMitDaten("KAMPF 60: der Tod durch ein Kampf-Geschoss - st_door2 (TEAM_PLAYER, 1 Lebenspunkt) stirbt am Treffer von st_door1 "
+                       "(G_Damage -> player_die: Leiche, deathscript), und ein Toter feuert nicht weiter (NPC_Think: DeadThink)",
+                       fehlt, [] {
+                           const App::KampfSchaden* k = schadenVon("st_door1", "st_door2");
+                           const int i = figur("st_door2");
+                           if (k == nullptr || i < 0) {
+                               diag::detail("Knopftest: KAMPF 60 kein Schaden von st_door1 an st_door2");
+                               return false;
+                           }
+                           const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+                           bool hurt = false;
+                           for (const AblaufWelt::HurtTod& h : g_app->hurtTode) { hurt = hurt || (h.figur == a.name && h.ms == k->ms && !h.unsterblich); }
+                           const int nach = planNach(a, a.getoetetMs + kKampfDenkMs);
+                           diag::detail("Knopftest: KAMPF 60 " + schadenText(*k) + "; getoetet bei " + std::to_string(static_cast<int>(a.getoetetMs)) +
+                                        " ms, im Ablauf " + (hurt ? "ja" : "nein") + ", Plan danach noch " + std::to_string(nach) + " Stuecke");
+                           return k->teamFolge == static_cast<int>(KampfTeamFolge::Gegner) && k->tot && hurt && std::fabs(a.getoetetMs - k->ms) < 0.5 &&
+                                  nach == 0;
+                       }));
+    // KAMPF 61: unter OpenJK - G_MissileImpacted ohne die Universal directional pain; st_door2 trifft st_door4 (dasselbe Team)
+    add(tu("KAMPF c1: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        m->regelVorher = g_app->settings.regelwerk;
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        textOeffnen(m->original, "scripts/md_dd/cin2b_sith.txt");
+    }));
+    add(warteBis("KAMPF c1: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 61: unter OpenJK ebenso - zwei Sturmtruppler desselben Teams: Lebenspunkte bleiben, NPC_Pain, keine "
+                       "Universal directional pain (nur Movie Duels)",
+                       fehlt, [] {
+                           if (regelwerkMovieDuels()) { return false; }
+                           int n = 0;
+                           bool gut = !g_app->kampfSchaeden.empty();
+                           for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+                               diag::detail("Knopftest: KAMPF 61 " + schadenText(k));
+                               ++n;
+                               gut = gut && k.universal.empty() && (k.teamFolge != static_cast<int>(KampfTeamFolge::Nichts) || k.vorher == k.nachher);
+                           }
+                           return gut && n > 0;
+                       }));
+    add(tu("KAMPF c1: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF c1: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // KAMPF 62: Gegner - der Klon cl2 (TEAM_PLAYER) trifft den Superkampfdroiden bd2 (TEAM_ENEMY): health -= take
+    add(tu("KAMPF c1: md_egg", [z] {
+        z->daten = true;
+        z->grund.clear();
+    }));
+    stossSzene(s, z, "md_egg_jedi", "md_egg/cin3_jedi");
+    add(pruefeMitDaten("KAMPF 62: Gegner - cl2 (Klon, TEAM_PLAYER) trifft bd2 (Superkampfdroide, TEAM_ENEMY) in md_egg/cin3_jedi: G_Damage "
+                       "zieht take von den Lebenspunkten ab (\"on opposite team\"), mit dem Trefferort am Netz; der Droide ist nicht "
+                       "zerlegbar (kein G_LocationDamage)",
+                       fehlt, [] {
+                           const App::KampfSchaden* k = schadenVon("cl2", "bd2");
+                           for (const App::KampfSchaden& x : g_app->kampfSchaeden) { diag::detail("Knopftest: KAMPF 62 " + schadenText(x)); }
+                           if (k == nullptr) { return false; }
+                           const bool abgezogen = k->tot ? k->nachher == 0 : k->nachher == k->vorher - k->take;
+                           return k->teamFolge == static_cast<int>(KampfTeamFolge::Gegner) && k->take > 0 && abgezogen && !k->knockbackNull;
+                       }));
+}
+// KAMPF 64: die Zaehlung - je Movie-Duels-Szene (BHED_KAMPF_C1_LISTE=<Datei>, je Zeile "karte skript") die Treffer der Kampf-Geschosse
+// (Schaden, Tod, Schmerz, G_Knockdown in der Hocke, Teil b3 offen) und je Figur mit einem Plan, die stirbt: was der Plan danach noch
+// enthaelt (DeadThink: nichts mehr - auch die Schwertkaempfer der Stufen 1 und 2 und die Kraefte).
+struct C1Zaehl {
+    int szenen = 0;
+    int fehlen = 0;
+    int treffer = 0;
+    int tote = 0;
+    int schmerz = 0;
+    int umwerfen = 0;
+    int offen = 0;
+    int planTote = 0;
+    int planNachTod = 0;
+    std::string text;
+};
+void c1ZaehlSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<C1Zaehl>();
+    std::vector<std::pair<std::string, std::string>> liste = {{"md_dd_sith", "md_dd/cin2b_sith"}, {"md_egg_jedi", "md_egg/cin3_jedi"}};
+    if (const char* d = std::getenv("BHED_KAMPF_C1_LISTE"); d != nullptr && *d != 0) {
+        liste.clear();
+        std::ifstream f(::bhed::utf8Pfad(d));
+        std::string k;
+        std::string sk;
+        while (f >> k >> sk) { liste.emplace_back(k, sk); }
+    }
+    for (const auto& [karte, skript] : liste) {
+        const std::string name = skript;
+        add(tu("KAMPF c1: " + name, [z] {
+            z->daten = true;
+            z->grund.clear();
+        }));
+        stossSzene(s, z, karte, skript);
+        add(tu("KAMPF c1: zaehlen " + name, [z, m, name] {
+            if (!z->daten) {
+                ++m->fehlen;
+                m->text += " | " + name + ": fehlt (" + z->grund + ")";
+                return;
+            }
+            ++m->szenen;
+            std::string zeilen;
+            for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+                ++m->treffer;
+                m->tote += k.tot ? 1 : 0;
+                m->schmerz += (!k.schmerz.empty() || !k.universal.empty()) ? 1 : 0;
+                m->umwerfen += k.umwerfen ? 1 : 0;
+                m->offen += k.offen.empty() ? 0 : 1;
+                zeilen += "; " + schadenText(k);
+            }
+            for (const Actor& a : g_app->scene.actors) {
+                if (!a.kampf || a.getoetetMs < 0.0) { continue; }
+                ++m->planTote;
+                const int nach = planNach(a, a.getoetetMs + kKampfDenkMs);
+                m->planNachTod += nach;
+                zeilen += "; Plan " + a.name + " tot bei " + std::to_string(static_cast<int>(a.getoetetMs)) + ": danach " + std::to_string(nach);
+            }
+            m->text += " | " + name + ": " + std::to_string(g_app->kampfSchaeden.size()) + " Treffer" + zeilen;
+        }));
+    }
+    add(pruefe("KAMPF 64: Zaehlung - Schaden der Kampf-Geschosse und Plaene nach dem Tod, je Movie-Duels-Szene", [m] {
+        diag::detail("Knopftest: KAMPF 64 " + std::to_string(m->szenen) + " Szenen (" + std::to_string(m->fehlen) + " fehlen), " +
+                     std::to_string(m->treffer) + " Treffer, " + std::to_string(m->tote) + " Tote, " + std::to_string(m->schmerz) + " mit Schmerz, " +
+                     std::to_string(m->umwerfen) + " G_Knockdown in der Hocke, " + std::to_string(m->offen) + " Teil b3 offen; " +
+                     std::to_string(m->planTote) + " Figuren mit Plan sterben, " + std::to_string(m->planNachTod) + " Stuecke nach dem Tod" + m->text);
+        return m->szenen >= 1 && m->planNachTod == 0;
+    }));
+}
 // --- KAMPF b1b (22.11.2026): der Kampf laeuft bis zum Ende der Zeitleiste ---------------------------------------------------------
 // Je Szene die Plaene zweimal: mit dem alten Ende (kampfEndeAlt: bis zum letzten Schritt einer Figur) und mit dem neuen (Ende der
 // Zeitleiste). Bis zum alten Ende muessen sie gleich sein - danach darf es nur weitergehen. Rot: BHED_KAMPF_ENDE_ALT=1 (beide alt).
@@ -3123,6 +3515,26 @@ std::vector<Schritt> kampfSchritte() {
         }));
         return s;
     }
+    // KAMPF c1: BHED_KAMPF_NUR_C1=1 nur die Punkte zum Schaden (BHED_KAMPF_C1_ZAEHLEN=1: nur die Zaehlung KAMPF 64)
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_C1"); v != nullptr && std::strcmp(v, "1") == 0) {
+        add(tu("KAMPF c1: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
+            g_app->leftMode = 1;
+        }));
+        if (const char* zv = std::getenv("BHED_KAMPF_C1_ZAEHLEN"); zv != nullptr && std::strcmp(zv, "1") == 0) {
+            kampftest::c1ZaehlSchritte(s, z);
+        } else {
+            kampftest::c1Schritte(s, z);
+        }
+        add(tu("KAMPF c1: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
     // KAMPF b2b1: BHED_KAMPF_NUR_B2B=1 nur die Punkte zum Treffer am Koerper (BHED_KAMPF_B2B_ZAEHLEN=1: nur die Zaehlung KAMPF 53)
     if (const char* v = std::getenv("BHED_KAMPF_NUR_B2B"); v != nullptr && std::strcmp(v, "1") == 0) {
         add(tu("KAMPF b2b1: Fenster 2560 x 1440", [z] {
@@ -3619,6 +4031,7 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::schussSchritte(s, z);  // KAMPF b1
     kampftest::flugSchritte(s, z);    // KAMPF b2a
     kampftest::b2bSchritte(s, z);     // KAMPF b2b1
+    kampftest::c1Schritte(s, z);      // KAMPF c1
     kampftest::endeSchritte(s, z);    // KAMPF b1b
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;

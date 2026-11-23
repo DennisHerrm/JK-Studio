@@ -1130,6 +1130,28 @@ struct App {
     std::function<double(const std::string& figur, const std::string& anim)> animDauerFn;
     std::vector<SchmerzAufruf> schmerzenNeu;
     std::vector<SchmerzAufruf> schmerzen;
+    // KAMPF c1: was hurtTodeBerechnen aus jedem Treffer eines Kampf-Geschosses machte (je Durchgang neu; Selbsttest und Protokoll).
+    struct KampfSchaden {
+        double ms = 0.0;               // das Serverbild des Treffers
+        std::size_t schuetze = 0;      // Index in scene.actors
+        std::size_t abschuss = 0;
+        std::size_t geschoss = 0;
+        int ziel = -1;                 // kSchussFigur + Index bzw. Kartenentity
+        int schaden = 0;               // ent->damage
+        int take = 0;                  // nach Ruestung, Trefferort und G_LocationDamage
+        int trefferOrt = -1;
+        float punkt[3]{};              // impact_pos (pos1 beim Tod)
+        int vorher = 0;
+        int nachher = 0;
+        bool tot = false;
+        int teamFolge = 0;             // KampfTeamFolge
+        bool knockbackNull = false;
+        std::string schmerz;           // GEntity_PainFunc (NPC_Pain): die Animation, leer: keine
+        std::string universal;         // Movie Duels: "Universal directional pain animation", leer: keine
+        bool umwerfen = false;         // Movie Duels: G_Knockdown in der Hocke (nicht nachgebildet, gezaehlt)
+        std::string offen;             // was das Spiel hier noch prueft (Teil b3) - dann kein Schaden
+    };
+    std::vector<KampfSchaden> kampfSchaeden;
     std::shared_ptr<const std::map<std::string, std::vector<std::shared_ptr<const LaufPlan>>>> stossWege;
     std::string stossSchluessel;
     // KAMPF a3: die Wuerfe der Machtstoesse (Actor::machtWurf) des letzten Aufbaus - ein neuer gilt noch im selben Aufbau
@@ -4432,6 +4454,26 @@ SchussSpur geschossSpurMitFiguren(double ms, const float start[3], const float m
 // den Figuren und ihren contents auch bei BHED_KAMPF_B2B=0 (die Erwartung des Selbsttests).
 KampfFlug schussFlugRechnen(std::size_t ai, const KampfSchuss& k, bool immer = false);
 std::uint64_t geschossSpurStand();
+// KAMPF c1 (gui/app_schuss.cpp): die Treffer der Kampf-Geschosse an Figuren (EV_MISSILE_HIT) und an Entities, die Schaden nehmen koennen
+// (EV_MISSILE_MISS, other->takedamage) - aus DENSELBEN Fluegen, die die Ansicht zeichnet (flugBei), nach dem Serverbild geordnet.
+// hurtTodeBerechnen macht daraus G_Damage. Leer mit BHED_KAMPF_C1=0, BHED_KAMPF_B2=0 oder BHED_KAMPF_B2B=0.
+struct KampfTreffer {
+    int ms = 0;                    // das Serverbild (G_RunMissile -> G_MissileImpact)
+    std::size_t schuetze = 0;      // Index in scene.actors (ent->owner)
+    std::size_t abschuss = 0;
+    std::size_t geschoss = 0;
+    int ziel = -1;                 // trace->entityNum: kSchussFigur + Index bzw. Kartenentity
+    bool figur = false;            // EV_MISSILE_HIT
+    int schaden = 0;               // ent->damage
+    int dflags = 0;
+    int art = 0;                   // methodOfDeath
+    float punkt[3]{};              // impact_pos (trace->endpos)
+    float richtung[3]{};           // EvaluateTrajectoryDelta (TR_LINEAR: trDelta; Laenge 0: (0, 0, 1))
+    std::string flaeche;           // die erste G2-Kollision (Trefferort)
+    float g2Punkt[3]{};
+    std::string offen;             // KampfFlug::offen (Teil b3)
+};
+std::vector<KampfTreffer> kampfTrefferSammeln();
 // Pruefung 4a: rumpfWinkel, handPunkt, augenPunkt und fussPunkte der
 // SzenenHilfe aus den gezeichneten Skeletten (index: Name -> actorAssets).
 void figurHakenSetzen(SzenenHilfe& h, const std::map<std::string, std::size_t>& index);

@@ -6332,6 +6332,7 @@ std::shared_ptr<const Roff> roffFuer(const std::string& name) {
 // (hier einmal).
 namespace {
 bool fallenKannTreffenBei(double ms, const float von[3], const float mitte[3]);
+int geschuetzTrefferOrt(int ziel, double ms, const std::string& flaeche, const float punkt[3]);   // KAMPF c1 (app_view3d_geschuetz.inc)
 }  // namespace
 
 // Rc608 Teil 6: aus den Stoessen (hurtTodeBerechnen) die Wege der stehenden Figuren. Wer zu der Zeit auf
@@ -6399,6 +6400,7 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
     g_app->schmerzenNeu.clear();
     g_app->fallenFremdNeu.clear();
     g_app->schadenZiele.clear();
+    g_app->kampfSchaeden.clear();   // KAMPF c1
     if (karte.empty() || g_app->scene.actors.empty()) { return aus; }
     struct Feld {
         int entity = -1;
@@ -6483,7 +6485,12 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
     geschuetzeStarten();
     GeschuetzSim& geschuetze = g_app->geschuetzSim;
     const bool mitGeschuetzen = !geschuetze.laeufe().empty();
-    if (felder.empty() && knalle.empty() && quetsch.empty() && strahl.empty() && !mitGeschuetzen) { return aus; }
+    // KAMPF c1: die Treffer der Kampf-Geschosse (G_RunMissile -> G_MissileImpact der Geschosse aus den Kampfplaenen) - aus denselben
+    // Fluegen, die die Ansicht zeichnet (app_schuss.cpp flugBei: eine Quelle fuer Bild und Schaden). Ihre Spuren sehen die Figuren dieses
+    // Aufbaus; was der Schaden aendert (Schmerz, Tod, Stoss), gilt ueber den Fixpunkt unten in prepareScene im naechsten Durchgang.
+    const std::vector<KampfTreffer> kampfTreffer = kampfTrefferSammeln();
+    std::size_t kti = 0;
+    if (felder.empty() && knalle.empty() && quetsch.empty() && strahl.empty() && !mitGeschuetzen && kampfTreffer.empty()) { return aus; }
     // Wer schaltet: hurt_use und target_(de)activate aus den Benutzungen.
     std::vector<const Ablauf::Benutzung*> uses;
     for (const Ablauf::Benutzung& b : g_app->ablauf.benutzt) { uses.push_back(&b); }
@@ -6509,6 +6516,14 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
         double schmerzBis = 0.0;      // self->painDebounceTime
         double schmerzPause = 0.0;    // other->client->painCooldownTime (G_MissileImpacted, MD)
         double klangAb = -1.0e300;    // cent->pe.painTime (CG_PainEvent: 1500 ms)
+        // KAMPF c1: die letzte Schmerzanimation dieses Durchgangs auf den Beinen und am Oberkoerper (NPC_SetAnim mit
+        // SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD: legsAnimTimer, torsoAnimTimer) - was PM_PainAnim & Co. im selben Durchgang sehen
+        std::string sBeine;
+        double sBeineAb = -1.0;
+        double sBeineBis = -1.0;
+        std::string sTorso;
+        double sTorsoAb = -1.0;
+        double sTorsoBis = -1.0;
     };
     std::vector<Figur> figuren;
     for (const Actor& a : g_app->scene.actors) {
@@ -6567,7 +6582,7 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
     // Ohne Rueckstoss (G_ApplyKnockback/G_CheckKnockdown) und ohne Schmerz-Reaktion.
     constexpr int kDamageRadius = 0x00000001;      // DAMAGE_RADIUS
     constexpr int kDamageNoArmor = 0x00000002;     // DAMAGE_NO_ARMOR
-    enum class Art : std::uint8_t { TriggerHurt, Falling, ExplosiveSplash, Crush, Strahl, Geschuetz };
+    enum class Art : std::uint8_t { TriggerHurt, Falling, ExplosiveSplash, Crush, Strahl, Geschuetz, Kampf };
     // CheckArmor (g_combat.cpp:4832-4973 OpenJK, 6020-6185 MD, codeJK2 4298-4372).
     const auto checkArmor = [&](Figur& fi, int damage, int dflags) -> int {
         const Actor& a = *fi.a;
@@ -6596,14 +6611,31 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
     EngineZufall schmerzZufall(0x5C4D3B2AU);
     const auto schmerzRegel = [&] { return jk2 ? TodRegelwerk::JediOutcast : md ? TodRegelwerk::MovieDuels : TodRegelwerk::OpenJK; };
     const auto hatAnim = [](const Actor& a) { return [&a](const std::string& n) { return g_app->animDauerFn && g_app->animDauerFn(a.name, n) > 0.0; }; };
-    const auto gibSchmerz = [&](Figur& fi, const std::string& anim, double t, double torsoMs, bool nurTorso, bool klang) {
+    double schmerzVersatz = 0.0;   // KAMPF c1: kKampfNachTrefferMs fuer die Folgen eines Kampf-Geschosses
+    const auto gibSchmerz = [&](Figur& fi, const std::string& anim, double t, double torsoMs, bool nurTorso, bool klang, bool nurBeine = false) {
         const Actor& a = *fi.a;
         SchmerzAufruf sch;
-        sch.ms = t;
+        sch.ms = t + schmerzVersatz;
         sch.figur = a.name;
         sch.anim = anim;
         sch.torsoMs = torsoMs;
         sch.nurTorso = nurTorso;
+        sch.nurBeine = nurBeine;
+        // KAMPF c1: was danach an Beinen und Oberkoerper steht (PM_SetAnimFinal mit HOLD: der Timer ist die Laenge der Animation; die
+        // Universal directional pain setzt danach torsoAnimTimer = 400)
+        if (!anim.empty()) {
+            const double d = g_app->animDauerFn ? g_app->animDauerFn(a.name, anim) : 0.0;
+            if (d > 0.0 && !nurTorso) {
+                fi.sBeine = anim;
+                fi.sBeineAb = t;
+                fi.sBeineBis = t + d;
+            }
+            if (d > 0.0 && !nurBeine) {
+                fi.sTorso = anim;
+                fi.sTorsoAb = t;
+                fi.sTorsoBis = t + (torsoMs > 0.0 ? torsoMs : d);
+            }
+        }
         if (klang && t - fi.klangAb >= 1500.0) {
             // G_AddEvent(self, EV_PAIN, health) beim Spieler, NPC_SetPainEvent in Prozent
             const int wert = a.echterSpieler ? fi.gesundheit : (a.gesundheitStart > 0 ? fi.gesundheit * 100 / a.gesundheitStart : 0);
@@ -6651,12 +6683,24 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
         gibSchmerz(fi, anim, t, 0.0, false, true);
         fi.schmerzBis = t + dauer(anim);
     };
+    // KAMPF c1: G_Damage mit einem Client als Angreifer (der Schuetze eines Kampf-Geschosses) - die Regeln nach dem Team
+    // (kampfTeamRegel), G_LocationDamage (Movie Duels) und was daraus wurde.
+    struct KampfAngriff {
+        KampfTeamRegel regel;
+        bool ortSchaden = false;      // g_standard_humanoid && !NPC_IsNotDismemberable (Movie Duels)
+        float figurOrt[3]{};          // currentOrigin
+        float minsZ = -24.0F;
+        float maxsZ = 40.0F;
+        float gier = 0.0F;            // ps.viewangles[YAW]
+        int take = 0;
+        std::size_t schmerzVorher = 0;
+    };
     const auto gDamage = [&](Figur& fi, int damage, int dflags, Art art, double t, int entity, int trefferOrt = kOrtKeiner,
-                             const float* richtung = nullptr, const float* punkt = nullptr) {
+                             const float* richtung = nullptr, const float* punkt = nullptr, KampfAngriff* kampf = nullptr) {
         const Actor& a = *fi.a;
         // G_ApplyKnockback vor dem Gottmodus (g_combat.cpp:8539-8635 MD, :5986-6060 OJ). DAMAGE_DEATH_KNOCKBACK:
-        // erst beim Tod, den Wurf rechnet todesAnimation.
-        if (richtung != nullptr && (dflags & kSchadenTodesRueckstoss) == 0) {
+        // erst beim Tod, den Wurf rechnet todesAnimation. KAMPF c1: "an NPC fired ... on same team": knockback = 0.
+        if (richtung != nullptr && (dflags & kSchadenTodesRueckstoss) == 0 && (kampf == nullptr || !kampf->regel.knockbackNull)) {
             float n[3] = {richtung[0], richtung[1], richtung[2]};
             const float l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             if (l > 0.0F) {
@@ -6692,8 +6736,21 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
             const TodRegelwerk regel = jk2 ? TodRegelwerk::JediOutcast : md ? TodRegelwerk::MovieDuels : TodRegelwerk::OpenJK;
             take = static_cast<int>(std::ceil(static_cast<float>(take) * trefferOrtFaktor(trefferOrt, regel)));
         }
+        // KAMPF c1: "if (point && targ && targ->health > 0 && attacker && take) take = G_LocationDamage(point, targ, take);"
+        // (g_combat.cpp:10041-10054 MD)
+        if (kampf != nullptr && kampf->ortSchaden && punkt != nullptr && fi.gesundheit > 0 && take != 0) {
+            take = kampfOrtSchaden(punkt, kampf->figurOrt, kampf->minsZ, kampf->maxsZ, kampf->gier, take);
+        }
+        if (kampf != nullptr) {
+            kampf->take = take;
+            kampf->schmerzVorher = g_app->schmerzenNeu.size();
+        }
         if (take == 0) { return; }   // "if ( take || (dflags&DAMAGE_NO_DAMAGE) )"
-        fi.gesundheit = std::max(0, fi.gesundheit - take);
+        // KAMPF c1: "//two clients" - dasselbe Team ohne Verbuendeten (der leere else-Zweig) bzw. ein Verbuendeter ohne Schaden laesst
+        // health stehen; GEntity_PainFunc kommt trotzdem (NPC_Pain: "hit by a teammate" spielt die Schmerzanimation)
+        const bool lebenBleibt = kampf != nullptr && (kampf->regel.folge == KampfTeamFolge::Nichts ||
+                                                      (kampf->regel.folge == KampfTeamFolge::Verbuendet && !kampf->regel.nimmtSchaden));
+        if (!lebenBleibt) { fi.gesundheit = std::max(0, fi.gesundheit - take); }
         // FL_UNDYING: "if(targ->health < 1) { G_ActivateBehavior( targ, BSET_DEATH );
         // targ->health = 1; }" (g_combat.cpp:6510-6518 OpenJK) - bei JEDEM Treffer, der
         // health unter 1 bringt, laeuft das deathscript erneut (rc605 Ende: bis dahin
@@ -6868,6 +6925,137 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
         }
     };
     const GeschuetzWelt geschuetzWelt = mitGeschuetzen ? geschuetzWeltJetzt() : GeschuetzWelt{};
+    // KAMPF c1: Beine und Oberkoerper des Getroffenen zur Zeit t - die Schmerzanimationen dieses Durchgangs, sonst die Szene kurz davor
+    // (ohne die Schmerzen des vorigen Durchgangs: die rechnet dieser selbst). Leer: die Grundhaltung.
+    const auto kampfAnimLage = [&](const Figur& fi, double t, std::string& beine, int& beineTimer, std::string& torso) {
+        const Actor& a = *fi.a;
+        const ActorState st = a.at(t - 0.5);
+        const auto ausVorigem = [&](const std::string& anim, double ab) {
+            for (const SchmerzAufruf& s : g_app->schmerzen) {
+                if (s.anim == anim && gleichName(s.figur, a.name) && std::fabs(s.ms - ab) < 0.5) { return true; }
+            }
+            return false;
+        };
+        beine = st.animation;
+        if (ausVorigem(beine, st.animStartMs)) { beine.clear(); }
+        beineTimer = st.beineTimerBisMs >= 0.0 && st.beineTimerBisMs < 1.0e300 ? static_cast<int>(std::max(0.0, st.beineTimerBisMs - t)) : 0;
+        torso = st.torsoAnimation;
+        if (ausVorigem(torso, st.torsoStartMs)) { torso.clear(); }
+        if (fi.sBeineAb >= 0.0 && fi.sBeineAb <= t + 1e-6 && t < fi.sBeineBis) {
+            beine = fi.sBeine;
+            beineTimer = static_cast<int>(fi.sBeineBis - t);
+        }
+        if (fi.sTorsoAb >= 0.0 && fi.sTorsoAb <= t + 1e-6 && t < fi.sTorsoBis) { torso = fi.sTorso; }
+    };
+    // KAMPF c1: G_MissileImpacted fuer ein Kampf-Geschoss (g_missile.cpp:501-633 OJ, :2073-2297 MD): G_Damage( other, ent, ent->owner,
+    // velocity, impact_pos, damage, dflags, methodOfDeath, hitLoc ), in Movie Duels danach die "Universal directional pain animation".
+    const auto kampfTrefferAnwenden = [&](const KampfTreffer& kt, double t, std::vector<SchadenAuftrag>& folgen) {
+        App::KampfSchaden ks;
+        ks.ms = t;
+        ks.schuetze = kt.schuetze;
+        ks.abschuss = kt.abschuss;
+        ks.geschoss = kt.geschoss;
+        ks.ziel = kt.ziel;
+        ks.schaden = kt.schaden;
+        const Actor& schuetze = g_app->scene.actors[kt.schuetze];
+        const int angreifer = kSchussFigur + static_cast<int>(kt.schuetze);
+        if (!kt.offen.empty()) {
+            // Teil b3: das Spiel prueft hier noch die Abwehr mit dem Schwert bzw. die Ruestung - ohne sie kein Schaden
+            ks.offen = kt.offen;
+            g_app->kampfSchaeden.push_back(ks);
+            return;
+        }
+        if (kt.schaden == 0) { return; }   // "if ( ent->damage )"
+        if (!kt.figur) {
+            entitySchaden(kt.ziel, kt.schaden, kt.dflags, SchussMittel::Unbekannt, angreifer, kt.punkt, t, folgen);
+            g_app->kampfSchaeden.push_back(ks);
+            return;
+        }
+        const auto zi = static_cast<std::size_t>(kt.ziel - kSchussFigur);
+        if (zi >= g_app->scene.actors.size()) { return; }
+        const Actor* wen = &g_app->scene.actors[zi];
+        for (Figur& fi : figuren) {
+            if (fi.a != wen) { continue; }
+            // Eine Leiche nimmt keinen Schaden mehr (player_die mit PM_DEAD zuckt nur: nicht nachgebildet, wie bei den Geschuetzen)
+            if (fi.tot || fi.gesundheit <= 0) { break; }
+            // G_RunMissile: trHitLoc aus der ersten G2-Kollision, wenn hitEnt->health (g_missile.cpp:1392-1410 OJ)
+            int ort = kOrtKeiner;
+            if (!kt.flaeche.empty() && fi.gesundheit != 0) { ort = geschuetzTrefferOrt(kt.ziel, t, kt.flaeche, kt.g2Punkt); }
+            KampfTeamLage lage;
+            lage.zielTeam = teamBei(*wen, t);
+            lage.angreiferTeam = teamBei(schuetze, t);
+            lage.zielSpieler = wen->echterSpieler;
+            lage.angreiferSpieler = schuetze.echterSpieler;
+            lage.angreiferFeindIstZiel = false;   // attacker->enemy: im Kinomodus ohne Kampf-KI keiner (OFFEN: SET_ENEMY)
+            lage.dflags = kt.dflags;
+            KampfAngriff ka;
+            ka.regel = kampfTeamRegel(lage, md);
+            const ActorState st = wen->at(t);
+            for (int q = 0; q < 3; ++q) { ka.figurOrt[q] = st.pos[q]; }
+            ka.maxsZ = st.crouched ? 16.0F : wen->hoeheOben;   // maxs[2]: crouchheight bzw. standheight (PM_CheckDuck)
+            ka.gier = st.angles[1];
+            if (md && zi < g_app->actorAssets.size() && g_app->actorAssets[zi]) {
+                std::string modell;
+                std::string typ = wen->npcType;
+                for (char& c : typ) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+                if (const auto it = g_app->npcMap.find(typ); it != g_app->npcMap.end()) { modell = it->second.playerModel; }
+                ka.ortSchaden = standardHumanoid(modell, g_app->actorAssets[zi]->model.animFile, kRegelwerkMovieDuels) && !kampfNichtZerlegbar(wen->klasse);
+            }
+            ks.trefferOrt = ort;
+            for (int q = 0; q < 3; ++q) { ks.punkt[q] = kt.punkt[q]; }
+            ks.vorher = fi.gesundheit;
+            schmerzVersatz = kampfC1An() ? kKampfNachTrefferMs : 0.0;
+            ks.teamFolge = static_cast<int>(ka.regel.folge);
+            ks.knockbackNull = ka.regel.knockbackNull;
+            gDamage(fi, kt.schaden, kt.dflags, Art::Kampf, t, angreifer, ort, kt.richtung, kt.punkt, &ka);
+            ks.take = ka.take;
+            ks.nachher = fi.gesundheit;
+            ks.tot = fi.tot;
+            if (g_app->schmerzenNeu.size() > ka.schmerzVorher) { ks.schmerz = g_app->schmerzenNeu.back().anim; }
+            // --- Movie Duels: "Universal directional pain animation" (g_missile.cpp:2121-2173 MD) ---
+            if (md && !fi.tot && fi.gesundheit > 0) {
+                std::string beine;
+                std::string torso;
+                int beineTimer = 0;
+                kampfAnimLage(fi, t, beine, beineTimer, torso);
+                // beskar == qfalse && boba_fett == qfalse: die Ruestung ist Teil b3 (KampfTreffer::offen), hier nie gesetzt
+                if (!kampfMdTrefferSchmerzGesperrt(beine, beineTimer, torso) && !(fi.schmerzPause > t)) {
+                    if (schmerzZufall.irand(0, 3) != 0) {   // "if (Q_irand(0, 3)) // 75% chance"
+                        if (kampfMdHockAnim(beine)) {
+                            // G_Knockdown(other, ent, dir, 50, qtrue): nicht nachgebildet - gezaehlt (Selbsttest, Notizen)
+                            ks.umwerfen = true;
+                            diag::detail("KAMPF c1: " + wen->name + " in der Hocke bei " + std::to_string(static_cast<long>(t)) +
+                                         " ms - G_Knockdown (nicht nachgebildet)");
+                        } else {
+                            // G_PickPainAnim(other, impact_pos, hit_loc): HL_NONE -> G_GetHitLocation(self, point)
+                            int po = ort;
+                            if (po == kOrtKeiner) {
+                                const float hb = wen->halbBreite;
+                                po = trefferOrtAusPunkt(NavVec{kt.punkt[0], kt.punkt[1], kt.punkt[2]}, NavVec{st.pos[0], st.pos[1], st.pos[2]},
+                                                        NavVec{-hb, -hb, -24.0F}, NavVec{hb, hb, wen->hoeheOben}, st.angles[1]);
+                            }
+                            const std::string anim = schmerzAnimNachOrt(po, schmerzZufall);
+                            // "parts = SETANIM_LEGS" bei PM_CrouchAnim || PM_InCartwheel der Beine
+                            const bool nurBeine = kampfMdRadAnim(beine);
+                            if (!anim.empty() && hatAnim(*wen)(anim)) {
+                                gibSchmerz(fi, anim, t, 400.0, false, false, nurBeine);   // "other->client->ps.torsoAnimTimer = 400"
+                                ks.universal = anim;
+                            }
+                        }
+                        fi.schmerzPause = t + 2000.0;   // "2 second cooldown on pain anims"
+                    }
+                }
+            }
+            schmerzVersatz = 0.0;
+            diag::detail("KAMPF c1: " + schuetze.name + " trifft " + wen->name + " bei " + std::to_string(static_cast<long>(t)) + " ms: Schaden " +
+                         std::to_string(kt.schaden) + " -> " + std::to_string(ks.take) + ", Ort " + std::to_string(ort) + ", Team " +
+                         std::to_string(ks.teamFolge) + ", Lebenspunkte " + std::to_string(ks.vorher) + " -> " + std::to_string(ks.nachher) +
+                         (ks.tot ? " (tot)" : "") + (ks.schmerz.empty() ? "" : ", NPC_Pain " + ks.schmerz) +
+                         (ks.universal.empty() ? "" : ", Universal " + ks.universal));
+            break;
+        }
+        g_app->kampfSchaeden.push_back(ks);
+    };
     const double ende = std::max(g_app->camTrack.durationMs, g_app->timeline.practicalEndMs) + 5000.0;
     constexpr double kBild = 50.0;
     constexpr double kFrametime = 100.0;   // FRAMETIME (g_local.h:48)
@@ -6948,12 +7136,19 @@ std::vector<AblaufWelt::HurtTod> hurtTodeBerechnen() {
         }
         // Rc608: die Geschuetze und ihre Geschosse in diesem Bild; G_Damage und
         // G_RadiusDamage auf das, was sie treffen, und was daraus folgt.
-        if (mitGeschuetzen || !spaeter.empty()) {
+        const bool kampfJetzt = kti < kampfTreffer.size() && static_cast<double>(kampfTreffer[kti].ms) <= t + 1e-6;
+        if (mitGeschuetzen || !spaeter.empty() || kampfJetzt) {
             g_app->geschuetzBildMs = t;
             std::vector<SchadenAuftrag> auftraege;
             if (mitGeschuetzen) {
                 zieleBauen(t);
                 geschuetze.bild(t, ziele, geschuetzWelt, auftraege);
+            }
+            // KAMPF c1: G_MissileImpacted der Kampf-Geschosse dieses Serverbilds
+            while (kti < kampfTreffer.size() && static_cast<double>(kampfTreffer[kti].ms) <= t + 1e-6) {
+                std::vector<SchadenAuftrag> folgen;
+                kampfTrefferAnwenden(kampfTreffer[kti++], t, folgen);
+                auftraege.insert(auftraege.end(), folgen.begin(), folgen.end());
             }
             for (std::size_t sp = 0; sp < spaeter.size();) {
                 if (spaeter[sp].ms <= t + 1e-6) {
@@ -7552,6 +7747,19 @@ void prepareScene() {
             mi = g->mins;
             ma = g->maxs;
             return true;
+        };
+        // KAMPF c1: die Tode aus Kampf-Geschossen (hurtTodeBerechnen des letzten Durchgangs)
+        hilfe.kampfTodLage = [](const std::string& f, double ms, float punkt[3], int& ort, int& schaden) {
+            for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+                if (!k.tot || k.ziel < kSchussFigur || std::fabs(k.ms - ms) >= 1.0) { continue; }
+                const auto zi = static_cast<std::size_t>(k.ziel - kSchussFigur);
+                if (zi >= g_app->scene.actors.size() || !engineNamenGleich(g_app->scene.actors[zi].name, f)) { continue; }
+                for (int q = 0; q < 3; ++q) { punkt[q] = k.punkt[q]; }
+                ort = k.trefferOrt;
+                schaden = k.take;
+                return true;
+            }
+            return false;
         };
         hilfe.hurtAusloeser = [](const std::string& f, double ms) {
             for (const AblaufWelt::HurtTod& h : g_app->hurtTode) {
@@ -8412,7 +8620,10 @@ void prepareScene() {
             g_app->fallenFremd = g_app->fallenFremdNeu;
             g_app->fallenFremdKarte = g_app->map.path;
             const bool etwas = !g_app->hurtTode.empty() || !g_app->schadenBrueche.empty() || !g_app->geschuetzUses.empty() || !g_app->fallenFremd.empty();
-            if ((vorher || etwas || machtStossAnders) && hurtDurchgang < 3) {
+            // KAMPF c1: auch wenn sich nur Schmerz oder Rueckstoss geaendert haben (ein Treffer ohne Tod) - sonst stand der Schmerz erst nach
+            // dem naechsten Aufbau aus anderem Grund in der Szene (vorher galt das auch fuer die Geschuetze)
+            const bool nurStoss = kampfC1An() && stossAnders;
+            if ((vorher || etwas || machtStossAnders || nurStoss) && hurtDurchgang < 3) {
                 ++hurtDurchgang;
                 diag::detail("trigger_hurt: " + std::to_string(g_app->hurtTode.size()) + " Tode - Durchgang mit ihnen im Nachbau" +
                              (machtStossAnders ? " (KAMPF a3: Wuerfe aus Machtstoessen " + machtStoss + ")" : std::string()));
