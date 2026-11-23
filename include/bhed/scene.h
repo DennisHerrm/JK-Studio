@@ -599,6 +599,10 @@ struct ActorStep {
     bool roffFigur = false;
     // rc608 Teil 5: der Totenlauf (planeTotenlauf): nur der Ort, die Figur bleibt in ihrer Todesanimation.
     bool nurOrt = false;
+    // KAMPF c1: eine Schmerzanimation aus G_Damage (SzenenHilfe::schmerzen) - NPC_SetAnim mit SETANIM_FLAG_HOLD setzt den Timer des
+    // Oberkoerpers auch bei SETANIM_BOTH (die Laenge), die Universal directional pain danach torsoAnimTimer = 400 (endMs). Der Plan sieht
+    // so, was PM_PainAnim( ps.torsoAnim ) im Spiel sieht (ClientEvents MD: cancel_firing).
+    bool schmerz = false;
     bool leicheWeg = false;   // das Gone von NPC_RemoveBody (leichenEntfernen rechnet es neu)
     // Endrunde rc608: DeadThink setzt bei Droiden nur EF_NODRAW (NPC.cpp MD/OJ); die Entity und ihr Inhalt bleiben.
     bool nurUnsichtbar = false;
@@ -1159,6 +1163,7 @@ struct SchmerzAufruf {
     std::string anim;
     double torsoMs = 0.0;
     bool nurTorso = false;     // SETANIM_TORSO (PlayerPain: im Lauf)
+    bool nurBeine = false;     // KAMPF c1: SETANIM_LEGS (Universal directional pain, PM_InCartwheel der Beine)
     std::string klang;         // EV_PAIN, leer: keiner
     bool operator==(const SchmerzAufruf&) const = default;
 };
@@ -1218,6 +1223,9 @@ struct SzenenHilfe {
     // Toetete dieses kill ein trigger_hurt (AblaufWelt::hurtTode)? Der Index
     // des Ausloesers in MapData::entities, sonst -1 (dann kill aus ICARUS).
     std::function<int(const std::string& figur, double ms)> hurtAusloeser;
+    // KAMPF c1: toetete dieses kill ein Kampf-Geschoss (hurtTodeBerechnen)? Dann pos1 = impact_pos, hitLoc und damage, mit denen
+    // G_Damage player_die rief (G_PickDeathAnim nimmt hitLoc, ohne ihn den Punkt).
+    std::function<bool(const std::string& figur, double ms, float punkt[3], int& trefferOrt, int& schaden)> kampfTodLage;
     // Pruefung 3: renderInfo.handRPoint (Bolzen "*r_hand") und muzzleDir (die
     // Richtung der ersten Klinge, CG_AddSaberBlade) des gezeichneten Skeletts
     // zur Zeit ms - fuer WP_SaberLaunch/WP_SaberDrop. false: unbekannt.

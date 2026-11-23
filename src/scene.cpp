@@ -10,6 +10,7 @@
 #include "bhed/clock.h"
 #include "bhed/todesanim.h"
 #include "bhed/pmanim.h"   // Zeitleiste 5: die Grundhaltung wie PM_Footsteps
+#include "bhed/kampf.h"    // KAMPF c1: kampfC1An
 #include <map>
 #include <set>
 #include <memory>
@@ -972,6 +973,8 @@ ActorState Actor::at(double ms) const {
                     st.torsoStartMs = step.startMs;
                     st.torsoHold = false;
                     torsoBis = step.startMs + dauer(step.text);
+                    // KAMPF c1: die Universal directional pain setzt torsoAnimTimer = 400 (g_missile.cpp:2168 MD) - der Timer endet mit endMs
+                    if (step.schmerz) { torsoBis = std::min(torsoBis, step.endMs); }
                     break;
                 }
                 beineBis = step.startMs + dauer(step.text);
@@ -980,6 +983,9 @@ ActorState Actor::at(double ms) const {
                 beineNr = &step - steps.data();
                 if (step.part == AnimPart::Both) {
                     torsoBis = -1.0;   // der Oberkoerper folgt den Beinen
+                    // KAMPF c1: NPC_SetAnim( SETANIM_BOTH, pain, SETANIM_FLAG_OVERRIDE | SETANIM_FLAG_HOLD ) setzt auch torsoAnimTimer
+                    // (PM_SetAnimFinal) - der Oberkoerper folgt den Beinen, mit demselben Timer
+                    if (step.schmerz) { torsoBis = beineBis; }
                 }
                 // BOTH belegt BEIDE Knochen neu - danach gibt es keine
                 // getrennte Oberkoerperspur mehr. LOWER laesst eine
@@ -3439,6 +3445,18 @@ TodLage todesLage(const Actor& a, const ActorState& st, const LaufZustand& lauf,
         l.schaden = dmg != nullptr ? std::atoi(dmg->c_str()) : 0;
         if (l.schaden == 0) { l.schaden = 5; }   // SP_trigger_hurt: if ( !self->damage ) self->damage = 5
         l.treffpunkt = l.ort;
+    }
+    // KAMPF c1: G_MissileImpacted -> G_Damage( ..., impact_pos, take, dflags, methodOfDeath, hitLoc ) -> player_die: pos1 = point,
+    // o_health-Rechnung mit damage, hitLoc (g_combat.cpp:6738-6746 OJ, :10497-10505 MD)
+    if (hilfe->kampfTodLage) {
+        float p[3] = {0.0F, 0.0F, 0.0F};
+        int ort = -1;
+        int schaden = 0;
+        if (hilfe->kampfTodLage(a.name, wann, p, ort, schaden)) {
+            l.treffpunkt = {p[0], p[1], p[2]};
+            l.trefferOrt = ort;
+            l.schaden = schaden;
+        }
     }
     if (hilfe->npcs != nullptr) {
         std::string typ = a.npcType;
@@ -5992,16 +6010,18 @@ Scene buildOnce(const Script& s, const MapData& map,
                     beine.startMs = sch.ms;
                     beine.endMs = sch.ms + d;
                     beine.text = sch.anim;
-                    beine.part = sch.torsoMs > 0.0 ? AnimPart::Lower : AnimPart::Both;
+                    beine.part = (sch.torsoMs > 0.0 || sch.nurBeine) ? AnimPart::Lower : AnimPart::Both;
+                    beine.schmerz = kampfC1An();
                     a.steps.push_back(std::move(beine));
                 }
-                if (d > 0.0 && (sch.torsoMs > 0.0 || sch.nurTorso)) {
+                if (d > 0.0 && (sch.torsoMs > 0.0 || sch.nurTorso) && !sch.nurBeine) {
                     ActorStep torso;
                     torso.kind = ActorStep::Kind::Anim;
                     torso.startMs = sch.ms;
                     torso.endMs = sch.ms + (sch.torsoMs > 0.0 ? sch.torsoMs : d);
                     torso.text = sch.anim;
                     torso.part = AnimPart::Upper;
+                    torso.schmerz = kampfC1An();
                     a.steps.push_back(std::move(torso));
                 }
                 if (!sch.klang.empty()) {
@@ -6026,7 +6046,15 @@ Scene buildOnce(const Script& s, const MapData& map,
     // (ps.pm_type == PM_DEAD, player_die zuckt nur noch).
     std::stable_sort(getoetet.begin(), getoetet.end(),
                      [](const std::pair<std::string, double>& x, const std::pair<std::string, double>& y) { return x.second < y.second; });
-    for (const auto& [ziel, wann] : getoetet) {
+    for (const auto& [ziel, wannKill] : getoetet) {
+        // KAMPF c1: der Tod aus einem Kampf-Geschoss im Serverbild T gilt ab T + kKampfNachTrefferMs (bhed/kampf.h)
+        double wann = wannKill;
+        if (hilfe != nullptr && hilfe->kampfTodLage && kampfC1An()) {
+            float p[3];
+            int o = -1;
+            int sch = 0;
+            if (hilfe->kampfTodLage(ziel, wannKill, p, o, sch)) { wann = wannKill + kKampfNachTrefferMs; }
+        }
         for (Actor& a : out.actors) {
             if (!sameName(a.name, ziel)) {
                 continue;

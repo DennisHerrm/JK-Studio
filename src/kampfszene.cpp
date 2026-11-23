@@ -397,6 +397,10 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
             if (t > eingabeEnde + kKampfDenkMs) { return false; }
             const ActorState st = a.at(t - 0.5);
             if (st.removed) { return false; }
+            // KAMPF c1: "if ( self->health <= 0 ) { DeadThink(); ... return; }" - ein Toter denkt nicht mehr ueber NPC_Think, kein
+            // WeaponThink, kein Kampf (NPC.cpp:2392-2403 OJ, :2853-2864 MD). Stirbt er im Serverbild T (G_Damage aus einem Geschoss, das
+            // nach ihm denkt), denkt er in T noch, ab T + 50 nicht mehr.
+            if (kampfC1An() && a.getoetetMs >= 0.0 && t > a.getoetetMs + 1e-6) { return false; }
             e = KampfTaktEingabe{};
             e.zeit = zeit;
             e.feuer = (kaempftJe && kaempft(a, st)) || (schiesstJe && kampfSchiesst(a, st));
@@ -452,7 +456,9 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
             if (st.torsoTimerBisMs > t) {
                 const bool eigen = !st.torsoAnimation.empty();
                 const double seit = eigen ? st.torsoStartMs : st.animStartMs;
-                if (seit > t - kKampfDenkMs - 0.5) {
+                // KAMPF c1: im ersten Denkbild des Plans auch eine Animation, die schon vorher lief (ps.torsoAnim und torsoAnimTimer stehen
+                // dann schon) - so der Schmerz eines Schuetzen, der getroffen wurde, bevor er zu feuern begann
+                if (seit > t - kKampfDenkMs - 0.5 || (kampfC1An() && zeit == tStart)) {
                     e.torsoSkript = eigen ? st.torsoAnimation : st.animation;
                     e.torsoSkriptTimer = static_cast<int>(std::min(st.torsoTimerBisMs - t, 1.0e9));
                 }

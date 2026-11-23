@@ -376,7 +376,11 @@ private:
 };
 
 // G_GetHitLocation (g_combat.cpp:1319 OJ, :1678 MD, JK2 :1232 - gleich)
-int Kette::trefferOrt() const { return trefferOrtAusPunkt(l_.treffpunkt, l_.ort, l_.mins, l_.maxs, l_.gier); }
+int Kette::trefferOrt() const {
+    // KAMPF c1: "if ( hitLoc == HL_NONE ) hitLoc = G_GetHitLocation( self, point )" - ein Kampf-Geschoss bringt seinen hitLoc mit
+    if (l_.trefferOrt > 0) { return l_.trefferOrt; }
+    return trefferOrtAusPunkt(l_.treffpunkt, l_.ort, l_.mins, l_.maxs, l_.gier);
+}
 
 // G_CheckSpecialDeathAnim (g_combat.cpp:2514 OJ, :3246 MD, JK2 :2327). MD wie
 // OpenJK mit BOTH_SLAPDOWNRIGHT/LEFT; JK2 ohne die Rollen am Anfang, ohne

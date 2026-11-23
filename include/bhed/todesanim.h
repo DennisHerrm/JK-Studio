@@ -99,6 +99,7 @@ struct TodLage {
     NavVec mins{-16.0F, -16.0F, -24.0F};
     NavVec maxs{16.0F, 16.0F, 40.0F};
     NavVec treffpunkt{};         // pos1; vec3_origin heisst keiner (G_GetHitLocation)
+    int trefferOrt = -1;         // KAMPF c1: hitLoc aus G_Damage (Kampf-Geschoss, G2-Kollision); -1: HL_NONE (aus dem Punkt)
     NavVec rumpfWinkel{};        // renderInfo.torsoAngles
     TodMittel mittel = TodMittel::Unbekannt;
     bool geschockt = false;      // s.powerups & (1 << PW_SHOCKED)
