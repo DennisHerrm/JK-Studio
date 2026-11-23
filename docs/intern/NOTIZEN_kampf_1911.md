@@ -1351,3 +1351,141 @@ Rot ist derselbe Bau mit `BHED_KAMPF_B2=0` (wie b1). Nur diese Punkte: `BHED_KAM
 | ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (4:39 min) |
 
 Alle Läufe auf karte1 = d0cf923ae mit b2a (Bau e1 ALL_BUILD, derselbe Baum wie die Themen-Commits).
+
+## 18. KAMPF b2b1 (22.11.2026): das Geschoss endet am Körper (noch ohne Schaden)
+
+Zweig `p_kampf_a` (auf b2a = 7965a9c13), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `b2b_*`, Effektdateien in `b2b_daten/` nur gelesen). Zuschnitt nach der Abgabe von b2a (b2b_plan.md, von main bestätigt): b2b1 Treffer am Körper ohne Schaden, c1 Schaden, b3 Abwehr mit dem Schwert, c2 Schwerttreffer am Körper. Dies ist b2b1.
+
+### 18.1 Was die Vorschau bis dahin tat (b2a)
+
+- Die Spur der Kampf-Geschosse (`geschossSpurOhneFiguren`, gui/app_view3d_spiel.inc) ließ die Figuren aus (`SchussSpurArt::figuren = false`): Ein Bolzen flog durch jede Figur hindurch bis zur Wand.
+- Die gemeinsame Figurenschleife von `schussSpurBei` (auch Geschütze rc608 und Laserfallen) nahm eine Figur in die Spur, solange sie zu sehen war (`!removed && (visible || nurUnsichtbar)`) - ohne ihre contents.
+
+### 18.2 Quellen
+
+| Stelle | OpenJK | Movie Duels 9 |
+|---|---|---|
+| SV_ClipMoveToEntities: passEntityNum, owner, `clip->contentmask & touch->contents` | server/sv_world.cpp:596-700 (contents :635) | (Engine OpenJK) |
+| MASK_SHOT = SOLID, BODY, CORPSE, SHOTCLIP, TERRAIN | bg_public.h:724 | :1016 |
+| Q3_SetSolid (false: EF_NODRAW -> 0, sonst CONTENTS_CORPSE; true: CONTENTS_BODY nach SpotWouldTelefrag2) | Q3_Interface.cpp:5624-5668 | :6100-6150 |
+| Q3_SetInvisible (true: EF_NODRAW, contents 0; false: nur EF_NODRAW weg) | Q3_Interface.cpp:2901-2928 | :3108-3135 |
+| NPC_Begin: contents CONTENTS_BODY (SFB_NOTSOLID 0), takedamage qtrue | NPC_spawn.cpp:1134, 1152-1161 | :1889, 1895-1904 |
+| CorpsePhysics: CONTENTS_CORPSE nach dem Tod | NPC.cpp:122-128 | :209 |
+| G_RunMissile: gi.trace(..., owner, clipmask, G2_COLLIDE, 10), G2CollisionMap -> G_GetHitLocFromSurfName | g_missile.cpp:1356-1410 | :3628-3700 |
+| G_MissileImpact (Figuren: takedamage, FL_SHIELDED, Abprall) | g_missile.cpp:635-863 | G_MissileImpactJKA :2822-3157 (Beskar/Boba :2864-2949, WP_SaberMustBoltBlockJKAMode :3046) |
+| G_MissileImpacted: EV_MISSILE_HIT bei other->takedamage && other->client | g_missile.cpp:565-574 | :2231-2241 |
+| EV_MISSILE_HIT -> CG_MissileHitPlayer( cent, weapon, position, gent->pos1, alt_fire ) | cg_event.cpp:702-711 | :1006-1016 |
+| CG_MissileHitPlayer (WP_BLASTER -> FX_BlasterWeaponHitPlayer) | cg_weapons.cpp:3043-3082 | :6086-6310 |
+| FX_BlasterWeaponHitPlayer ("blaster/flesh_impact"), FX_CloneWeaponHitPlayer ("clone/flesh_impact") | FX_Blaster.cpp:106-116, cg_weapons.cpp:405 | FX_Blaster.cpp:106-127, FX_Clone.cpp:141-162, cg_weapons.cpp:935, 973 |
+| turret_find_enemies, laserTrapThink: MASK_SHOT | g_turret.cpp:509, wp_trip_mine.cpp:153 | |
+
+### 18.3 Zählung: wo ein Kino-Geschoss eine Figur trifft (KAMPF 53)
+
+`BHED_KAMPF_NUR_B2B=1 BHED_KAMPF_B2B_ZAEHLEN=1 BHED_KAMPF_B2B_LISTE=b2b_liste.txt`: die 17 Movie-Duels-Szenen mit einer Schusswaffe hinter `SET_FIRE_WEAPON` (`feuer_md.txt`, ohne md_roc_hangar/droideka_hangar_jedi: Karte unbekannt, Droideka ist Teil b4). Je Szene jeder Flug jedes Schützen mit Plan, mit den Figuren und ohne (b2a):
+
+| Szene | Flüge | am Körper | wer trifft wen (Abschuss -> Serverbild des Treffers; ohne Figuren) |
+|---|---|---|---|
+| md_dd/cin2_jedi | 29 | 2 | st_door1 (WP_BLASTER) -> st_door2 (CLASS_STORMTROOPER): 18550 -> 18600, 20250 -> 20300 (b2a: Einschlag 19200, 20900) |
+| md_dd/cin2b_sith | 16 | 4 | st_door1 -> st_door2: 4200 -> 4250, 4900 -> 4950, 5600 -> 5650, 6300 -> 6350 (b2a: 5300, 6150, 6750, 7550) |
+| md_egg/cin3_jedi | 170 | 1 | cl2 (WP_CLONECARBINE) -> bd2 (CLASS_SBD): 10250 -> 10650 (b2a: 12450) |
+| md_egg/cin3_sith | 172 | 1 | cl2 -> bd2: 10250 -> 10650 (b2a: 12450) |
+| md_gb/cin1_jedi | 4 | 0 | |
+| md_sn/end_jedi, end_jedi2 | je 1 | 0 | |
+| md_dd/cin2_sith, md_egg/cin4_jedi, md_ga/intro_jedi, intro_sith, kill_fett2, starwars, starwars_sith, md_ka/intro_sith, md_ta/end2_sith, md_tgpoc/bobafall_jedi | 0 | 0 | keine Schützen mit Plan (BS_DEFAULT/KI oder Waffen von Teil b4) |
+| Summe | 393 | 8 in 4 Szenen | |
+
+Alle acht getroffenen Figuren sind feste Figuren (contents CONTENTS_BODY seit NPC_Begin, kein SET_SOLID/SET_INVISIBLE davor) und zu sehen; keine führt ein Schwert (Teil b3 offen: 0) und keine trägt Rüstung. st_door2 steht in beiden Szenen von md_dd vor st_door1 - im Spiel trifft der Bolzen ihn (Eigenbeschuss), in b2a flog er durch ihn hindurch bis zur Wand.
+
+### 18.4 Ansatz
+
+- **Server** (`src/kampf/kampf_flug.cpp`): `kampfGeschossFlug(k, spur, getroffen)` - mit `getroffen` (was G_MissileImpact an der Entity liest: client, takedamage, NPC, FL_SHIELDED; dazu, was erst Teil b3 kann) die Zweige für Figuren: der Abprall mit `!other->takedamage && EF_BOUNCE` oder `FL_SHIELDED`, der zweite Zweig an SURF_FORCEFIELD (eine Figur ist kein CONTENTS_LIGHTSABER), dann G_MissileImpacted mit EV_MISSILE_HIT bei `other->takedamage && other->client` (KampfFlugEnde::Treffer), sonst EV_MISSILE_MISS. Ohne `getroffen` alles wie b2a. Nach G_SetOrigin steht das Geschoss im letzten Serverbild vor dem Treffer am Treffer (kampfGeschossBild) wie beim Einschlag.
+- **Die Spur** (`geschossSpurMitFiguren`, gui/app_view3d_spiel.inc): schussSpurBei mit den Figuren - Kasten, dann das Netz (G2_COLLIDE wie GeschuetzSim::fliege, traceLod 10), passEntityNum der Schütze bis zum ersten Abprall (`owner = NULL`). Die Figur kommt als `kSchussFigur + Index` in KampfFlug::getroffen.
+- **contents der Figuren** (`Ablauf::schussInhalt`, src/ablauf.cpp): der Ablauf führt jetzt je Figur, ob eine Spur mit MASK_SHOT sie sieht - NPC_Begin (SFB_NOTSOLID: 0), SET_INVISIBLE true (0; EF_NODRAW gemerkt), SET_SOLID false (mit EF_NODRAW 0, sonst CONTENTS_CORPSE), SET_SOLID true, sobald SpotWouldTelefrag2 es zulässt (dieselben Zeiten wie `koerperAb`), nach dem Tod CONTENTS_CORPSE ab CorpsePhysics (totMs). Die Figurenschleife fragt das (`SchussSpurArt::inhalt`); ohne Eintrag oder mit `BHED_KAMPF_B2B=0` die alte Regel (zu sehen).
+- **cgame** (gui/app_schuss.cpp): EV_MISSILE_HIT -> CG_MissileHitPlayer an impact_pos entlang pos1 im ersten Clientbild ab dem Serverbild des Treffers (`kampfKoerperEffekt`: blaster/flesh_impact, clone/flesh_impact), so lange wie der Effekt etwas zeigt; sein Klang (Movie Duels: sound/weapons/impacts/flesh_impact1..10.wav) wie der des Einschlags (cullrange, tonImSnapshot). Die Brandmarke am Körper (CG_AddGhoul2Mark bodyburn/burnmark) zeichnet die Vorschau nicht (offen, eigener kleiner Teil).
+- **Speicher der Flüge**: Die Spur sieht die Figuren in ihrer Haltung - ein neuer Plan irgendeiner Figur (auch die Kopplung der Schwertkämpfer, app_saber.cpp) verwirft alle Flüge, nicht nur ein neuer Plan des Schützen.
+- `BHED_KAMPF_B2B=0`: wie b2a (Rot), auch die alte Regel der Figurenschleife für Geschütze und Fallen.
+
+### 18.5 Befund an main: SET_SOLID false heißt nicht „kein Inhalt“
+
+Q3_SetSolid( false ) setzt contents = CONTENTS_CORPSE und nur mit EF_NODRAW 0 (Q3_Interface.cpp:5652-5661 OJ, :6129-6140 MD). MASK_SHOT enthält CONTENTS_CORPSE (bg_public.h:724 OJ, :1016 MD) - ein Bolzen trifft eine sichtbare Figur mit SET_SOLID false also weiter. Umgekehrt macht SET_INVISIBLE true contents 0, und SET_INVISIBLE false stellt es nicht zurück (Q3_Interface.cpp:2901-2928 OJ): eine Figur, die das Skript erst versteckt und dann zeigt, ist für Schüsse nicht da, bis SET_SOLID true. Die gemeinsame Figurenschleife von `schussSpurBei` (Geschütze rc608, Laserfallen, jetzt die Kampf-Geschosse) fragte bisher nur, ob die Figur zu sehen ist. Weil SV_ClipMoveToEntities für jede Spur `clip->contentmask & touch->contents` fragt (sv_world.cpp:635 OJ) und alle diese Spuren MASK_SHOT haben (G_RunMissile mit dem clipmask aus CreateMissile; turret_find_enemies g_turret.cpp:509 OJ; laserTrapThink wp_trip_mine.cpp:153 OJ), gilt die neue Regel für alle. Gegenprobe: geschuetze, geschuetzanim, geschuetzbild (18.12).
+
+### 18.6 Ein zweiter Fund: der Blick in der Spur am Netz
+
+`figurNetzTreffer` (gemeinsam für Geschütze, Laserfallen und jetzt die Kampf-Geschosse) rechnet die Haltung der Figur zur Zeit der Spur, nahm aber den Blick (Kopf, Hals und Rumpf ziehen mit, SET_LOOK_TARGET) aus dem zuletzt **gezeichneten** Bild (`g_app->blickFolgen`, über figurPose -> figurKopfGier). Die Spur hing damit davon ab, wohin die Zeitleiste zuletzt sprang - beim ersten grünen Lauf zeigte KAMPF 54 eine um 0,008 andere Ebene des Treffers zwischen dem gezeichneten und dem neu gerechneten Flug (st_door1 und st_door2 schauen auf stormies_look). Jetzt nimmt die Spur den Blick zur Zeit der Spur aus einem eigenen Stand (`App::blickFolgenSpur`, `blickFolgeSchritt` wie `figurKopfGierBei` der Schwerter seit Endrunde 4); danach gleich auf die letzte Stelle. Mit `BHED_KAMPF_B2B=0` wie vorher.
+
+### 18.7 Beide Regelwerke
+
+Der Zweig für Figuren ist in G_MissileImpact (OpenJK) und G_MissileImpactJKA (Movie Duels) derselbe bis auf das, was Movie Duels an Figuren zusätzlich prüft: G_IsBeskarDeflect/G_IsBobaDeflect (FL_DINDJARIN, FL_BOBAFETT - Abprall an der Rüstung mit Schmerz oder Niederwurf) und WP_SaberMustBoltBlockJKAMode (Abwehr mit dem Körper eines Schwertträgers, g_saberAutoBlocking ab Werk 1). Beides ist Teil b3; die Vorschau zählt solche Treffer als `KampfFlug::offen` (in den 17 Szenen: keiner). Movie Duels setzt FL_SHIELDED ab dem Spawn für CLASS_OBJECT (NPC_spawn.cpp:364-370 MD) - so auch die Vorschau; die KI setzt es für weitere Klassen (offen, nicht im Kinomodus). CG_MissileHitPlayer: OpenJK kennt unter den Blaster-Waffen der Vorschau nur WP_BLASTER -> blaster/flesh_impact; Movie Duels dazu die E5, die Klonwaffen (clone/flesh_impact) und die übrigen Blaster der Mod. Die Effektdatei kommt aus den Spielordnern: blaster/flesh_impact von Movie Duels hat einen Klang (flesh_impact1..10.wav, cullrange 1100), die des Grundspiels nicht.
+
+### 18.8 Was die Quelle tut (Unit-Test `kampf`, koerperProbe)
+
+- Ein Bolzen an einer Figur (Ebene x = 500, client und takedamage): EV_MISSILE_HIT im Serverbild 1350 an x = 500, pos1 = -x; die Spur nimmt bis dahin den Schützen aus (passEntityNum 2); im Clientbild 1304 steht er am Treffer, ab 1352 nicht mehr.
+- Ohne Antwort zur Entity wie b2a; eine Entity mit takedamage ohne client (func_breakable): EV_MISSILE_MISS.
+- FL_SHIELDED: Abprall im Serverbild 1350, danach nimmt die Spur niemanden mehr aus (owner = NULL); mit Splash ein Treffer.
+- An SURF_FORCEFIELD prallt es auch an einer Figur ab (zweiter Zweig: other->contents ist kein CONTENTS_LIGHTSABER).
+- Schwert in der Hand, Rüstung: Treffer, `offen` nennt Teil b3.
+- CG_MissileHitPlayer je Waffe und Regelwerk.
+- 209 OK, 0 FEHLER (6 neue Prüfungen).
+
+### 18.9 Rot/Grün im Selbsttest `kampf` (Punkte 53 bis 57)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_B2B=0` (b2a). Nur diese Punkte: `BHED_KAMPF_NUR_B2B=1` (KAMPF 53, die Zählung, nur mit `BHED_KAMPF_B2B_ZAEHLEN=1`).
+
+| Prüfung | Rot | Grün |
+|---|---|---|
+| KAMPF 54: st_door1 trifft st_door2 (md_dd/cin2b_sith, WP_BLASTER) - die Spur des Serverbilds 4250 trifft ihn (davor frei), blaster/flesh_impact im Clientbild 4256 an impact_pos entlang pos1, die letzte Kopie am Treffer, keine dahinter, kein Einschlag an der Wand von b2a (5300) | FEHLER: kein Treffer gezeichnet, 38 Kopien hinter st_door2 | OK |
+| KAMPF 56: contents aus dem Skript (eigene Fassung der Szene: ein Zusatz am Anfang des Blocks von st_door2) - SET_SOLID false trifft (CONTENTS_CORPSE), SET_INVISIBLE true/false fliegt durch (0), SET_INVISIBLE true + SET_SOLID true trifft (unsichtbar, CONTENTS_BODY) | FEHLER: 1 von 3 | OK: 3 von 3 |
+| KAMPF 55: unter OpenJK - st_door2 trifft st_door4 (4400 -> 4550; OpenJK schießt aus der Hüfte und langsamer) | FEHLER | OK |
+| KAMPF 57: cl2 trifft bd2 (md_egg/cin3_jedi, WP_CLONECARBINE) - clone/flesh_impact im Clientbild 10656 | FEHLER | OK |
+| Summe (nur b2b1) | 2 OK, 4 FEHLER (die zwei Standardzeilen) | 6 OK, 0 FEHLER (Direct3D 11: 5 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+Die Punkte von b1 und b2a zum Flug bis zur Wand (KAMPF 45, 49, 50, 51) nehmen jetzt den ersten Schuss von st_door1 bis st_door5, der nicht an einer Figur endet (`wandSchuss`; st_door1 trifft mit allen Schüssen st_door2); mit `BHED_KAMPF_B2B=0` wie vorher st_door1.
+
+### 18.10 Offen nach b2b1
+
+- **c1:** der Schaden (G_MissileImpacted: G_Damage, Schmerz, Niederwurf, Tod) über den Fixpunkt von hurtTodeBerechnen; ebenso der Schaden an func_breakable, misc_model_breakable, Geschützen und Fallen, die ein Kampf-Geschoss trifft. Der Abprall an FL_SHIELDED ruft an einem NPC G_Damage mit DAMAGE_NO_DAMAGE (c1).
+- **b3:** die Abwehr mit dem Schwert (CONTENTS_LIGHTSABER in der Spur, WP_SaberMustBoltBlockJKAMode) und die Rüstung (Movie Duels); FL_DINDJARIN aus `charBeskar` der .npc liest die Vorschau nicht.
+- Die Brandmarke am Körper (CG_AddGhoul2Mark bodyburn/burnmark) - eigener kleiner Teil.
+- Der Trefferort (G_GetHitLocFromSurfName aus der ersten Kollision am Netz) braucht erst der Schaden (c1).
+- Eine Karten-Entity mit Index 1022 oder 1023 wäre in KampfSpur nicht von ENTITYNUM_WORLD/NONE zu unterscheiden (die Spur meldet Figuren ab 1 << 20); bisher nur für `KampfAbprall::welt`, ohne Folgen für die Blaster.
+
+### 18.11 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass ein Geschoss an der Figur endet, die es trifft (mit Treffer-Effekt und Klang), auch an einer mit `SET_SOLID false`, nicht an einer versteckten bis `SET_SOLID true`; Schaden und Abwehr mit dem Schwert kommen noch nicht aus dem Spiel (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine neuen Texte im Programm (`gen_i18n.py` 7170 Texte, `gen_hilfe_orte.py` 472 Orte, beide ohne Unterschied).
+- **Handbuchbilder:** keines zeigt md_dd/cin2b_sith, md_dd/cin2_jedi oder md_egg/cin3. Ändern kann sich ein Bild der Mission-Vorschau, in dem ein Kino-Geschoss eine Figur trifft (bis 1,2 s nach dem Treffer: flesh_impact; der Bolzen dahinter fehlt), und ein Bild mit Geschützen oder Laserfallen, wenn eine Figur dort SET_INVISIBLE true/false ohne SET_SOLID true hatte, SFB_NOTSOLID trägt oder unsichtbar mit SET_SOLID true im Strahl steht, oder wenn eine schauende Figur am Netz getroffen wird (18.6). Ein solches Bild ist nicht bekannt.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_b2b/`, Fotos 2538 breit, nichts verkleinert, `BHED_KAMPF_FOTO_SKALA=1.0`, freie Kamera seitlich am Treffer, 16 ms je Foto, GIF in Zeitlupe 120 ms je Bild; vorher = derselbe Bau mit `BHED_KAMPF_B2B=0`): `b2bst_vorher.gif` (der Bolzen von st_door1 fliegt durch st_door2), `b2bst_nachher.gif` (er endet an st_door2 mit blaster/flesh_impact), `b2bst_vorher_nachher.gif`, Einzelbilder in `einzel/`.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfFlugEnde::Treffer, KampfFlug::offen, KampfGetroffen, KampfFlugZiel, kampfGeschossFlug mit `getroffen`, kampfKoerperEffekt, kampfB2bAn), `src/kampf/kampf_flug.cpp`, `tests/kampf.cpp`, `include/bhed/ablauf.h` und `src/ablauf.cpp` (Ablauf::schussInhalt, Wesen::nodraw/schussLog), `gui/app_view3d_spiel.inc` (SchussSpurArt::inhalt, FallenWelt::figurInhalt, die Figurenschleife, figurNetzTreffer mit dem Blick zur Zeit der Spur, geschossSpurMitFiguren), `gui/app_view3d.cpp` (blickFolgenSpur leeren), `gui/app_internal.h` (App::blickFolgenSpur, geschossSpurMitFiguren, schussFlugRechnen), `gui/app_schuss.cpp`, `gui/selbsttest_kampf.inc` (Punkte 53-57, wandSchuss), Handbuchtexte szene/es/cs.
+- **Ohne Schützen im Kinomodus** ändern sich nur die Figurenschleife der Geschütze und Fallen (contents, Blick) - mit Gegenprobe geschuetze, geschuetzanim, geschuetzbild.
+
+### 18.12 Changelog (Teil b2b1)
+
+- en: Mission preview: bolts in cutscenes now end at the figure they hit, as in the game. Where a blaster, battle droid or clone bolt hits a figure, it stops at the body in the game's server frame with the weapon's flesh impact and its sound (before: it flew through every figure to the wall) - also at a figure the script made non-solid with `SET_SOLID false`, which the game keeps hittable, but not at one the script hid with `SET_INVISIBLE` until `SET_SOLID true` makes it solid again. Turret bolts and laser traps follow the same rule now. Damage follows in a later step. Works with Movie Duels and OpenJK.
+- de: Mission-Vorschau: Geschosse in Zwischensequenzen enden jetzt wie im Spiel an der Figur, die sie treffen. Trifft ein Blaster-, Kampfdroiden- oder Klon-Geschoss eine Figur, endet es im Serverbild des Spiels am Körper mit dem Treffer der Waffe und seinem Klang (vorher: es flog durch jede Figur bis zur Wand) – auch an einer Figur, die das Skript mit `SET_SOLID false` nicht fest gemacht hat und die das Spiel treffbar lässt, aber nicht an einer, die das Skript mit `SET_INVISIBLE` versteckt hat, bis `SET_SOLID true` sie wieder fest macht. Die Bolzen der Geschütze und die Laserfallen folgen jetzt derselben Regel. Der Schaden folgt in einem späteren Schritt. Für Movie Duels und OpenJK.
+- zh: 任务预览:过场动画中的弹丸现在像游戏中一样在击中的角色处结束。爆能枪、战斗机器人或克隆人的弹丸击中角色时,会在游戏的服务器帧中于身体处停下,带着武器的命中效果和声音(之前:它穿过每个角色一直飞到墙上)——脚本用 `SET_SOLID false` 设为非实体的角色也会被击中,游戏中它仍可被击中;但脚本用 `SET_INVISIBLE` 隐藏的角色不会,直到 `SET_SOLID true` 使其重新成为实体。炮塔的弹丸和激光陷阱现在也遵循同样的规则。伤害将在之后的步骤中实现。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:カットシーンの弾が、ゲームと同じように当たったキャラクターのところで止まるようになりました。ブラスター、バトル・ドロイド、クローンの弾がキャラクターに当たると、ゲームのサーバーフレームで体に当たって止まり、武器の命中エフェクトと音が出ます(以前:どのキャラクターも突き抜けて壁まで飛んでいました)。スクリプトが `SET_SOLID false` で非ソリッドにしたキャラクターにも当たります(ゲームでも当たります)が、スクリプトが `SET_INVISIBLE` で隠したキャラクターには、`SET_SOLID true` で再びソリッドになるまで当たりません。タレットの弾とレーザートラップも同じ規則に従うようになりました。ダメージは後のステップで対応します。Movie Duels と OpenJK に対応。
+- es: Vista previa de misión: los disparos en las escenas terminan ahora en la figura que alcanzan, como en el juego. Cuando un disparo de bláster, de droide de combate o de clon da en una figura, se detiene en su cuerpo en el fotograma de servidor del juego con el impacto del arma y su sonido (antes: atravesaba todas las figuras hasta la pared), también en una figura que el script hizo no sólida con `SET_SOLID false`, que el juego mantiene alcanzable, pero no en una que el script ocultó con `SET_INVISIBLE` hasta que `SET_SOLID true` la vuelva sólida. Los disparos de las torretas y las trampas láser siguen ahora la misma regla. El daño llegará en un paso posterior. Para Movie Duels y OpenJK.
+- cs: Náhled mise: střely ve filmových scénách teď končí jako ve hře u postavy, kterou zasáhnou. Když střela blasteru, bitevního droida nebo klona zasáhne postavu, zastaví se ve snímku serveru hry na jejím těle s dopadem zbraně a jeho zvukem (dříve: proletěla každou postavou až ke zdi), i u postavy, kterou skript udělal nepevnou pomocí `SET_SOLID false` a kterou hra nechává zasažitelnou, ale ne u postavy, kterou skript schoval pomocí `SET_INVISIBLE`, dokud ji `SET_SOLID true` znovu neudělá pevnou. Střely věží a laserové pasti se teď řídí stejným pravidlem. Poškození přijde v pozdějším kroku. Pro Movie Duels i OpenJK.
+
+### 18.13 Gegenproben, Lints, ctest
+
+| Lauf | Ergebnis |
+|---|---|
+| Unit-Test `kampf` | 209 OK, 0 FEHLER (6 neue Prüfungen) |
+| Selbsttest `kampf` nur b2b1 (`BHED_KAMPF_NUR_B2B=1`) | grün 6 OK, 0 FEHLER (Direct3D 11: 5 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber); rot (`BHED_KAMPF_B2B=0`) 2 OK, 4 FEHLER (die zwei Standardzeilen) |
+| Selbsttest `kampf` Zählung (`BHED_KAMPF_B2B_ZAEHLEN=1`, `b2b_liste.txt`) | 17 Szenen, 393 Flüge, 8 am Körper in 4 Szenen (18.3; Lauf k2 vor der Pause, der Code der Zählung ist seitdem derselbe) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 66 OK, 0 FEHLER (b2a: 62; dazu KAMPF 54-57) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 65 OK, 0 FEHLER (ohne die Zeile zum Direct3D-12-Abgeber) |
+| Selbsttest `missionsbau` | 97 OK, 0 FEHLER |
+| Selbsttest `spulen` | 16 OK, 0 FEHLER |
+| Selbsttest `zeitleiste1` | 101 OK, 1 FEHLER - die bekannte Zeitprüfung academy1_intro „Filmdurchgang ohne längere Bilder“ unter Last |
+| Selbsttest `teil13c` | 8 OK, 0 FEHLER |
+| Selbsttest `teil13c` mit `BHED_TEIL13C_NUR=efxvorrat` | 7 OK, 0 FEHLER |
+| Selbsttest `geschuetze` (die gemeinsame Figurenschleife: contents, Blick zur Zeit der Spur) | 14 OK, 0 FEHLER |
+| Selbsttest `geschuetzanim` | 5 OK, 0 FEHLER |
+| Selbsttest `geschuetze` mit `BHED_GESCHUETZ_BILD=1` (Bild der Geschütze) | 3 OK, 0 FEHLER |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (7170 Texte, 472 Orte) |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (4:48 min) |
+
+Alle Läufe auf karte1 = 7965a9c13 mit b2b1 (Bau e1 ALL_BUILD, derselbe Baum wie die Themen-Commits). Die Geschütze bleiben in ihren drei Gruppen grün: die neue Regel der contents und der Blick zur Zeit der Spur ändern dort nichts Geprüftes.
+
