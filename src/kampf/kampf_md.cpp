@@ -2154,6 +2154,28 @@ private:
 
 std::unique_ptr<KampfFigur> figur(const KampfRegeln& r, const KampfFigurWerte& w) { return std::make_unique<Figur>(r, w); }
 
+// KAMPF c1: die Bedingung der "Universal directional pain animation" in G_MissileImpacted (g_missile.cpp:2121-2134 MD) an den
+// Animationen des Getroffenen; die Pruefungen selbst stehen woertlich in der Scheibe. Was daneben steht (other->client, beskar, boba_fett,
+// other->health > 0), fragt der Aufrufer (gui/app_view3d.cpp hurtTodeBerechnen). Ohne eigene Oberkoerperanimation spielt der Torso die der
+// Beine (NPC_SetAnim mit SETANIM_BOTH setzt beide).
+bool trefferSchmerzGesperrt(const std::string& beine, int beineTimer, const std::string& torso) {
+    static thread_local gclient_t c;
+    static thread_local gentity_t e;
+    c = gclient_t{};
+    e = gentity_t{};
+    e.client = &c;
+    c.ps.legsAnim = nummerVon(animTafel(), beine.empty() ? std::string("BOTH_STAND1") : beine, BOTH_STAND1);
+    c.ps.legsAnimTimer = beineTimer;
+    c.ps.torsoAnim = torso.empty() ? c.ps.legsAnim : nummerVon(animTafel(), torso, c.ps.legsAnim);
+    const gentity_t* other = &e;
+    return PM_PainAnim(other->client->ps.torsoAnim) || BG_InDeathAnim(other->client->ps.torsoAnim) ||
+           PM_InKataAnim(other->client->ps.legsAnim) || PM_InKataAnim(other->client->ps.torsoAnim) || PM_InKnockDown(&other->client->ps) ||
+           PM_SaberInMassiveBounce(other->client->ps.torsoAnim) || WP_DoingForcedAnimationForForcePowers(other);
+}
+// PM_CrouchAnim( other->client->ps.legsAnim ) (g_missile.cpp:2146 MD: G_Knockdown) bzw. PM_InCartwheel (:2159-2160: SETANIM_LEGS)
+bool hockAnim(const std::string& beine) { return PM_CrouchAnim(nummerVon(animTafel(), beine, BOTH_STAND1)) != qfalse; }
+bool radAnim(const std::string& beine) { return PM_InCartwheel(nummerVon(animTafel(), beine, BOTH_STAND1)) != qfalse; }
+
 }  // namespace bhed::kampf_md
 
 #pragma pop_macro("FINAL_BUILD")

@@ -252,6 +252,9 @@ struct KampfSpur {
     float normale[3]{};          // plane.normal
     std::uint32_t flaechen = 0;  // surfaceFlags (SURF_NOIMPACT, SURF_FORCEFIELD)
     int entity = kKampfSpurKeine;   // entityNum: kKampfSpurKeine, kKampfSpurWelt oder eine Entity
+    // KAMPF c1: G2_COLLIDE - die erste Kollision am Netz (G2CollisionMap[0]): Name der Flaeche und mCollisionPosition (leer: keine)
+    std::string flaeche;
+    float g2Punkt[3]{};
 };
 
 // Was PM_SetAnimFinal in diesem Denkbild neu gestartet hat.
@@ -669,6 +672,10 @@ struct KampfFlug {
     // KAMPF b2b1: was das Spiel an dieser Figur noch pruefen wuerde und die Vorschau erst mit Teil b3 kann (leer: nichts) - die Abwehr mit
     // dem Schwert (WP_SaberMustBoltBlockJKAMode MD, die Kaesten CONTENTS_LIGHTSABER) und die Ruestung (G_IsBeskarDeflect, G_IsBobaDeflect MD)
     std::string offen;
+    // KAMPF c1: die erste G2-Kollision der Spur des Endes (G_RunMissile: trHitLoc aus G_GetHitLocFromSurfName, wenn hitEnt->health) -
+    // Name der Flaeche und mCollisionPosition; leer ohne Kollision am Netz
+    std::string flaeche;
+    float g2Punkt[3]{};
 };
 // gi.trace(start, mins, maxs, end, passEntityNum, clipmask, G2_COLLIDE, 10) im Serverbild `zeit`.
 using KampfFlugSpur = std::function<KampfSpur(int zeit, const float von[3], const float mins[3], const float maxs[3], const float bis[3],
@@ -722,6 +729,52 @@ inline constexpr int kKampfClientMs = 8;   // com_maxfps 125 (shared/sys/sys_mai
 [[nodiscard]] std::string kampfKoerperEffekt(const std::string& waffe, bool alt, bool movieDuels);
 // BHED_KAMPF_B2B=0: die Spur der Kampf-Geschosse ohne Figuren wie in b2a (Rot-Lauf).
 [[nodiscard]] bool kampfB2bAn() noexcept;
+
+// --- KAMPF c1 (23.11.2026): der Schaden der Kampf-Geschosse ------------------------------------------------------------------------------
+// G_MissileImpacted -> G_Damage( other, ent, ent->owner, velocity, impact_pos, damage, dflags, methodOfDeath, hitLoc ): der Angreifer ist
+// der Schuetze, ein Client. Was G_Damage dann vom Team beider liest (g_combat.cpp:6522-6660 OJ, :10215-10410 MD; Knockback :6017-6023 OJ,
+// :9521-9528 MD). team_t: TEAM_FREE 0, TEAM_PLAYER 1, TEAM_ENEMY 2, TEAM_NEUTRAL 3, Movie Duels dazu TEAM_SOLO 4, TEAM_PROJECTION 5.
+inline constexpr int kKampfTeamSolo = 4;
+struct KampfTeamLage {
+    int zielTeam = 0;                     // targ->client->playerTeam
+    int angreiferTeam = 0;                // attacker->client->playerTeam
+    bool zielSpieler = false;             // targ->s.number == 0
+    bool angreiferSpieler = false;        // attacker->s.number == 0 (MAX_CLIENTS ist im Einzelspieler 1)
+    bool angreiferFeindIstZiel = false;   // attacker->enemy == targ
+    int dflags = 0;                       // DAMAGE_RADIUS 0x1, DAMAGE_IGNORE_TEAM 0x400 (g_local.h)
+};
+enum class KampfTeamFolge : std::uint8_t {
+    Gegner,       // "on opposite team": health -= take
+    Verbuendet,   // "on the same team, and target is an ally": health -= take, wenn nimmtSchaden
+    Nichts,       // dasselbe Team, kein Verbuendeter: der leere else-Zweig - health bleibt
+};
+struct KampfTeamRegel {
+    KampfTeamFolge folge = KampfTeamFolge::Gegner;
+    bool nimmtSchaden = true;     // Zweig Verbuendet: nein bei "an NPC shot the player by accident" und Splash unter Freunden
+    bool knockbackNull = false;   // "an NPC fired ... on same team": knockback = 0
+};
+[[nodiscard]] KampfTeamRegel kampfTeamRegel(const KampfTeamLage& l, bool movieDuels);
+// G_LocationDamage (g_combat.cpp:7903-8035 MD, nur Movie Duels): mit g_gundismemberment (Vorgabe "1", g_main.cpp:949 MD) aendern die
+// Hoehe des Treffers am Kasten und die Seite den Schaden. figur: currentOrigin, minsZ/maxsZ: mins[2]/maxs[2], gier: ps.viewangles[YAW].
+// G_Damage fragt es nur fuer g_standard_humanoid ohne NPC_IsNotDismemberable (g_combat.cpp:10041-10054 MD).
+[[nodiscard]] int kampfOrtSchaden(const float punkt[3], const float figur[3], float minsZ, float maxsZ, float gier, int take);
+// NPC_IsNotDismemberable (g_combat.cpp:8694-8727 MD).
+[[nodiscard]] bool kampfNichtZerlegbar(const std::string& klasse);
+// G_MissileImpacted (g_missile.cpp:2121-2134 MD): die Bedingungen der "Universal directional pain animation" an den Animationen des
+// Getroffenen - woertlich aus der Scheibe (PM_PainAnim, BG_InDeathAnim, PM_InKataAnim, PM_InKnockDown, PM_SaberInMassiveBounce,
+// WP_DoingForcedAnimationForForcePowers). true: gesperrt (keine Animation, kein Cooldown, kein Wurf). Leere Namen: BOTH_STAND1.
+[[nodiscard]] bool kampfMdTrefferSchmerzGesperrt(const std::string& beine, int beineTimer, const std::string& torso);
+// PM_CrouchAnim und PM_InCartwheel der Beine (bg_pmove.cpp:9979 MD, bg_panimate.cpp:14122 MD): in der Hocke wirft G_Knockdown um, sonst
+// SETANIM_LEGS statt SETANIM_BOTH.
+[[nodiscard]] bool kampfMdHockAnim(const std::string& beine);
+[[nodiscard]] bool kampfMdRadAnim(const std::string& beine);
+// G_RunFrame laesst die Figuren vor den Geschossen denken (die Geschosse haben die hoeheren Nummern): die Spur des Serverbilds T sieht
+// die Figur so, wie sie nach ihrem Denken in T steht - VOR dem G_Damage dieses Bilds. Die Folgen eines Treffers in T (Schmerzanimation,
+// Tod) stehen darum in der Szene ab T + kKampfNachTrefferMs: im Bild nicht zu sehen, aber nach der Spur von T (sonst saehe die Spur
+// schon die Folgen ihres eigenen Treffers, und der Fixpunkt pendelte zwischen Treffer und Fehlschuss).
+inline constexpr double kKampfNachTrefferMs = 0.01;
+// BHED_KAMPF_C1=0: kein Schaden aus den Kampf-Geschossen, Tote feuern weiter, der Schmerz erreicht den Plan wie vorher (Rot-Lauf).
+[[nodiscard]] bool kampfC1An() noexcept;
 
 }  // namespace bhed
 

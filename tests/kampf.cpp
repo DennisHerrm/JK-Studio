@@ -1458,6 +1458,76 @@ KampfFlugSpur figurSpur(int entity, std::uint32_t flaechen, std::vector<int>* oh
         return t;
     };
 }
+// KAMPF c1: was G_Damage vom Team des Schuetzen liest, G_LocationDamage (Movie Duels) und die Sperren der Universal directional pain.
+void schadenProbe() {
+    const auto regel = [](int ziel, int angreifer, bool zielSpieler, bool angreiferSpieler, bool md, int dflags = 0, bool feind = false) {
+        KampfTeamLage l;
+        l.zielTeam = ziel;
+        l.angreiferTeam = angreifer;
+        l.zielSpieler = zielSpieler;
+        l.angreiferSpieler = angreiferSpieler;
+        l.angreiferFeindIstZiel = feind;
+        l.dflags = dflags;
+        return kampfTeamRegel(l, md);
+    };
+    for (const bool md : {false, true}) {
+        const std::string r = md ? "c1 MD: " : "c1 OJ: ";
+        // TEAM_ENEMY trifft TEAM_ENEMY (zwei NPCs): der leere else-Zweig, knockback 0
+        const KampfTeamRegel a = regel(2, 2, false, false, md);
+        pruefe(a.folge == KampfTeamFolge::Nichts && a.knockbackNull, r + "zwei Sturmtruppler (TEAM_ENEMY): health bleibt, knockback 0");
+        // TEAM_PLAYER trifft TEAM_ENEMY: "on opposite team"
+        const KampfTeamRegel b = regel(2, 1, false, false, md);
+        pruefe(b.folge == KampfTeamFolge::Gegner && !b.knockbackNull, r + "Klon trifft Droiden: Gegner, mit Rueckstoss");
+        // ein NPC trifft den Spieler im selben Team aus Versehen: kein Schaden (attacker->enemy != targ)
+        const KampfTeamRegel c = regel(1, 1, true, false, md);
+        const KampfTeamRegel d = regel(1, 1, true, false, md, 0, true);
+        pruefe(c.folge == KampfTeamFolge::Verbuendet && !c.nimmtSchaden && d.nimmtSchaden,
+               r + "ein Verbuendeter trifft den Spieler aus Versehen: kein Schaden, mit ihm als Feind schon");
+        // der Spieler in TEAM_FREE: "evil player hit"
+        pruefe(regel(0, 0, true, false, md).folge == KampfTeamFolge::Gegner, r + "der Spieler in TEAM_FREE nimmt Schaden (evil player hit)");
+    }
+    // zwei NPCs in TEAM_PLAYER: OpenJK "else if ( targTeam == TEAM_PLAYER )" - Schaden; Movie Duels nur mit dem Spieler - nichts
+    pruefe(regel(1, 1, false, false, false).folge == KampfTeamFolge::Verbuendet && regel(1, 1, false, false, false).nimmtSchaden &&
+               regel(1, 1, false, false, true).folge == KampfTeamFolge::Nichts,
+           "c1: zwei verbuendete NPCs - OpenJK zieht ab (g_combat.cpp:6588 OJ), Movie Duels nicht (:10305-10306 MD)");
+    pruefe(regel(1, 1, false, false, false, 0x1).nimmtSchaden == false, "c1 OJ: Splash unter verbuendeten NPCs nimmt nichts");
+    pruefe(regel(kKampfTeamSolo, kKampfTeamSolo, false, false, true).folge == KampfTeamFolge::Gegner, "c1 MD: TEAM_SOLO ist immer Gegner");
+    // G_LocationDamage: Kopf 1.8, Beine 0.8, Fuss 0.7 (Figur auf z = 0, mins -24, maxs 40: Hoehe 64, Fuesse bei -24)
+    const float figur[3] = {0.0F, 0.0F, 0.0F};
+    const float kopf[3] = {-10.0F, 0.0F, 39.0F};   // gier 180: die Figur schaut zum Schuetzen bei -x (FRONT)
+    const float bein[3] = {-10.0F, 0.0F, -14.0F};
+    const float fuss[3] = {-10.0F, 0.0F, -22.0F};
+    const float brust[3] = {-10.0F, 0.0F, 28.0F};
+    pruefe(kampfOrtSchaden(kopf, figur, -24.0F, 40.0F, 180.0F, 10) == 18 && kampfOrtSchaden(bein, figur, -24.0F, 40.0F, 180.0F, 10) == 8 &&
+               kampfOrtSchaden(fuss, figur, -24.0F, 40.0F, 180.0F, 10) == 7 && kampfOrtSchaden(brust, figur, -24.0F, 40.0F, 180.0F, 10) == 12 &&
+               kampfOrtSchaden(kopf, figur, -24.0F, 40.0F, 180.0F, 0) == 0,
+           "c1 MD: G_LocationDamage - Kopf 1.8, Bein 0.8, Fuss 0.7, Brust von vorn 1.2 (g_combat.cpp:7903-8035 MD)");
+    pruefe(kampfNichtZerlegbar("CLASS_SBD") && kampfNichtZerlegbar("class_droideka") && !kampfNichtZerlegbar("CLASS_STORMTROOPER"),
+           "c1 MD: NPC_IsNotDismemberable - Superkampfdroide und Droideka ja, Sturmtruppler nein");
+    // die Sperren der Universal directional pain (woertlich aus der Scheibe)
+    pruefe(kampfMdTrefferSchmerzGesperrt("BOTH_STAND1", 0, "BOTH_PAIN1") && kampfMdTrefferSchmerzGesperrt("BOTH_KNOCKDOWN1", 500, "") &&
+               kampfMdTrefferSchmerzGesperrt("BOTH_STAND1", 0, "BOTH_FORCE_RAGE") && kampfMdTrefferSchmerzGesperrt("BOTH_DEATH1", 0, "") &&
+               !kampfMdTrefferSchmerzGesperrt("BOTH_STAND1", 0, "") && !kampfMdTrefferSchmerzGesperrt("BOTH_STAND3", 0, "TORSO_WEAPONREADY3"),
+           "c1 MD: die Universal directional pain sperren Schmerz am Oberkoerper, Niederwurf, Rage, Tod - nicht die Grundhaltung");
+    pruefe(kampfMdHockAnim("BOTH_CROUCH1IDLE") && !kampfMdHockAnim("BOTH_STAND1") && kampfMdRadAnim("BOTH_ARIAL_LEFT") && !kampfMdRadAnim("BOTH_STAND1"),
+           "c1 MD: PM_CrouchAnim und PM_InCartwheel der Beine");
+    // der Flug merkt die erste G2-Kollision (der Trefferort)
+    {
+        const KampfGetroffen fig{true, true, true, false, false, false};
+        const KampfFlugSpur welt = figurSpur(5, 0U);
+        const KampfFlugSpur mitNetz = [welt](int zeit, const float* von, const float* mins, const float* maxs, const float* bis, int o, int maske) {
+            KampfSpur t = welt(zeit, von, mins, maxs, bis, o, maske);
+            if (t.fraction < 1.0F) {
+                t.flaeche = "torso";
+                t.g2Punkt[0] = 500.0F;
+                t.g2Punkt[2] = 30.0F;
+            }
+            return t;
+        };
+        const KampfFlug f = kampfGeschossFlug(bolzen(), mitNetz, [&](int e, int) { return e == 5 ? fig : KampfGetroffen{}; });
+        pruefe(f.ende == KampfFlugEnde::Treffer && f.flaeche == "torso" && nah(f.g2Punkt[2], 30.0F), "c1: der Flug merkt die erste G2-Kollision am Treffer");
+    }
+}
 void koerperProbe() {
     constexpr std::uint32_t kKraftfeld = 0x00010000U;   // SURF_FORCEFIELD (surfaceflags.h:84)
     const KampfGetroffen figur{true, true, true, false, false, false};
@@ -1567,6 +1637,7 @@ int main() {
     schussProbe(false);
     flugProbe();         // KAMPF b2a
     koerperProbe();      // KAMPF b2b1
+    schadenProbe();      // KAMPF c1
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

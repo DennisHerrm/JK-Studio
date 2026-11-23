@@ -535,6 +535,8 @@ kopf SaberStaffWeapon
 kopf G_RemoveHolsterModels
 kopf DarthMaulHolster
 funktion WP_ForcePowerDrain
+# KAMPF c1 (23.11.): die Sperre der "Universal directional pain animation" in G_MissileImpacted (g_missile.cpp:2121-2134)
+funktion WP_DoingForcedAnimationForForcePowers
 kopf WP_SaberSwingSound
 kopf WP_SaberAIFeintWanted
 kopf WP_SaberAIAdaptRecord

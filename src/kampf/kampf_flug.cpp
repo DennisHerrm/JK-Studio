@@ -1,10 +1,13 @@
 // kampf_flug.cpp - KAMPF b2a (22.11.2026): ein Geschoss im Flug - der Server laesst es in jedem Serverbild fliegen (G_RunMissile) und
 // einschlagen (G_MissileImpact, der Zweig ohne Figur), cgame zeichnet es je Clientbild (CG_Missile mit der Denkfunktion aus funcs[]).
-// KAMPF b2b1: dazu die Zweige fuer Figuren - EV_MISSILE_HIT, cgame spielt CG_MissileHitPlayer (noch ohne Schaden: Teil c1).
+// KAMPF b2b1: dazu die Zweige fuer Figuren - EV_MISSILE_HIT, cgame spielt CG_MissileHitPlayer. KAMPF c1: was G_Damage vom Team des
+// Schuetzen liest (kampfTeamRegel) und G_LocationDamage (Movie Duels); den Schaden selbst rechnet gui/app_view3d.cpp hurtTodeBerechnen.
 // Beide Regelwerke: OpenJK code/game/g_missile.cpp, Movie Duels 9 code/game/g_missile.cpp (G_MissileImpactJKA - g_SerenityJediEngineMode
 // ist ab Werk "0", g_main.cpp:929 MD, in der Zwischensequenz ohnehin aus: G_SetSJEModeScope, g_active.cpp:12154 MD). Der Ablauf fuer
 // TR_LINEAR ohne Figuren ist in beiden derselbe; die Unterschiede stehen bei den Effekten (kampfWandEffekt, kampfFlugEffekt).
 #include "bhed/kampf.h"
+
+#include "kampf_intern.h"
 
 #include <cctype>
 #include <cmath>
@@ -185,6 +188,9 @@ KampfFlug kampfGeschossFlug(const KampfSchuss& k, const KampfFlugSpur& spur, con
             f.endeOrt[q] = tr.endpos[q];
             f.normale[q] = tr.normale[q];
         }
+        // KAMPF c1: die erste G2-Kollision dieser Spur (der Trefferort fuer G_Damage, g_missile.cpp:1392-1410 OJ)
+        f.flaeche = tr.flaeche;
+        for (int q = 0; q < 3; ++q) { f.g2Punkt[q] = tr.g2Punkt[q]; }
         return f;
     }
 }
@@ -303,6 +309,153 @@ std::string kampfKoerperEffekt(const std::string& waffe, bool alt, bool movieDue
 bool kampfB2bAn() noexcept {
     static const bool an = [] {
         const char* v = std::getenv("BHED_KAMPF_B2B");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+
+// --- KAMPF c1 ----------------------------------------------------------------------------------------------------------------------
+KampfTeamRegel kampfTeamRegel(const KampfTeamLage& l, bool movieDuels) {
+    constexpr int kTeamFree = 0;
+    constexpr int kTeamPlayer = 1;
+    constexpr int kDamageRadius = 0x00000001;      // DAMAGE_RADIUS (g_local.h)
+    constexpr int kDamageIgnoreTeam = 0x00000400;  // DAMAGE_IGNORE_TEAM
+    KampfTeamRegel r;
+    // "else if ( attacker->s.number >= MAX_CLIENTS//an NPC fired && targ->client && attacker->client && targ->client->playerTeam ==
+    // attacker->client->playerTeam ) knockback = 0" (g_combat.cpp:6017-6023 OJ, :9521-9528 MD) - im Einzelspieler ist MAX_CLIENTS 1
+    r.knockbackNull = !l.angreiferSpieler && l.zielTeam == l.angreiferTeam;
+    // "//two clients" (g_combat.cpp:6526-6660 OJ, :10220-10410 MD); player->client->ps.viewEntity steht in der Zwischensequenz auf 0
+    const bool gegner = l.zielTeam != l.angreiferTeam || (movieDuels && l.zielTeam == kKampfTeamSolo) ||
+                        (l.zielSpieler && l.zielTeam == kTeamFree) || (l.angreiferSpieler && l.angreiferTeam == kTeamFree);
+    if (gegner) {
+        r.folge = KampfTeamFolge::Gegner;
+        return r;
+    }
+    // OpenJK: "else if ( targTeam == TEAM_PLAYER )" (:6588); Movie Duels: "else if (targ_team == TEAM_PLAYER && targ->s.number == 0 ||
+    // targ_team == TEAM_PLAYER && attacker == player || targ_team == TEAM_SOLO)" (:10305-10306)
+    const bool verbuendet = movieDuels ? (l.zielTeam == kTeamPlayer && (l.zielSpieler || l.angreiferSpieler)) || l.zielTeam == kKampfTeamSolo
+                                       : l.zielTeam == kTeamPlayer;
+    if (!verbuendet) {
+        r.folge = KampfTeamFolge::Nichts;
+        return r;
+    }
+    r.folge = KampfTeamFolge::Verbuendet;
+    if (l.zielSpieler) {
+        // "if ( attacker->enemy != targ && attacker != targ ) {//an NPC shot the player by accident takeDamage = qfalse"
+        r.nimmtSchaden = l.angreiferFeindIstZiel;
+    } else if ((l.dflags & kDamageRadius) != 0 && (l.dflags & kDamageIgnoreTeam) == 0) {
+        r.nimmtSchaden = false;   // "An NPC got hit by player and this is during combat or it was slash damage"
+    }
+    return r;
+}
+
+int kampfOrtSchaden(const float punkt[3], const float figur[3], float minsZ, float maxsZ, float gier, int take) {
+    // G_LocationDamage (g_combat.cpp:7903-8035 MD); LOCATION_* (bg_public.h:938-953 MD)
+    constexpr int kHead = 0x1;
+    constexpr int kFace = 0x2;
+    constexpr int kShoulder = 0x4;
+    constexpr int kChest = 0x8;
+    constexpr int kStomach = 0x10;
+    constexpr int kGroin = 0x20;
+    constexpr int kLeg = 0x40;
+    constexpr int kFoot = 0x80;
+    constexpr int kLeft = 0x100;
+    constexpr int kRight = 0x200;
+    constexpr int kFront = 0x400;
+    constexpr int kBack = 0x800;
+    if (take == 0) { return 0; }
+    // "const int client_feet_z = targ->currentOrigin[2] + targ->mins[2];" usw. - float nach int abgeschnitten
+    const int clientFeetZ = static_cast<int>(figur[2] + minsZ);
+    const int clientHeight = static_cast<int>(maxsZ - minsZ);
+    const int bulletHeight = static_cast<int>(punkt[2] - static_cast<float>(clientFeetZ));
+    const float weg[3] = {figur[0] - punkt[0], figur[1] - punkt[1], figur[2] - punkt[2]};
+    // vectoangles (q_math.c:641-676 MD): nur YAW
+    float yaw = 0.0F;
+    if (!(weg[1] == 0.0F && weg[0] == 0.0F)) {
+        constexpr float kPi = 3.14159265358979323846F;   // M_PI (q_math.h:39)
+        if (weg[0] != 0.0F) {
+            yaw = std::atan2(weg[1], weg[0]) * 180.0F / kPi;
+        } else if (weg[1] > 0.0F) {
+            yaw = 90.0F;
+        } else {
+            yaw = 270.0F;
+        }
+        if (yaw < 0.0F) { yaw += 360.0F; }
+    }
+    const int clientRotation = static_cast<int>(gier);
+    const int bulletRotation = static_cast<int>(yaw);
+    int impactRotation = std::abs(clientRotation - bulletRotation);
+    impactRotation += 45;
+    impactRotation = impactRotation % 360;
+    int ort = 0;
+    if (impactRotation < 90) {
+        ort = kBack;
+    } else if (impactRotation < 180) {
+        ort = kRight;
+    } else if (impactRotation < 270) {
+        ort = kFront;
+    } else if (impactRotation < 360) {
+        ort = kLeft;
+    }
+    if (bulletHeight > clientHeight - 2) {
+        ort |= kHead;
+    } else if (bulletHeight > clientHeight - 8) {
+        ort |= kFace;
+    } else if (bulletHeight > clientHeight - 10) {
+        ort |= kShoulder;
+    } else if (bulletHeight > clientHeight - 16) {
+        ort |= kChest;
+    } else if (bulletHeight > clientHeight - 26) {
+        ort |= kStomach;
+    } else if (bulletHeight > clientHeight - 29) {
+        ort |= kGroin;
+    } else if (bulletHeight < 4) {
+        ort |= kFoot;
+    } else {
+        ort |= kLeg;
+    }
+    // "if (g_gundismemberment->integer > 0)" - Vorgabe 1; "take *= 1.8f" rechnet in float und schneidet ab
+    const auto mal = [&take](float f) { take = static_cast<int>(static_cast<float>(take) * f); };
+    switch (ort & ~(kBack | kLeft | kRight | kFront)) {
+        case kHead: mal(1.8F); break;
+        case kFace: mal((ort & kFront) != 0 ? 2.0F : 1.6F); break;
+        case kShoulder: mal((ort & (kFront | kBack)) != 0 ? 1.1F : 1.0F); break;
+        case kChest: mal((ort & (kFront | kBack)) != 0 ? 1.2F : 1.1F); break;
+        case kStomach: mal(1.1F); break;
+        case kGroin:
+            if ((ort & kFront) != 0) { mal(1.1F); }
+            break;
+        case kLeg: mal(0.8F); break;
+        case kFoot: mal(0.7F); break;
+        default: break;
+    }
+    return take;
+}
+
+bool kampfNichtZerlegbar(const std::string& klasse) {
+    // NPC_IsNotDismemberable (g_combat.cpp:8694-8727 MD)
+    static const char* const liste[] = {
+        "CLASS_ATST",   "CLASS_HOWLER", "CLASS_RANCOR", "CLASS_SAND_CREATURE", "CLASS_WAMPA",          "CLASS_INTERROGATOR",   "CLASS_MARK1",
+        "CLASS_MARK2",  "CLASS_GALAKMECH", "CLASS_MINEMONSTER", "CLASS_MOUSE", "CLASS_PROBE",         "CLASS_R2D2",           "CLASS_R5D2",
+        "CLASS_REMOTE", "CLASS_SEEKER", "CLASS_SENTRY", "CLASS_ROCKETTROOPER", "CLASS_ASSASSIN_DROID", "CLASS_HAZARD_TROOPER", "CLASS_VEHICLE",
+        "CLASS_DROIDEKA", "CLASS_SBD",  "CLASS_PROJECTION"};
+    std::string k = klasse;
+    for (char& c : k) { c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); }
+    for (const char* n : liste) {
+        if (k == n) { return true; }
+    }
+    return false;
+}
+
+bool kampfMdTrefferSchmerzGesperrt(const std::string& beine, int beineTimer, const std::string& torso) {
+    return kampf_md::trefferSchmerzGesperrt(beine, beineTimer, torso);
+}
+bool kampfMdHockAnim(const std::string& beine) { return kampf_md::hockAnim(beine); }
+bool kampfMdRadAnim(const std::string& beine) { return kampf_md::radAnim(beine); }
+
+bool kampfC1An() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_C1");
         return v == nullptr || std::strcmp(v, "0") != 0;
     }();
     return an;

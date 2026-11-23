@@ -1,5 +1,5 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_md_liste.txt (Pruefsumme d4bf110d3c144988)
+// Liste: kampf_md_liste.txt (Pruefsumme 6e14b3946cbf6c63)
 // Quelle: Movie Duels (MovieDuels-SJE-SP-MP, Update 9), https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master
 // Stand der Quelle: Commit 03e8c88d137e vom 17.11.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
@@ -12138,6 +12138,8 @@ void G_RemoveHolsterModels(gentity_t* ent);
 qboolean DarthMaulHolster(const gentity_t* ent);
 // wp_saber.cpp:45709
 void WP_ForcePowerDrain(const gentity_t* self, const forcePowers_t force_power, const int override_amt);
+// wp_saber.cpp:49399
+qboolean WP_DoingForcedAnimationForForcePowers(const gentity_t* self);
 // wp_saber.cpp:2008 (Rumpf in der Umgebung)
 void WP_SaberSwingSound(const gentity_t* ent, const int saberNum, const swingType_t swing_type);
 // wp_saberblocking.cpp:949 (Rumpf in der Umgebung)
@@ -33208,6 +33210,23 @@ void WP_ForcePowerDrain(const gentity_t* self, const forcePowers_t force_power, 
 			self->client->ps.userInt3 |= 1 << FLAG_FATIGUED;
 		}
 	}
+}
+// --- Funktion WP_DoingForcedAnimationForForcePowers: wp_saber.cpp:49399-49414
+qboolean WP_DoingForcedAnimationForForcePowers(const gentity_t* self)
+{
+	if (!self->client)
+	{
+		return qfalse;
+	}
+	if (self->client->ps.legsAnim == BOTH_FORCE_ABSORB_START ||
+		self->client->ps.legsAnim == BOTH_FORCE_ABSORB_END ||
+		self->client->ps.legsAnim == BOTH_FORCE_ABSORB ||
+		self->client->ps.torsoAnim == BOTH_FORCE_RAGE ||
+		self->client->ps.legsAnim == BOTH_FORCE_PROTECT)
+	{
+		return qtrue;
+	}
+	return qfalse;
 }
 // --- Funktion InSaberDelayAnimation: bg_pmove.cpp:27349-27358
 static qboolean InSaberDelayAnimation(const int move)
