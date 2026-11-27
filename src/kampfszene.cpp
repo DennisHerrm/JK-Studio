@@ -377,6 +377,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
             k.tempoSkala = sa.tempoSkala;
             k.ausfallZug = sa.ausfallZug;
             k.schwungKlang = sa.schwungKlang;
+            k.kontakt = sa.kontakt;   // KAMPF c2: was der Schaden am Koerper vom Schwert liest
         }
         const std::shared_ptr<const AnimTafel> anims = tafel;
         w.anim = [anims](const std::string& n) {
@@ -470,6 +471,7 @@ void kampfPlaeneRechnen(Scene& sc, const SzenenHilfe* hilfe) {
         auto quelle = std::make_shared<KampfQuelle>();
         quelle->anfang = figur->kopie();
         quelle->abZeit = tStart;
+        if (kampfC2An()) { quelle->todMs = a.getoetetMs; }   // KAMPF c2
         for (int zeit = tStart;; zeit += kKampfDenkMs) {
             KampfTaktEingabe e;
             if (!eingabe(zeit, e)) { break; }
@@ -1198,7 +1200,9 @@ void planEinrechnen(const KampfPlan& p, ActorState& st, double ms) {
 }  // namespace
 
 void kampfEinrechnen(const Actor& a, ActorState& st, double ms) {
-    if (a.kampf) {
+    // KAMPF c2: ab dem Tod gilt die Todesanimation (player_die: SETANIM_BOTH mit OVERRIDE | HOLD, PM_DEAD) - nicht mehr der Plan
+    const bool tot = kampfC2An() && a.getoetetMs >= 0.0 && ms >= a.getoetetMs;
+    if (a.kampf && !tot) {
         st.kampfFeuert = a.kampf->abMs <= ms && kampfFeuertBei(*a.kampf, ms);
         planEinrechnen(*a.kampf, st, ms);
     }

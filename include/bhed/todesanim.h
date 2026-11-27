@@ -57,6 +57,7 @@ enum class TodMittel : std::uint8_t {
     Unbekannt,     // MOD_UNKNOWN: kill aus ICARUS
     TriggerHurt,   // MOD_TRIGGER_HURT: trigger_hurt
     Fallen,        // MOD_FALLING: trigger_hurt mit FALLING (spawnflags 32)
+    Schwert,       // MOD_SABER: KAMPF c2, eine Klinge (WP_SaberApplyDamage -> G_Damage -> player_die)
 };
 
 // Pruefung 3 - was player_die ausser der Animation tut, in der Reihenfolge

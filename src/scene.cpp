@@ -2089,6 +2089,17 @@ void parseNpcFile(const std::string& text, NpcMap& out, bool jk2) {
             (std::isdigit(static_cast<unsigned char>(wert[0])) != 0 || wert[0] == '-' || wert[0] == '+')) {
             cur.keinRueckstoss = true;
         }
+        // KAMPF c2: dismemberProb* (NPC_stats.cpp:3136-3226 OJ): COM_ParseInt, "n < 0" verworfen.
+        static const char* const kZerlegen[5] = {"dismemberprobhead", "dismemberprobarms", "dismemberprobhands", "dismemberprobwaist",
+                                                 "dismemberproblegs"};
+        for (int z = 0; z < 5; ++z) {
+            if (key != kZerlegen[z] || wert.empty() ||
+                !(std::isdigit(static_cast<unsigned char>(wert[0])) != 0 || wert[0] == '-' || wert[0] == '+')) {
+                continue;
+            }
+            const int n = std::atoi(wert.c_str());
+            if (n >= 0) { cur.zerlegen[z] = static_cast<float>(n); }
+        }
         if (key == "saber") {
             cur.saber = wert;
             schwertNeu(0);
@@ -3064,7 +3075,9 @@ void todesFolgenAnlegen(Scene& out, Actor& a, const ActorState& st, const TodLag
             ab.rohZ = st.pos[2];
             // player_die: self->enemy = attacker - kill (ICARUS) gibt keinen,
             // trigger_hurt sich selbst (kein client: WP_RunSaber zielt nicht)
-            ab.zielFrei = lage.mittel == TodMittel::Unbekannt;
+            // (KAMPF c2: nach einem Schwerttod ist self->enemy der Angreifer - das Zielen auf ihn bildet die Vorschau nicht nach,
+            // wie bei den Kampf-Geschossen aus c1: offen)
+            ab.zielFrei = lage.mittel == TodMittel::Unbekannt || lage.mittel == TodMittel::Schwert;
             // die Bahn erst, wenn die Szene steht (schwertBahnRechnen)
             out.abwuerfe.push_back(std::move(ab));
         }
@@ -3452,10 +3465,12 @@ TodLage todesLage(const Actor& a, const ActorState& st, const LaufZustand& lauf,
         float p[3] = {0.0F, 0.0F, 0.0F};
         int ort = -1;
         int schaden = 0;
-        if (hilfe->kampfTodLage(a.name, wann, p, ort, schaden)) {
+        bool schwert = false;
+        if (hilfe->kampfTodLage(a.name, wann, p, ort, schaden, schwert)) {
             l.treffpunkt = {p[0], p[1], p[2]};
             l.trefferOrt = ort;
             l.schaden = schaden;
+            if (schwert) { l.mittel = TodMittel::Schwert; }   // KAMPF c2: MOD_SABER
         }
     }
     if (hilfe->npcs != nullptr) {
@@ -6049,11 +6064,13 @@ Scene buildOnce(const Script& s, const MapData& map,
     for (const auto& [ziel, wannKill] : getoetet) {
         // KAMPF c1: der Tod aus einem Kampf-Geschoss im Serverbild T gilt ab T + kKampfNachTrefferMs (bhed/kampf.h)
         double wann = wannKill;
-        if (hilfe != nullptr && hilfe->kampfTodLage && kampfC1An()) {
+        // (KAMPF c2: ebenso der Tod an einer Klinge - die Klingen des Serverbilds T sehen die Figur vor ihrem G_Damage)
+        if (hilfe != nullptr && hilfe->kampfTodLage) {
             float p[3];
             int o = -1;
             int sch = 0;
-            if (hilfe->kampfTodLage(ziel, wannKill, p, o, sch)) { wann = wannKill + kKampfNachTrefferMs; }
+            bool schwert = false;
+            if (hilfe->kampfTodLage(ziel, wannKill, p, o, sch, schwert) && (kampfC1An() || schwert)) { wann = wannKill + kKampfNachTrefferMs; }
         }
         for (Actor& a : out.actors) {
             if (!sameName(a.name, ziel)) {

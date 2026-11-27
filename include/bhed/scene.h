@@ -1224,8 +1224,8 @@ struct SzenenHilfe {
     // des Ausloesers in MapData::entities, sonst -1 (dann kill aus ICARUS).
     std::function<int(const std::string& figur, double ms)> hurtAusloeser;
     // KAMPF c1: toetete dieses kill ein Kampf-Geschoss (hurtTodeBerechnen)? Dann pos1 = impact_pos, hitLoc und damage, mit denen
-    // G_Damage player_die rief (G_PickDeathAnim nimmt hitLoc, ohne ihn den Punkt).
-    std::function<bool(const std::string& figur, double ms, float punkt[3], int& trefferOrt, int& schaden)> kampfTodLage;
+    // G_Damage player_die rief (G_PickDeathAnim nimmt hitLoc, ohne ihn den Punkt). KAMPF c2: schwert - eine Klinge (MOD_SABER).
+    std::function<bool(const std::string& figur, double ms, float punkt[3], int& trefferOrt, int& schaden, bool& schwert)> kampfTodLage;
     // Pruefung 3: renderInfo.handRPoint (Bolzen "*r_hand") und muzzleDir (die
     // Richtung der ersten Klinge, CG_AddSaberBlade) des gezeichneten Skeletts
     // zur Zeit ms - fuer WP_SaberLaunch/WP_SaberDrop. false: unbekannt.
@@ -1349,6 +1349,9 @@ struct NpcDef {
     // cg_main.cpp:1255). So der Schwebedroide remote_sp.
     std::string legsModel;
     std::string saber;      // leer heisst: keines genannt
+    // KAMPF c2: dismemberProbHead, -Arms, -Hands, -Waist, -Legs (NPC_ParseParms: Vorgabe 100, NPC_stats.cpp:2035-2039 OJ, :2411-2415 MD;
+    // COM_ParseInt, n < 0 verworfen, :3136-3226 OJ) - G_Dismemberable liest sie.
+    float zerlegen[5] = {100.0F, 100.0F, 100.0F, 100.0F, 100.0F};
     // Pruefung 2 (Movie Duels): "noKnockback" mit einer Zahl setzt
     // charNoKnockback (NPC_stats.cpp:4115-4123 MD) - G_Throw stoesst dann nur
     // mit 5 statt push (jedi_is_kick_resistant, wp_saber.cpp:1666 MD).

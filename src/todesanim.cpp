@@ -780,7 +780,14 @@ void Kette::waffeVorher(TodErgebnis& e, bool& schwertInHand) {
         // holdingSaber und "Q_irand( 0, 1 ) || meansOfDeath == ... MOD_FALLING ...";
         // danach "ps.weapon = s.weapon = WP_NONE" - das Griffmodell bleibt in der
         // Hand, wenn WP_SaberLose nicht gelang.
-        if (qi(0, 1) != 0 || l_.mittel == TodMittel::Fallen) { tossClientItems(e, true); }
+        // KAMPF c2: "( (hitLoc != HL_HAND_RT && hitLoc != HL_CHEST_RT && hitLoc != HL_ARM_RT && hitLoc != HL_BACK_LT) ||
+        // self->client->dismembered || meansOfDeath != MOD_SABER ) && holdingSaber && ( Q_irand( 0, 1 ) || ... )" (g_combat.cpp:3887-3893
+        // OJ, :5685-5692 MD; JK2 :3438-3440 nur HL_HAND_RT): stirbt die Figur an einer Klinge an der rechten Hand (Brust rechts, rechtem
+        // Arm, Ruecken links), bleibt das Schwert in der Hand, ohne zu wuerfeln ("if might get hand cut off"). hitLoc ist der aus G_Damage
+        // (hitDismemberLoc), nicht der aus dem Punkt; dismembered bleibt false (die Vorschau trennt nichts ab).
+        const int ort = l_.trefferOrt;
+        const bool handBleibt = l_.mittel == TodMittel::Schwert && (jk() ? ort == 14 : (ort == 14 || ort == 9 || ort == 12 || ort == 7));
+        if (!handBleibt && (qi(0, 1) != 0 || l_.mittel == TodMittel::Fallen)) { tossClientItems(e, true); }
     }
     // Shadowtrooper (nicht JK2): Drop_Item(FindItemForAmmo(AMMO_FORCE))
     if (!jk() && klasse("CLASS_SHADOWTROOPER")) {
