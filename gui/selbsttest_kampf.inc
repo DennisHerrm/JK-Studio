@@ -3010,6 +3010,685 @@ void c1ZaehlSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
         return m->szenen >= 1 && m->planNachTod == 0;
     }));
 }
+// --- KAMPF c2 (23.11.2026): Schwerttreffer am Koerper -----------------------------------------------------------------------------
+// KAMPF 65: die Zaehlung - je Szene (BHED_KAMPF_C2_LISTE=<Datei>, je Zeile "karte skript"; BHED_KAMPF_C2_REGEL=oj unter OpenJK) die
+// Serverbilder, in denen eine Klinge einen Koerper traf (WP_SaberDamageForTrace -> WP_SaberDamageEffects): wessen Klinge (Kaempfer mit Plan
+// oder Skriptfigur, BHED_KAMPF_C2_ALLE=1), wen, und was das Ziel da ist (Gottmodus, undying, Lebenspunkte, contents), was der Angreifer
+// da tut (Schlag mit WEAPON_FIRING, sonst).
+struct C2Zaehl {
+    int szenen = 0;
+    int fehlen = 0;
+    int szenenMitTreffer = 0;
+    int bilder = 0;            // (Serverbild, Angreifer, Ziel)
+    int bilderKaempfer = 0;
+    int bilderSkript = 0;
+    int kaempferGott = 0;      // Kaempfer -> Ziel im Gottmodus (kein Schaden, kein Schmerz)
+    int kaempferOffen = 0;     // Kaempfer -> Ziel ohne Gottmodus
+    int offenSchlag = 0;       // davon im Schlag mit WEAPON_FIRING (baseDamage nach Staerke)
+    int offenUnsterblich = 0;  // davon undying
+    int beruehrungen = 0;      // zusammenhaengende Folgen von Serverbildern je Angreifer und Ziel
+    int ohneNetz = 0;
+    // was G_Damage daraus machte (hurtTodeBerechnen, App::KampfSchaden mit schwert)
+    int schaeden = 0;          // G_Damage-Auftraege der Klingen
+    int mitTake = 0;           // Lebenspunkte abgezogen
+    int schmerz = 0;           // NPC_Pain mit Animation
+    int tote = 0;
+    int keinSchaden = 0;       // DAMAGE_NO_DAMAGE (baseDamage <= 0.1: nur die Reaktion)
+    std::map<std::string, int> unerwartet;   // was die Klingen melden und die Vorschau nicht nachbildet (WP_SaberWearAdd, WP_BreakSaber ...)
+    std::string text;
+};
+std::string festStand(const std::string& name, double ms);   // KAMPF b2b1 (unten)
+bool zurZeitWert(const std::vector<std::pair<double, bool>>& v, double t) {
+    bool an = false;
+    for (const auto& [ms, w] : v) {
+        if (ms > t + 1e-6) { break; }
+        an = w;
+    }
+    return an;
+}
+std::string unerwartetText(const std::map<std::string, int>& m) {
+    std::string t;
+    for (const auto& [name, n] : m) { t += " " + name + " " + std::to_string(n); }
+    return t.empty() ? std::string(" nichts") : t;
+}
+void c2ZaehlSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<C2Zaehl>();
+    std::vector<std::pair<std::string, std::string>> liste = {{"md_afif_sith", "md_afif/cutscene2_sith"}};
+    if (const char* d = std::getenv("BHED_KAMPF_C2_LISTE"); d != nullptr && *d != 0) {
+        liste.clear();
+        std::ifstream f(::bhed::utf8Pfad(d));
+        std::string k;
+        std::string sk;
+        while (f >> k >> sk) { liste.emplace_back(k, sk); }
+    }
+    const char* rv = std::getenv("BHED_KAMPF_C2_REGEL");
+    const bool oj = rv != nullptr && std::strcmp(rv, "oj") == 0;
+    auto regelVorher = std::make_shared<int>(0);
+    add(tu("KAMPF c2: Regelwerk", [oj, regelVorher] {
+        *regelVorher = g_app->settings.regelwerk;
+        if (oj) {
+            g_app->settings.regelwerk = kRegelwerkOpenJK;
+            regelwerkAnwendenJetzt();
+        }
+    }));
+    for (const auto& [karte, skript] : liste) {
+        const std::string name = skript;
+        add(tu("KAMPF c2: " + name, [z] {
+            z->daten = true;
+            z->grund.clear();
+        }));
+        stossSzene(s, z, karte, skript);
+        add(tu("KAMPF c2: zaehlen " + name, [z, m, name] {
+            if (!z->daten) {
+                ++m->fehlen;
+                m->text += " | " + name + ": fehlt (" + z->grund + ")";
+                return;
+            }
+            ++m->szenen;
+            const double ende = std::max(g_app->camTrack.durationMs, g_app->timeline.practicalEndMs) + 5000.0;
+            saberRechneBis(ende);
+            const std::vector<SaberKoerperTreffer> treffer = saberKoerperBis(ende);
+            // je (Serverbild, Angreifer, Ziel) einmal
+            std::map<std::tuple<long long, int, int>, const SaberKoerperTreffer*> bild;
+            for (const SaberKoerperTreffer& t : treffer) {
+                bild.emplace(std::make_tuple(static_cast<long long>(t.ms), t.figur, t.opfer), &t);
+                m->ohneNetz += t.ohneNetz ? 1 : 0;
+            }
+            std::map<std::pair<int, int>, long long> zuletzt;
+            std::string zeilen;
+            int n = 0;
+            for (const auto& [schluessel, t] : bild) {
+                const auto [ms, wer, wen] = schluessel;
+                if (wer < 0 || wen < 0 || static_cast<std::size_t>(wer) >= g_app->scene.actors.size() ||
+                    static_cast<std::size_t>(wen) >= g_app->scene.actors.size()) {
+                    continue;
+                }
+                const Actor& a = g_app->scene.actors[static_cast<std::size_t>(wer)];
+                const Actor& b = g_app->scene.actors[static_cast<std::size_t>(wen)];
+                ++n;
+                const bool kaempfer = a.kampfQuelle != nullptr;
+                (kaempfer ? m->bilderKaempfer : m->bilderSkript) += 1;
+                const auto zl = zuletzt.find({wer, wen});
+                if (zl == zuletzt.end() || ms - zl->second > kKampfDenkMs) { ++m->beruehrungen; }
+                zuletzt[{wer, wen}] = ms;
+                const double t0 = static_cast<double>(ms);
+                const bool gott = zurZeitWert(b.gottmodus, t0);
+                int gesundheit = b.gesundheitStart;
+                for (const auto& [ab, wert] : b.gesundheitGesetzt) {
+                    if (ab <= t0 + 1e-6) { gesundheit = wert; }
+                }
+                bool schlag = false;
+                bool feuert = false;
+                std::string anim;
+                if (a.kampf) {
+                    feuert = kampfFeuertBei(*a.kampf, t0);
+                    if (const KampfStueck* st = kampfStueckBei(a.kampf->torso, t0)) {
+                        schlag = st->schlag;
+                        anim = st->anim;
+                    }
+                }
+                if (anim.empty()) { anim = a.at(t0).torsoAnimation; }
+                if (kaempfer) {
+                    if (gott) {
+                        ++m->kaempferGott;
+                    } else {
+                        ++m->kaempferOffen;
+                        m->offenSchlag += (schlag && feuert) ? 1 : 0;
+                        m->offenUnsterblich += zurZeitWert(b.unsterblich, t0) ? 1 : 0;
+                    }
+                }
+                if (n <= 12) {
+                    char z2[400];
+                    std::snprintf(z2, sizeof(z2), "; %lld %s(%s%s%s %s) -> %s(%s, %d LP%s, %s, %zu Koll.)", ms, a.name.c_str(),
+                                  kaempfer ? "Plan" : "Skript", feuert ? " feuert" : "", schlag ? " Schlag" : "", anim.c_str(), b.name.c_str(),
+                                  gott ? "Gott" : "verwundbar", gesundheit, zurZeitWert(b.unsterblich, t0) ? ", undying" : "",
+                                  festStand(b.name, t0).c_str(), t->kollisionen.size());
+                    zeilen += z2;
+                }
+            }
+            m->bilder += n;
+            m->szenenMitTreffer += n > 0 ? 1 : 0;
+            std::string schaden;
+            int sn = 0;
+            for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+                if (!k.schwert) { continue; }
+                ++m->schaeden;
+                m->mitTake += k.take > 0 && k.nachher < k.vorher ? 1 : 0;
+                m->schmerz += k.schmerz.empty() ? 0 : 1;
+                m->tote += k.tot ? 1 : 0;
+                m->keinSchaden += (k.dflags & 0x00000200) != 0 ? 1 : 0;
+                if (++sn <= 8) { schaden += "; " + schadenText(k); }
+            }
+            for (const KampfKlingeTreffer& kt : saberSchwertTrefferBis(ende)) {
+                for (const std::string& u : kt.aus.unerwartet) { ++m->unerwartet[u]; }
+            }
+            if (sn > 0) { schaden = "; G_Damage " + std::to_string(sn) + schaden; }
+            if (n > 0) { m->text += " | " + name + ": " + std::to_string(n) + " Bilder" + zeilen + schaden; }
+        }));
+    }
+    add(tu("KAMPF c2: Regelwerk zurueck", [regelVorher] {
+        if (g_app->settings.regelwerk != *regelVorher) {
+            g_app->settings.regelwerk = *regelVorher;
+            regelwerkAnwendenJetzt();
+        }
+    }));
+    add(pruefe(std::string("KAMPF 65: Zaehlung - Klingen am Koerper (WP_SaberDamageEffects), je Szene, ") + (oj ? "OpenJK" : "Movie Duels"), [m] {
+        diag::detail("Knopftest: KAMPF 65 " + std::to_string(m->szenen) + " Szenen (" + std::to_string(m->fehlen) + " fehlen), " +
+                     std::to_string(m->szenenMitTreffer) + " mit Treffern, " + std::to_string(m->bilder) + " Serverbilder (" +
+                     std::to_string(m->bilderKaempfer) + " Kaempfer, " + std::to_string(m->bilderSkript) + " Skript), " +
+                     std::to_string(m->beruehrungen) + " Beruehrungen; Kaempfer an Gottmodus " + std::to_string(m->kaempferGott) +
+                     ", an Verwundbare " + std::to_string(m->kaempferOffen) + " (davon im Schlag " + std::to_string(m->offenSchlag) +
+                     ", undying " + std::to_string(m->offenUnsterblich) + "), ohne Netz " + std::to_string(m->ohneNetz) + "; G_Damage " +
+                     std::to_string(m->schaeden) + " (Lebenspunkte ab " + std::to_string(m->mitTake) + ", DAMAGE_NO_DAMAGE " +
+                     std::to_string(m->keinSchaden) + "), Schmerz " + std::to_string(m->schmerz) + ", Tote " + std::to_string(m->tote) +
+                     "; unerwartet:" + unerwartetText(m->unerwartet) + m->text);
+        return m->szenen >= 1;
+    }));
+}
+// --- KAMPF c2: die Punkte 66 bis 72 ------------------------------------------------------------------------------------------------
+// md_dotf/cin3_jedi (Movie Duels): obi4 und qui4 gegen mau4, alle verwundbar - der erste Schwerttreffer, der Lebenspunkte nimmt, sein
+// Effekt, sein Klang, der Schmerz, ein Weg (Spulen und Abspielen), der Tod; md_afif/cutscene2_sith: die Klinge an einer Figur im
+// Gottmodus; unter OpenJK dieselbe Szene. Rot: BHED_KAMPF_C2=0 (Stufe 2 Teil A: die Klingen gehen durch die Koerper).
+struct C2Stand {
+    std::string original;
+    std::vector<App::KampfSchaden> merk;
+    std::map<std::string, std::string> plaene;   // je Kaempfer die Stuecke seines Plans (Actor::kampf) nach dem Aufbau
+    std::string angreifer;
+    std::string opfer;
+    double ms = -1.0;
+    int regelVorher = 0;
+};
+// Wie mitZusatz, aber am Anfang des Blocks "affect ( \"name\", ... )" der Figur (sonst nach der ersten Nennung)
+std::string mitZusatzImBlock(const std::string& text, const std::string& figurName, const std::string& zusatz) {
+    const std::size_t a = text.find("affect ( \"" + figurName + "\"");
+    if (a == std::string::npos) { return mitZusatz(text, figurName, zusatz); }
+    const std::size_t k = text.find('{', a);
+    if (k == std::string::npos) { return {}; }
+    const std::size_t z = text.find('\n', k);
+    if (z == std::string::npos) { return {}; }
+    return text.substr(0, z + 1) + zusatz + text.substr(z + 1);
+}
+double c2Ende() { return std::max(g_app->camTrack.durationMs, g_app->timeline.practicalEndMs) + 5000.0; }
+// Der erste Schwerttreffer an einer Figur (mitLebenspunkten: einer, der Lebenspunkte nimmt)
+const App::KampfSchaden* ersterSchwertSchaden(bool mitLebenspunkten) {
+    for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+        if (k.schwert && k.ziel >= kSchussFigur && (!mitLebenspunkten || (k.take > 0 && k.nachher < k.vorher))) { return &k; }
+    }
+    return nullptr;
+}
+std::string c2FigurName(std::size_t i) {
+    std::string n = i < g_app->scene.actors.size() ? g_app->scene.actors[i].name : std::string();
+    for (char& c : n) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }   // wie figur()
+    return n;
+}
+std::string c2ZielName(int ziel) { return ziel >= kSchussFigur ? c2FigurName(static_cast<std::size_t>(ziel - kSchussFigur)) : std::string(); }
+// Die Klinge im Speicher der Schwerter, deren G_Damage k ist (dasselbe Serverbild, derselbe Angreifer, dasselbe Schwert, dieselbe Klinge,
+// dasselbe Opfer)
+const KampfKlingeTreffer* klingeVon(const std::vector<KampfKlingeTreffer>& v, const App::KampfSchaden& k) {
+    for (const KampfKlingeTreffer& kt : v) {
+        if (std::fabs(kt.ms - k.ms) > 1e-6 || kt.figur != static_cast<int>(k.schuetze) || kt.schwert != static_cast<int>(k.abschuss) ||
+            kt.klinge != k.klinge) {
+            continue;
+        }
+        for (const KampfSchwertSchaden& s : kt.aus.schaden) {
+            if (kSchussFigur + s.opfer == k.ziel) { return &kt; }
+        }
+    }
+    return nullptr;
+}
+const KampfKlingeTreffer* klingeVon(std::vector<KampfKlingeTreffer>&& v, const App::KampfSchaden& k) = delete;   // der Zeiger zeigt in v
+std::map<std::string, std::string> kaempferPlaene() {
+    std::map<std::string, std::string> m;
+    for (const Actor& a : g_app->scene.actors) {
+        if (!a.kampf) { continue; }
+        std::string t;
+        for (const KampfStueck& p : a.kampf->torso) { t += std::to_string(static_cast<long>(p.abMs * 100.0)) + ":" + p.anim + " "; }
+        t += "| ";
+        for (const KampfStueck& p : a.kampf->beine) { t += std::to_string(static_cast<long>(p.abMs * 100.0)) + ":" + p.anim + " "; }
+        m[a.name] = t;
+    }
+    return m;
+}
+bool gleicherSchwertSchaden(const App::KampfSchaden& a, const App::KampfSchaden& b) {
+    return a.schwert && b.schwert && a.schuetze == b.schuetze && a.ms == b.ms && a.ziel == b.ziel && a.abschuss == b.abschuss && a.klinge == b.klinge &&
+           a.schaden == b.schaden && a.take == b.take && a.vorher == b.vorher && a.nachher == b.nachher && a.dflags == b.dflags &&
+           a.trefferOrt == b.trefferOrt && a.schmerz == b.schmerz && a.tot == b.tot;
+}
+std::string schwertText(const App::KampfSchaden& k) {
+    return schadenText(k) + ", Schwert " + std::to_string(k.abschuss) + " Klinge " + std::to_string(k.klinge) + ", dflags " + std::to_string(k.dflags);
+}
+// Fotos fuer den Nutzer: eine freie Kamera seitlich am Opfer des ersten Schwerttreffers mit Lebenspunkten, ab 150 ms davor alle 40 ms.
+// Rot (BHED_KAMPF_C2=0) gibt es keinen Treffer - dann Zeit und Figuren aus BHED_KAMPF_C2_FOTO=<ms>:<angreifer>:<opfer> (aus dem gruenen Lauf).
+void c2Fotos(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::shared_ptr<C2Stand>& m, const char* praefix,
+             float seite = 1.0F) {   // seite -1: die Kamera auf der anderen Seite (eine Wand)
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto w = std::make_shared<FotoWahl>();
+    add(tu("KAMPF c2: Ort der Fotos", [z, w, m, seite] {
+        *w = FotoWahl{};
+        if (!z->daten) { return; }
+        double ms = m->ms;
+        std::string wer = m->angreifer;
+        std::string wen = m->opfer;
+        if (const char* v = std::getenv("BHED_KAMPF_C2_FOTO"); v != nullptr && *v != 0) {
+            const std::string t = v;
+            const std::size_t a = t.find(':');
+            const std::size_t b = a == std::string::npos ? std::string::npos : t.find(':', a + 1);
+            if (b != std::string::npos) {
+                ms = std::atof(t.substr(0, a).c_str());
+                wer = t.substr(a + 1, b - a - 1);
+                wen = t.substr(b + 1);
+            }
+        }
+        const int ai = figur(wer.c_str());
+        const int bi = figur(wen.c_str());
+        if (ms < 0.0 || ai < 0 || bi < 0) { return; }
+        const ActorState sa = g_app->scene.actors[static_cast<std::size_t>(ai)].at(ms);
+        const ActorState sb = g_app->scene.actors[static_cast<std::size_t>(bi)].at(ms);
+        float d[3] = {sb.pos[0] - sa.pos[0], sb.pos[1] - sa.pos[1], 0.0F};
+        const float l = std::max(std::sqrt(d[0] * d[0] + d[1] * d[1]), 1.0F);
+        d[0] /= l;
+        d[1] /= l;
+        const float quer[3] = {-d[1] * seite, d[0] * seite, 0.0F};
+        w->ab = ms;
+        for (int q = 0; q < 3; ++q) {
+            w->ziel[q] = (sa.pos[q] + sb.pos[q]) * 0.5F;
+            w->kamera[q] = w->ziel[q] + quer[q] * 120.0F;
+            // seite 0: laengs hinter dem Angreifer, etwas zur Seite (zwischen zwei Waenden)
+            if (seite == 0.0F) { w->kamera[q] = sa.pos[q] - d[q] * 95.0F + d[(q + 1) % 2] * (q == 0 ? -28.0F : 28.0F) * (q < 2 ? 1.0F : 0.0F); }
+        }
+        w->ziel[2] += 20.0F;
+        w->kamera[2] += seite == 0.0F ? 50.0F : 30.0F;
+        w->text = wer + " -> " + wen + " bei " + std::to_string(static_cast<long>(ms));
+        w->da = true;
+        diag::detail("Knopftest: KAMPF c2 Fotos: " + w->text + " ms");
+    }));
+    for (int i = 0; i < 30; ++i) {
+        add(tu("KAMPF c2: Zeit fuer Foto " + std::to_string(i), [z, w, i] {
+            if (!z->daten || !w->da) { return; }
+            for (int q = 0; q < 3; ++q) { g_app->cam.pos[q] = w->kamera[q]; }
+            const float waag = std::hypot(w->ziel[0] - w->kamera[0], w->ziel[1] - w->kamera[1]);
+            g_app->cam.angles[0] = std::atan2(w->kamera[2] - w->ziel[2], waag) * 180.0F / 3.14159265F;
+            g_app->cam.angles[1] = std::atan2(w->ziel[1] - w->kamera[1], w->ziel[0] - w->kamera[0]) * 180.0F / 3.14159265F;
+            g_app->cam.angles[2] = 0.0F;
+            g_app->throughCamera = false;
+            g_app->cameraSelected = false;
+            g_app->showEntities = false;
+            g_app->playing = false;
+            g_app->playMs = std::max(0.0, w->ab - 150.0) + i * 40.0;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF c2: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+        char fotoName[32];
+        std::snprintf(fotoName, sizeof(fotoName), "%s_%02d", praefix, i);
+        add(foto(fotoName));
+    }
+    add(tu("KAMPF c2: Kamera der Szene", [] {
+        g_app->throughCamera = true;
+        g_app->showEntities = true;
+    }));
+}
+// Eine Szene fuer die Punkte der Schwerttreffer: nr ist der erste Punkt (Treffer, Effekt und Klang, Schmerz, ein Weg, Tod).
+struct C2Szene {
+    std::string name;       // in den Texten der Punkte
+    std::string karte;
+    std::string skript;     // scripts/<skript>.txt
+    const char* text = nullptr;   // eine eigene Szene (sonst das Skript aus den Spieldaten)
+    int nr = 66;
+    std::string praefix;    // der Fotos
+    bool openjk = false;    // das Regelwerk OpenJK fuer diese Szene (sonst wie eingestellt)
+    float fotoSeite = 1.0F;  // c2Fotos
+};
+std::string c2Nr(int nr) { return "KAMPF " + std::to_string(nr); }
+// Die ersten fuenf Punkte einer Szene; m behaelt Text, Opfer und Treffer fuer die folgenden Punkte.
+void c2Punkte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z, const std::shared_ptr<C2Stand>& m, const C2Szene& c) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    const std::string name = c.name;
+    const int nr = c.nr;
+    add(tu("KAMPF c2: Daten " + name, [z, m, c] {
+        z->daten = true;
+        z->grund.clear();
+        g_app->uiScale = z->fotoSkala;
+        m->regelVorher = g_app->settings.regelwerk;
+        if (c.openjk && g_app->settings.regelwerk != kRegelwerkOpenJK) {
+            g_app->settings.regelwerk = kRegelwerkOpenJK;
+            regelwerkAnwendenJetzt();
+        }
+    }));
+    stossSzene(s, z, c.karte, c.skript, c.text);
+    add(tu("KAMPF c2: Text der Szene " + name, [z, m, name] {
+        if (!z->daten) { return; }
+        m->original = skriptText();
+        for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+            if (k.schwert) { diag::detail("Knopftest: KAMPF c2 " + name + " " + schwertText(k)); }
+        }
+    }));
+    // Punkt nr: WP_SaberDamageTrace (wp_saber.cpp:4499 OJ, :8312 MD) -> WP_SaberDamageForTrace -> WP_SaberDamageEffects/Add ->
+    // WP_SaberApplyDamage (JKA, MD) -> G_Damage( victim, ent, ent, dmgDir, dmgSpot, damage, dflags, MOD_SABER, hitDismemberLoc )
+    add(pruefeMitDaten(c2Nr(nr) + ": die Klinge trifft den Koerper - der erste Schwerttreffer in " + name + ", der Lebenspunkte nimmt: "
+                       "WP_SaberDamageTrace -> WP_SaberApplyDamage -> G_Damage(MOD_SABER) im Fixpunkt von hurtTodeBerechnen, aus derselben Klinge "
+                       "im Speicher der Schwerter, die die Ansicht zeichnet (eine Quelle); Lebenspunkte -= take, dflags mit DAMAGE_NO_HIT_LOC "
+                       "(Movie Duels, g_saberRealisticCombat 1: DAMAGE_DISMEMBER)",
+                       fehlt, [m, nr] {
+                           const std::string p = c2Nr(nr);
+                           const App::KampfSchaden* k = ersterSchwertSchaden(true);
+                           if (k == nullptr) {
+                               diag::detail("Knopftest: " + p + " kein Schwerttreffer mit Lebenspunkten (" + std::to_string(g_app->kampfSchaeden.size()) +
+                                            " Eintraege)");
+                               return false;
+                           }
+                           const double ende = c2Ende();
+                           const std::vector<KampfKlingeTreffer> klingen = saberSchwertTrefferBis(ende);
+                           const KampfKlingeTreffer* kt = klingeVon(klingen, *k);
+                           bool spur = false;
+                           for (const SaberKoerperTreffer& t : saberKoerperBis(ende)) {
+                               spur = spur || (std::fabs(t.ms - k->ms) < 1e-6 && t.figur == static_cast<int>(k->schuetze) && kSchussFigur + t.opfer == k->ziel &&
+                                               t.schwert == static_cast<int>(k->abschuss) && t.klinge == k->klinge);
+                           }
+                           const bool md = regelwerkMovieDuels();
+                           const bool flaggen = (k->dflags & 0x00000010) != 0 && (!md || (k->dflags & 0x00000400) != 0);
+                           const bool abgezogen = k->tot ? k->nachher <= 0 : k->nachher == k->vorher - k->take;
+                           m->angreifer = c2FigurName(k->schuetze);
+                           m->opfer = c2ZielName(k->ziel);
+                           m->ms = k->ms;
+                           diag::detail("Knopftest: " + p + " " + schwertText(*k) + "; Klinge im Speicher " + (kt != nullptr ? "dieselbe" : "FEHLT") +
+                                        ", Spur am Koerper " + (spur ? "ja" : "nein") + (md ? " (Movie Duels)" : " (OpenJK)"));
+                           return kt != nullptr && spur && flaggen && abgezogen && k->teamFolge == static_cast<int>(KampfTeamFolge::Gegner);
+                       }));
+    // Punkt nr + 1: WP_SaberDamageEffects: G_PlayEffect( hitPersonEffect bzw. "blood_sparks", mCollisionPosition, mCollisionNormal ) und
+    // WP_SaberHitSound: G_Sound( ent, hitSound bzw. saberhit ) - EV_PLAY_EFFECT / EV_GENERAL_SOUND ueber den Snapshot
+    add(pruefeMitDaten(c2Nr(nr + 1) + ": der Treffer zeigt den Effekt und spielt den Klang des Spiels - WP_SaberDamageEffects (G_PlayEffect am Ort "
+                       "der G2-Kollision) und WP_SaberHitSound, aus derselben Klinge: saberEffekteBei zeigt den Effekt ab dem Serverbild, wenn seine "
+                       "Datei etwas enthaelt (wie im Spiel)",
+                       fehlt, [nr] {
+                           const std::string p = c2Nr(nr + 1);
+                           const App::KampfSchaden* k = ersterSchwertSchaden(true);
+                           if (k == nullptr) { return false; }
+                           const std::vector<KampfKlingeTreffer> klingen = saberSchwertTrefferBis(c2Ende());
+                           const KampfKlingeTreffer* kt = klingeVon(klingen, *k);
+                           if (kt == nullptr || kt->aus.effekte.empty() || kt->aus.klaenge.empty()) {
+                               diag::detail("Knopftest: " + p + " " + std::string(kt == nullptr ? "keine Klinge" : "Klinge mit " +
+                                            std::to_string(kt->aus.effekte.size()) + " Effekten, " + std::to_string(kt->aus.klaenge.size()) +
+                                            " Klaengen, " + std::to_string(kt->aus.marken) + " Wunden, unerwartet" +
+                                            unerwartetText([&kt] { std::map<std::string, int> u; for (const std::string& x : kt->aus.unerwartet) { ++u[x]; } return u; }())));
+                               return false;
+                           }
+                           const KampfSchwertEffekt& e = kt->aus.effekte.front();
+                           const std::vector<EffectInstance> fx = saberEffekteBei(k->ms + 2.0 * kSaberClientTaktMs);
+                           bool gezeigt = false;
+                           for (const EffectInstance& f : fx) {
+                               gezeigt = gezeigt || (std::fabs(f.startMs - kt->ms) < 1e-6 && std::fabs(f.origin[0] - e.ort[0]) < 0.01F &&
+                                                     std::fabs(f.origin[1] - e.ort[1]) < 0.01F && std::fabs(f.origin[2] - e.ort[2]) < 0.01F);
+                           }
+                           const std::string& klang = kt->aus.klaenge.front();
+                           const bool datei = effectByName(e.datei) != nullptr;
+                           char o[120];
+                           std::snprintf(o, sizeof(o), "%.1f %.1f %.1f", static_cast<double>(e.ort[0]), static_cast<double>(e.ort[1]),
+                                         static_cast<double>(e.ort[2]));
+                           diag::detail("Knopftest: " + p + " Effekt " + e.datei + " (" + std::to_string(kt->aus.effekte.size()) + ") bei " + o +
+                                        ", gezeigt " + (gezeigt ? "ja" : "nein") + " (Effektdatei " + (datei ? "mit Inhalt" : "leer oder fehlt") +
+                                        "), Klang " + klang + " (" + std::to_string(kt->aus.klaenge.size()) + ")");
+                           // eine leere Effektdatei (Movie Duels Update 9: effects/sparks/blood_sparks.efx hat 0 Bytes) zeigt auch im Spiel nichts
+                           return gezeigt == datei && klang.rfind("sound/", 0) == 0;
+                       }));
+    // Punkt nr + 2: G_Damage -> GEntity_PainFunc (NPC_Pain, NPC_Jedi_Pain): die Schmerzanimation ab dem Treffer (+ kKampfNachTrefferMs)
+    add(pruefeMitDaten(c2Nr(nr + 2) + ": der Schmerz - G_Damage ruft GEntity_PainFunc (NPC_Pain): der Getroffene spielt die Schmerzanimation ab "
+                       "dem Treffer, als Schritt der Figur in der Szene",
+                       fehlt, [nr] {
+                           const std::string p = c2Nr(nr + 2);
+                           const App::KampfSchaden* k = nullptr;
+                           for (const App::KampfSchaden& x : g_app->kampfSchaeden) {
+                               if (x.schwert && !x.schmerz.empty() && k == nullptr) { k = &x; }
+                           }
+                           if (k == nullptr) {
+                               diag::detail("Knopftest: " + p + " kein Schwerttreffer mit Schmerz");
+                               return false;
+                           }
+                           const bool inSzene = schmerzInSzene(*k, k->schmerz);
+                           diag::detail("Knopftest: " + p + " " + schwertText(*k) + "; Schmerz in der Szene " + (inSzene ? "ja" : "nein"));
+                           return inSzene;
+                       }));
+    add(tu("KAMPF c2: Merken fuer Spulen", [z, m] {
+        if (!z->daten) { return; }
+        m->merk.clear();
+        for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+            if (k.schwert) { m->merk.push_back(k); }
+        }
+        m->plaene = kaempferPlaene();
+    }));
+    // Punkt nr + 3: ein Weg - die Kontakte (Stufe 2) und die Treffer stehen nach dem Aufbau fest; Springen, Spulen und Abspielen aendern nichts
+    for (const double ms : {9000.0, 2000.0, 2600.0, 0.0}) {
+        add(tu("KAMPF c2: springen " + std::to_string(static_cast<int>(ms)), [z, ms] {
+            if (!z->daten) { return; }
+            g_app->playing = false;
+            g_app->playMs = ms;
+            g_app->mapDirty = true;
+        }));
+        add(warteBis("KAMPF c2: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    }
+    add(tu("KAMPF c2: spielen", [z] {
+        if (!z->daten) { return; }
+        g_app->playMs = 1800.0;
+        g_app->playing = true;
+    }));
+    add(pause(1.5));
+    add(tu("KAMPF c2: anhalten", [] { g_app->playing = false; }));
+    add(warteBis("KAMPF c2: gezeichnet", [z] { return !z->daten || !g_app->mapDirty; }, 600));
+    add(pruefeMitDaten(c2Nr(nr + 3) + ": ein Weg - nach Spruengen, Spulen und Abspielen dieselben Schwerttreffer mit demselben Schaden und "
+                       "dieselben Plaene der Kaempfer: Kontakte und Treffer stehen nach dem Aufbau fest (hurtTodeBerechnen rechnet den Speicher der "
+                       "Schwerter bis zum Ende), das Abspielen veroeffentlicht keinen neuen Plan",
+                       fehlt, [m, nr] {
+                           std::size_t gleich = 0;
+                           std::size_t jetzt = 0;
+                           for (const App::KampfSchaden& n : g_app->kampfSchaeden) { jetzt += n.schwert ? 1U : 0U; }
+                           for (const App::KampfSchaden& k : m->merk) {
+                               bool da = false;
+                               for (const App::KampfSchaden& n : g_app->kampfSchaeden) { da = da || gleicherSchwertSchaden(k, n); }
+                               gleich += da ? 1U : 0U;
+                           }
+                           const std::map<std::string, std::string> plaene = kaempferPlaene();
+                           std::string anders;
+                           for (const auto& [figurName, plan] : m->plaene) {
+                               const auto it = plaene.find(figurName);
+                               if (it == plaene.end() || it->second != plan) { anders += " " + figurName; }
+                           }
+                           diag::detail("Knopftest: " + c2Nr(nr + 3) + " " + std::to_string(gleich) + " von " + std::to_string(m->merk.size()) +
+                                        " Schwerttreffern gleich (" + std::to_string(jetzt) + " jetzt), " + std::to_string(m->plaene.size()) +
+                                        " Plaene, anders:" + (anders.empty() ? std::string(" keiner") : anders));
+                           return !m->merk.empty() && gleich == m->merk.size() && jetzt == m->merk.size() && anders.empty() && !m->plaene.empty();
+                       }));
+    c2Fotos(s, z, m, c.praefix.c_str(), c.fotoSeite);
+    // Punkt nr + 4: der Tod - das Opfer des ersten Schwerttreffers mit Lebenspunkten bekommt SET_HEALTH 1 (ein Zusatz am Anfang seines Blocks)
+    const std::string pfad = "scripts/" + c.skript + ".txt";
+    add(tu("KAMPF c2: Fall Tod", [z, m, pfad] {
+        // ohne Schwerttreffer (Rot) bleibt die Szene - der Punkt ist dann rot, nicht uebersprungen
+        if (!z->daten || m->opfer.empty()) { return; }
+        const std::string neu = mitZusatzImBlock(m->original, m->opfer, "\tset ( \"SET_HEALTH\", 1 );\r\n");
+        if (neu.empty()) {
+            z->daten = false;
+            z->grund = m->opfer + " nicht im Text";
+            return;
+        }
+        textOeffnen(neu, pfad);
+    }));
+    add(warteBis("KAMPF c2: Fall gebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.3));
+    add(pruefeMitDaten(c2Nr(nr + 4) + ": der Tod an der Klinge - mit SET_HEALTH 1 stirbt das Opfer am ersten Schwerttreffer, der es erreicht: "
+                       "G_Damage -> player_die (Leiche, deathscript) im Serverbild des Treffers (+0,01 ms), die Todesanimation nach dem Trefferort "
+                       "(G_PickDeathAnim: hitDismemberLoc, bei HL_NONE aus dem Punkt), danach kein Stueck seines Plans mehr (DeadThink)",
+                       fehlt, [m, nr] {
+                           const std::string p = c2Nr(nr + 4);
+                           const int i = figur(m->opfer.c_str());
+                           if (i < 0) { return false; }
+                           const App::KampfSchaden* k = nullptr;
+                           for (const App::KampfSchaden& x : g_app->kampfSchaeden) {
+                               if (x.schwert && x.tot && x.ziel == kSchussFigur + i && k == nullptr) { k = &x; }
+                           }
+                           if (k == nullptr) {
+                               for (const App::KampfSchaden& x : g_app->kampfSchaeden) {
+                                   if (x.schwert) { diag::detail("Knopftest: " + p + " " + schwertText(x)); }
+                               }
+                               diag::detail("Knopftest: " + p + " " + m->opfer + " stirbt an keiner Klinge");
+                               return false;
+                           }
+                           const Actor& a = g_app->scene.actors[static_cast<std::size_t>(i)];
+                           bool hurt = false;
+                           for (const AblaufWelt::HurtTod& h : g_app->hurtTode) { hurt = hurt || (h.figur == a.name && h.ms == k->ms && !h.unsterblich); }
+                           const int nach = planNach(a, a.getoetetMs + kKampfDenkMs);
+                           const std::string anim = a.at(a.getoetetMs + 50.0).animation;
+                           diag::detail("Knopftest: " + p + " " + schwertText(*k) + "; getoetet bei " + std::to_string(a.getoetetMs) + " ms, im Ablauf " +
+                                        (hurt ? "ja" : "nein") + ", Todesanimation " + anim + ", Plan danach noch " + std::to_string(nach) + " Stuecke");
+                           return hurt && std::fabs(a.getoetetMs - k->ms - kKampfNachTrefferMs) < 1e-3 && anim.find("DEATH") != std::string::npos &&
+                                  nach == 0;
+                       }));
+}
+// Im Gottmodus (SET_INVINCIBLE true: FL_GODMODE) - G_Damage endet vor dem Schaden (g_combat.cpp:6064-6075 OJ, :9586-9597 MD), die Effekte
+// und der Klang kommen vorher aus WP_SaberDamageEffects / WP_SaberHitSound.
+bool c2Gottmodus(int nr, const std::string& wo) {
+    const std::vector<KampfKlingeTreffer> klingen = saberSchwertTrefferBis(c2Ende());
+    int n = 0;
+    int gott = 0;
+    bool gut = true;
+    for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+        if (!k.schwert || k.ziel < kSchussFigur) { continue; }
+        ++n;
+        const Actor& b = g_app->scene.actors[static_cast<std::size_t>(k.ziel - kSchussFigur)];
+        if (!zurZeitWert(b.gottmodus, k.ms)) { continue; }
+        ++gott;
+        const KampfKlingeTreffer* kt = klingeVon(klingen, k);
+        const bool effekt = kt != nullptr && !kt->aus.effekte.empty();
+        if (gott <= 6) { diag::detail("Knopftest: " + c2Nr(nr) + " " + schwertText(k) + ", Effekt " + (effekt ? "ja" : "nein")); }
+        gut = gut && k.take == 0 && k.nachher == k.vorher && k.schmerz.empty() && effekt;
+    }
+    diag::detail("Knopftest: " + c2Nr(nr) + " " + std::to_string(gott) + " von " + std::to_string(n) + " Schwerttreffern im Gottmodus (" + wo + ")");
+    return gut && gott > 0;
+}
+void c2Schritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<C2Stand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    C2Szene c;
+    c.name = "md_dotf/cin3_jedi";
+    c.karte = "md_dotf_jedi";
+    c.skript = "md_dotf/cin3_jedi";
+    c.nr = 66;
+    c.praefix = "c2dotf";
+    c2Punkte(s, z, m, c);
+    // KAMPF 71: unter OpenJK - dieselbe Szene, WP_SaberApplyDamage von OpenJK (g_saberRealisticCombat 0: DAMAGE_DISMEMBER nur mit
+    // hitDismember, kein G_LocationDamage)
+    add(tu("KAMPF c2: Regelwerk OpenJK", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = kRegelwerkOpenJK;
+        regelwerkAnwendenJetzt();
+        textOeffnen(m->original, "scripts/md_dotf/cin3_jedi.txt");
+    }));
+    add(warteBis("KAMPF c2: Szene unter OpenJK", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.5));
+    add(pruefeMitDaten("KAMPF 71: unter OpenJK ebenso - die Klingen der Kaempfer treffen die Koerper und richten den Schaden von OpenJK an "
+                       "(WP_SaberApplyDamage, G_Damage MOD_SABER mit DAMAGE_NO_HIT_LOC, aus derselben Klinge im Speicher)",
+                       fehlt, [] {
+                           if (regelwerkMovieDuels()) { return false; }
+                           const std::vector<KampfKlingeTreffer> klingen = saberSchwertTrefferBis(c2Ende());
+                           int n = 0;
+                           bool gut = true;
+                           for (const App::KampfSchaden& k : g_app->kampfSchaeden) {
+                               if (!k.schwert) { continue; }
+                               if (++n <= 8) { diag::detail("Knopftest: KAMPF 71 " + schwertText(k)); }
+                               gut = gut && klingeVon(klingen, k) != nullptr && (k.dflags & 0x00000010) != 0;
+                           }
+                           diag::detail("Knopftest: KAMPF 71 " + std::to_string(n) + " Schwerttreffer unter OpenJK");
+                           return gut && n > 0;
+                       }));
+    add(tu("KAMPF c2: Regelwerk zurueck", [z, m] {
+        if (!z->daten) { return; }
+        g_app->settings.regelwerk = m->regelVorher;
+        regelwerkAnwendenJetzt();
+        g_app->camTrackValid = false;
+        g_app->mapDirty = true;
+    }));
+    add(warteBis("KAMPF c2: Szene wieder aufgebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    // KAMPF 72: im Gottmodus in md_afif/cutscene2_sith (ani2 und obi2 haben SET_INVINCIBLE true)
+    add(tu("KAMPF c2: md_afif", [z] {
+        z->daten = true;
+        z->grund.clear();
+    }));
+    stossSzene(s, z, "md_afif_sith", "md_afif/cutscene2_sith");
+    add(pruefeMitDaten("KAMPF 72: im Gottmodus - die Klinge trifft ani2 bzw. obi2 (SET_INVINCIBLE: FL_GODMODE) in md_afif/cutscene2_sith: G_Damage "
+                       "endet vor dem Schaden (take 0, Lebenspunkte bleiben, kein Schmerz), der Effekt am Koerper kommt trotzdem",
+                       fehlt, [] { return c2Gottmodus(72, "md_afif/cutscene2_sith"); }));
+}
+// --- KAMPF c2 auf den Daten von Jedi Academy (27.11.2026) ----------------------------------------------------------------------------
+// In keiner Zwischensequenz von Jedi Academy kaempft eine Figur mit dem Schwert im Kinomodus (die 12 Skripte mit SET_FIRE_WEAPON sind
+// Schuetzen oder ohne BS_CINEMATIC - KAMPF 65 ueber sie: 0 Kaempfer). Darum eine eigene kleine Szene, wie sie ein Nutzer baut: in
+// t1_inter (Zwischenspiel der Akademie) stellt sich Rosh (Rosh_Penin, TEAM_ENEMY) Kyle gegenueber, beide greifen im Kinomodus an
+// (SET_FIRE_WEAPON). Jaden (NPC_Player an der Stelle hinter Rosh) wird entfernt. Unter OpenJK.
+const char* const kC2JkaSzene = R"ICARUS(//Generated by BehavEd
+remove ( "jaden" );
+affect ( "rosh", FLUSH )
+{
+	set ( "SET_ORIGIN", < -64.000 -216.000 88.000 > );
+	set ( "SET_ANGLES", < 0.000 90.000 0.000 > );
+	set ( "SET_BEHAVIOR_STATE", "BS_CINEMATIC" );
+	set ( "SET_PLAYER_TEAM", "TEAM_ENEMY" );
+	set ( "SET_SOLID", "true" );
+	set ( "SET_NO_ACROBATICS", "true" );
+	set ( "SET_NO_FORCE", "true" );
+	set ( "SET_WEAPON", "WP_SABER" );
+	set ( "SET_SABERACTIVE", "true" );
+	set ( "SET_WATCHTARGET", "kyle" );
+	set ( "SET_FIRE_WEAPON", "true" );
+}
+affect ( "kyle", FLUSH )
+{
+	set ( "SET_BEHAVIOR_STATE", "BS_CINEMATIC" );
+	set ( "SET_SOLID", "true" );
+	set ( "SET_NO_ACROBATICS", "true" );
+	set ( "SET_NO_FORCE", "true" );
+	set ( "SET_WEAPON", "WP_SABER" );
+	set ( "SET_SABERACTIVE", "true" );
+	set ( "SET_WATCHTARGET", "rosh" );
+	set ( "SET_FIRE_WEAPON", "true" );
+	wait ( 10000.000 );
+}
+)ICARUS";
+void c2JkaSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
+    auto add = [&](Schritt x) { s.push_back(std::move(x)); };
+    auto m = std::make_shared<C2Stand>();
+    const auto fehlt = [z] { return z->daten ? std::string() : z->grund; };
+    C2Szene c;
+    c.name = "t1_inter (eigene Szene Kyle gegen Rosh)";
+    c.karte = "t1_inter";
+    c.skript = "kampftest/c2_kyle_rosh";
+    c.text = kC2JkaSzene;
+    c.nr = 73;
+    c.praefix = "c2jka";
+    c.openjk = true;
+    c.fotoSeite = 0.0F;   // Kyle und Rosh stehen in t1_inter zwischen zwei Felswaenden: laengs hinter dem Angreifer
+    c2Punkte(s, z, m, c);
+    // KAMPF 78: im Gottmodus - das Opfer des ersten Treffers bekommt SET_INVINCIBLE true
+    add(tu("KAMPF c2: Fall Gottmodus", [z, m] {
+        if (!z->daten || m->opfer.empty()) { return; }
+        const std::string neu = mitZusatzImBlock(m->original, m->opfer, "\tset ( \"SET_INVINCIBLE\", \"true\" );\r\n");
+        if (neu.empty()) {
+            z->daten = false;
+            z->grund = m->opfer + " nicht im Text";
+            return;
+        }
+        textOeffnen(neu, "scripts/kampftest/c2_kyle_rosh.txt");
+    }));
+    add(warteBis("KAMPF c2: Gottmodus gebaut", [z] { return !z->daten || (g_app->camTrackValid && !g_app->mapDirty); }, 2400));
+    add(pause(0.3));
+    add(pruefeMitDaten("KAMPF 78: im Gottmodus (OpenJK, Jedi Academy) - mit SET_INVINCIBLE true am Opfer: die Klinge trifft, G_Damage endet vor dem "
+                       "Schaden (take 0, Lebenspunkte bleiben, kein Schmerz), der Effekt am Koerper kommt trotzdem",
+                       fehlt, [] { return c2Gottmodus(78, "t1_inter"); }));
+    add(tu("KAMPF c2: Regelwerk zurueck (Jedi Academy)", [m] {
+        if (g_app->settings.regelwerk != m->regelVorher) {
+            g_app->settings.regelwerk = m->regelVorher;
+            regelwerkAnwendenJetzt();
+        }
+    }));
+}
 // --- KAMPF b1b (22.11.2026): der Kampf laeuft bis zum Ende der Zeitleiste ---------------------------------------------------------
 // Je Szene die Plaene zweimal: mit dem alten Ende (kampfEndeAlt: bis zum letzten Schritt einer Figur) und mit dem neuen (Ende der
 // Zeitleiste). Bis zum alten Ende muessen sie gleich sein - danach darf es nur weitergehen. Rot: BHED_KAMPF_ENDE_ALT=1 (beide alt).
@@ -3366,7 +4045,8 @@ void endeSchritte(std::vector<Schritt>& s, const std::shared_ptr<Stand>& z) {
     endeEigeneSzene(s, z);
     kopplungSichtbar(s, z);
     add(tu("KAMPF b1b: Ende wie eingestellt", [] { kampfEndeAltSetzen(endeAltVorgabe()); }));
-    add(pruefe("KAMPF 46: bis zum alten Ende (letzter Schritt einer Figur) sind die Plaene mit dem neuen Ende gleich - Stufe 1-2, a1-a5, b1",
+    add(pruefeMitDaten("KAMPF 46: bis zum alten Ende (letzter Schritt einer Figur) sind die Plaene mit dem neuen Ende gleich - Stufe 1-2, a1-a5, b1",
+               [m] { return m->szenen > 0 ? std::string() : std::string("keine der Szenen (Movie Duels) in den Spielordnern"); },
                [m] {
                    diag::detail("Knopftest: KAMPF 46 " + std::to_string(m->szenen) + " Szenen, gleich " + std::to_string(m->gleich) + ", ungleich " +
                                 std::to_string(m->ungleich) + ", nach dem Ende der Zeitleiste " + std::to_string(m->ueberEnde) + m->text);
@@ -3510,6 +4190,27 @@ std::vector<Schritt> kampfSchritte() {
         }));
         kampftest::endeSchritte(s, z);
         add(tu("KAMPF b1b: Fenster zurueck", [z] {
+            g_app->uiScale = z->skala;
+            g_app->settings.kampfSaat = z->saatVorher;
+        }));
+        return s;
+    }
+    // KAMPF c2: BHED_KAMPF_NUR_C2=1 nur die Punkte zu den Schwerttreffern (BHED_KAMPF_C2_ZAEHLEN=1: nur die Zaehlung KAMPF 65)
+    if (const char* v = std::getenv("BHED_KAMPF_NUR_C2"); v != nullptr && std::strcmp(v, "1") == 0) {
+        add(tu("KAMPF c2: Fenster 2560 x 1440", [z] {
+            z->skala = g_app->uiScale;
+            z->saatVorher = g_app->settings.kampfSaat;
+            (void)platform::hauptfensterGroesse(2560, 1440);
+            if (const char* f = std::getenv("BHED_KAMPF_FOTO_SKALA")) { z->fotoSkala = std::clamp(static_cast<float>(std::atof(f)), 1.0F, 1.5F); }
+            g_app->leftMode = 1;
+        }));
+        if (const char* zv = std::getenv("BHED_KAMPF_C2_ZAEHLEN"); zv != nullptr && std::strcmp(zv, "1") == 0) {
+            kampftest::c2ZaehlSchritte(s, z);
+        } else {
+            kampftest::c2Schritte(s, z);
+            kampftest::c2JkaSchritte(s, z);   // KAMPF c2 auf den Daten von Jedi Academy
+        }
+        add(tu("KAMPF c2: Fenster zurueck", [z] {
             g_app->uiScale = z->skala;
             g_app->settings.kampfSaat = z->saatVorher;
         }));
@@ -4032,6 +4733,8 @@ std::vector<Schritt> kampfSchritte() {
     kampftest::flugSchritte(s, z);    // KAMPF b2a
     kampftest::b2bSchritte(s, z);     // KAMPF b2b1
     kampftest::c1Schritte(s, z);      // KAMPF c1
+    kampftest::c2Schritte(s, z);      // KAMPF c2
+    kampftest::c2JkaSchritte(s, z);   // KAMPF c2 (Jedi Academy)
     kampftest::endeSchritte(s, z);    // KAMPF b1b
     add(tu("KAMPF: Fenster und Saat zurueck", [z] {
         g_app->uiScale = z->skala;

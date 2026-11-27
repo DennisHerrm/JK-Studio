@@ -42,6 +42,7 @@
 #include <map>
 #include <cstring>
 #include <set>
+#include <tuple>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -422,6 +423,10 @@ struct SaberSpeicher {
     std::map<int, SaberWandFigur> wandFiguren;
     std::map<int, SaberFigur> server;                // Stand nach dem letzten Serverbild
     std::map<long long, std::vector<SaberKlirren>> klirren;   // je Serverbild
+    // KAMPF c2: je Serverbild die Spuren der Klingen, die einen Koerper trafen (WP_SaberDamageEffects), und was die Klingen der Kaempfer
+    // daraus anrichteten (WP_SaberApplyDamage: G_Damage, Treffereffekte, Trefferklang)
+    std::map<long long, std::vector<SaberKoerperTreffer>> koerper;
+    std::map<long long, std::vector<KampfKlingeTreffer>> schwert;
     // KAMPF Stufe 2: je Kaempfer (Index der Figur) sein Kampf zum Weiterrechnen - Stand nach dem letzten Serverbild
     std::map<int, std::shared_ptr<KampfLauf>> kampf;
     // Leistung
@@ -445,6 +450,8 @@ struct SaberSpeicher {
         // der Obergrenze (bildEntfernen loescht sie mit), bringt das
         // Neuaufsetzen hier sie mit dem Bild zurueck - gerechnet wird ab t+1.
         std::vector<std::pair<long long, std::vector<SaberKlirren>>> klirren;
+        std::vector<std::pair<long long, std::vector<SaberKoerperTreffer>>> koerper;   // KAMPF c2: ebenso
+        std::vector<std::pair<long long, std::vector<KampfKlingeTreffer>>> schwert;
     };
     std::map<long long, Schnappschuss> schnapp;
 };
@@ -524,6 +531,15 @@ bool kampfKontaktAn() {
     static const bool an = [] {
         const char* v = std::getenv("BHED_KAMPF_KONTAKT");
         return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+// KAMPF c2: BHED_KAMPF_C2_ALLE=1 (nur fuer die Zaehlung im Selbsttest) - auch die Klingen der Figuren ohne Kampfplan suchen Koerper.
+// Ihr Schaden ist nicht Teil von c2: ohne PM_WeaponLightsaber kennt die Vorschau ihren ps.saberMove nicht (baseDamage).
+bool kampfC2Alle() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_C2_ALLE");
+        return v != nullptr && std::strcmp(v, "1") == 0;
     }();
     return an;
 }
@@ -617,8 +633,100 @@ void serverSchritt(SaberSpeicher& sp, long long s, const ClientBild& bild, const
             const KampfStueck* st = kampfStueckBei(p.torso, t);
             f.zug = st != nullptr && !st->anim.empty();
         }
+        // KAMPF c2: ps.saberMove nach diesem Pmove (PM_SaberInAttack) - die Unterteilung eines schnellen Schlags in WP_SaberDamageTrace
+        f.schlag = k.figur() != nullptr && k.figur()->imSchlag();
     };
-    kampf.kontakt = [&sp, &geaendert, zeit](SaberFigur& ent, SaberFigur& gegner, const SaberKontakt& kt) {
+    // KAMPF c2: die Koerper in den Spuren - fuer die Klingen der Kaempfer (BHED_KAMPF_C2_ALLE=1 fuer die Zaehlung: aller Figuren mit
+    // Schwert; nur gezaehlt, ihr Schaden ist nicht Teil von c2)
+    std::vector<SaberKoerperTreffer> koerperAus;
+    kampf.koerper = [zeit](const float a[3], const float b[3], const float mins[3], const float maxs[3], int selbst, bool g2, SaberSpur& t,
+                           int& k, std::vector<SaberKoerperKollision>& koll) {
+        schwertKoerperSpur(static_cast<double>(zeit), a, b, mins, maxs, selbst, g2, t, k, koll);
+    };
+    kampf.koerperSuchen = [&sp](const SaberFigur& f) { return sp.kampf.count(f.figur) > 0 || kampfC2Alle(); };
+    // KAMPF c2: in_camera und g_spskill wie im Denkbild der Figur zu dieser Zeit (wie im Kontakt)
+    const auto klingeEingabe = [zeit](const KampfLauf& l, int schwert, int klinge, bool keineEffekte, bool keinBlitz) {
+        KampfKlingeEingabe e;
+        e.zeit = zeit;
+        e.schwert = schwert;
+        e.klinge = klinge;
+        e.keineEffekte = keineEffekte;
+        e.keinBlitz = keinBlitz;
+        const std::shared_ptr<const KampfQuelle>& q = l.quelle();
+        if (q && !q->eingaben.empty()) {
+            const int nr = std::clamp((zeit - q->abZeit) / kKampfDenkMs, 0, static_cast<int>(q->eingaben.size()) - 1);
+            e.kamera = q->eingaben[static_cast<std::size_t>(nr)].kamera;
+            e.schwierigkeit = q->eingaben[static_cast<std::size_t>(nr)].schwierigkeit;
+        }
+        return e;
+    };
+    // Das Stueck "schaden" vor den Spuren: laufen sie? (Skriptfiguren der Zaehlung: ja, ohne Schaden)
+    kampf.klingeAnfang = [&sp, klingeEingabe](SaberFigur& ent, int s2, int b2, bool keineEffekte, bool keinBlitz, double) {
+        const auto a = sp.kampf.find(ent.figur);
+        if (a == sp.kampf.end() || a->second->figur() == nullptr) { return true; }
+        a->second->figur()->lageSetzen(kampfLageVon(ent));
+        KampfKlingeAusgabe r;
+        a->second->figur()->klinge(klingeEingabe(*a->second, s2, b2, keineEffekte, keinBlitz), r);
+        return r.spuren;
+    };
+    // brokenParry je Klinge aus der Entscheidung dieses Serverbilds (kontakt, unten)
+    std::map<std::tuple<int, int, int>, bool> bruch;
+    std::vector<KampfKlingeTreffer> schwertAus;
+    kampf.klingeFertig = [&sp, &koerperAus, &bruch, &schwertAus, klingeEingabe, zeit](SaberFigur& ent, int s2, int b2,
+                                                                                    std::vector<SaberKoerperTreffer>& treffer, float hitFraction,
+                                                                                    bool keineEffekte, bool keinBlitz, double) {
+        if (treffer.empty()) { return; }
+        for (const SaberKoerperTreffer& t : treffer) { koerperAus.push_back(t); }
+        const auto a = sp.kampf.find(ent.figur);
+        if (a == sp.kampf.end() || a->second->figur() == nullptr || !kampfC2An()) { return; }
+        a->second->figur()->lageSetzen(kampfLageVon(ent));
+        KampfKlingeEingabe e = klingeEingabe(*a->second, s2, b2, keineEffekte, keinBlitz);
+        e.hitFraction = hitFraction;
+        if (const auto g = bruch.find({ent.figur, s2, b2}); g != bruch.end()) { e.gebrochen = g->second; }
+        std::set<int> wen;
+        for (const SaberKoerperTreffer& t : treffer) {
+            wen.insert(t.opfer);
+            for (const SaberKoerperKollision& k : t.kollisionen) { wen.insert(k.figur); }
+        }
+        for (const int w : wen) {
+            if (w < 0 || w == ent.figur) { continue; }
+            KampfOpfer o = kampfOpferBei(static_cast<std::size_t>(w), static_cast<double>(zeit));
+            // ein Kaempfer: sein Zug in diesem Serverbild (ps.saberMove)
+            if (const auto b = sp.kampf.find(w); b != sp.kampf.end() && b->second->figur() != nullptr) { o.saberZug = b->second->figur()->saberZug(); }
+            e.opfer.push_back(std::move(o));
+        }
+        e.spuren = std::move(treffer);
+        KampfKlingeTreffer kt;
+        kt.ms = static_cast<double>(zeit);
+        kt.figur = ent.figur;
+        kt.schwert = s2;
+        kt.klinge = b2;
+        a->second->figur()->klinge(e, kt.aus);
+        // KAMPF c2 (Diagnose, BHED_KAMPF_C2_DIAG=1): was eine Klinge mit Spuren an Koerpern anrichtete
+        static const bool diagAn = [] {
+            const char* v = std::getenv("BHED_KAMPF_C2_DIAG");
+            return v != nullptr && std::strcmp(v, "1") == 0;
+        }();
+        if (diagAn) {
+            std::string s;
+            for (const SaberKoerperTreffer& t : e.spuren) {
+                s += " [Opfer " + std::to_string(t.opfer) + (t.ohneNetz ? " ohne Netz" : "") + ", " + std::to_string(t.kollisionen.size()) +
+                     " Koll.";
+                for (const SaberKoerperKollision& c : t.kollisionen) { s += " " + c.flaechenName + "/" + std::to_string(c.modell) + (c.vorn ? "v" : "h"); }
+                s += "]";
+            }
+            diag::detail("KAMPF c2 Klinge " + std::to_string(ent.figur) + "/" + std::to_string(s2) + "/" + std::to_string(b2) + " bei " +
+                         std::to_string(zeit) + ": baseDamage " + std::to_string(kt.aus.baseDamage) + ", keineEffekte " +
+                         (keineEffekte ? "ja" : "nein") + ", hitFraction " + std::to_string(hitFraction) + ", G_Damage " +
+                         std::to_string(kt.aus.schaden.size()) + ", Effekte " + std::to_string(kt.aus.effekte.size()) + ", Klaenge " +
+                         std::to_string(kt.aus.klaenge.size()) + ", Wunden " + std::to_string(kt.aus.marken) + ", unerwartet " +
+                         std::to_string(kt.aus.unerwartet.size()) + ";" + s);
+        }
+        if (!kt.aus.schaden.empty() || !kt.aus.effekte.empty() || !kt.aus.klaenge.empty() || kt.aus.marken > 0 || !kt.aus.unerwartet.empty()) {
+            schwertAus.push_back(std::move(kt));
+        }
+    };
+    kampf.kontakt = [&sp, &geaendert, &bruch, zeit](SaberFigur& ent, SaberFigur& gegner, const SaberKontakt& kt) {
         const auto a = sp.kampf.find(ent.figur);
         const auto b = sp.kampf.find(gegner.figur);
         if (a == sp.kampf.end() || b == sp.kampf.end() || a->second->figur() == nullptr || b->second->figur() == nullptr) { return 0; }
@@ -645,18 +753,25 @@ void serverSchritt(SaberSpeicher& sp, long long s, const ClientBild& bild, const
         }
         KampfKontaktAusgabe r;
         a->second->figur()->kontakt(*b->second->figur(), e, r);
+        bruch[{ent.figur, kt.schwert, kt.klinge}] = a->second->figur()->letzteParadeGebrochen();   // KAMPF c2
         a->second->startsEintragen(r.startsFigur, zeit);
         b->second->startsEintragen(r.startsGegner, zeit);
         geaendert.insert(ent.figur);
         geaendert.insert(gegner.figur);
         return r.klang == KampfKontaktAusgabe::Klang::Prall ? 1 : (r.klang == KampfKontaktAusgabe::Klang::Keiner ? 2 : 0);
     };
-    saberServerTakt(fig, static_cast<double>(s * kSaberServerTaktMs), welt, aus, sp.kampf.empty() ? nullptr : &kampf);
+    saberServerTakt(fig, static_cast<double>(s * kSaberServerTaktMs), welt, aus, (sp.kampf.empty() && !kampfC2Alle()) ? nullptr : &kampf);
     for (const int figur : geaendert) { kampfVeroeffentlichen(sp, figur); }
     sp.server.clear();
     for (const SaberFigur& f : fig) { sp.server[f.figur] = f; }
     if (!aus.empty()) {
         sp.klirren[s] = std::move(aus);
+    }
+    if (!koerperAus.empty()) {
+        sp.koerper[s] = std::move(koerperAus);
+    }
+    if (!schwertAus.empty()) {
+        sp.schwert[s] = std::move(schwertAus);
     }
 }
 
@@ -824,6 +939,8 @@ void allesVergessen(SaberSpeicher& sp) {
     sp.wandFiguren.clear();
     sp.server.clear();
     sp.klirren.clear();
+    sp.koerper.clear();
+    sp.schwert.clear();
     sp.schnapp.clear();
     sp.kampf.clear();
 }
@@ -903,6 +1020,8 @@ void bildEntfernen(SaberSpeicher& sp, long long t) {
     serverBilderIn(t, sVon, sBis);
     for (long long s = sVon; s <= sBis; ++s) {
         sp.klirren.erase(s);
+        sp.koerper.erase(s);
+        sp.schwert.erase(s);
     }
     if (t == sp.letzter || t == sp.letzter - 1) {
         sp.letzter = LLONG_MIN;
@@ -1020,6 +1139,8 @@ void rechneBis(double ms) {
             sp.server = sn.server;
             sp.bilder[schnapp] = sn.bild;
             for (const auto& [s, liste] : sn.klirren) { sp.klirren[s] = liste; }
+            for (const auto& [s, liste] : sn.koerper) { sp.koerper[s] = liste; }
+            for (const auto& [s, liste] : sn.schwert) { sp.schwert[s] = liste; }
             von = schnapp + 1;
         }
     }
@@ -1046,6 +1167,8 @@ void rechneBis(double ms) {
             serverBilderIn(t, sVon, sBis);
             for (long long s = sVon; s <= sBis; ++s) {
                 if (const auto k = sp.klirren.find(s); k != sp.klirren.end()) { sn.klirren.emplace_back(s, k->second); }
+                if (const auto k = sp.koerper.find(s); k != sp.koerper.end()) { sn.koerper.emplace_back(s, k->second); }
+                if (const auto k = sp.schwert.find(s); k != sp.schwert.end()) { sn.schwert.emplace_back(s, k->second); }
             }
         }
     }
@@ -1253,6 +1376,28 @@ std::vector<EffectInstance> saberEffekteBei(double nowMs) {
             aus.push_back(inst);
         }
     }
+    // KAMPF c2: die Treffereffekte der Klingen der Kaempfer am Koerper (WP_SaberDamageEffects: G_PlayEffect( hitEffect, mCollisionPosition,
+    // mCollisionNormal ) - EV_PLAY_EFFECT ueber den Snapshot, die Achse aus der Normale), im selben Fenster wie das Klirren
+    for (auto it = sp.schwert.lower_bound(sVon); it != sp.schwert.end(); ++it) {
+        if (static_cast<double>(it->first * kSaberServerTaktMs) > grenze) {
+            break;
+        }
+        for (const KampfKlingeTreffer& kt : it->second) {
+            for (const KampfSchwertEffekt& e : kt.aus.effekte) {
+                const efx::Effect* fx = saberEffekt(e.datei);
+                if (fx == nullptr) { continue; }
+                EffectInstance inst;
+                inst.effect = fx;
+                for (int i = 0; i < 3; ++i) {
+                    inst.origin[i] = e.ort[i];
+                    inst.normal[i] = e.richtung[i];
+                }
+                inst.startMs = kt.ms;
+                inst.seed = saatVon(kt.ms, e.ort);
+                aus.push_back(inst);
+            }
+        }
+    }
     return aus;
 }
 
@@ -1324,6 +1469,23 @@ void saberTonEreignisse(double vonMs, double bisMs) {
             (void)spieleRaumKlang(k.klang, k.klangOrt, sound::Kanal::Auto, k.ms, true);
             // Der Effekt kommt als EV_PLAY_EFFECT ueber den Snapshot.
             effektKlaenge(k.effekt, k.ort, k.ms, saatVon(k.ms, k.ort), true);
+        }
+    }
+    // KAMPF c2: der Trefferklang (WP_SaberHitSound: G_Sound( ent, ... ) - EV_GENERAL_SOUND am Ursprung des Angreifers, nur im Snapshot) und
+    // die Klaenge der Treffereffekte, im selben Fenster wie das Klirren
+    for (auto it = sp.schwert.lower_bound(sVon); it != sp.schwert.end(); ++it) {
+        const double sMs = static_cast<double>(it->first * kSaberServerTaktMs);
+        if (sMs > bisGrenze) {
+            break;
+        }
+        if (sMs <= vonGrenze) {
+            continue;
+        }
+        for (const KampfKlingeTreffer& kt : it->second) {
+            if (kt.figur < 0 || static_cast<std::size_t>(kt.figur) >= g_app->scene.actors.size()) { continue; }
+            const ActorState st = g_app->scene.actors[static_cast<std::size_t>(kt.figur)].at(kt.ms);
+            for (const std::string& k : kt.aus.klaenge) { (void)spieleRaumKlang(k, st.pos, sound::Kanal::Auto, kt.ms, true); }
+            for (const KampfSchwertEffekt& e : kt.aus.effekte) { effektKlaenge(e.datei, e.ort, kt.ms, saatVon(kt.ms, e.ort), true); }
         }
     }
     // KAMPF (19.11.2026): der Klang des Schwungs aus dem Kampfplan (WP_SaberSwingSound, wp_saber.cpp:2008 MD, :684 OJ):
@@ -1645,6 +1807,70 @@ std::vector<SaberKlirren> saberKlirrenBis(double ms) {
         aus.insert(aus.end(), liste.begin(), liste.end());
     }
     return aus;
+}
+
+std::vector<SaberKoerperTreffer> saberKoerperBis(double ms) {
+    std::vector<SaberKoerperTreffer> aus;
+    for (const auto& [s, liste] : speicher().koerper) {
+        if (static_cast<double>(s * kSaberServerTaktMs) > ms) {
+            break;
+        }
+        aus.insert(aus.end(), liste.begin(), liste.end());
+    }
+    return aus;
+}
+
+std::vector<KampfKlingeTreffer> saberSchwertTrefferBis(double ms) {
+    std::vector<KampfKlingeTreffer> aus;
+    for (const auto& [s, liste] : speicher().schwert) {
+        if (static_cast<double>(s * kSaberServerTaktMs) > ms) {
+            break;
+        }
+        aus.insert(aus.end(), liste.begin(), liste.end());
+    }
+    return aus;
+}
+
+// KAMPF c2: kann eine Klinge eines Kaempfers bis ms einen Koerper oder die Klinge eines anderen Kaempfers erreichen? Je Serverbild: ein
+// Kaempfer (Actor::kampfQuelle) und eine andere Figur naeher als die Reichweite (Hand bis zu 64 vom Ursprung, die laengste Klinge,
+// SABER_EXTRAPOLATE_DIST 16, Kasten 2 und die halbe Breite der anderen; ist sie ein Kaempfer, auch ihre Hand und Klinge). Nur dann
+// rechnet hurtTodeBerechnen den Speicher bis zum Ende - sonst gibt es weder Treffer noch Kontakte.
+bool saberKoerperErreichbar(double bisMs) {
+    if (!bereit()) { return false; }
+    const auto& actors = g_app->scene.actors;
+    std::vector<std::size_t> kaempfer;
+    for (std::size_t i = 0; i < actors.size(); ++i) {
+        if (actors[i].kampfQuelle && actors[i].haveStart) { kaempfer.push_back(i); }
+    }
+    if (kaempfer.empty()) { return false; }
+    for (double t = 0.0; t <= bisMs; t += kSaberServerTaktMs) {
+        for (const std::size_t i : kaempfer) {
+            const ActorState sa = actors[i].at(t);
+            if (sa.removed || !sa.visible) { continue; }
+            float klinge = 0.0F;
+            for (const SaberZustand& s : sa.saber) {
+                for (int b = 0; b < s.numBlades && b < kMaxKlingen; ++b) { klinge = std::max(klinge, s.klinge[static_cast<std::size_t>(b)].max); }
+            }
+            if (klinge <= 0.0F) { continue; }
+            for (std::size_t j = 0; j < actors.size(); ++j) {
+                if (j == i || !actors[j].haveStart || actors[j].brushModel > 0) { continue; }
+                const ActorState sb = actors[j].at(t);
+                if (sb.removed) { continue; }
+                float reichweite = 64.0F + klinge + 16.0F + 2.0F + actors[j].halbBreite + 8.0F;
+                if (actors[j].kampfQuelle) {
+                    float kb = 0.0F;
+                    for (const SaberZustand& s : sb.saber) {
+                        for (int b = 0; b < s.numBlades && b < kMaxKlingen; ++b) { kb = std::max(kb, s.klinge[static_cast<std::size_t>(b)].max); }
+                    }
+                    reichweite = std::max(reichweite, 64.0F + klinge + 64.0F + kb + 16.0F + 8.0F);
+                }
+                float d2 = 0.0F;
+                for (int q = 0; q < 2; ++q) { d2 += (sa.pos[q] - sb.pos[q]) * (sa.pos[q] - sb.pos[q]); }
+                if (d2 < reichweite * reichweite && std::fabs(sa.pos[2] - sb.pos[2]) < reichweite + 64.0F) { return true; }
+            }
+        }
+    }
+    return false;
 }
 
 std::vector<SaberWandEreignis> saberWandEreignisseBis(double ms) {

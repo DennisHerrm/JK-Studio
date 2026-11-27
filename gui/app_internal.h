@@ -117,6 +117,8 @@ struct BspLumps;
 }  // namespace bhed::karte
 namespace bhed {
 struct KampfSchuss;   // bhed/kampf.h (KAMPF b2a: schussFlugEffekt, schussFlugVon)
+struct KampfOpfer;    // bhed/kampf.h (KAMPF c2: kampfOpferBei)
+struct KampfKlingeTreffer;   // bhed/kampf.h (KAMPF c2: saberSchwertTrefferBis)
 struct KampfFlug;
 }  // namespace bhed
 
@@ -1150,6 +1152,11 @@ struct App {
         std::string universal;         // Movie Duels: "Universal directional pain animation", leer: keine
         bool umwerfen = false;         // Movie Duels: G_Knockdown in der Hocke (nicht nachgebildet, gezaehlt)
         std::string offen;             // was das Spiel hier noch prueft (Teil b3) - dann kein Schaden
+        // KAMPF c2: ein Schwerttreffer (WP_SaberApplyDamage -> G_Damage, MOD_SABER): schuetze ist der Angreifer, schwert/klinge seine Klinge
+        bool schwert = false;
+        int klinge = 0;
+        int dflags = 0;
+        bool zerlegen = false;         // DAMAGE_DISMEMBER (das Abtrennen bildet die Vorschau nicht nach)
     };
     std::vector<KampfSchaden> kampfSchaeden;
     std::shared_ptr<const std::map<std::string, std::vector<std::shared_ptr<const LaufPlan>>>> stossWege;
@@ -4454,6 +4461,14 @@ SchussSpur geschossSpurMitFiguren(double ms, const float start[3], const float m
 // den Figuren und ihren contents auch bei BHED_KAMPF_B2B=0 (die Erwartung des Selbsttests).
 KampfFlug schussFlugRechnen(std::size_t ai, const KampfSchuss& k, bool immer = false);
 std::uint64_t geschossSpurStand();
+// KAMPF c2 (gui/app_view3d_spiel.inc): die Koerper in der Spur eines Schwerts (WP_SaberDamageForTrace) - setzt die Spur t (Welt und
+// Schwertkaesten aus saberkontakt.cpp) mit den Figuren fort: Kasten nach ihren contents, dann ihr Netz (G2_COLLIDE, traceLod 10). selbst:
+// der Angreifer (Index in scene.actors). koerper: die Figur, die die Spur nahm (-1 keine); aus: die G2CollisionMap nach Abstand.
+void schwertKoerperSpur(double ms, const float a[3], const float b[3], const float mins[3], const float maxs[3], int selbst, bool g2,
+                        SaberSpur& t, int& koerper, std::vector<SaberKoerperKollision>& aus);
+// KAMPF c2 (gui/app_view3d_geschuetz.inc): eine getroffene Figur zur Zeit ms, wie der Server sie im Schaden der Klinge sieht (Klasse, Team,
+// Waffe, Lebenspunkte, Rumpf, Bolzen aus dem gezeichneten Skelett).
+KampfOpfer kampfOpferBei(std::size_t ai, double ms);
 // KAMPF c1 (gui/app_schuss.cpp): die Treffer der Kampf-Geschosse an Figuren (EV_MISSILE_HIT) und an Entities, die Schaden nehmen koennen
 // (EV_MISSILE_MISS, other->takedamage) - aus DENSELBEN Fluegen, die die Ansicht zeichnet (flugBei), nach dem Serverbild geordnet.
 // hurtTodeBerechnen macht daraus G_Damage. Leer mit BHED_KAMPF_C1=0, BHED_KAMPF_B2=0 oder BHED_KAMPF_B2B=0.
@@ -4564,6 +4579,12 @@ std::vector<SaberGezeichnet> saberGezeichnetesBild();
 // rc603 fix603: das Bild (ImGui::GetFrameCount), in dem die Liste oben entstand.
 int saberGezeichnetesBildNr();
 std::vector<SaberKlirren> saberKlirrenBis(double ms);
+// KAMPF c2: die Spuren der Klingen, die bis ms einen Koerper trafen (aus dem gerechneten Teil des Speichers; saberRechneBis vorher).
+std::vector<SaberKoerperTreffer> saberKoerperBis(double ms);
+// KAMPF c2: was die Klingen der Kaempfer bis ms an Koerpern anrichteten (WP_SaberApplyDamage: G_Damage, Treffereffekte, Trefferklang) und
+// ob ueberhaupt eine Klinge eines Kaempfers bis bisMs einen Koerper erreichen kann (sonst rechnet der Fixpunkt den Speicher nicht).
+std::vector<KampfKlingeTreffer> saberSchwertTrefferBis(double ms);
+bool saberKoerperErreichbar(double bisMs);
 std::vector<SaberWandEreignis> saberWandEreignisseBis(double ms);
 struct SaberZaehlung {
     long long takte = 0;

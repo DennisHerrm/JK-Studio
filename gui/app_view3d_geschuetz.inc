@@ -372,6 +372,88 @@ int geschuetzTrefferOrt(int ziel, double ms, const std::string& flaeche, const f
     return trefferOrtAusFlaeche(lage, flaeche, punkt, geschuetzRegelwerk());
 }
 
+}  // namespace
+// KAMPF c2: eine Figur, die eine Klinge traf, wie der Server sie in WP_SaberDamageEffects, G_GetHitLocFromSurfName und
+// WP_SaberApplyDamage sieht - zur Zeit ms. Die Bolzen (Knie, Haende, Fuesse, die Kappen *hips_cap_*, *torso_cap_* ...) rechnet der
+// Rueckruf aus demselben Skelett wie die Zeichnung: G2API_GetBoltMatrix mit Gier und Ort der Figur, ORIGIN und NEGATIVE_Y.
+KampfOpfer kampfOpferBei(std::size_t ai, double ms) {
+    KampfOpfer o;
+    o.figur = static_cast<int>(ai);
+    o.nummer = static_cast<int>(ai) + 1;   // wie KampfFigurWerte::nummer (kampfszene.cpp: Index + 1)
+    if (ai >= g_app->scene.actors.size()) { return o; }
+    const Actor& a = g_app->scene.actors[ai];
+    const ActorState st = a.at(ms);
+    o.klasse = a.klasse;
+    o.npcTyp = a.npcType;
+    o.waffe = st.waffe.empty() ? a.startWaffe : st.waffe;
+    o.zweiSchwerter = st.dualSabers;
+    if (const int art = st.saber[0].art; art >= 0 && static_cast<std::size_t>(art) < a.saberArten.size()) {
+        o.schwertBrechbar = !a.saberArten[static_cast<std::size_t>(art)].kontakt.zerbrochen1.empty();   // .sab brokenSaber1
+    }
+    for (int q = 0; q < 3; ++q) {
+        o.ort[q] = st.pos[q];
+        o.winkel[q] = q == 1 ? st.angles[1] : 0.0F;
+    }
+    o.gesundheit = a.gesundheitStart;
+    for (const auto& [ab, wert] : a.gesundheitGesetzt) {
+        if (ab <= ms + 1e-6) { o.gesundheit = wert; }
+    }
+    if (a.getoetetMs >= 0.0 && ms > a.getoetetMs + 1e-6) { o.gesundheit = 0; }
+    std::string typ = a.npcType;
+    for (char& c : typ) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    if (const auto it = g_app->npcMap.find(typ); it != g_app->npcMap.end()) {
+        o.team = it->second.team;
+        for (int z = 0; z < 5; ++z) { o.zerlegen[z] = it->second.zerlegen[z]; }
+    }
+    for (const auto& [ab, name] : a.teamGesetzt) {
+        if (ab <= ms + 1e-6) { o.team = name; }
+    }
+    if (a.echterSpieler) {
+        o.nummer = 0;
+        o.team = "TEAM_PLAYER";
+    }
+    for (std::string* s : {&o.klasse, &o.team, &o.waffe}) {
+        for (char& c : *s) { c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); }
+    }
+    if (ai >= g_app->actorAssets.size() || !g_app->actorAssets[ai] || g_app->actorAssets[ai]->model.surfaces.empty()) {
+        o.netz = false;
+        return o;
+    }
+    struct Pose {
+        ActorDraw d;
+        std::vector<BoneMatrix> welt;
+        float fw[16]{};
+        bool da = false;
+    };
+    auto pose = std::make_shared<Pose>();
+    pose->d.figur = static_cast<int>(ai);
+    pose->da = figurPose(a, *g_app->actorAssets[ai], st, ms, pose->d, pose->welt, pose->fw);
+    if (pose->da) {
+        // chestBolt "thoracic": renderInfo.torsoPoint
+        const int bk = boneIndex(*pose->d.anim, "thoracic");
+        if (bk >= 0 && static_cast<std::size_t>(bk) < pose->welt.size()) {
+            const BoneMatrix& bm = pose->welt[static_cast<std::size_t>(bk)];
+            for (int r = 0; r < 3; ++r) {
+                o.rumpfOrt[r] = pose->fw[r * 4 + 0] * bm.m[0][3] + pose->fw[r * 4 + 1] * bm.m[1][3] + pose->fw[r * 4 + 2] * bm.m[2][3] +
+                                pose->fw[r * 4 + 3];
+            }
+        }
+    }
+    (void)figurRumpfWinkel(a, *g_app->actorAssets[ai], ms, o.rumpfWinkel);
+    o.bolzen = [pose](const std::string& name, float ort[3], float negY[3]) {
+        if (!pose->da || pose->d.model == nullptr || pose->d.anim == nullptr) { return false; }
+        BoneMatrix bm{};
+        if (!boltMatrix(*pose->d.model, surfaceIndex(*pose->d.model, name), pose->welt, *pose->d.anim, bm)) { return false; }
+        for (int r = 0; r < 3; ++r) {
+            ort[r] = pose->fw[r * 4 + 0] * bm.m[0][3] + pose->fw[r * 4 + 1] * bm.m[1][3] + pose->fw[r * 4 + 2] * bm.m[2][3] + pose->fw[r * 4 + 3];
+            negY[r] = -(pose->fw[r * 4 + 0] * bm.m[0][1] + pose->fw[r * 4 + 1] * bm.m[1][1] + pose->fw[r * 4 + 2] * bm.m[2][1]);
+        }
+        return true;
+    };
+    return o;
+}
+namespace {
+
 // Name der Flaeche einer G2-Kollision (G2API_GetSurfaceName) im ghoul2-Feld ihrer Entity.
 std::string geschuetzFlaechenName(const G2Kollision& k) {
     const GlmModel* m = nullptr;
