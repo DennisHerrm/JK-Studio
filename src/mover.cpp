@@ -2873,6 +2873,7 @@ int g2StrahlKollisionen(const std::vector<float>& ecken, const std::vector<std::
         if (punkt(temp, normal) < 0.0F) { continue; }
         if (aus.size() >= kG2KollisionenMax) { return neu; }
         G2Kollision k = vorlage;
+        k.vorn = denom > 0.0F;   // "if (face>0) newCol.mFlags = G2_FRONTFACE; else ... G2_BACKFACE" (G2_misc.cpp:1155-1162 OJ)
         const float weg[3] = {p[0] - start[0], p[1] - start[1], p[2] - start[2]};
         k.abstand = std::sqrt(punkt(weg, weg));
         const float l = std::sqrt(punkt(normal, normal));

@@ -72,6 +72,7 @@ inline constexpr std::uint32_t kMaskeFest = kInhaltFest | kInhaltGelaende;   // 
 // MASK_SHOT ohne CONTENTS_BODY/CORPSE: Koerper prueft behaved nicht (siehe
 // NOTIZEN_saber.md, Grenzen).
 inline constexpr std::uint32_t kMaskeSchussWelt = kInhaltFest | kInhaltSchussSperre | kInhaltGelaende;
+// KAMPF c2: die Koerper kommen ueber SaberKampf::koerper dazu (die Vorschau kennt Kasten, contents und Netz der Figuren).
 inline constexpr std::uint32_t kFlaecheKeinEinschlag = 0x00080000U;   // SURF_NOIMPACT
 
 // Die Cvar-Vorgaben, die hier zaehlen.
@@ -138,6 +139,19 @@ struct SaberKontaktWerte {
     bool keinBlitz2 = false;         // noClashFlare2
     bool imWasserAn = false;         // onInWater     -> SFL_ON_IN_WATER
     bool prallAnWand = false;        // bounceOnWalls -> SFL_BOUNCE_ON_WALLS
+    // KAMPF c2: was der Schaden am Koerper liest (WP_SaberDamageEffects, WP_SaberApplyDamage, WP_SaberHitSound, WP_BreakSaber) - die
+    // Vorgaben aus WP_SaberSetDefaults (wp_saberLoad.cpp): damageScale 1, knockbackScale 0, keine eigenen Klaenge und Effekte.
+    std::array<std::string, 3> trefferKlang{};    // hitSound1..3
+    std::array<std::string, 3> trefferKlang2{};   // hit2Sound1..3
+    std::string personEffekt;        // hitPersonEffect
+    std::string personEffekt2;       // hitPersonEffect2
+    float schadenSkala = 1.0F;       // damageScale
+    float schadenSkala2 = 1.0F;      // damageScale2
+    float rueckstossSkala = 0.0F;    // knockbackScale
+    float rueckstossSkala2 = 0.0F;   // knockbackScale2
+    bool keinZerlegen = false;       // noDismemberment  -> SFL2_NO_DISMEMBERMENT
+    bool keinZerlegen2 = false;      // noDismemberment2 -> SFL2_NO_DISMEMBERMENT2
+    std::string zerbrochen1;         // brokenSaber1 (nur ob es eines gibt: WP_BreakSaber)
 };
 // Einen .sab-Schluessel (klein geschrieben) eintragen; false: keiner von uns.
 bool saberKontaktSchluessel(SaberKontaktWerte& w, const std::string& schluesselKlein, const std::string& wert);
@@ -186,6 +200,7 @@ struct SaberFigur {
     // weaponTime > 0 bzw. Jedi_SaberBusy (dann steht der Kasten um die Klingen, nicht um den Koerper).
     bool feuert = false;
     bool zug = false;
+    bool schlag = false;         // KAMPF c2: PM_SaberInAttack( ps.saberMove ) - der Schlag eines Zugs aus dem Kampfplan
     std::string torsoAnim;       // ps.torsoAnim
     std::string klasse;          // NPC_class, z.B. CLASS_SHADOWTROOPER (gross)
     std::string team;            // playerTeam, z.B. TEAM_PLAYER (gross)
@@ -264,12 +279,69 @@ struct SaberKontakt {
     bool keinBlitz = false;      // g_noClashFlare
     double ms = 0.0;
 };
+// --- KAMPF c2 (23.11.2026): Koerper in der Spur des Schwerts -----------------------------
+//
+// gi.trace( &tr, start, mins, maxs, end2, ignore, MASK_SHOT|CONTENTS_LIGHTSABER, G2_COLLIDE, 10 ) in WP_SaberDamageForTrace
+// (wp_saber.cpp:2506/2517 OJ, :5490/5494 MD) trifft auch Koerper: SV_ClipMoveToEntities nimmt nach der Welt jede Entity mit passenden
+// contents - die Schwertkaesten (CONTENTS_LIGHTSABER) und die Figuren (CONTENTS_BODY, mit SET_SOLID false CONTENTS_CORPSE, beide in
+// MASK_SHOT), eine Figur mit Ghoul2-Modell nur, wenn auch ihr Netz getroffen ist (sv_world.cpp:596-824 OJ). Die Koerper kennt nur die
+// Vorschau: ein Rueckruf setzt die Spur mit ihnen fort.
+struct SaberKoerperKollision {   // CCollisionRecord der G2CollisionMap
+    int figur = -1;              // mEntityNum (Index der Figur in der Szene)
+    float abstand = 0.0F;        // mDistance
+    float punkt[3]{};            // mCollisionPosition
+    float normale[3]{};          // mCollisionNormal
+    int flaeche = -1;            // mSurfaceIndex
+    int modell = 0;              // mModelIndex (0 der Koerper, sonst ein Anbau: Waffe, Griff)
+    bool vorn = true;            // mFlags: G2_FRONTFACE (true) bzw. G2_BACKFACE
+    std::string flaechenName;    // G2API_GetSurfaceName
+};
+// Setzt die Spur t (Welt und Schwertkaesten) mit den Koerpern fort: selbst ist der Angreifer (passEntityNum), g2 false heisst
+// G2_NOCOLLIDE (nur der Kasten). Nimmt die Spur den Koerper einer Figur, steht ihr Index in koerper (sonst bleibt es -1);
+// kollisionen bekommt die G2CollisionMap (nach Abstand).
+using SaberKoerperFn = std::function<void(const float a[3], const float b[3], const float mins[3], const float maxs[3], int selbst, bool g2,
+                                          SaberSpur& t, int& koerper, std::vector<SaberKoerperKollision>& kollisionen)>;
+// Ein Aufruf von WP_SaberDamageEffects (wp_saber.cpp:2929 OJ, :5991 MD) bzw. ohne Netz von WP_SaberDamageAdd (:2855 OJ, :5848 MD):
+// eine Spur der Klinge traf einen Koerper. Den Schaden rechnet der Aufrufer (bhed/kampf.h) aus diesen Angaben.
+struct SaberKoerperTreffer {
+    double ms = 0.0;
+    int figur = -1;              // ent (Index der Figur)
+    int schwert = 0;
+    int klinge = 0;
+    int opfer = -1;              // tr.entityNum (Index der Figur)
+    // dmg dieses Aufrufs als Vielfaches von baseDamage: 4 (die Klinge stand: VectorCompare2), 1 (Wurzel, Schritte), tipDmgMod (Spitze)
+    float dmgFaktor = 1.0F;
+    float start[3]{};            // start
+    float ende[3]{};             // end2 (mit SABER_EXTRAPOLATE_DIST)
+    float laenge = 0.0F;         // len = VectorNormalize( end2 - start )
+    float richtung[3]{};         // dir
+    float klingenRichtung[3]{};  // bladeDir (bladeVec = bladeDir * blade.length rechnet der Zweig selbst)
+    bool ohneNetz = false;       // noGhoul || !hitEnt->ghoul2.size(): WP_SaberDamageAdd mit trFrac/dmgFrac aus der Spur
+    bool allsolid = false;
+    bool startsolid = false;
+    float fraction = 1.0F;
+    float endpos[3]{};
+    std::vector<SaberKoerperKollision> kollisionen;
+};
+
 struct SaberKampf {
     // Vor der Runde der Figur: ihr Pmove dieses Serverbilds. Darf feuert, zug und torsoAnim der Figur neu setzen.
     std::function<void(SaberFigur& f, double ms)> denken;
     // Die Klinge von `ent` traf das Schwert von `gegner`. Rueckgabe: welcher Klang - 0 der des Blocks
     // (WP_SaberBlockSound), 1 der des Abprallers (WP_SaberBounceSound), 2 keiner.
     std::function<int(SaberFigur& ent, SaberFigur& gegner, const SaberKontakt& k)> kontakt;
+    // KAMPF c2: die Koerper in den Spuren (Rueckruf der Vorschau) und fuer welche Figuren sie zaehlen. Ohne beides prueft die Spur
+    // nur Welt und Schwerter (wie vor c2).
+    SaberKoerperFn koerper;
+    std::function<bool(const SaberFigur& f)> koerperSuchen;
+    // KAMPF c2: vor den Spuren einer Klinge, die Koerper sucht: das Stueck "schaden" von WP_SaberDamageTrace (wp_saber.cpp:4575-4905 OJ,
+    // :8394-8778 MD). false: es kehrt vor den Spuren zurueck (keine Spur, kein Kontakt, kein Schaden in diesem Bild).
+    std::function<bool(SaberFigur& ent, int schwert, int klinge, bool keineEffekte, bool keinBlitz, double ms)> klingeAnfang;
+    // KAMPF c2: die Klinge ist fertig (WP_SaberDamageTrace nach dem Stueck "mano"): ihre Koerpertreffer dieses Serverbilds in der
+    // Reihenfolge der Spuren und saberHitFraction (WP_SaberApplyDamage: nur Treffer vor einem Schwert).
+    std::function<void(SaberFigur& ent, int schwert, int klinge, std::vector<SaberKoerperTreffer>& treffer, float hitFraction, bool keineEffekte,
+                       bool keinBlitz, double ms)>
+        klingeFertig;
 };
 void saberServerTakt(std::vector<SaberFigur>& figuren, double ms, const SaberSpurFn& welt,
                      std::vector<SaberKlirren>& aus, const SaberKampf* kampf = nullptr);

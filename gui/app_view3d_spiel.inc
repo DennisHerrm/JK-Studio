@@ -478,11 +478,154 @@ struct SchussSpurArt {
     bool figuren = true;             // KAMPF b2a: false - die Figuren nicht (die Geschosse der Kampfplaene: ihre Treffer sind Teil b2b)
     // KAMPF b2b1: die contents der Figuren (Ablauf::schussInhalt); false (BHED_KAMPF_B2B=0): wie vorher nur, ob sie zu sehen ist
     bool inhalt = kampfB2bAn();
+    // KAMPF c2: nur Clients (NPCs und der Spieler) - eine Kartenentity, die das Skript bewegt (misc_model_breakable "obi_hilt" in md_dd), hat
+    // keinen Koerper (CONTENTS_BODY, Ghoul2). Fuer die Schwerter; die Geschosse fuehren solche Entities weiter wie bisher (Befund).
+    bool nurKlienten = false;
 };
+// KAMPF c2: ein Client (gclient_t) - der Spieler, eine Figur mit NPC_type oder aus einem NPC_-Spawner der Karte.
+bool figurIstKlient(const Actor& a) {
+    if (a.echterSpieler || !a.npcType.empty()) { return true; }
+    if (a.kartenEntity < 0 || static_cast<std::size_t>(a.kartenEntity) >= g_app->map.entities.size()) { return true; }
+    return g_app->map.entities[static_cast<std::size_t>(a.kartenEntity)].classname.rfind("NPC_", 0) == 0;
+}
 bool geschuetzHindernis(std::size_t ent, double ms, float lo[3], float hi[3]);
 int geschuetzNetzTreffer(std::size_t ent, double ms, const float start[3], const float ende[3], float radius, bool lodGrob,
                          std::vector<G2Kollision>* kollisionen);
 std::string geschuetzFlaechenName(const G2Kollision& k);
+// KAMPF c2: die Regeln fuer eine Entity (SV_ClipMoveToEntities, sv_world.cpp:611-823 OJ, :649-860 MD) und die gemeinsame Figurenschleife
+// als eigener Lauf - schussSpurBei und die Koerper in der Spur eines Schwerts (schwertKoerperSpur) gehen denselben Weg.
+struct SpurLauf {
+    SchussSpur& r;
+    const SchussSpurArt& art;
+    const float* start;
+    const float* ende;
+    const float* mins;
+    const float* maxs;
+    float lo[3]{};
+    float hi[3]{};
+    bool zaehlen = true;   // g_app->fallenKastenTreffer / fallenNetzTreffer (Selbsttest der Fallen)
+    SpurLauf(SchussSpur& spur, const SchussSpurArt& a, const float s[3], const float e[3], const float mn[3], const float mx[3])
+        : r(spur), art(a), start(s), ende(e), mins(mn), maxs(mx) {
+        for (int q = 0; q < 3; ++q) {
+            lo[q] = std::min(start[q], ende[q]) + mins[q] - 1.0F;
+            hi[q] = std::max(start[q], ende[q]) + maxs[q] + 1.0F;
+        }
+    }
+    // Die Regeln fuer eine Entity. Zurueck: trace.entityNum == touch->s.number, die
+    // Ghoul2-Pruefung ist dran. "clip->trace = trace" nimmt auch G2CollisionMap der
+    // kuerzeren Spur (leer).
+    bool nimm(SchussSpur t, int nummer) {
+        bool diese = false;
+        // KAMPF c2: allsolid bzw. startsolid geben clip->trace die Nummer dieser Entity, wenn die Spur nicht schon allsolid bzw.
+        // startsolid war ("We didn't come in here all solid, so set the clip->trace's entityNum", sv_world.cpp:694-711 OJ, :731-748 MD) -
+        // bis c2 nur ueber die kuerzere fraction (BHED_KAMPF_C2=0: wie vorher). Eine Klinge beginnt oft im Kasten des anderen.
+        if (t.allsolid) {
+            if (kampfC2An() && !r.allsolid) { r.entity = nummer; }
+            r.allsolid = true;
+            diese = true;
+        } else if (t.startsolid) {
+            if (kampfC2An() && !r.startsolid) { r.entity = nummer; }
+            r.startsolid = true;
+            diese = true;
+        }
+        if (t.fraction < r.fraction) {
+            const bool alt = r.startsolid;
+            t.entity = nummer;
+            r = t;
+            if (alt) { r.startsolid = true; }
+            if (art.kollisionen != nullptr) { art.kollisionen->clear(); }
+            diese = true;
+        }
+        return diese;
+    }
+    [[nodiscard]] SchussSpur ausKasten(const KastenSpur& ks) const {
+        SchussSpur t;
+        t.allsolid = ks.allsolid;
+        t.startsolid = ks.startsolid;
+        t.fraction = ks.fraction;
+        for (int q = 0; q < 3; ++q) {
+            t.endpos[q] = start[q] + ks.fraction * (ende[q] - start[q]);
+            t.normale[q] = ks.normale[q];
+        }
+        return t;
+    }
+    [[nodiscard]] bool weit(const float kmin[3], const float kmax[3]) const {
+        for (int q = 0; q < 3; ++q) {
+            if (kmax[q] + 1.0F < lo[q] || kmin[q] - 1.0F > hi[q]) { return true; }
+        }
+        return false;
+    }
+    // Ghoul2: hat die Entity die Spur gerade bekommen, muss das Netz getroffen sein -
+    // sonst die Spur von vorher (samt ihren Kollisionen), sonst kommt die Normale des
+    // naechsten Eintrags dieser Entity in plane.normal (sv_world.cpp:732-815 OpenJK).
+    // netz: -1 kein Netz zu pruefen (der Kasten gilt), sonst die Treffer.
+    void mitNetz(const SchussSpur& t, int nummer, const std::function<int(std::vector<G2Kollision>*)>& netz) {
+        const SchussSpur vorher = r;
+        std::vector<G2Kollision> kollVorher;
+        if (art.kollisionen != nullptr) { kollVorher = *art.kollisionen; }
+        if (!nimm(t, nummer) || !art.g2) { return; }
+        const std::size_t alt = art.kollisionen != nullptr ? art.kollisionen->size() : 0U;
+        const int n = netz(art.kollisionen);
+        if (n < 0) {
+            if (zaehlen) { ++g_app->fallenKastenTreffer; }
+            return;
+        }
+        if (art.kollisionen != nullptr ? art.kollisionen->size() <= alt : n == 0) {
+            r = vorher;
+            if (art.kollisionen != nullptr) { *art.kollisionen = kollVorher; }
+            return;
+        }
+        if (zaehlen) { ++g_app->fallenNetzTreffer; }
+        if (art.kollisionen != nullptr) {
+            const G2Kollision* erste = nullptr;
+            for (const G2Kollision& k : *art.kollisionen) {
+                if (k.entity == nummer && (erste == nullptr || k.abstand < erste->abstand)) { erste = &k; }
+            }
+            if (erste != nullptr) {
+                for (int q = 0; q < 3; ++q) { r.normale[q] = erste->normale[q]; }
+            }
+        }
+    }
+    void figuren(double ms);
+};
+void SpurLauf::figuren(double ms) {
+    const FallenWelt& w = g_fallenWelt;
+    for (std::size_t fi = 0; fi < w.figuren.size(); ++fi) {
+        const std::size_t ai = w.figuren[fi];
+        if (r.allsolid || !art.figuren) { break; }
+        if (static_cast<int>(ai) == art.selbstFigur) { continue; }
+        const Actor& a = g_app->scene.actors[ai];
+        if (art.nurKlienten && !figurIstKlient(a)) { continue; }
+        const ActorState st = a.at(ms);
+        // KAMPF b2b1: SV_ClipMoveToEntities nimmt eine Entity nur mit clip->contentmask & touch->contents (sv_world.cpp:635 OpenJK) - alle
+        // Spuren hier haben MASK_SHOT (G_RunMissile: clipmask aus CreateMissile; turret_find_enemies g_turret.cpp:509 OJ; laserTrapThink
+        // wp_trip_mine.cpp:153 OJ), das CONTENTS_BODY und CONTENTS_CORPSE enthaelt (bg_public.h:724 OJ, :1016 MD). Die contents der Figur
+        // stehen im Ablauf (Ablauf::schussInhalt): SET_INVISIBLE true -> 0 (auch wieder sichtbar), SET_SOLID false -> CONTENTS_CORPSE
+        // (unsichtbar 0), SET_SOLID true -> CONTENTS_BODY (auch unsichtbar), SFB_NOTSOLID 0. Vorher (BHED_KAMPF_B2B=0) zaehlte nur, ob
+        // sie zu sehen ist; das gilt noch fuer Figuren, die der Ablauf nicht kennt.
+        if (st.removed) { continue; }
+        if (art.inhalt && fi < w.figurInhaltDa.size() && w.figurInhaltDa[fi] != 0) {
+            if (a.nieGespawnt || (a.erscheintMs >= 0.0 && ms < a.erscheintMs)) { continue; }
+            bool inhalt = false;
+            for (const auto& [ab, an] : w.figurInhalt[fi]) {
+                if (ab > ms + 1e-6) { break; }
+                inhalt = an;
+            }
+            if (!inhalt) { continue; }
+        } else if (!st.visible && !st.nurUnsichtbar) {
+            // Eine Droiden-Leiche mit EF_NODRAW bleibt fuer die Spur da (Inhalt CONTENTS_CORPSE bis G_FreeEntity).
+            continue;
+        }
+        const float hb = a.halbBreite;
+        const float kmin[3] = {st.pos[0] - hb, st.pos[1] - hb, st.pos[2] - 24.0F};
+        const float kmax[3] = {st.pos[0] + hb, st.pos[1] + hb, st.pos[2] + (st.crouched ? 16.0F : a.hoeheOben)};
+        if (weit(kmin, kmax)) { continue; }
+        const int nummer = kSchussFigur + static_cast<int>(ai);
+        mitNetz(ausKasten(figurKastenSpur(start, ende, mins, maxs, kmin, kmax)), nummer, [&](std::vector<G2Kollision>* k) {
+            return figurNetzTreffer(ai, st, ms, start, ende, (maxs[0] - mins[0]) / 2.0F, art.lodGrob, k, nummer);
+        });
+    }
+}
 SchussSpur schussSpurBei(double ms, const float start[3], const float mins[3], const float maxs[3], const float ende[3],
                          const SchussSpurArt& art) {
     SchussSpur r;
@@ -500,82 +643,15 @@ SchussSpur schussSpurBei(double ms, const float start[3], const float mins[3], c
     }
     r.entity = r.fraction != 1.0F ? kSchussWelt : kSchussKeine;
     if (r.fraction == 0.0F) { return r; }   // "blocked immediately by the world"
-    float lo[3];
-    float hi[3];
-    for (int q = 0; q < 3; ++q) {
-        lo[q] = std::min(start[q], ende[q]) + mins[q] - 1.0F;
-        hi[q] = std::max(start[q], ende[q]) + maxs[q] + 1.0F;
-    }
-    // Die Regeln fuer eine Entity. Zurueck: trace.entityNum == touch->s.number, die
-    // Ghoul2-Pruefung ist dran. "clip->trace = trace" nimmt auch G2CollisionMap der
-    // kuerzeren Spur (leer).
-    const auto nimm = [&](SchussSpur t, int nummer) {
-        bool diese = false;
-        if (t.allsolid) {
-            r.allsolid = true;
-            diese = true;
-        } else if (t.startsolid) {
-            r.startsolid = true;
-            diese = true;
-        }
-        if (t.fraction < r.fraction) {
-            const bool alt = r.startsolid;
-            t.entity = nummer;
-            r = t;
-            if (alt) { r.startsolid = true; }
-            if (art.kollisionen != nullptr) { art.kollisionen->clear(); }
-            diese = true;
-        }
-        return diese;
+    SpurLauf lauf(r, art, start, ende, mins, maxs);
+    const auto nimm = [&lauf](const SchussSpur& t, int nummer) { return lauf.nimm(t, nummer); };
+    const auto ausKasten = [&lauf](const KastenSpur& ks) { return lauf.ausKasten(ks); };
+    const auto weit = [&lauf](const float kmin[3], const float kmax[3]) { return lauf.weit(kmin, kmax); };
+    const auto mitNetz = [&lauf](const SchussSpur& t, int nummer, const std::function<int(std::vector<G2Kollision>*)>& netz) {
+        lauf.mitNetz(t, nummer, netz);
     };
-    const auto ausKasten = [&](const KastenSpur& ks) {
-        SchussSpur t;
-        t.allsolid = ks.allsolid;
-        t.startsolid = ks.startsolid;
-        t.fraction = ks.fraction;
-        for (int q = 0; q < 3; ++q) {
-            t.endpos[q] = start[q] + ks.fraction * (ende[q] - start[q]);
-            t.normale[q] = ks.normale[q];
-        }
-        return t;
-    };
-    const auto weit = [&](const float kmin[3], const float kmax[3]) {
-        for (int q = 0; q < 3; ++q) {
-            if (kmax[q] + 1.0F < lo[q] || kmin[q] - 1.0F > hi[q]) { return true; }
-        }
-        return false;
-    };
-    // Ghoul2: hat die Entity die Spur gerade bekommen, muss das Netz getroffen sein -
-    // sonst die Spur von vorher (samt ihren Kollisionen), sonst kommt die Normale des
-    // naechsten Eintrags dieser Entity in plane.normal (sv_world.cpp:732-815 OpenJK).
-    // netz: -1 kein Netz zu pruefen (der Kasten gilt), sonst die Treffer.
-    const auto mitNetz = [&](const SchussSpur& t, int nummer, const std::function<int(std::vector<G2Kollision>*)>& netz) {
-        const SchussSpur vorher = r;
-        std::vector<G2Kollision> kollVorher;
-        if (art.kollisionen != nullptr) { kollVorher = *art.kollisionen; }
-        if (!nimm(t, nummer) || !art.g2) { return; }
-        const std::size_t alt = art.kollisionen != nullptr ? art.kollisionen->size() : 0U;
-        const int n = netz(art.kollisionen);
-        if (n < 0) {
-            ++g_app->fallenKastenTreffer;
-            return;
-        }
-        if (art.kollisionen != nullptr ? art.kollisionen->size() <= alt : n == 0) {
-            r = vorher;
-            if (art.kollisionen != nullptr) { *art.kollisionen = kollVorher; }
-            return;
-        }
-        ++g_app->fallenNetzTreffer;
-        if (art.kollisionen != nullptr) {
-            const G2Kollision* erste = nullptr;
-            for (const G2Kollision& k : *art.kollisionen) {
-                if (k.entity == nummer && (erste == nullptr || k.abstand < erste->abstand)) { erste = &k; }
-            }
-            if (erste != nullptr) {
-                for (int q = 0; q < 3; ++q) { r.normale[q] = erste->normale[q]; }
-            }
-        }
-    };
+    const float* lo = lauf.lo;
+    const float* hi = lauf.hi;
     for (const FallenBrush& b : w.brushes) {
         if (r.allsolid) { break; }
         if (b.entity == art.selbst) { continue; }
@@ -652,40 +728,7 @@ SchussSpur schussSpurBei(double ms, const float start[3], const float mins[3], c
             return geschuetzNetzTreffer(ei, ms, start, ende, (maxs[0] - mins[0]) / 2.0F, art.lodGrob, k);
         });
     }
-    for (std::size_t fi = 0; fi < w.figuren.size(); ++fi) {
-        const std::size_t ai = w.figuren[fi];
-        if (r.allsolid || !art.figuren) { break; }
-        if (static_cast<int>(ai) == art.selbstFigur) { continue; }
-        const Actor& a = g_app->scene.actors[ai];
-        const ActorState st = a.at(ms);
-        // KAMPF b2b1: SV_ClipMoveToEntities nimmt eine Entity nur mit clip->contentmask & touch->contents (sv_world.cpp:635 OpenJK) - alle
-        // Spuren hier haben MASK_SHOT (G_RunMissile: clipmask aus CreateMissile; turret_find_enemies g_turret.cpp:509 OJ; laserTrapThink
-        // wp_trip_mine.cpp:153 OJ), das CONTENTS_BODY und CONTENTS_CORPSE enthaelt (bg_public.h:724 OJ, :1016 MD). Die contents der Figur
-        // stehen im Ablauf (Ablauf::schussInhalt): SET_INVISIBLE true -> 0 (auch wieder sichtbar), SET_SOLID false -> CONTENTS_CORPSE
-        // (unsichtbar 0), SET_SOLID true -> CONTENTS_BODY (auch unsichtbar), SFB_NOTSOLID 0. Vorher (BHED_KAMPF_B2B=0) zaehlte nur, ob
-        // sie zu sehen ist; das gilt noch fuer Figuren, die der Ablauf nicht kennt.
-        if (st.removed) { continue; }
-        if (art.inhalt && fi < w.figurInhaltDa.size() && w.figurInhaltDa[fi] != 0) {
-            if (a.nieGespawnt || (a.erscheintMs >= 0.0 && ms < a.erscheintMs)) { continue; }
-            bool inhalt = false;
-            for (const auto& [ab, an] : w.figurInhalt[fi]) {
-                if (ab > ms + 1e-6) { break; }
-                inhalt = an;
-            }
-            if (!inhalt) { continue; }
-        } else if (!st.visible && !st.nurUnsichtbar) {
-            // Eine Droiden-Leiche mit EF_NODRAW bleibt fuer die Spur da (Inhalt CONTENTS_CORPSE bis G_FreeEntity).
-            continue;
-        }
-        const float hb = a.halbBreite;
-        const float kmin[3] = {st.pos[0] - hb, st.pos[1] - hb, st.pos[2] - 24.0F};
-        const float kmax[3] = {st.pos[0] + hb, st.pos[1] + hb, st.pos[2] + (st.crouched ? 16.0F : a.hoeheOben)};
-        if (weit(kmin, kmax)) { continue; }
-        const int nummer = kSchussFigur + static_cast<int>(ai);
-        mitNetz(ausKasten(figurKastenSpur(start, ende, mins, maxs, kmin, kmax)), nummer, [&](std::vector<G2Kollision>* k) {
-            return figurNetzTreffer(ai, st, ms, start, ende, (maxs[0] - mins[0]) / 2.0F, art.lodGrob, k, nummer);
-        });
-    }
+    lauf.figuren(ms);
     // G2API_CollisionDetect: qsort nach Abstand; die Flaeche liest G_RunMissile aus dem
     // ersten Eintrag (mFlags: G2_RadiusTracePolys setzt immer G2_FRONTFACE).
     if (art.kollisionen != nullptr && !art.kollisionen->empty()) {
@@ -742,6 +785,71 @@ SchussSpur geschossSpurMitFiguren(double ms, const float start[3], const float m
     return schussSpurBei(ms, start, mins, maxs, ende, art);
 }
 std::uint64_t geschossSpurStand() { return g_fallenWeltStand; }
+
+// KAMPF c2: die Koerper in der Spur eines Schwerts (WP_SaberDamageForTrace: gi.trace( &tr, start, mins, maxs, end2, ignore,
+// MASK_SHOT|CONTENTS_LIGHTSABER, G2_COLLIDE, 10 ), wp_saber.cpp:2506/2517 OJ, :5490/5494 MD) - die gemeinsame Figurenschleife,
+// fortgesetzt von der Spur t, die saberkontakt.cpp mit Welt und Schwertkaesten begann. passEntityNum ist der Angreifer (selbst); seine
+// Schwert-Entity ist ein Schwertkasten (dort schon ausgelassen). traceLod 10, die contents der Figuren wie bei den Geschossen.
+void schwertKoerperSpur(double ms, const float a[3], const float b[3], const float mins[3], const float maxs[3], int selbst, bool g2,
+                        SaberSpur& t, int& koerper, std::vector<SaberKoerperKollision>& aus) {
+    koerper = -1;
+    if (!g_fallenWelt.k) { return; }
+    constexpr int kNiemand = -0x7000;   // die Spur gehoert (noch) Welt oder Schwert - die Figurenschleife kennt nur Figuren
+    SchussSpur r;
+    r.allsolid = t.allsolid;
+    r.startsolid = t.startsolid;
+    r.fraction = t.fraction;
+    for (int q = 0; q < 3; ++q) {
+        r.endpos[q] = t.endpos[q];
+        r.normale[q] = t.normale[q];
+    }
+    r.flaechenFlags = t.flaeche;
+    r.entity = kNiemand;
+    SchussSpurArt art;
+    art.selbstFigur = selbst;
+    art.g2 = g2;
+    art.lodGrob = true;   // traceLod 10
+    art.inhalt = true;    // die contents der Figuren (KAMPF b2b1)
+    art.nurKlienten = true;
+    std::vector<G2Kollision> koll;
+    if (g2) { art.kollisionen = &koll; }
+    SpurLauf lauf(r, art, a, b, mins, maxs);
+    lauf.zaehlen = false;
+    lauf.figuren(ms);
+    if (r.entity == kNiemand) {
+        // keine Figur nahm die Spur - ein startsolid/allsolid eines Kastens bleibt (wie clip->trace.startsolid)
+        t.allsolid = r.allsolid;
+        t.startsolid = r.startsolid;
+        return;
+    }
+    if (r.entity < kSchussFigur) { return; }
+    koerper = r.entity - kSchussFigur;
+    t.allsolid = r.allsolid;
+    t.startsolid = r.startsolid;
+    t.fraction = r.fraction;
+    for (int q = 0; q < 3; ++q) {
+        t.endpos[q] = r.endpos[q];
+        t.normale[q] = r.normale[q];
+    }
+    t.welt = false;
+    t.brushModell = false;
+    // G2API_CollisionDetect: qsort nach Abstand (G2_API.cpp OJ); WP_SaberDamageEffects geht die Map der Reihe nach durch
+    std::stable_sort(koll.begin(), koll.end(), [](const G2Kollision& x, const G2Kollision& y) { return x.abstand < y.abstand; });
+    for (const G2Kollision& k : koll) {
+        SaberKoerperKollision s;
+        s.figur = k.entity >= kSchussFigur ? k.entity - kSchussFigur : -1;
+        s.abstand = k.abstand;
+        for (int q = 0; q < 3; ++q) {
+            s.punkt[q] = k.punkt[q];
+            s.normale[q] = k.normale[q];
+        }
+        s.flaeche = k.flaeche;
+        s.modell = k.modell;
+        s.vorn = k.vorn;
+        s.flaechenName = geschuetzFlaechenName(k);
+        aus.push_back(std::move(s));
+    }
+}
 
 // --- rc604 fix604b (B5): der Strahl der misc_trip_mine ----------------
 //

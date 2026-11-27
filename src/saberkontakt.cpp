@@ -6,6 +6,8 @@
 // (code/), "MD" Movie Duels (MovieDuels-SJE-SP-Rend2), beide master.
 #include "bhed/saberkontakt.h"
 
+#include "bhed/kampf.h"   // KAMPF c2: kampfC2An
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -563,6 +565,18 @@ bool saberKontaktSchluessel(SaberKontaktWerte& w, const std::string& s, const st
         klang(w.prallKlang, "bouncesound") || klang(w.prallKlang2, "bounce2sound")) {
         return true;
     }
+    // KAMPF c2: Saber_ParseHitSound1..3, Saber_ParseHit2Sound1..3, Saber_ParseHitPersonEffect(2), Saber_ParseDamageScale(2),
+    // Saber_ParseKnockbackScale(2), Saber_ParseNoDismemberment(2), Saber_ParseBrokenSaber1 (wp_saberLoad.cpp:961-1530 OJ, MD gleich)
+    if (klang(w.trefferKlang, "hitsound") || klang(w.trefferKlang2, "hit2sound")) { return true; }
+    if (s == "hitpersoneffect") { w.personEffekt = effektName(wert); return true; }
+    if (s == "hitpersoneffect2") { w.personEffekt2 = effektName(wert); return true; }
+    if (s == "damagescale") { w.schadenSkala = static_cast<float>(std::atof(wert.c_str())); return true; }
+    if (s == "damagescale2") { w.schadenSkala2 = static_cast<float>(std::atof(wert.c_str())); return true; }
+    if (s == "knockbackscale") { w.rueckstossSkala = static_cast<float>(std::atof(wert.c_str())); return true; }
+    if (s == "knockbackscale2") { w.rueckstossSkala2 = static_cast<float>(std::atof(wert.c_str())); return true; }
+    if (s == "nodismemberment") { w.keinZerlegen = w.keinZerlegen || an(); return true; }
+    if (s == "nodismemberment2") { w.keinZerlegen2 = w.keinZerlegen2 || an(); return true; }
+    if (s == "brokensaber1") { w.zerbrochen1 = wert; return true; }
     if (s == "blockeffect") { w.blockEffekt = effektName(wert); return true; }
     if (s == "blockeffect2") { w.blockEffekt2 = effektName(wert); return true; }
     if (s == "hitothereffect") { w.andereEffekt = effektName(wert); return true; }
@@ -849,21 +863,44 @@ float schwerterAbstand(const SaberFigur& f1, const SaberFigur& f2) {
 }
 
 // gi.trace mit MASK_SHOT|CONTENTS_LIGHTSABER (SV_Trace, SV_ClipMoveToEntities
-// sv_world.cpp): erst die Welt, dann die Schwertkaesten der anderen. Koerper
-// (CONTENTS_BODY mit G2-Kollision) prueft behaved nicht.
+// sv_world.cpp): erst die Welt, dann die Schwertkaesten der anderen. KAMPF c2:
+// danach die Koerper (CONTENTS_BODY/CORPSE mit G2-Kollision) ueber den
+// Rueckruf der Vorschau - nur fuer Klingen, die Koerper suchen (sonst wie vor c2).
+constexpr int kSpurKoerper = -3;   // KAMPF c2: die Spur nahm einen Koerper (Spurergebnis::koerper)
 struct Spurergebnis {
     SaberSpur t;
-    int figur = -2;   // -2 keine (ENTITYNUM_NONE), -1 Welt, sonst Besitzer des Schwertkastens
+    int figur = -2;   // -2 keine (ENTITYNUM_NONE), -1 Welt, kSpurKoerper ein Koerper, sonst Besitzer des Schwertkastens
+    int koerper = -1;   // KAMPF c2: Index der Figur, deren Koerper die Spur nahm
+    std::vector<SaberKoerperKollision> kollisionen;   // KAMPF c2: G2CollisionMap
+};
+// KAMPF c2: wie eine Klinge Koerper sucht (null: gar nicht).
+struct KoerperSuche {
+    const SaberKoerperFn* fn = nullptr;
+    int selbst = -1;   // passEntityNum: Index der Figur
 };
 Spurergebnis schussSpur(const std::vector<SaberFigur>& figuren, std::size_t selbst, const float a[3],
                         const float b[3], const float mins[3], const float maxs[3], bool mitSchwertern,
-                        const SaberSpurFn& welt) {
+                        const SaberSpurFn& welt, const KoerperSuche& koerper = {}, bool g2 = true) {
     Spurergebnis r;
     r.t = welt ? welt(a, b, kMaskeSchussWelt) : SaberSpur{};
     if (!welt) { kopie(b, r.t.endpos); }
     r.figur = (r.t.fraction < 1.0F) ? -1 : -2;
     if (r.t.allsolid) { return r; }
-    if (!mitSchwertern) { return r; }
+    // KAMPF c2: "blocked immediately by the world" (sv_world.cpp:871-876 OJ, MD gleich) - bis c2 lief die Spur danach noch an die
+    // Schwertkaesten (ein startsolid dort meldete das Schwert statt der Welt). Fuer die Klingen, die Koerper suchen (die der Kaempfer);
+    // die anderen bleiben, wie sie waren (ohne Kampf wie die Basis).
+    if (koerper.fn != nullptr && r.t.fraction == 0.0F) { return r; }
+    if (!mitSchwertern) {
+        if (koerper.fn != nullptr && *koerper.fn) {
+            int k = -1;
+            (*koerper.fn)(a, b, mins, maxs, koerper.selbst, g2, r.t, k, r.kollisionen);
+            if (k >= 0) {
+                r.figur = kSpurKoerper;
+                r.koerper = k;
+            }
+        }
+        return r;
+    }
     for (std::size_t j = 0; j < figuren.size(); ++j) {
         if (r.t.allsolid) { break; }
         if (j == selbst) { continue; }   // "don't clip against own missiles"
@@ -892,13 +929,67 @@ Spurergebnis schussSpur(const std::vector<SaberFigur>& figuren, std::size_t selb
             if (altAll) { r.t.allsolid = true; }
         }
     }
+    // KAMPF c2: die Koerper (nach den Schwertkaesten - die Reihenfolge der Arten, nicht die des Areal-Baums; zaehlt nur bei
+    // Gleichstand). Ein Schwertkasten hat keine G2CollisionMap (CONTENTS_LIGHTSABER), die Map beginnt hier leer.
+    if (koerper.fn != nullptr && *koerper.fn && !r.t.allsolid) {
+        int k = -1;
+        (*koerper.fn)(a, b, mins, maxs, koerper.selbst, g2, r.t, k, r.kollisionen);
+        if (k >= 0) {
+            r.figur = kSpurKoerper;
+            r.koerper = k;
+        }
+    }
     return r;
 }
 
+// KAMPF c2: was eine Klinge in diesem Serverbild an Koerpern sucht und findet (WP_SaberDamageForTrace -> WP_SaberDamageEffects).
+struct KlingenKoerper {
+    KoerperSuche suche;                        // fn == nullptr: die Spur kennt keine Koerper (wie vor c2)
+    std::vector<SaberKoerperTreffer>* aus = nullptr;
+    double ms = 0.0;
+    int figur = -1;
+    int schwert = 0;
+    int klinge = 0;
+    // Die Werte des naechsten Aufrufs: dmg als Vielfaches von baseDamage und bladeDir
+    float dmgFaktor = 1.0F;
+    float klingenRichtung[3]{};
+};
+
+// KAMPF c2: der Zweig "if ( hitEnt->takedamage )" von WP_SaberDamageForTrace fuer einen Koerper (wp_saber.cpp:2803-2941 OJ,
+// :5790-6007 MD). Eine Figur nimmt Schaden (takedamage) und hat ein Ghoul2-Modell - dann WP_SaberDamageEffects( &tr, ... ) mit der
+// G2CollisionMap (ausser in einer Sperre: saberLockTime, Teil 2.5 - es gibt noch keine); ohne Netz WP_SaberDamageAdd mit dem Kasten.
+// Gerechnet wird der Schaden beim Aufrufer (SaberKampf::klingeFertig) - hier steht, was die Spur ergab.
+void koerperTreffer(KlingenKoerper& kk, const float start[3], const float end2[3], const Spurergebnis& tr, bool g2) {
+    if (kk.aus == nullptr || tr.koerper < 0) { return; }
+    SaberKoerperTreffer t;
+    t.ms = kk.ms;
+    t.figur = kk.figur;
+    t.schwert = kk.schwert;
+    t.klinge = kk.klinge;
+    t.opfer = tr.koerper;
+    t.dmgFaktor = kk.dmgFaktor;
+    kopie(start, t.start);
+    kopie(end2, t.ende);
+    kopie(kk.klingenRichtung, t.klingenRichtung);
+    // "VectorSubtract( end2, start, dir ); float len = VectorNormalize( dir );"
+    minus(end2, start, t.richtung);
+    t.laenge = normieren(t.richtung);
+    // Mit G2_COLLIDE ohne Eintrag hatte die Figur kein Netz (der Kasten galt: "noGhoul || !hitEnt->ghoul2.size()"); in der Spur
+    // mit G2_NOCOLLIDE (nach "saber hit owner through saber") ist die Map leer - WP_SaberDamageEffects findet dann nichts.
+    t.ohneNetz = g2 && tr.kollisionen.empty();
+    if (!g2) { return; }
+    t.allsolid = tr.t.allsolid;
+    t.startsolid = tr.t.startsolid;
+    t.fraction = tr.t.fraction;
+    kopie(tr.t.endpos, t.endpos);
+    t.kollisionen = tr.kollisionen;
+    kk.aus->push_back(std::move(t));
+}
+
 // WP_SaberDamageForTrace (wp_saber.cpp:2447 OJ, :5409 MD), so weit es
-// Welt und Schwerter betrifft. true: Wand getroffen.
+// Welt und Schwerter betrifft. true: Wand getroffen. KAMPF c2: und die Koerper (kk).
 bool schadensSpur(std::vector<SaberFigur>& figuren, std::size_t ai, const float start[3], const float end[3],
-                  bool extrapolieren, int s, int b, Trefferstand& st, const SaberSpurFn& welt) {
+                  bool extrapolieren, int s, int b, Trefferstand& st, const SaberSpurFn& welt, KlingenKoerper& kk) {
     SaberFigur& at = figuren[ai];
     // Nur Movie Duels: "a script-invisible NPC's saber hits nothing"
     // (WP_IsScriptInvisible, wp_saber.cpp:5426 MD).
@@ -928,7 +1019,7 @@ bool schadensSpur(std::vector<SaberFigur>& figuren, std::size_t ai, const float 
     }
     const float mins[3] = {-r, -r, -r};
     const float maxs[3] = {r, r, r};
-    Spurergebnis tr = schussSpur(figuren, ai, start, end2, mins, maxs, true, welt);
+    Spurergebnis tr = schussSpur(figuren, ai, start, end2, mins, maxs, true, welt, kk.suche);
     if (tr.figur == -2) { return false; }
     if (tr.figur == -1) {
         // SFL_BOUNCE_ON_WALLS (MD auch g_saberbounceonwalls "0"): Ort und
@@ -938,6 +1029,11 @@ bool schadensSpur(std::vector<SaberFigur>& figuren, std::size_t ai, const float 
             kopie(tr.t.normale, st.hitNormale);
         }
         return true;
+    }
+    if (tr.figur == kSpurKoerper) {
+        // KAMPF c2: "saber hit owner directly" - ein Koerper (wp_saber.cpp:2771-2782 OJ), weiter im Zweig mit takedamage
+        koerperTreffer(kk, start, end2, tr, true);
+        return false;
     }
     const std::size_t oi = static_cast<std::size_t>(tr.figur);
     SaberFigur& owner = figuren[oi];
@@ -952,8 +1048,13 @@ bool schadensSpur(std::vector<SaberFigur>& figuren, std::size_t ai, const float 
     if (kinoSchwertAnim(owner) && kinoSchwertAnim(at)) { schneiden = true; }
     if (dist > kollision && !schneiden) {
         // "saber hit owner through saber": neu ohne Schwerter; die Welt zaehlt
-        // als Wand, ein Koerper waere Schaden (prueft behaved nicht).
-        const Spurergebnis tr2 = schussSpur(figuren, ai, start, end2, mins, maxs, false, welt);
+        // als Wand. KAMPF c2: "gi.trace ( &tr, start, NULL, NULL, end2, ignore, mask&~CONTENTS_LIGHTSABER, G2_NOCOLLIDE, 10 )"
+        // (wp_saber.cpp:2633 OJ, :5645 MD) - ohne Kasten (vor c2 mit dem der Klinge) und mit den Koerpern (nur der Kasten:
+        // WP_SaberDamageEffects findet in der leeren Map nichts, aber ein Koerper vor der Wand nimmt ihr den Treffer).
+        static const float kNull[3] = {0.0F, 0.0F, 0.0F};
+        const bool c2 = kk.suche.fn != nullptr;
+        const Spurergebnis tr2 = schussSpur(figuren, ai, start, end2, c2 ? kNull : mins, c2 ? kNull : maxs, false, welt, kk.suche, false);
+        if (tr2.figur == kSpurKoerper) { koerperTreffer(kk, start, end2, tr2, false); }
         return tr2.figur == -1;
     }
     if ((tr.t.fraction < st.hitFraction || tr.t.startsolid) && dist < (8.0F + stufe) * 4.0F &&
@@ -1017,7 +1118,27 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     // nie hat: PM_WeaponLightsaber, bg_pmove.cpp) faellt jedes Klirren durch
     // das Tor unten - die Spuren aendern dann nichts Sichtbares.
     // KAMPF: mit einem Zug aus dem Kampfplan ist die Figur in WEAPON_FIRING - das Tor ist offen.
-    if (!kinoSchwertAnim(ent) && !ent.feuert) { return; }
+    // KAMPF c2: die Koerper liegen nicht hinter dem Tor - WP_SaberApplyDamage laeuft nach jeder Spur (wp_saber.cpp:5756 OJ, :9697 MD).
+    // Fuer die Klingen, die Koerper suchen (SaberKampf::koerperSuchen: die der Kaempfer), laufen die Spuren darum in jedem Serverbild.
+    const bool tor = kinoSchwertAnim(ent) || ent.feuert;
+    KlingenKoerper kk;
+    if (kampfC2An() && kampf != nullptr && kampf->koerper && kampf->koerperSuchen && kampf->koerperSuchen(ent)) {
+        kk.suche.fn = &kampf->koerper;
+        kk.suche.selbst = ent.figur;
+    }
+    if (!tor && kk.suche.fn == nullptr) { return; }
+    // KAMPF c2: das Stueck "schaden" kehrt vor den Spuren zurueck, wenn die Klinge nichts tut (BOTH_A7_HILT, SFL2_NO_IDLE_EFFECT ...)
+    if (kk.suche.fn != nullptr && kampf->klingeAnfang && !kampf->klingeAnfang(ent, s, b, keineEffekte, keinBlitz, ms)) { return; }
+    std::vector<SaberKoerperTreffer> koerper;
+    kk.aus = &koerper;
+    kk.ms = ms;
+    kk.figur = ent.figur;
+    kk.schwert = s;
+    kk.klinge = b;
+    const auto aufruf = [&kk](float faktor, const float richtung[3]) {
+        kk.dmgFaktor = faktor;
+        kopie(richtung, kk.klingenRichtung);
+    };
     float mp1[3];
     float md1[3];
     float mp2[3];
@@ -1035,9 +1156,11 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     kopie(mp2, baseNew);
     ma(baseNew, kl.laenge, md2, endNew);
     if (vergleich2(baseOld, baseNew) && vergleich2(endOld, endNew)) {
-        (void)schadensSpur(figuren, ai, mp2, endNew, false, s, b, st, welt);
+        aufruf(4.0F, md2);   // baseDamage*4
+        (void)schadensSpur(figuren, ai, mp2, endNew, false, s, b, st, welt, kk);
     } else {
-        bool wand = schadensSpur(figuren, ai, baseOld, baseNew, true, s, b, st, welt);
+        aufruf(1.0F, md2);
+        bool wand = schadensSpur(figuren, ai, baseOld, baseNew, true, s, b, st, welt, kk);
         if (st.hitFraction < 1.0F) {
             lerpRichtung(md1, md2, st.hitFraction, md2);
             float diff[3];
@@ -1047,7 +1170,9 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
         }
         const std::string& torso = ent.torsoAnim;
         float curDirFrac = 1.0F;
-        if (saberSonderAngriff(torso) || drehendeAnim(torso) || sonderSprung(torso)) {
+        // KAMPF c2: dazu PM_SaberInAttack( ps.saberMove ) (wp_saber.cpp:4949 OJ, :8823 MD) - ein Schlag aus dem Kampfplan (vor c2 fehlte
+        // der Zug: ein Schlag, der in einem Serverbild mehr als 33 Grad drehte, wurde nicht unterteilt)
+        if (saberSonderAngriff(torso) || drehendeAnim(torso) || sonderSprung(torso) || (kampfC2An() && ent.schlag)) {
             curDirFrac = punkt(md1, md2);
         }
         float dirInc = 0.0F;
@@ -1063,6 +1188,8 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
         float curBase2[3];
         kopie(md1, curMD2);
         kopie(baseOld, curBase2);
+        constexpr float kSchritt = 8.0F;   // stepsize
+        float step = kSchritt;             // KAMPF c2: ausserhalb der Schleifen wie in der Quelle (tipDmgMod liest den letzten Wert)
         for (;;) {
             float curMD1[3];
             float curBase1[3];
@@ -1077,12 +1204,13 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
                 minus(baseNew, baseOld, diff);
                 ma(baseOld, curDirFrac, diff, curBase2);
             }
-            for (float step = 8.0F; step < kl.laenge && step < kl.laengeAlt; step += 12.0F) {
+            for (step = kSchritt; step < kl.laenge && step < kl.laengeAlt; step += 12.0F) {
                 float alt[3];
                 float neu[3];
                 ma(curBase1, step, curMD1, alt);
                 ma(curBase2, step, curMD2, neu);
-                if (schadensSpur(figuren, ai, alt, neu, true, s, b, st, welt)) { wand = true; }
+                aufruf(1.0F, curMD2);
+                if (schadensSpur(figuren, ai, alt, neu, true, s, b, st, welt, kk)) { wand = true; }
                 if (st.hitFraction < 1.0F) {
                     float diff[3];
                     minus(mp2, mp1, diff);
@@ -1098,15 +1226,25 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
             curDirFrac += dirInc;
             if (curDirFrac >= 1.0F) { curDirFrac = 1.0F; }
         }
-        (void)schadensSpur(figuren, ai, endOld, endNew, false, s, b, st, welt);
+        // "Special check- adjust for length of blade not being a multiple of 12" (wp_saber.cpp:5058-5064 OJ, :8927-8935 MD)
+        float tipDmgMod = 1.0F;
+        const float aveLength = (kl.laengeAlt + kl.laenge) / 2.0F;
+        if (step > aveLength) { tipDmgMod = (kSchritt - (step - aveLength)) / kSchritt; }
+        aufruf(tipDmgMod, md2);
+        (void)schadensSpur(figuren, ai, endOld, endNew, false, s, b, st, welt, kk);
     }
+    // KAMPF c2: nach der Entscheidung (die schreibt saberHitFraction nicht mehr um) WP_SaberApplyDamage - mit oder ohne Kontakt
+    const auto fertig = [&] {
+        if (kk.suche.fn != nullptr && kampf->klingeFertig) { kampf->klingeFertig(ent, s, b, koerper, st.hitFraction, keineEffekte, keinBlitz, ms); }
+    };
     // Das Tor: (saberHitFraction < 1 || sabersCrossed in [0, 32]) &&
     // (WEAPON_FIRING || saberInFlight || G_InCinematicSaberAnim(ent)) -
     // wirksam wird es nur mit saberHitFraction < 1 (wp_saber.cpp:5074, 5580 OJ;
     // :8768, :9327 MD). Saberlocks und Abgleiten (WP_SabersCheckLock,
     // WP_GetSaberDeflectionAngle) aendern Animationen und sind nicht
     // nachgebaut: es bleibt beim Block (WP_SaberBlockSound/-Effect).
-    if (st.hitFraction >= 1.0F || st.hitFigur < 0) {
+    if (!tor || st.hitFraction >= 1.0F || st.hitFigur < 0) {
+        fertig();
         return;
     }
     // KAMPF Stufe 2: die Entscheidung des Servers (der Zweig "The saber (in-hand) hit another saber", geschnitten in
@@ -1167,6 +1305,7 @@ void klingenSpur(std::vector<SaberFigur>& figuren, std::size_t ai, int s, int b,
     }
     k.blitz = !keinBlitz;
     aus.push_back(std::move(k));
+    fertig();
 }
 
 }  // namespace

@@ -97,7 +97,7 @@ enum class SchussMittel : std::uint8_t { Unbekannt, Energie, Platziert };   // M
 // dflags (g_local.h)
 inline constexpr int kSchadenRadius = 0x00000001;          // DAMAGE_RADIUS
 inline constexpr int kSchadenOhneRuestung = 0x00000002;    // DAMAGE_NO_ARMOR
-inline constexpr int kSchadenOhneRueckstoss = 0x00000004;  // DAMAGE_NO_KNOCKBACK
+inline constexpr int kSchadenOhneRueckstoss = 0x00000008;  // DAMAGE_NO_KNOCKBACK (g_local.h:471 OJ, :509 MD; KAMPF c2: war 0x4 - innen gleich gesetzt und gelesen, die Flags der Scheibe brauchen den echten Wert)
 inline constexpr int kSchadenTodesRueckstoss = 0x00000080; // DAMAGE_DEATH_KNOCKBACK
 inline constexpr int kSchadenSchwereWaffe = 0x00000800;    // DAMAGE_HEAVY_WEAP_CLASS
 

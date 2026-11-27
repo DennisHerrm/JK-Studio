@@ -333,6 +333,9 @@ struct G2Kollision {
     int modell = 0;         // mModelIndex (im ghoul2-Feld)
     int entity = -1;        // mEntityNum
     float normale[3]{};     // mCollisionNormal (kommt in plane.normal der Spur)
+    // KAMPF c2: mFlags - G2_FRONTFACE (1), G2_TracePolys bei face <= 0 G2_BACKFACE (0) (G2_misc.cpp:1155-1162 OJ, :1154-1161 MD);
+    // G2_RadiusTracePolys setzt immer G2_FRONTFACE (:1388 OJ). WP_SaberDamageEffects liest daraus, ob die Klinge ein- oder austrat.
+    bool vorn = true;
 };
 inline constexpr std::size_t kG2KollisionenMax = 16;   // MAX_G2_COLLISIONS (ghoul2_shared.h)
 int g2RadiusKollisionen(const std::vector<float>& ecken, const std::vector<std::uint32_t>& idx, const float start[3],
