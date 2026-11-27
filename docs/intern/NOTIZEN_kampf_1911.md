@@ -1622,3 +1622,144 @@ Der Zweig "//two clients" ist in beiden fast gleich - bis auf die Verbündeten: 
 | ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (4:19 min) |
 
 Alle Läufe auf karte1 = d4eca474a mit c1 (Bau e2 ALL_BUILD, derselbe Baum wie die Themen-Commits).
+
+## 20. KAMPF c2 (23.-27.11.2026): Schwerttreffer am Körper
+
+Zweig `p_kampf_a` (auf c1 = karte1 6bb18fc73), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `c2_*`). Entscheidung von main: Teil b3 (Abwehr mit dem Schwert, Rüstung) zurückgestellt; c2 = WP_SaberDamageTrace bis G_Damage, Schmerz, Tod und Todesanimation mit Trefferort, für OpenJK und Movie Duels. Eine Quelle für Zeichnung und Schaden (die Klingen, die die Vorschau zeichnet), der Schaden über den Fixpunkt von `hurtTodeBerechnen` und den Schadenweg von c1, keine zweite Kopplung. Nicht in c2: das Abtrennen von Gliedmaßen.
+
+**Was belegt ist (27.11.):** Gebaut ist c2 für beide Regelwerke (Scheibe OpenJK und Movie Duels, Unit-Test für beide). **Belegt im laufenden Programm ist nur OpenJK auf den Daten von Jedi Academy** (Steam „Jedi Academy\GameData\base“, Einstellungen `rest613\behaved_jaorig.cfg`): die Punkte KAMPF 73-78 an einer eigenen Szene, die Zählung über die JKA-Zwischensequenzen und die Gegenproben auf JKA. Die Movie-Duels-Daten änderten sich während der Arbeit (20.7); shank am 27.11.: „lass das mit dem MD style erstmal nur JKA“. Die Punkte KAMPF 66-72 (Movie-Duels-Szenen), die Zählung über die 103 MD-Szenen und die MD-Gegenproben sind **offen**, bis shank MD wieder freigibt; die Vorab-Zählung auf den alten Daten (20.6) ist keine Abnahme.
+
+### 20.1 Was die Vorschau bis dahin tat (Stufe 2 Teil A, c1)
+
+- Die Klingen der Kämpfer liefen durch die Körper: WP_SaberDamageForTrace sah nur die Kästen der Schwerter (Teil A: Klinge an Klinge). Kein Schaden, kein Treffereffekt, kein Trefferklang, kein Schmerz, kein Tod.
+- Die eigene Kopplung in gui/app_saber.cpp: der Speicher der Schwerter rechnete erst beim Zeichnen; ein Kontakt (Stufe 2) veröffentlichte danach einen neuen Plan (`kampfVeroeffentlichen`), der Aufbau sah ihn erst beim nächsten Mal (Befund KAMPF7).
+
+### 20.2 Quellen
+
+| Stelle | OpenJK | Movie Duels 9 |
+|---|---|---|
+| WP_SaberDamageTrace (Klinge je Serverbild: baseDamage, Spuren, Anwenden) | wp_saber.cpp:4499 ff. | :8312 ff. (klassisch, g_SerenityJediEngineMode 0, g_main.cpp:929) |
+| WP_SaberDamageForTrace: Zweig `hitEnt->takedamage` (G2-Kollision, WP_SaberDamageEffects, WP_SaberDamageAdd) | wp_saber.cpp:2447, :2803 | :5410, :5791 |
+| WP_SaberDamageEffects (G_GetHitLocFromSurfName, G_Dismemberable mit Q_flrand, G_PlayEffect hitPersonEffect) | wp_saber.cpp:2071 | :4626 |
+| WP_SaberDamageAdd | wp_saber.cpp:1713 | :4298 |
+| WP_SaberApplyDamage -> G_Damage( victim, inflictor, ent, dmgDir, dmgSpot, damage, dFlags, MOD_SABER, hitDismemberLoc ) | wp_saber.cpp:1326, G_Damage :1647, Aufruf :5756 | WP_SaberApplyDamageJKA :2873, G_Damage :3235, Aufruf :9697 |
+| WP_SaberHitSound | wp_saber.cpp:718, Aufruf :5764 | :2042, Aufruf :9707 |
+| G_GetHitLocFromSurfName, G_Dismemberable | g_combat.cpp:877, :2234 | :1253, :3128 |
+| g_saberRealisticCombat ("g_saberMoreRealistic") | g_main.cpp:663 ("0") | :836 ("1": jeder Treffer DAMAGE_DISMEMBER, keine Kappung) |
+| G_Damage mit MOD_SABER: ATST/MARK1 höchstens 5, DAMAGE_NO_DAMAGE, Hazard trooper /10, Gottmodus | g_combat.cpp:5581-5592, :5645-5648, :5700-5707, :6064-6075 | :9085 ff., :9586-9597 |
+| player_die: das Schwert bleibt in der Hand bei einem Schwerttod an Hand, Brust rechts, Arm rechts, Rücken links | g_combat.cpp:3887-3893 | :5685-5692 (JK2 :3438-3440 nur HL_HAND_RT) |
+| SV_ClipMoveToEntities: allsolid/startsolid geben trace.entityNum | sv_world.cpp:694-711 | :731-748 |
+
+### 20.3 Ansatz
+
+- **Eine Quelle** (gui/app_saber.cpp `rechneBis`, src/saberkontakt.cpp): je Serverbild und Klinge eines Kämpfers rechnet die Scheibe den Anfang von WP_SaberDamageTrace (`klingeAnfang`: baseDamage, baseDFlags, die frühen Rücksprünge), dann laufen die Spuren mit den Körpern (`schussSpur` mit dem Rückruf `schwertKoerperSpur`: Kasten und Ghoul2-Netz, G2_COLLIDE, traceLod 10, MASK_SHOT | CONTENTS_LIGHTSABER), und für jede Spur, die einen Körper trifft, der Zweig `takedamage` von WP_SaberDamageForTrace wörtlich (WP_SaberDamageEffects, WP_SaberDamageAdd); danach WP_SaberApplyDamage (Movie Duels: WP_SaberApplyDamageJKA) und WP_SaberHitSound (`klingeFertig` -> `KampfFigur::klinge`). Was die Klinge anrichtet (`KampfKlingeTreffer`: G_Damage-Aufträge, Effekte, Klänge), steht im Speicher der Schwerter je Serverbild - die Ansicht zeichnet daraus die Effekte (`saberEffekteBei`) und spielt die Klänge (`saberTonEreignisse`).
+- **Ein Weg** (gui/app_view3d.cpp `hurtTodeBerechnen`): kann eine Klinge eines Kämpfers einen Körper oder die Klinge eines anderen Kämpfers erreichen (`saberKoerperErreichbar`, Vorprüfung nach dem Abstand; sonst gibt es weder Treffer noch Kontakte), rechnet der Aufbau den Speicher der Schwerter bis zum Ende. Dann stehen die Kontakte (Stufe 2, neue Pläne) und die Treffer nach dem Aufbau fest, und die G_Damage-Aufträge der Klingen laufen in der 50-ms-Schleife des Fixpunkts vor den Geschossen (G_RunFrame: die Figuren denken vor den Geschossen) - mit der Teamregel, G_LocationDamage (Movie Duels), Tod (`AblaufWelt::HurtTod`) und GEntity_PainFunc wie bei c1. Die Folgen gelten ab T + `kKampfNachTrefferMs` (die Klingen des Serverbilds T sehen die Figur vor ihrem G_Damage); was sich ändert, baut prepareScene neu (bis die Liste gleich bleibt).
+- **Die Opfer** (`kampfOpferBei`, gui/app_view3d_geschuetz.inc): Klasse, Team, Waffe, Lebenspunkte, dismemberProb* aus der .npc, der Rumpf (Bolzen "thoracic", renderInfo.torsoPoint/torsoAngles), die Bolzen für G_GetHitLocFromSurfName (Knie, Hände, Füße aus der Pose der Vorschau), die Flächennamen der G2-Kollisionen (G2API_GetSurfaceName).
+- **Die Werte der .sab** (WP_SaberParseParms): hitSound1-3, hit2Sound1-3, hitPersonEffect(2), hitOtherEffect(2), damageScale(2), knockbackScale(2), noIdleEffect(2), noDismemberment(2), noClashFlare(2), brokenSaber1.
+- **G_Damage** (`gDamage`, Art Schwert): MOD_SABER an ATST/MARK1 höchstens 5, DAMAGE_NO_DAMAGE nimmt nichts, ruft aber den Schmerz, Hazard trooper /10, Galak /4, DAMAGE_NO_KILL hält am Leben wie FL_UNDYING.
+- **Der Griff eines zerbrechlichen Schwerts** (G_GetHitLocFromSurfName fragt bei jedem Schwerttreffer): OpenJK WP_BreakSaber wörtlich (wp_saberLoad.cpp:2175-2283: nicht der Spieler, nicht im Start, Übergang oder Schlag - der Zug des Opfers kommt aus seinem Kampfplan -, nur an "w_*", "saber*", "cylinder01", dann Q_irand( 0, 50 )), Movie Duels WP_SaberWearHiltHit -> WP_SaberBreakable wörtlich (wp_saberblocking.cpp:2317-2358, g_saberBreaking 2: NPCs mit brokenSaber1, keine Bosse). Beide geben wie im Spiel HL_HAND_RT; das Zerbrechen (WP_RemoveSaber/WP_SetSaber) und der Verschleiß (WP_SaberWearAdd) sind gemeldet, nicht nachgebildet.
+- **Der Tod an der Klinge** (`TodMittel::Schwert`): player_die bekommt hitDismemberLoc und MOD_SABER; an der rechten Hand (Brust rechts, rechtem Arm, Rücken links) bleibt das Schwert in der Hand, ohne zu würfeln. G_PickDeathAnim nimmt den Trefferort, bei HL_NONE den aus dem Punkt.
+- **Ein Toter kämpft nicht weiter** (`KampfQuelle::todMs`, `kampfEinrechnen`): ab dem Tod gilt die Todesanimation, der Plan endet (20.8).
+- `BHED_KAMPF_C2=0`: wie Teil A (Rot) - die Klingen gehen durch die Körper, kein Speicher bis zum Ende im Aufbau.
+
+### 20.4 Was die Quelle tut (Unit-Test `kampf`, schwertProbe, beide Regelwerke)
+
+- Eine Klinge im Schlag trifft einen Körper (G2-Kollision am Rumpf): Movie Duels baseDamage 4,69, Schaden 47, dflags 1048 (DAMAGE_DISMEMBER | DAMAGE_NO_HIT_LOC | DAMAGE_NO_KNOCKBACK, g_saberRealisticCombat 1); OpenJK baseDamage 5, Schaden 50, dflags 24; die Effekte blood_sparks / blood_sparks2, die Klänge saberhit_md5.mp3 / saberhit3.wav.
+- Der Griff eines zerbrechlichen Schwerts ("w_saber"): Movie Duels meldet den Verschleiß (WP_SaberWearAdd), an einem Boss (CLASS_VADER) nicht; OpenJK: ein Opfer, das selbst schlägt, bricht nicht (und würfelt nicht).
+- 239 OK, 0 FEHLER (14 neue Prüfungen).
+
+### 20.5 Rot/Grün im Selbsttest `kampf` (Punkte 66 bis 78)
+
+Rot ist derselbe Bau mit `BHED_KAMPF_C2=0` (Stufe 2 Teil A: die Klingen gehen durch die Körper). Nur diese Punkte: `BHED_KAMPF_NUR_C2=1` (KAMPF 65, die Zählung, nur mit `BHED_KAMPF_C2_ZAEHLEN=1`). Die Punkte stehen in zwei Sätzen mit denselben Prüfungen (`c2Punkte`):
+
+- **KAMPF 73-78 - Jedi Academy, OpenJK, eine eigene Szene.** In keiner JKA-Zwischensequenz kämpft eine Figur nach Stufe 2 (20.6). Darum, wie bei b1b (`kB1bSzene`), eine kleine Szene, wie sie ein Nutzer baut (`kC2JkaSzene`): t1_inter (das Zwischenspiel der Akademie), Rosh (Rosh_Penin, `SET_PLAYER_TEAM` TEAM_ENEMY) wird Kyle gegenübergestellt (`SET_ORIGIN`, `SET_ANGLES`), beide `BS_CINEMATIC`, `SET_WEAPON` WP_SABER, `SET_WATCHTARGET` aufeinander, `SET_FIRE_WEAPON` true, ohne Akrobatik und Kräfte; Jaden (NPC_Player hinter Rosh) wird entfernt. Das Regelwerk wird für diese Punkte auf OpenJK gestellt.
+- **KAMPF 66-72 - Movie Duels**, md_dotf/cin3_jedi und md_afif/cutscene2_sith: auf den JKA-Daten übersprungen („Daten fehlen“). Offen (20.7).
+
+| Prüfung (Jedi Academy, OpenJK) | Rot | Grün |
+|---|---|---|
+| KAMPF 73: der erste Schwerttreffer, der Lebenspunkte nimmt - kyle trifft rosh im Serverbild 1700: damage 13, take 13, Lebenspunkte 100 -> 87, dflags 24 (DAMAGE_NO_HIT_LOC, DAMAGE_NO_KNOCKBACK), Team Gegner; dieselbe Klinge steht im Speicher der Schwerter, die Spur am Körper auch | FEHLER: kein Treffer | OK |
+| KAMPF 74: Effekt und Klang - sparks/blood_sparks2 (zwei, am Ort der G2-Kollision) wird ab dem Serverbild gezeigt (`saberEffekteBei`), Klang sound/weapons/saber/saberhit2.wav | FEHLER | OK |
+| KAMPF 75: der Schmerz - NPC_Pain BOTH_PAIN3 ab 1700,01 ms als Schritt von rosh | FEHLER | OK |
+| KAMPF 76: ein Weg - nach Sprüngen auf 9000, 2000, 2600, 0 und Abspielen dieselben 10 Schwerttreffer mit demselben Schaden und dieselben Pläne beider Kämpfer | FEHLER: keine Treffer | OK |
+| KAMPF 77: der Tod - rosh mit `SET_HEALTH` 1 (am Anfang seines affect-Blocks) stirbt am Treffer bei 1700 (+0,01 ms), im Ablauf (Leiche, deathscript), Todesanimation BOTH_DEATH3, danach 0 Stücke seines Plans | FEHLER | OK |
+| KAMPF 78: im Gottmodus - rosh mit `SET_INVINCIBLE` true: 5 Treffer, je take 0, Lebenspunkte bleiben 100, kein Schmerz, der Effekt am Körper kommt | FEHLER | OK |
+| Summe (nur c2, JKA-Einstellungen) | 2 OK, 6 FEHLER (die zwei Standardzeilen), 7 übersprungen (KAMPF 66-72) | 8 OK, 0 FEHLER, 7 übersprungen (Direct3D 11: 7 OK, 0 FEHLER - ohne die Zeile zum Direct3D-12-Abgeber) |
+
+### 20.6 Zählung (KAMPF 65)
+
+- **Jedi Academy (OpenJK):** In den Skripten der JKA-Archive steht `SET_FIRE_WEAPON` in 12 Skripten (t1_sour/chewietheslayer, midgame02; t2_dpredicament/amb2_rax, amb2_rax_flee, amb2_rax_run, ambush1, end_intro1; t3_bounty/intro; t3_hevil/noghri_battle_4b, noghri_battle_4c, noghri_spawn, normalnoghri). KAMPF 65 über diese 12 Szenen (`c2_liste_jka.txt`): **0 Kämpfer, 0 Serverbilder mit einer Klinge am Körper, 0 G_Damage, 0 Schmerz, 0 Tote, 0 im Gottmodus.** Keine Figur hat dort Schwert, `SET_FIRE_WEAPON` und `BS_CINEMATIC` zugleich (Stufe 1 rechnet keinen Plan) - c2 ist darum an der eigenen Szene belegt (20.5).
+- **Movie Duels: offen.** Vorab, Bau b1 auf den alten Daten (z1md, 23.11. 12:53-13:04, keine Abnahme): 103 Szenen, 41 mit Treffern, 1364 Serverbilder (1256 Kämpfer, 108 Skriptfiguren), 523 Berührungen; Kämpfer an Figuren im Gottmodus 453, an Verwundbare 803 (132 im Schlag mit WEAPON_FIRING, 26 undying). Die OpenJK-Zählung über dieselben MD-Szenen (z1oj) lief schon auf den geänderten Daten und gilt nicht.
+
+### 20.7 Die MD-Daten änderten sich während der Arbeit
+
+Zwischen 12:53 und 13:04:17 (23.11.) wurde der Spielordner Movie Duels geändert (main: Ordner MD zuletzt 14:00:20, etwas gelöscht; Update9.pk3 und die exes von 11:46): `MD_Assets2.pk3` enthält nur noch 32 Dateien, darunter den Meistersatz `models/players/_humanoid/_humanoid.gla` (84 MB, 191510 Bilder); die Einzelsätze (`_humanoid_ren`, `_rey`, `_luke`, `_vader`, `_obi` ...) stehen in keinem MD-Archiv mehr. Die Vorschau findet für diese Figuren kein Skelett ("KEIN Skelett - Grundstellung"), die Kämpfer schlagen nicht. Das neue MovieDuels-SP.x86_64.exe sagt "g_ActivateAnimationStyle is not available in MovieDuels Update %i, it stays 0" - mit Stil 0 fehlt im Spiel dieselbe .gla. MD_Assets2.pk3 wurde um 14:48:37 noch einmal neu geschrieben (55206662 Bytes). Entscheidung von main: warten, bis die Daten wieder stehen; die Läufe z1oj (OpenJK-Zählung) und z2md waren schon betroffen und gelten nicht. Bis zum 27.11. änderten sich die Daten weiter (MD_Assets2.pk3 am 27.11. 13:43, neue dlls, zz_umhang_frei.pk3); shank: „lass das mit dem MD style erstmal nur JKA“ - kein Meistersatz, keine MD-Läufe, keine MD-Zählung; belegt ist c2 auf JKA (20.5, 20.6).
+
+### 20.8 Funde unterwegs
+
+- **DAMAGE_NO_KNOCKBACK** war in `include/bhed/geschuetz.h` als 0x4 eingetragen (`kSchadenOhneRueckstoss`); im Spiel ist es 0x8 (g_local.h:471 OJ, :509 MD). Korrigiert - betrifft die Geschütze (rc608).
+- **SV_ClipMoveToEntities:** eine Spur, die in einer Entity beginnt (startsolid/allsolid), bekam im Spiel deren Nummer als trace.entityNum, die Vorschau nicht (`SpurLauf::nimm`). Jetzt wie im Spiel (mit `kampfC2An()`; betrifft auch Geschütze, Fallen und Bolzen).
+- **Ein toter Kämpfer spielte seinen Zug weiter** (gefunden an KAMPF 70): die Eingaben seines Plans endeten mit dem Tod (c1, DeadThink), aber der Auslauf ("der laufende Zug spielt zu Ende") rechnete weiter, und `kampfEinrechnen` legte den Plan auch nach dem Tod über die Szene - der Getroffene zeigte statt der Todesanimation den letzten Zug bzw. die Schmerzanimation am Oberkörper. Im Spiel setzt player_die die Todesanimation mit SETANIM_BOTH | OVERRIDE | HOLD und PM_DEAD (g_combat.cpp:4606, :4647 OJ; :6550, :6643 MD). Jetzt endet der Plan mit dem Tod (`KampfQuelle::todMs`), und ab dem Tod gilt die Todesanimation (mit `kampfC2An()`; betrifft auch Tode aus c1, `kill` und trigger_hurt eines Kämpfers).
+- **Befund an den Daten (kein Fehler von JK Studio) - Movie Duels Update 9 leert den Blutfunken:** `effects/sparks/blood_sparks.efx` steht in `Update9.pk3` mit 0 Bytes und überdeckt die Fassungen aus MD_Weapons.pk3 und assets1.pk3. WP_SaberDamageEffects spielt ihn trotzdem (G_PlayEffect), aber die Datei ist leer - im Spiel (RegisterEffect schlägt fehl) wie in der Vorschau erscheint am Körper nichts; der Trefferklang (saberhit_md*.mp3) kommt. KAMPF 67 prüft darum "gezeigt, wenn die Datei etwas enthält".
+- **Ein Treffer im Gottmodus nahm sich den Schmerz eines früheren Treffers** (gefunden an KAMPF 78): `gDamage` merkte sich den Stand der Schmerzliste (`KampfAngriff::schmerzVorher`) erst nach dem Rücksprung im Gottmodus; endete G_Damage dort, stand im Bericht des Treffers (`App::KampfSchaden::schmerz`) der Schmerz des letzten Treffers davor. Die Szene war richtig (kein Schmerz), nur der Bericht nicht. Jetzt am Anfang von `gDamage`. Das gilt auch für die Kampf-Geschosse aus c1: die c1-Zählung „14 mit Schmerz“ (19.6) kann einen solchen Eintrag enthalten (md_dd/cin2_jedi, Treffer an st_door2 im Gottmodus bei 18600 ms) - nachprüfen lässt sich das nur auf den Movie-Duels-Daten (offen, 20.10).
+- **Der Griff auf dem Boden** (obi_hilt, misc_model_breakable in md_dd/cin2_jedi) stand in der ersten Zählung als Körper "ohne Netz" (1224 Einträge): die Schleife der Figuren führte ihn. Für die Klingen jetzt nur Clients (`SchussSpurArt::nurKlienten`); dass eine Klinge im Spiel auch ein misc_model_breakable trifft (takedamage), ist offen (20.10).
+
+### 20.9 Beide Regelwerke
+
+OpenJK rechnet mit g_saberRealisticCombat 0: der Schaden an Schwertkämpfern nach Trefferort gekappt (damageModifier, hitLocHealthPercentage), DAMAGE_DISMEMBER nur mit hitDismember. Movie Duels (g_saberRealisticCombat 1, WP_SaberApplyDamageJKA im Kinomodus): jeder Treffer mit DAMAGE_DISMEMBER, keine Kappung, MAX_SABER_VICTIMS 8192 (hit_loc je Entity), G_LocationDamage in G_Damage. Die Teamregel ("//two clients") wie bei c1.
+
+### 20.10 Offen nach c2
+
+- **Teil b3** (zurückgestellt): die Abwehr von Geschossen mit dem Schwert und die Rüstung (Movie Duels: Beskar, Boba). Plan: G_MissileImpact an CONTENTS_LIGHTSABER aus der Scheibe - OpenJK G_ReflectMissile und G_MissileReflectEffect (g_missile.cpp:141-160, :804-851), Movie Duels G_ReflectMissileAuto/G_ReflectMissileNPC, WP_SaberBlockBolt_MD, WP_SaberBlockNonRandom und WP_SaberBlockCost (g_missile.cpp:572-1313 MD); der abgelenkte Bolzen fliegt als neuer Flug weiter (KampfFlug, eine Quelle wie c1); die Rüstung über charBeskar aus der .npc (NPC_stats.cpp:4178 MD) und G_MissileBounceBeskarEffect (g_missile.cpp:181 MD), am Schwert FL_SABERDAMAGE_RESIST / G_Beskar_Attack_Bounce (wp_saber.cpp:2965-2970 MD). Zählung von KAMPF10: 0 von 103 MD-Szenen (`KampfFlug::offen`, KAMPF 64).
+- **Das Abtrennen von Gliedmaßen** (G_DoDismemberment, in Movie Duels nach der Todesanimation BOTH_RIGHTHANDCHOPPEDOFF; `client->dismembered`): nicht nachgebildet; die Vorschau rechnet DAMAGE_DISMEMBER und hitDismemberLoc, trennt aber nichts ab.
+- **Der Verschleiß und das Zerbrechen der Schwerter** (OpenJK WP_BreakSaber: das Schwert wird durch brokenSaber1/2 ersetzt; Movie Duels WP_SaberWearAdd/WP_SaberWearBreak, danach STAT_SABER_BREAK_SAFE: halber Schwertschaden für 1500 ms, g_combat.cpp:8866-8870 MD): die Entscheidung wie im Spiel, das Zerbrechen gemeldet (KAMPF 65 zählt es), nicht nachgebildet.
+- **Klingen der Skriptfiguren** (ohne Kampfplan, 108 Serverbilder in der Vorab-Zählung): sie suchen keine Körper.
+- **NPC_Jedi_Pain** und die Folgen im Plan (Jedi_... Entscheidungen nach dem Schmerz) - der Schmerz steht in der Szene, der Plan der Stufe 1 entscheidet wie bisher.
+- **Wunden und Brandmale** (CG_SaberDoWeaponHitMarks am Körper): gemeldet, nicht gezeichnet.
+- **dmgBladeVec** wird je Klinge geleert (in der Quelle nie) - nur für die Richtung des Schnitts (Wunden), nicht für den Schaden.
+- **self->enemy nach dem Tod** (player_die: der Angreifer) - das Zielen eines fallenden Schwerts auf ihn bildet die Vorschau nicht nach (wie bei c1).
+- **Klingen an Entities** (misc_model_breakable, func_breakable mit takedamage) - die Spur der Klingen sieht nur Figuren.
+- **Der Geschütz-Befund** (rc608: Universal directional pain ohne die Sperren von PM_PainAnim & Co., Cooldown nur mit Animation, kein G_LocationDamage) betrifft nur Movie Duels (beides gibt es nur dort) - gezählt nur vorab auf den alten Daten: in 0 der 103 MD-Szenen trifft ein Geschütz eine Figur (keine Zeile „Geschuetz # trifft“; Geschützmodelle in md_gb/cin1_jedi, md_jt2/intro_sith, md_sn/end_jedi, md_wote/cin3). Die Zählung auf den neuen MD-Daten ist offen.
+- **Movie Duels im laufenden Programm** (20.7): KAMPF 66-72, die Zählung über die 103 MD-Szenen (MD und OpenJK), die MD-Gegenproben, die c1-Zählung nach dem Fund zum Gottmodus (20.8) - bis shank MD wieder freigibt.
+
+### 20.11 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** die Notiz „Kämpfe in Zwischensequenzen“ sagt jetzt, dass eine Klinge am Körper den Schaden des Spiels anrichtet (Treffereffekt und Klang, Lebenspunkte, Zucken, Tod mit Todesanimation nach der getroffenen Stelle, Leiche und Todesskript; unverwundbare Figuren nehmen keinen Schaden) und Gliedmaßen noch nicht abgetrennt werden (`tools/handbuch/inhalt_szene.py` en/de/zh/ja, `inhalt_es.py`, `inhalt_cs.py` samt englischem Schlüssel). Keine neuen Texte im Programm.
+- **Handbuchbilder:** keines zeigt eine Zwischensequenz, in der eine Klinge einen Körper erreicht (die Bilder k_kampf* zeigen den Skriptbaum). Ändern kann sich ein Bild der Mission-Vorschau mit einem Schwertkampf in einer Zwischensequenz (Treffereffekt, Schmerz, Tod; ein toter Kämpfer zeigt die Todesanimation statt seines Plans). Ein solches Bild ist nicht bekannt.
+- **Bilder für den Nutzer** (`Y:/werkzeuge/kampf/bilder_c2/`, Jedi Academy, OpenJK, die eigene Szene in t1_inter; Fotos 2538 breit, nichts verkleinert, 30 Fotos je 40 ms ab 150 ms vor dem ersten Treffer bei 1700 ms, GIF 120 ms je Bild, Kamera längs hinter Kyle; vorher = derselbe Bau mit `BHED_KAMPF_C2=0` und `BHED_KAMPF_C2_FOTO=1700:kyle:rosh`): `c2jka_vorher.gif` (Kyles Klinge geht durch Rosh), `c2jka_nachher.gif` (Funken am Körper, Rosh zuckt mit BOTH_PAIN3), `c2jka_vorher_nachher.gif`, Einzelbilder in `einzel/`.
+- **Gemeinsame Dateien:** `include/bhed/kampf.h` (KampfOpfer, KampfSchwertSchaden/-Effekt, KampfKlingeEingabe/-Ausgabe, KampfKlingeTreffer, KampfFigur::klinge/imSchlag/saberZug/letzteParadeGebrochen, KampfQuelle::todMs, kampfC2An, KampfSchwert::kontakt), `include/bhed/saberkontakt.h` und `src/saberkontakt.cpp` (Spur der Klingen mit Körpern, SaberKoerperTreffer, klingeAnfang/klingeFertig, die Werte der .sab), `include/bhed/mover.h` und `src/mover.cpp` (G2Kollision::vorn), `include/bhed/geschuetz.h` (DAMAGE_NO_KNOCKBACK 0x8), `include/bhed/scene.h` und `src/scene.cpp` (NpcDef::zerlegen, kampfTodLage mit Schwert, der Tod an der Klinge ab T + 0,01 ms), `include/bhed/todesanim.h` und `src/todesanim.cpp` (TodMittel::Schwert), `src/kampf/*` (Listen, Scheiben, Umgebung OJ und MD, kampf.cpp, kampf_flug.cpp), `src/kampfszene.cpp` (.sab-Werte, todMs, kampfEinrechnen nach dem Tod), `gui/app_internal.h` (App::KampfSchaden::schwert/klinge/dflags/zerlegen, schwertKoerperSpur, kampfOpferBei, saberKoerperBis, saberSchwertTrefferBis, saberKoerperErreichbar), `gui/app_saber.cpp` (Speicher koerper/schwert, Effekte und Klänge der Treffer, Diagnose `BHED_KAMPF_C2_DIAG`), `gui/app_view3d.cpp` (hurtTodeBerechnen: ein Weg, schwertTrefferAnwenden, gDamage MOD_SABER, schmerzVorher), `gui/app_view3d_geschuetz.inc` (kampfOpferBei), `gui/app_view3d_spiel.inc` (SpurLauf, nurKlienten, schwertKoerperSpur), `gui/selbsttest_kampf.inc` (KAMPF 65-78), `tests/kampf.cpp`, Handbuchtexte szene/es/cs.
+
+### 20.12 Changelog (Teil c2)
+
+- en: Mission preview: lightsaber blades now hit bodies as in the game. Where a fighting figure's blade reaches another figure in a cutscene, the preview shows the game's hit effect and plays its sound, and the hit does the game's damage: the figure loses health, flinches or dies with the death animation for where it was hit, corpse and death script; a figure the script made invincible takes no damage (before: blades passed through bodies). Limbs are not cut off yet. Works with Movie Duels and OpenJK.
+- de: Mission-Vorschau: Lichtschwertklingen treffen jetzt Körper wie im Spiel. Erreicht die Klinge einer kämpfenden Figur in einer Zwischensequenz eine andere Figur, zeigt die Vorschau den Treffereffekt des Spiels und spielt seinen Klang, und der Treffer richtet den Schaden des Spiels an: Die Figur verliert Lebenspunkte, zuckt oder stirbt mit der Todesanimation zur getroffenen Stelle, Leiche und Todesskript; eine Figur, die das Skript unverwundbar gemacht hat, nimmt keinen Schaden (vorher: Klingen gingen durch die Körper). Gliedmaßen werden noch nicht abgetrennt. Für Movie Duels und OpenJK.
+- zh: 任务预览:光剑刀刃现在会像游戏中一样击中身体。过场动画中战斗角色的刀刃碰到另一个角色时,预览会显示游戏中的命中效果并播放其声音,命中会造成游戏中的伤害:角色会失去生命值、抽搐,或以对应被击中部位的死亡动画死亡,并有尸体和死亡脚本;脚本设为无敌的角色不受伤害(之前:刀刃会穿过身体)。肢体尚不会被砍断。适用于 Movie Duels 和 OpenJK。
+- ja: ミッションプレビュー:ライトセーバーの刃がゲームと同じように体に当たるようになりました。カットシーンで戦うキャラクターの刃が別のキャラクターに届くと、プレビューはゲームの命中エフェクトを表示してその音を鳴らし、ゲームと同じダメージが入ります。キャラクターは体力を失い、ひるむか、当たった部位に応じた死亡アニメーションで死に、死体とデススクリプトも続きます。スクリプトで無敵にしたキャラクターはダメージを受けません(以前:刃は体をすり抜けていました)。手足の切断はまだありません。Movie Duels と OpenJK に対応。
+- es: Vista previa de misión: las hojas de los sables de luz alcanzan ahora los cuerpos como en el juego. Cuando la hoja de una figura que combate alcanza a otra figura en una escena, la vista previa muestra el efecto de impacto del juego y reproduce su sonido, y el golpe causa el daño del juego: la figura pierde salud, se estremece o muere con la animación de muerte según dónde la alcanzó, cadáver y script de muerte; una figura que el script hizo invulnerable no recibe daño (antes: las hojas atravesaban los cuerpos). Todavía no se cortan miembros. Para Movie Duels y OpenJK.
+- cs: Náhled mise: čepele světelných mečů teď zasahují těla jako ve hře. Když čepel bojující postavy ve filmové scéně zasáhne jinou postavu, náhled ukáže efekt zásahu ze hry a přehraje jeho zvuk a zásah způsobí poškození jako ve hře: postava ztratí zdraví, škubne sebou nebo zemře s animací smrti podle místa zásahu, mrtvolou a skriptem smrti; postava, kterou skript udělal nezranitelnou, poškození neutrpí (dříve: čepele procházely těly). Končetiny se zatím neodsekávají. Pro Movie Duels i OpenJK.
+
+### 20.13 Gegenproben, Lints, ctest
+
+Alle Läufe auf den Daten von Jedi Academy (Einstellungen `Y:/werkzeuge/rest613/behaved_jaorig.cfg`: gamePath „Jedi Academy\GameData\base“, Regelwerk auto -> OpenJK). Die Gegenproben zeigen, welche Gruppen ohne Movie Duels etwas aussagen; jedes FEHLER der Gruppen „braucht MD“ nennt eine Movie-Duels-Karte, -Mission oder -Szene, die auf JKA fehlt (geprüft an jeder Zeile).
+
+| Lauf | Ergebnis | Ohne Movie Duels |
+|---|---|---|
+| Unit-Test `kampf` | 239 OK, 0 FEHLER (14 neue Prüfungen) | - |
+| Selbsttest `kampf` nur c2 (`BHED_KAMPF_NUR_C2=1`) | grün 8 OK, 0 FEHLER (Direct3D 11: 7 OK, 0 FEHLER); rot (`BHED_KAMPF_C2=0`) 2 OK, 6 FEHLER (die zwei Standardzeilen); je 7 übersprungen (KAMPF 66-72) | KAMPF 73-78 |
+| Selbsttest `kampf` Zählung (`BHED_KAMPF_C2_ZAEHLEN=1`) über die 12 JKA-Skripte mit `SET_FIRE_WEAPON` | 0 Kämpfer, 0 Treffer (20.6) | ja |
+| Selbsttest `kampf`, alle Punkte, Direct3D 12 | 8 OK, 0 FEHLER, 77 übersprungen (vor der Änderung an KAMPF 46: 8 OK, 1 FEHLER) | nur c2 (KAMPF 73-78); alle Punkte der Stufen 1-2, a, b, c1 und KAMPF 66-72 laufen auf Movie-Duels-Szenen (übersprungen). KAMPF 46 war auf JKA der einzige rote Punkt (0 Szenen, `pruefe`) - jetzt `pruefeMitDaten` (übersprungen ohne eine seiner Szenen) |
+| Selbsttest `kampf`, alle Punkte, Direct3D 11 (`BHED_D3D12=0`) | 7 OK, 0 FEHLER, 77 übersprungen (vorher 7 OK, 1 FEHLER) | wie oben |
+| Selbsttest `missionsbau` | 92 OK, 5 FEHLER | teilweise: die 5 FEHLER bauen die Mission auf der Vorlage md_academy1_jedi (Movie Duels): Überfahren, Leiste, Graph-Verbindung, Laden, Ordner |
+| Selbsttest `spulen` | 5 OK, 13 FEHLER | braucht MD (md_am_sith, intro2_sith, cin3_jedi, end_jedi) |
+| Selbsttest `zeitleiste1` | 78 OK, 32 FEHLER | braucht MD (md_am_sith, Untertitel von Movie Duels, die Aufnahmen) |
+| Selbsttest `teil13c` | 2 OK, 23 FEHLER | braucht MD (duel_deathstar, duel_mustafar ...) |
+| Selbsttest `teil13c` mit `BHED_TEIL13C_NUR=efxvorrat` | 4 OK, 17 FEHLER | braucht MD (md_extra, md_am_sith, md_afif, md_ga) |
+| Selbsttest `geschuetze` | 3 OK, 14 FEHLER | braucht MD (Grundkarte md_am_sith) |
+| Selbsttest `geschuetzanim` | 5 OK, 0 FEHLER | ja |
+| Selbsttest `geschuetze` mit `BHED_GESCHUETZ_BILD=1` | 2 OK, 2 FEHLER | braucht MD (Grundkarte md_am_sith) |
+| Lints (`hauptchat_lints.py`) | 0 von 33 rot | - |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | ohne Unterschied (keine neuen Texte) | - |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | 295 von 295 (2:44 min, nach KAMPF 46) | - |
+
+**Der Schalter der Datenquelle:** die Einstellungsdatei (gamePath) - in `tools/testrunde.py` `TR_CFG` (Vorgabe `sp_af9c\behaved.cfg.sicher`: „GameData Movie Duels\base“ und „...\MD“), in den Werkzeugen von KAMPF `CFG` (`a_lauf.sh`). Die JKA-Pfade setzt testrunde immer (`TR_STEAM` -> BHED_JKA_BASIS, BHED_MB_JKA, BHED_KEMD_JA, BHED_JA_PFAD); „GameData Movie Duels\base“ enthält dieselben vier JKA-Archive. Fest auf Movie Duels stehen unabhängig davon die Läufe ablauf, umriss, missionfoto und letzte (MD_Missions_Ep3.pk3, md_am_sith) und mb_*_md (`BHED_MB_SPIEL=md`); optsicher, we_jtg und die ke_*-Teile lesen Kopien außerhalb des Spielordners.
+
+Alle Läufe auf karte1 = 6bb18fc73 mit c2 (Bau e1 ALL_BUILD bzw. k16 nach KAMPF 46, derselbe Baum wie die Themen-Commits).
