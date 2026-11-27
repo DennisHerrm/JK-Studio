@@ -1,5 +1,5 @@
 // ERZEUGT von tools/kampf_scheibe.py aus der Spielquelle - nicht von Hand aendern.
-// Liste: kampf_oj_liste.txt (Pruefsumme ef103cece7590b9d)
+// Liste: kampf_oj_liste.txt (Pruefsumme 52d5593c5efd2d35)
 // Quelle: OpenJK, https://github.com/JACoders/OpenJK
 // Stand der Quelle: Commit 260c59c29071 vom 29.09.2026
 // Lizenz: GNU General Public License, Version 2 (LICENSE im Wurzelordner, Eintrag in THIRD-PARTY.md).
@@ -7,14 +7,14 @@
 // Geschnitten aus: AI_AssassinDroid.cpp, AI_BobaFett.cpp, AI_HazardTrooper.cpp, AI_Jedi.cpp, AI_SaberDroid.cpp,
 //   FxSystem.h, G_Timer.cpp, NPC.cpp, NPC_combat.cpp, NPC_reactions.cpp, NPC_senses.cpp, NPC_sounds.cpp,
 //   NPC_utils.cpp, Q3_Interface.cpp, ai.h, anims.h, b_local.h, b_public.h, bg_panimate.cpp, bg_pmove.cpp,
-//   bg_public.h, bstate.h, cg_weapons.cpp, channels.h, g_active.cpp, g_client.cpp, g_combat.cpp, g_functions.cpp,
-//   g_functions.h, g_items.cpp, g_items.h, g_local.h, g_missile.cpp, g_public.h, g_shared.h, g_utils.cpp,
-//   g_vehicles.cpp, g_vehicles.h, g_weapon.cpp, g_weaponLoad.cpp, ghoul2_shared.h, hitlocs.h, q_color.h, q_math.h,
-//   q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_atst.cpp, wp_blaster_pistol.cpp,
-//   wp_blaster_rifle.cpp, wp_bot_laser.cpp, wp_bowcaster.cpp, wp_concussion.cpp, wp_demp2.cpp, wp_det_pack.cpp,
-//   wp_disruptor.cpp, wp_emplaced_gun.cpp, wp_flechette.cpp, wp_melee.cpp, wp_noghri_stick.cpp, wp_repeater.cpp,
-//   wp_rocket_launcher.cpp, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_stun_baton.cpp, wp_thermal.cpp,
-//   wp_trip_mine.cpp, wp_tusken.cpp.
+//   bg_public.h, bstate.h, cg_players.cpp, cg_weapons.cpp, channels.h, g_active.cpp, g_client.cpp, g_combat.cpp,
+//   g_functions.cpp, g_functions.h, g_items.cpp, g_items.h, g_local.h, g_missile.cpp, g_public.h, g_shared.h,
+//   g_spawn.cpp, g_utils.cpp, g_vehicles.cpp, g_vehicles.h, g_weapon.cpp, g_weaponLoad.cpp, ghoul2_shared.h,
+//   hitlocs.h, q_color.h, q_math.h, q_shared.h, statindex.h, surfaceflags.h, teams.h, weapons.h, wp_atst.cpp,
+//   wp_blaster_pistol.cpp, wp_blaster_rifle.cpp, wp_bot_laser.cpp, wp_bowcaster.cpp, wp_concussion.cpp, wp_demp2.cpp,
+//   wp_det_pack.cpp, wp_disruptor.cpp, wp_emplaced_gun.cpp, wp_flechette.cpp, wp_melee.cpp, wp_noghri_stick.cpp,
+//   wp_repeater.cpp, wp_rocket_launcher.cpp, wp_saber.cpp, wp_saber.h, wp_saberLoad.cpp, wp_stun_baton.cpp,
+//   wp_thermal.cpp, wp_trip_mine.cpp, wp_tusken.cpp.
 // Urheberrechtszeilen und Lizenzhinweis dieser Dateien (woertlich aus ihrem Dateikopf):
 //   Copyright (C) 2000 - 2013, Raven Software, Inc.
 //   Copyright (C) 2001 - 2013, Activision, Inc.
@@ -4091,6 +4091,17 @@ typedef enum
 	SABER_SITH_SWORD,
 	NUM_SABERS
 } saberType_t;
+// --- enum mit SABER_RED: q_shared.h:319-328
+typedef enum
+{
+	SABER_RED,
+	SABER_ORANGE,
+	SABER_YELLOW,
+	SABER_GREEN,
+	SABER_BLUE,
+	SABER_PURPLE
+
+} saber_colors_t;
 // --- enum mit STAT_HEALTH: statindex.h:33-41
 typedef enum {
 	STAT_HEALTH,
@@ -5257,6 +5268,74 @@ typedef enum //# ammo_e
 	AMMO_DETPACK,
 	AMMO_MAX
 } ammo_t;
+// --- #define DAMAGE_DISMEMBER: g_local.h:478
+#define DAMAGE_DISMEMBER		0x00000400	// do dismemberment
+// --- #define DAMAGE_NO_DAMAGE: g_local.h:477
+#define DAMAGE_NO_DAMAGE		0x00000200	// do no actual damage but react as if damage was taken
+// --- #define DAMAGE_NO_HIT_LOC: g_local.h:472
+#define DAMAGE_NO_HIT_LOC		0x00000010	// do not modify damage by hit loc
+// --- #define DAMAGE_NO_KNOCKBACK: g_local.h:471
+#define DAMAGE_NO_KNOCKBACK		0x00000008	// do not affect velocity, just view angles
+// --- #define DAMAGE_SABER_KNOCKBACK1: g_local.h:484
+#define	DAMAGE_SABER_KNOCKBACK1 0x00010000	// scale knockback based on saber1's knockbackScale value
+// --- #define DAMAGE_SABER_KNOCKBACK1_B2: g_local.h:486
+#define	DAMAGE_SABER_KNOCKBACK1_B2 0x00040000	// scale knockback based on saber1's knockbackScale2 value
+// --- #define DAMAGE_SABER_KNOCKBACK2: g_local.h:485
+#define	DAMAGE_SABER_KNOCKBACK2 0x00020000	// scale knockback based on saber2's knockbackScale value
+// --- #define DAMAGE_SABER_KNOCKBACK2_B2: g_local.h:487
+#define	DAMAGE_SABER_KNOCKBACK2_B2 0x00080000	// scale knockback based on saber2's knockbackScale2 value
+// --- #define FL_DMG_BY_HEAVY_WEAP_ONLY: g_local.h:58
+#define FL_DMG_BY_HEAVY_WEAP_ONLY	0x00000002	// protected from all damage except heavy weap class missiles
+// --- #define MAX_G2_COLLISIONS: q_shared.h:520
+#define MAX_G2_COLLISIONS 16
+// --- #define MAX_SABER_VICTIMS: wp_saber.cpp:35
+#define MAX_SABER_VICTIMS 16
+// --- #define NPCAI_SUBBOSS_CHARACTER: b_public.h:36
+#define NPCAI_SUBBOSS_CHARACTER	0x00000080	//Alora, tough reborn
+// --- #define SEF_HITENEMY: wp_saber.h:33
+#define	SEF_HITENEMY	0x1		//Hit the enemy
+// --- #define SEF_HITOBJECT: wp_saber.h:34
+#define	SEF_HITOBJECT	0x2		//Hit some other object
+// --- #define SFL2_NO_DISMEMBERMENT: q_shared.h:972
+#define SFL2_NO_DISMEMBERMENT		(1<<4)//if set, the saber never does dismemberment (good for pointed/blunt melee weapons)
+// --- #define SFL2_NO_DISMEMBERMENT2: q_shared.h:982
+#define SFL2_NO_DISMEMBERMENT2		(1<<13)//if set, the saber never does dismemberment (good for pointed/blunt melee weapons)
+// --- #define SVF_BBRUSH: g_public.h:52
+#define	SVF_BBRUSH				0x00020000	// breakable brush
+// --- enum mit dieF_maglock_die: g_functions.h:584-610
+typedef enum
+{
+	dieF_NULL = 0,
+	//
+	dieF_funcBBrushDie,
+	dieF_misc_model_breakable_die,
+	dieF_misc_model_cargo_die,
+	dieF_func_train_die,
+	dieF_player_die,
+	dieF_ExplodeDeath_Wait,
+	dieF_ExplodeDeath,
+	dieF_func_usable_die,
+	dieF_turret_die,
+	dieF_funcGlassDie,
+//	dieF_laserTrapDelayedExplode,
+	dieF_emplaced_gun_die,
+	dieF_WP_ExplosiveDie,
+	dieF_ion_cannon_die,
+	dieF_maglock_die,
+	dieF_camera_die,
+	dieF_Mark1_die,
+	dieF_Interrogator_die,
+	dieF_misc_atst_die,
+	dieF_misc_panel_turret_die,
+	dieF_thermal_die,
+	dieF_eweb_die,
+} dieFunc_t;
+// --- #define SFL2_NO_CLASH_FLARE: q_shared.h:971
+#define SFL2_NO_CLASH_FLARE			(1<<3)//if set, the saber will not do the big, white clash flare with other sabers
+// --- #define SFL2_NO_CLASH_FLARE2: q_shared.h:981
+#define SFL2_NO_CLASH_FLARE2		(1<<12)//if set, the saber will not do the big, white clash flare with other sabers
+// --- #define MAX_BLADES: q_shared.h:923
+#define MAX_BLADES 8
 // --- struct saberMoveData_t: wp_saber.h:452-464
 typedef struct
 {
@@ -5633,6 +5712,32 @@ void G_SetEnemy( gentity_t *self, gentity_t *enemy );
 void WP_SaberBlockEffect( gentity_t *attacker, int saberNum, int bladeNum, vec3_t position, vec3_t normal, qboolean cutNotBlock );
 // wp_saber.cpp:7244
 int WP_MissileBlockForBlock( int saberBlock );
+// wp_saber.cpp:2071
+qboolean WP_SaberDamageEffects( trace_t *tr, const vec3_t start, float length, float dmg, vec3_t dmgDir, vec3_t bladeVec, int enemyTeam, saberType_t saberType, saberInfo_t *saber, int bladeNum );
+// wp_saber.cpp:1713
+void WP_SaberDamageAdd( float trDmg, int trVictimEntityNum, vec3_t trDmgDir, vec3_t trDmgBladeVec, vec3_t trDmgNormal, vec3_t trDmgSpot, float dmg, float fraction, int trHitLoc, qboolean trDismember, int trDismemberLoc );
+// wp_saber.cpp:1326
+qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags, qboolean brokenParry, int saberNum, int bladeNum, qboolean thrownSaber );
+// wp_saber.cpp:718
+void WP_SaberHitSound( gentity_t *ent, int saberNum, int bladeNum );
+// g_combat.cpp:877
+qboolean G_GetHitLocFromSurfName( gentity_t *ent, const char *surfName, int *hitLoc, vec3_t point, vec3_t dir, vec3_t bladeDir, int mod, saberType_t saberType = SABER_NONE );
+// g_combat.cpp:2234
+static qboolean G_Dismemberable( gentity_t *self, int hitLoc );
+// bg_panimate.cpp:6841
+qboolean PM_StabDownAnim( int anim );
+// g_spawn.cpp:912 (Rumpf in der Umgebung)
+char *G_NewString( const char *string );
+// wp_saberLoad.cpp:2065 (Rumpf in der Umgebung)
+void WP_RemoveSaber( gentity_t *ent, int saberNum );
+// wp_saberLoad.cpp:2101 (Rumpf in der Umgebung)
+void WP_SetSaber( gentity_t *ent, int saberNum, const char *saberName );
+// wp_saber.cpp:590 (Rumpf in der Umgebung)
+void WP_SetSaberEntModelSkin( gentity_t *ent, gentity_t *saberent );
+// wp_saberLoad.cpp:2175
+qboolean WP_BreakSaber( gentity_t *ent, const char *surfName, saberType_t saberType = SABER_NONE );
+// cg_players.cpp:5522 (Rumpf in der Umgebung)
+void CG_SaberDoWeaponHitMarks( gclient_t *client, gentity_t *saberEnt, gentity_t *hitEnt, int saberNum, int bladeNum, vec3_t hitPos, vec3_t hitDir, vec3_t uaxis, vec3_t splashBackDir, float sizeTimeScale );
 // wp_saber.cpp:14246
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd );
 // wp_saber.cpp:14160
@@ -6345,6 +6450,60 @@ float forceJumpStrength[NUM_FORCE_POWER_LEVELS] =
 	420,
 	590,
 	840
+};
+// --- Tabelle damageModifier: g_combat.cpp:5284-5309
+float damageModifier[HL_MAX] =
+{
+	1.0f,	//HL_NONE,
+	0.25f,	//HL_FOOT_RT,
+	0.25f,	//HL_FOOT_LT,
+	0.75f,	//HL_LEG_RT,
+	0.75f,	//HL_LEG_LT,
+	1.0f,	//HL_WAIST,
+	1.0f,	//HL_BACK_RT,
+	1.0f,	//HL_BACK_LT,
+	1.0f,	//HL_BACK,
+	1.0f,	//HL_CHEST_RT,
+	1.0f,	//HL_CHEST_LT,
+	1.0f,	//HL_CHEST,
+	0.5f,	//HL_ARM_RT,
+	0.5f,	//HL_ARM_LT,
+	0.25f,	//HL_HAND_RT,
+	0.25f,	//HL_HAND_LT,
+	2.0f,	//HL_HEAD,
+	1.0f,	//HL_GENERIC1,
+	1.0f,	//HL_GENERIC2,
+	1.0f,	//HL_GENERIC3,
+	1.0f,	//HL_GENERIC4,
+	1.0f,	//HL_GENERIC5,
+	1.0f,	//HL_GENERIC6,
+};
+// --- Tabelle hitLocHealthPercentage: g_combat.cpp:1741-1766
+float hitLocHealthPercentage[HL_MAX] =
+{
+	0.0f,	//HL_NONE = 0,
+	0.05f,	//HL_FOOT_RT,
+	0.05f,	//HL_FOOT_LT,
+	0.20f,	//HL_LEG_RT,
+	0.20f,	//HL_LEG_LT,
+	0.30f,	//HL_WAIST,
+	0.15f,	//HL_BACK_RT,
+	0.15f,	//HL_BACK_LT,
+	0.30f,	//HL_BACK,
+	0.15f,	//HL_CHEST_RT,
+	0.15f,	//HL_CHEST_LT,
+	0.30f,	//HL_CHEST,
+	0.05f,	//HL_ARM_RT,
+	0.05f,	//HL_ARM_LT,
+	0.01f,	//HL_HAND_RT,
+	0.01f,	//HL_HAND_LT,
+	0.10f,	//HL_HEAD
+	0.0f,	//HL_GENERIC1,
+	0.0f,	//HL_GENERIC2,
+	0.0f,	//HL_GENERIC3,
+	0.0f,	//HL_GENERIC4,
+	0.0f,	//HL_GENERIC5,
+	0.0f	//HL_GENERIC6
 };
 // --- Funktion PM_WeaponLightsaber: bg_pmove.cpp:11916-12890
 void PM_WeaponLightsaber(void)
@@ -16136,6 +16295,1389 @@ int WP_MissileBlockForBlock( int saberBlock )
 	}
 	return saberBlock;
 }
+// --- Funktion WP_SaberDamageEffects: wp_saber.cpp:2071-2346
+qboolean WP_SaberDamageEffects( trace_t *tr, const vec3_t start, float length, float dmg, vec3_t dmgDir, vec3_t bladeVec, int enemyTeam, saberType_t saberType, saberInfo_t *saber, int bladeNum )
+{
+
+	int			hitEntNum[MAX_G2_COLLISIONS];
+	for ( int hen = 0; hen < MAX_G2_COLLISIONS; hen++ )
+	{
+		hitEntNum[hen] = ENTITYNUM_NONE;
+	}
+	//NOTE: = {0} does NOT work on anything but bytes?
+	float		hitEntDmgAdd[MAX_G2_COLLISIONS] = {0};
+	float		hitEntDmgSub[MAX_G2_COLLISIONS] = {0};
+	vec3_t		hitEntPoint[MAX_G2_COLLISIONS];
+	vec3_t		hitEntNormal[MAX_G2_COLLISIONS];
+	vec3_t		bladeDir;
+	float		hitEntStartFrac[MAX_G2_COLLISIONS] = {0};
+	int			trHitLoc[MAX_G2_COLLISIONS] = {HL_NONE};//same as 0
+	int			trDismemberLoc[MAX_G2_COLLISIONS] = {HL_NONE};//same as 0
+	qboolean	trDismember[MAX_G2_COLLISIONS] = {qfalse};//same as 0
+	int			i,z;
+	int			numHitEnts = 0;
+	float		distFromStart,doDmg;
+	int			hitEffect = 0;
+	const char	*trSurfName;
+	gentity_t	*hitEnt;
+
+	VectorNormalize2( bladeVec, bladeDir );
+
+	for (z=0; z < MAX_G2_COLLISIONS; z++)
+	{
+		if ( tr->G2CollisionMap[z].mEntityNum == -1 )
+		{//actually, completely break out of this for loop since nothing after this in the aray should ever be valid either
+			continue;//break;//
+		}
+
+		CCollisionRecord &coll	= tr->G2CollisionMap[z];
+		//distFromStart			= Distance( start, coll.mCollisionPosition );
+		distFromStart			= coll.mDistance;
+
+		/*
+		//FIXME: (distFromStart/length) is not guaranteed to be from 0 to 1... *sigh*...
+		if ( length && saberHitFraction < 1.0f && (distFromStart/length) < 1.0f && (distFromStart/length) > saberHitFraction )
+		{//a saber was hit before this point, don't count it
+#ifndef FINAL_BUILD
+			if ( d_saberCombat->integer )
+			{
+				gi.Printf( S_COLOR_MAGENTA"rejecting G2 collision- %4.2f farther than saberHitFraction %4.2f\n", (distFromStart/length), saberHitFraction  );
+			}
+#endif
+			continue;
+		}
+		*/
+
+		for ( i = 0; i < numHitEnts; i++ )
+		{
+			if ( hitEntNum[i] == coll.mEntityNum )
+			{//we hit this ent before
+				//we'll want to add this dist
+				hitEntDmgAdd[i] = distFromStart;
+				break;
+			}
+		}
+		if ( i == numHitEnts )
+		{//first time we hit this ent
+			if ( numHitEnts == MAX_G2_COLLISIONS )
+			{//hit too many damn ents!
+				continue;
+			}
+			hitEntNum[numHitEnts] = coll.mEntityNum;
+			if ( !coll.mFlags )
+			{//hmm, we came out first, so we must have started inside
+				//we'll want to subtract this dist
+				hitEntDmgAdd[numHitEnts] = distFromStart;
+			}
+			else
+			{//we're entering the model
+				//we'll want to subtract this dist
+				hitEntDmgSub[numHitEnts] = distFromStart;
+			}
+			//keep track of how far in the damage was done
+			hitEntStartFrac[numHitEnts] = hitEntDmgSub[numHitEnts]/length;
+			//remember the entrance point
+			VectorCopy( coll.mCollisionPosition, hitEntPoint[numHitEnts] );
+			//remember the normal of the face we hit
+			VectorCopy( coll.mCollisionNormal, hitEntNormal[numHitEnts] );
+			VectorNormalize( hitEntNormal[numHitEnts] );
+
+			//do the effect
+
+			//FIXME: check material rather than team?
+			hitEnt = &g_entities[hitEntNum[numHitEnts]];
+			if ( hitEnt
+				&& hitEnt->client
+				&& coll.mModelIndex > 0 )
+			{//hit a submodel on the enemy, not their actual body!
+				if ( !WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+					&& saber->hitOtherEffect )
+				{
+					hitEffect = saber->hitOtherEffect;
+				}
+				else if ( WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+					&& saber->hitOtherEffect2 )
+				{
+					hitEffect = saber->hitOtherEffect2;
+				}
+				else
+				{
+					hitEffect = G_EffectIndex( hit_sparks );
+				}
+			}
+			else
+			{
+				if ( !WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+					&& saber->hitPersonEffect )
+				{
+					hitEffect = saber->hitPersonEffect;
+				}
+				else if ( WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+					&& saber->hitPersonEffect2 )
+				{
+					hitEffect = saber->hitPersonEffect2;
+				}
+				else
+				{
+					hitEffect = G_EffectIndex( hit_blood_sparks );
+				}
+			}
+			if ( hitEnt != NULL )
+			{
+				if ( hitEnt->client )
+				{
+					class_t npc_class = hitEnt->client->NPC_class;
+					if ( npc_class == CLASS_SEEKER || npc_class == CLASS_PROBE || npc_class == CLASS_MOUSE || npc_class == CLASS_REMOTE ||
+					     npc_class == CLASS_GONK || npc_class == CLASS_R2D2 || npc_class == CLASS_R5D2 ||
+					     npc_class == CLASS_PROTOCOL || npc_class == CLASS_MARK1 || npc_class == CLASS_MARK2 ||
+					     npc_class == CLASS_INTERROGATOR || npc_class == CLASS_ATST || npc_class == CLASS_SENTRY )
+					{
+						if ( !WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+							&& saber->hitOtherEffect )
+						{
+							hitEffect = saber->hitOtherEffect;
+						}
+						else if ( WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+							&& saber->hitOtherEffect2 )
+						{
+							hitEffect = saber->hitOtherEffect2;
+						}
+						else
+						{
+							hitEffect = G_EffectIndex( hit_sparks );
+						}
+					}
+				}
+				else
+				{
+					// So sue me, this is the easiest way to check to see if this is the turbo laser from t2_wedge,
+					// in which case I don't want the saber effects goin off on it.
+					if ( (hitEnt->flags&FL_DMG_BY_HEAVY_WEAP_ONLY)
+						&& hitEnt->takedamage == qfalse
+						&& Q_stricmp( hitEnt->classname, "misc_turret" ) == 0 )
+					{
+						continue;
+					}
+					else
+					{
+						if ( dmg )
+						{//only do these effects if actually trying to damage the thing...
+							if ( (hitEnt->svFlags&SVF_BBRUSH)//a breakable brush
+								&& ( (hitEnt->spawnflags&1)//INVINCIBLE
+									||(hitEnt->flags&FL_DMG_BY_HEAVY_WEAP_ONLY) )//HEAVY weapon damage only
+								)
+							{//no hit effect (besides regular client-side one)
+								hitEffect = 0;
+							}
+							else
+							{
+								if ( !WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+									&& saber->hitOtherEffect )
+								{
+									hitEffect = saber->hitOtherEffect;
+								}
+								else if ( WP_SaberBladeUseSecondBladeStyle( saber, bladeNum )
+									&& saber->hitOtherEffect2 )
+								{
+									hitEffect = saber->hitOtherEffect2;
+								}
+								else
+								{
+									hitEffect = G_EffectIndex( hit_sparks );
+								}
+							}
+						}
+					}
+				}
+			}
+
+			//FIXME: play less if damage is less?
+			if ( !g_saberNoEffects )
+			{
+				if ( hitEffect != 0 )
+				{
+					//FIXME: when you have multiple blades hitting someone for many sequential server frames, this can get a bit chuggy!
+					G_PlayEffect( hitEffect, coll.mCollisionPosition, coll.mCollisionNormal );
+				}
+			}
+
+			//Get the hit location based on surface name
+			if ( (hitLoc[numHitEnts] == HL_NONE && trHitLoc[numHitEnts] == HL_NONE)
+				|| (hitDismemberLoc[numHitEnts] == HL_NONE && trDismemberLoc[numHitEnts] == HL_NONE)
+				|| (!hitDismember[numHitEnts] && !trDismember[numHitEnts]) )
+			{//no hit loc set for this ent this damage cycle yet
+				//FIXME: find closest impact surf *first* (per ent), then call G_GetHitLocFromSurfName?
+				//FIXED: if hit multiple ents in this collision record, these trSurfName, trDismember and trDismemberLoc will get stomped/confused over the multiple ents I hit
+				trSurfName = gi.G2API_GetSurfaceName( &g_entities[coll.mEntityNum].ghoul2[coll.mModelIndex], coll.mSurfaceIndex );
+				trDismember[numHitEnts] = G_GetHitLocFromSurfName( &g_entities[coll.mEntityNum], trSurfName, &trHitLoc[numHitEnts], coll.mCollisionPosition, dmgDir, bladeDir, MOD_SABER, saberType );
+				if ( trDismember[numHitEnts] )
+				{
+					trDismemberLoc[numHitEnts] = trHitLoc[numHitEnts];
+				}
+				/*
+				if ( trDismember[numHitEnts] )
+				{
+					Com_Printf( S_COLOR_RED"Okay to dismember %s on ent %d\n", hitLocName[trDismemberLoc[numHitEnts]], hitEntNum[numHitEnts] );
+				}
+				else
+				{
+					Com_Printf( "Hit (no dismember) %s on ent %d\n", hitLocName[trHitLoc[numHitEnts]], hitEntNum[numHitEnts] );
+				}
+				*/
+			}
+			numHitEnts++;
+		}
+	}
+
+	//now go through all the ents we hit and do the damage
+	for ( i = 0; i < numHitEnts; i++ )
+	{
+		doDmg = dmg;
+		if ( hitEntNum[i] != ENTITYNUM_NONE )
+		{
+			if ( doDmg < 10 )
+			{//base damage is less than 10
+				if ( hitEntNum[i] != 0 )
+				{//not the player
+					hitEnt = &g_entities[hitEntNum[i]];
+					if ( !hitEnt->client || (hitEnt->client->ps.weapon!=WP_SABER&&hitEnt->client->NPC_class!=CLASS_GALAKMECH&&hitEnt->client->playerTeam==enemyTeam) )
+					{//did *not* hit a jedi and did *not* hit the player
+						//make sure the base damage is high against non-jedi, feels better
+						doDmg = 10;
+					}
+				}
+			}
+			if ( !hitEntDmgAdd[i] && !hitEntDmgSub[i] )
+			{//spent entire time in model
+				//NOTE: will we even get a collision then?
+				doDmg *= length;
+			}
+			else if ( hitEntDmgAdd[i] && hitEntDmgSub[i] )
+			{//we did enter and exit
+				doDmg *= hitEntDmgAdd[i] - hitEntDmgSub[i];
+			}
+			else if ( !hitEntDmgAdd[i] )
+			{//we didn't exit, just entered
+				doDmg *= length - hitEntDmgSub[i];
+			}
+			else if ( !hitEntDmgSub[i] )
+			{//we didn't enter, only exited
+				doDmg *= hitEntDmgAdd[i];
+			}
+			if ( doDmg > 0 )
+			{
+				WP_SaberDamageAdd( 1.0, hitEntNum[i], dmgDir, bladeVec, hitEntNormal[i], hitEntPoint[i], ceil(doDmg), hitEntStartFrac[i], trHitLoc[i], trDismember[i], trDismemberLoc[i] );
+			}
+		}
+	}
+	return (qboolean)(numHitEnts>0);
+}
+// --- Funktion WP_SaberDamageAdd: wp_saber.cpp:1713-1785
+void WP_SaberDamageAdd( float trDmg, int trVictimEntityNum, vec3_t trDmgDir, vec3_t trDmgBladeVec, vec3_t trDmgNormal, vec3_t trDmgSpot, float dmg, float fraction, int trHitLoc, qboolean trDismember, int trDismemberLoc )
+{
+	int curVictim = 0;
+	int i;
+
+	if ( trVictimEntityNum < 0 || trVictimEntityNum >= ENTITYNUM_WORLD )
+	{
+		return;
+	}
+	if ( trDmg * dmg < 10.0f )
+	{//too piddly an amount of damage to really count?
+		//FIXME: but already did the effect, didn't we... sigh...
+		//return;
+	}
+	if ( trDmg )
+	{//did some damage to something
+		for ( i = 0; i < numVictims; i++ )
+		{
+			if ( victimEntityNum[i] == trVictimEntityNum )
+			{//already hit this guy before
+				curVictim = i;
+				break;
+			}
+		}
+		if ( i == numVictims )
+		{//haven't hit his guy before
+			if ( numVictims + 1 >= MAX_SABER_VICTIMS )
+			{//can't add another victim at this time
+				return;
+			}
+			//add a new victim to the list
+			curVictim = numVictims;
+			victimEntityNum[numVictims++] = trVictimEntityNum;
+		}
+
+		float addDmg = trDmg*dmg;
+		if ( trHitLoc!=HL_NONE && (hitLoc[curVictim]==HL_NONE||hitLocHealthPercentage[trHitLoc]>hitLocHealthPercentage[hitLoc[curVictim]]) )
+		{//this hitLoc is more critical than the previous one this frame
+			hitLoc[curVictim] = trHitLoc;
+		}
+
+		totalDmg[curVictim] += addDmg;
+		if ( !VectorLengthSquared( dmgDir[curVictim] ) )
+		{
+			VectorCopy( trDmgDir, dmgDir[curVictim] );
+		}
+		if ( !VectorLengthSquared( dmgBladeVec[curVictim] ) )
+		{
+			VectorCopy( trDmgBladeVec, dmgBladeVec[curVictim] );
+		}
+		if ( !VectorLengthSquared( dmgNormal[curVictim] ) )
+		{
+			VectorCopy( trDmgNormal, dmgNormal[curVictim] );
+		}
+		if ( !VectorLengthSquared( dmgSpot[curVictim] ) )
+		{
+			VectorCopy( trDmgSpot, dmgSpot[curVictim] );
+		}
+
+		// Make sure we keep track of the fraction.  Why?
+		// Well, if the saber hits something that stops it, the damage isn't done past that point.
+		dmgFraction[curVictim] = fraction;
+		if ( (trDismemberLoc != HL_NONE && hitDismemberLoc[curVictim] == HL_NONE)
+			|| (!hitDismember[curVictim] && trDismember) )
+		{//either this is the first dismember loc we got or we got a loc before, but it wasn't a dismember loc, so take the new one
+			hitDismemberLoc[curVictim] = trDismemberLoc;
+		}
+		if ( trDismember )
+		{//we scored a dismemberment hit...
+			hitDismember[curVictim] = trDismember;
+		}
+	}
+}
+// --- Funktion WP_SaberApplyDamage: wp_saber.cpp:1326-1711
+qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
+							 qboolean brokenParry, int saberNum, int bladeNum, qboolean thrownSaber )
+{
+	qboolean	didDamage = qfalse;
+	gentity_t	*victim;
+	int			dFlags = baseDFlags;
+	float		maxDmg;
+	saberType_t saberType = ent->client->ps.saber[saberNum].type;
+
+	if ( !numVictims )
+	{
+		return qfalse;
+	}
+	for ( int i = 0; i < numVictims; i++ )
+	{
+		dFlags = baseDFlags|DAMAGE_DEATH_KNOCKBACK|DAMAGE_NO_HIT_LOC;
+		if ( victimEntityNum[i] != ENTITYNUM_NONE && &g_entities[victimEntityNum[i]] != NULL )
+		{	// Don't bother with this damage if the fraction is higher than the saber's fraction
+			if ( dmgFraction[i] < saberHitFraction || brokenParry )
+			{
+				victim = &g_entities[victimEntityNum[i]];
+				if ( !victim )
+				{
+					continue;
+				}
+
+				if ( victim->e_DieFunc == dieF_maglock_die )
+				{//*sigh*, special check for maglocks
+					vec3_t testFrom;
+					if ( ent->client->ps.saberInFlight )
+					{
+						VectorCopy( g_entities[ent->client->ps.saberEntityNum].currentOrigin, testFrom );
+					}
+					else
+					{
+						VectorCopy( ent->currentOrigin, testFrom );
+					}
+					testFrom[2] = victim->currentOrigin[2];
+					trace_t testTrace;
+					gi.trace( &testTrace, testFrom, vec3_origin, vec3_origin, victim->currentOrigin, ent->s.number, MASK_SHOT, (EG2_Collision)0, 0 );
+					if ( testTrace.entityNum != victim->s.number )
+					{//can only damage maglocks if have a clear trace to the thing's origin
+						continue;
+					}
+				}
+				if ( totalDmg[i] > 0 )
+				{//actually want to do *some* damage here
+					if ( victim->client
+						&& victim->client->NPC_class==CLASS_WAMPA
+						&& victim->activator == ent )
+					{
+					}
+					else if ( PM_SuperBreakWinAnim( ent->client->ps.torsoAnim )
+						|| PM_StabDownAnim( ent->client->ps.torsoAnim ) )
+					{//never cap the superbreak wins
+					}
+					else
+					{
+						if ( victim->client
+							&& (victim->s.weapon == WP_SABER || (victim->client->NPC_class==CLASS_REBORN) || (victim->client->NPC_class==CLASS_WAMPA))
+							&& !g_saberRealisticCombat->integer )
+						{//dmg vs other saber fighters is modded by hitloc and capped
+							totalDmg[i] *= damageModifier[hitLoc[i]];
+							if ( hitLoc[i] == HL_NONE )
+							{
+								maxDmg = 33*baseDamage;
+							}
+							else
+							{
+								maxDmg = 50*hitLocHealthPercentage[hitLoc[i]]*baseDamage;//*victim->client->ps.stats[STAT_MAX_HEALTH]*2.0f;
+							}
+							if ( maxDmg < totalDmg[i] )
+							{
+								totalDmg[i] = maxDmg;
+							}
+							//dFlags |= DAMAGE_NO_HIT_LOC;
+						}
+						//clamp the dmg
+						if ( victim->s.weapon != WP_SABER )
+						{//clamp the dmg between 25 and maxhealth
+							/*
+							if ( totalDmg[i] > victim->max_health )
+							{
+								totalDmg[i] = victim->max_health;
+							}
+							else */if ( totalDmg[i] < 25 )
+							{
+								totalDmg[i] = 25;
+							}
+							if ( totalDmg[i] > 100 )//+(50*g_spskill->integer) )
+							{//clamp using same adjustment as in NPC_Begin
+								totalDmg[i] = 100;//+(50*g_spskill->integer);
+							}
+						}
+						else
+						{//clamp the dmg between 5 and 100
+							if ( !victim->s.number && totalDmg[i] > 50 )
+							{//never do more than half full health damage to player
+								//prevents one-hit kills
+								totalDmg[i] = 50;
+							}
+							else if ( totalDmg[i] > 100 )
+							{
+								totalDmg[i] = 100;
+							}
+							else
+							{
+								if ( totalDmg[i] < 5 )
+								{
+									totalDmg[i] = 5;
+								}
+							}
+						}
+					}
+
+					if ( totalDmg[i] > 0 )
+					{
+						gentity_t *inflictor = ent;
+						didDamage = qtrue;
+						qboolean vicWasDismembered = qtrue;
+						qboolean vicWasAlive = (qboolean)(victim->health>0);
+
+						if ( baseDamage <= 0.1f )
+						{//just get their attention?
+							dFlags |= DAMAGE_NO_DAMAGE;
+						}
+
+						if( victim->client )
+						{
+							if ( victim->client->ps.pm_time > 0 && victim->client->ps.pm_flags & PMF_TIME_KNOCKBACK && victim->client->ps.velocity[2] > 0 )
+							{//already being knocked around
+								dFlags |= DAMAGE_NO_KNOCKBACK;
+							}
+							if ( !WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+								&& (ent->client->ps.saber[saberNum].saberFlags2&SFL2_NO_DISMEMBERMENT) )
+							{//no dismemberment! (blunt/stabbing weapon?)
+							}
+							else if ( WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+								&& (ent->client->ps.saber[saberNum].saberFlags2&SFL2_NO_DISMEMBERMENT2) )
+							{//no dismemberment! (blunt/stabbing weapon?)
+							}
+							else
+							{
+								if ( debug_subdivision->integer || g_saberRealisticCombat->integer )
+								{
+									dFlags |= DAMAGE_DISMEMBER;
+									if ( hitDismember[i] )
+									{
+										victim->client->dismembered = false;
+									}
+								}
+								else if ( hitDismember[i] )
+								{
+									dFlags |= DAMAGE_DISMEMBER;
+								}
+								if ( !victim->client->dismembered )
+								{
+									vicWasDismembered = qfalse;
+								}
+							}
+							if ( baseDamage <= 1.0f )
+							{//very mild damage
+								if ( victim->s.number == 0 || victim->client->ps.weapon == WP_SABER || victim->client->NPC_class == CLASS_GALAKMECH )
+								{//if it's the player or a saber-user, don't kill them with this blow
+									dFlags |= DAMAGE_NO_KILL;
+								}
+							}
+						}
+						else
+						{
+							if ( victim->takedamage )
+							{//some other breakable thing
+								//create a flash here
+								if ( !g_noClashFlare )
+								{
+									g_saberFlashTime = level.time-50;
+									VectorCopy( dmgSpot[i], g_saberFlashPos );
+								}
+							}
+						}
+						if ( !PM_SuperBreakWinAnim( ent->client->ps.torsoAnim )
+							&& !PM_StabDownAnim( ent->client->ps.torsoAnim )
+							&& !g_saberRealisticCombat->integer
+							&& g_saberDamageCapping->integer )
+						{//never cap the superbreak wins
+							if ( victim->client
+								&& victim->s.number >= MAX_CLIENTS )
+							{
+								if ( victim->client->NPC_class == CLASS_SHADOWTROOPER
+									|| ( victim->NPC && (victim->NPC->aiFlags&NPCAI_BOSS_CHARACTER) ) )
+								{//hit a boss character
+									int maxDmg = ((3-g_spskill->integer)*5)+10;
+									if ( totalDmg[i] > maxDmg )
+									{
+										totalDmg[i] = maxDmg;
+									}
+								}
+								else if ( victim->client->ps.weapon == WP_SABER
+									|| victim->client->NPC_class == CLASS_REBORN
+									|| victim->client->NPC_class == CLASS_JEDI )
+								{//hit a non-boss saber-user
+									int maxDmg = ((3-g_spskill->integer)*15)+30;
+									if ( totalDmg[i] > maxDmg )
+									{
+										totalDmg[i] = maxDmg;
+									}
+								}
+							}
+							if ( victim->s.number < MAX_CLIENTS
+								&& ent->NPC )
+							{
+                                if ( (ent->NPC->aiFlags&NPCAI_BOSS_CHARACTER)
+									|| (ent->NPC->aiFlags&NPCAI_SUBBOSS_CHARACTER)
+									|| ent->client->NPC_class == CLASS_SHADOWTROOPER )
+								{//player hit by a boss character
+									int maxDmg = ((g_spskill->integer+1)*4)+3;
+									if ( totalDmg[i] > maxDmg )
+									{
+										totalDmg[i] = maxDmg;
+									}
+								}
+								else if ( g_spskill->integer < 3 ) //was < 2
+								{//player hit by any enemy //on easy or medium?
+									int maxDmg = ((g_spskill->integer+1)*10)+20;
+									if ( totalDmg[i] > maxDmg )
+									{
+										totalDmg[i] = maxDmg;
+									}
+								}
+							}
+						}
+						//victim->hitLoc = hitLoc[i];
+
+						dFlags |= DAMAGE_NO_KNOCKBACK;//okay, let's try no knockback whatsoever...
+						dFlags &= ~DAMAGE_DEATH_KNOCKBACK;
+						if ( g_saberRealisticCombat->integer )
+						{
+							dFlags |= DAMAGE_NO_KNOCKBACK;
+							dFlags &= ~DAMAGE_DEATH_KNOCKBACK;
+							dFlags &= ~DAMAGE_NO_KILL;
+						}
+						if ( ent->client && !ent->s.number )
+						{
+							switch( hitLoc[i] )
+							{
+							case HL_FOOT_RT:
+							case HL_FOOT_LT:
+							case HL_LEG_RT:
+							case HL_LEG_LT:
+								ent->client->sess.missionStats.legAttacksCnt++;
+								break;
+							case HL_WAIST:
+							case HL_BACK_RT:
+							case HL_BACK_LT:
+							case HL_BACK:
+							case HL_CHEST_RT:
+							case HL_CHEST_LT:
+							case HL_CHEST:
+								ent->client->sess.missionStats.torsoAttacksCnt++;
+								break;
+							case HL_ARM_RT:
+							case HL_ARM_LT:
+							case HL_HAND_RT:
+							case HL_HAND_LT:
+								ent->client->sess.missionStats.armAttacksCnt++;
+								break;
+							default:
+								ent->client->sess.missionStats.otherAttacksCnt++;
+								break;
+							}
+						}
+
+						if ( saberType == SABER_SITH_SWORD )
+						{//do knockback
+							dFlags &= ~(DAMAGE_NO_KNOCKBACK|DAMAGE_DEATH_KNOCKBACK);
+						}
+						if ( !WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+							&& ent->client->ps.saber[saberNum].knockbackScale > 0.0f )
+						{
+							dFlags &= ~(DAMAGE_NO_KNOCKBACK|DAMAGE_DEATH_KNOCKBACK);
+							if ( saberNum < 1 )
+							{
+								dFlags |= DAMAGE_SABER_KNOCKBACK1;
+							}
+							else
+							{
+								dFlags |= DAMAGE_SABER_KNOCKBACK2;
+							}
+						}
+						else if ( WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+							&& ent->client->ps.saber[saberNum].knockbackScale2 > 0.0f )
+						{
+							dFlags &= ~(DAMAGE_NO_KNOCKBACK|DAMAGE_DEATH_KNOCKBACK);
+							if ( saberNum < 1 )
+							{
+								dFlags |= DAMAGE_SABER_KNOCKBACK1_B2;
+							}
+							else
+							{
+								dFlags |= DAMAGE_SABER_KNOCKBACK2_B2;
+							}
+						}
+						if ( thrownSaber )
+						{
+							inflictor = &g_entities[ent->client->ps.saberEntityNum];
+						}
+						int damage = 0;
+						if ( !WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+							&& ent->client->ps.saber[saberNum].damageScale != 1.0f )
+						{
+							damage = ceil(totalDmg[i]*ent->client->ps.saber[saberNum].damageScale);
+						}
+						else if ( WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+							&& ent->client->ps.saber[saberNum].damageScale2 != 1.0f )
+						{
+							damage = ceil(totalDmg[i]*ent->client->ps.saber[saberNum].damageScale2);
+						}
+						else
+						{
+							damage = ceil(totalDmg[i]);
+						}
+						G_Damage( victim, inflictor, ent, dmgDir[i], dmgSpot[i], damage, dFlags, MOD_SABER, hitDismemberLoc[i] );
+						if ( damage > 0 && cg.time )
+						{
+							float sizeTimeScale = 1.0f;
+							if ( (vicWasAlive
+								  && victim->health <= 0 )
+								|| (!vicWasDismembered
+									&& victim->client->dismembered
+									&& hitDismemberLoc[i] != HL_NONE
+									&& hitDismember[i]) )
+							{
+								sizeTimeScale = 3.0f;
+							}
+							//FIXME: if not hitting the first model on the enemy, don't do this!
+							CG_SaberDoWeaponHitMarks( ent->client,
+								(ent->client->ps.saberInFlight?&g_entities[ent->client->ps.saberEntityNum]:NULL),
+								victim,
+								saberNum,
+								bladeNum,
+								dmgSpot[i],
+								dmgDir[i],
+								dmgBladeVec[i],
+								dmgNormal[i],
+								sizeTimeScale );
+						}
+#ifndef FINAL_BUILD
+						if ( d_saberCombat->integer )
+						{
+							if ( (dFlags&DAMAGE_NO_DAMAGE) )
+							{
+								gi.Printf( S_COLOR_RED"damage: fake, hitLoc %d\n", hitLoc[i] );
+							}
+							else
+							{
+								gi.Printf( S_COLOR_RED"damage: %4.2f, hitLoc %d\n", totalDmg[i], hitLoc[i] );
+							}
+						}
+#endif
+						//do the effect
+						//vec3_t splashBackDir;
+						//VectorScale( dmgNormal[i], -1, splashBackDir );
+						//G_PlayEffect( G_EffectIndex( "blood_sparks" ), dmgSpot[i], splashBackDir );
+						if ( ent->s.number == 0 )
+						{
+							AddSoundEvent( victim->owner, dmgSpot[i], 256, AEL_DISCOVERED );
+							AddSightEvent( victim->owner, dmgSpot[i], 512, AEL_DISCOVERED, 50 );
+						}
+						if ( ent->client )
+						{
+							if ( ent->enemy && ent->enemy == victim )
+							{//just so Jedi knows that he hit his enemy
+								ent->client->ps.saberEventFlags |= SEF_HITENEMY;
+							}
+							else
+							{
+								ent->client->ps.saberEventFlags |= SEF_HITOBJECT;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return didDamage;
+}
+// --- Funktion WP_SaberHitSound: wp_saber.cpp:718-745
+void WP_SaberHitSound( gentity_t *ent, int saberNum, int bladeNum )
+{
+	int index = 1;
+	if ( !ent || !ent->client )
+	{
+		return;
+	}
+	index = Q_irand( 1, 3 );
+
+	if ( !WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+		&& ent->client->ps.saber[saberNum].hitSound[0] )
+	{
+		G_Sound( ent, ent->client->ps.saber[saberNum].hitSound[Q_irand( 0, 2 )] );
+	}
+	else if ( WP_SaberBladeUseSecondBladeStyle( &ent->client->ps.saber[saberNum], bladeNum )
+		&& ent->client->ps.saber[saberNum].hit2Sound[0] )
+	{
+		G_Sound( ent, ent->client->ps.saber[saberNum].hit2Sound[Q_irand( 0, 2 )] );
+	}
+	else if ( ent->client->ps.saber[saberNum].type == SABER_SITH_SWORD )
+	{
+		G_Sound( ent, G_SoundIndex( va( "sound/weapons/sword/stab%d.wav", Q_irand( 1, 4 ) ) ) );
+	}
+	else
+	{
+		G_Sound( ent, G_SoundIndex( va( "sound/weapons/saber/saberhit%d.wav", index ) ) );
+	}
+}
+// --- Funktion G_GetHitLocFromSurfName: g_combat.cpp:877-1317
+qboolean G_GetHitLocFromSurfName( gentity_t *ent, const char *surfName, int *hitLoc, vec3_t point, vec3_t dir, vec3_t bladeDir, int mod, saberType_t saberType )
+{
+	qboolean dismember = qfalse;
+
+	*hitLoc = HL_NONE;
+
+	if ( !surfName || !surfName[0] )
+	{
+		return qfalse;
+	}
+
+	if( !ent->client )
+	{
+		return qfalse;
+	}
+
+	if ( ent->client
+		&& ( ent->client->NPC_class == CLASS_R2D2
+			|| ent->client->NPC_class == CLASS_R5D2
+			|| ent->client->NPC_class == CLASS_GONK
+			|| ent->client->NPC_class == CLASS_MOUSE
+			|| ent->client->NPC_class == CLASS_SENTRY
+			|| ent->client->NPC_class == CLASS_INTERROGATOR
+			|| ent->client->NPC_class == CLASS_PROBE ) )
+	{//we don't care about per-surface hit-locations or dismemberment for these guys
+		return qfalse;
+	}
+
+	if ( ent->client && (ent->client->NPC_class == CLASS_ATST) )
+	{
+		//FIXME: almost impossible to hit these... perhaps we should
+		//		check for splashDamage and do radius damage to these parts?
+		//		Or, if we ever get bbox G2 traces, that may fix it, too
+		if (!Q_stricmp("head_light_blaster_cann",surfName))
+		{
+			*hitLoc = HL_ARM_LT;
+		}
+		else if (!Q_stricmp("head_concussion_charger",surfName))
+		{
+			*hitLoc = HL_ARM_RT;
+		}
+		return(qfalse);
+	}
+	else if ( ent->client && (ent->client->NPC_class == CLASS_MARK1) )
+	{
+		if (!Q_stricmp("l_arm",surfName))
+		{
+			*hitLoc = HL_ARM_LT;
+		}
+		else if (!Q_stricmp("r_arm",surfName))
+		{
+			*hitLoc = HL_ARM_RT;
+		}
+		else if (!Q_stricmp("torso_front",surfName))
+		{
+			*hitLoc = HL_CHEST;
+		}
+		else if (!Q_stricmp("torso_tube1",surfName))
+		{
+			*hitLoc = HL_GENERIC1;
+		}
+		else if (!Q_stricmp("torso_tube2",surfName))
+		{
+			*hitLoc = HL_GENERIC2;
+		}
+		else if (!Q_stricmp("torso_tube3",surfName))
+		{
+			*hitLoc = HL_GENERIC3;
+		}
+		else if (!Q_stricmp("torso_tube4",surfName))
+		{
+			*hitLoc = HL_GENERIC4;
+		}
+		else if (!Q_stricmp("torso_tube5",surfName))
+		{
+			*hitLoc = HL_GENERIC5;
+		}
+		else if (!Q_stricmp("torso_tube6",surfName))
+		{
+			*hitLoc = HL_GENERIC6;
+		}
+		return(qfalse);
+	}
+	else if ( ent->client && (ent->client->NPC_class == CLASS_MARK2) )
+	{
+		if (!Q_stricmp("torso_canister1",surfName))
+		{
+			*hitLoc = HL_GENERIC1;
+		}
+		else if (!Q_stricmp("torso_canister2",surfName))
+		{
+			*hitLoc = HL_GENERIC2;
+		}
+		else if (!Q_stricmp("torso_canister3",surfName))
+		{
+			*hitLoc = HL_GENERIC3;
+		}
+		return(qfalse);
+	}
+	else if ( ent->client && (ent->client->NPC_class == CLASS_GALAKMECH) )
+	{
+		if (!Q_stricmp("torso_antenna",surfName)||!Q_stricmp("torso_antenna_base",surfName))
+		{
+			*hitLoc = HL_GENERIC1;
+		}
+		else if (!Q_stricmp("torso_shield",surfName))
+		{
+			*hitLoc = HL_GENERIC2;
+		}
+		else
+		{
+			*hitLoc = HL_CHEST;
+		}
+		return(qfalse);
+	}
+
+
+	//FIXME: check the hitLoc and hitDir against the cap tag for the place
+	//where the split will be- if the hit dir is roughly perpendicular to
+	//the direction of the cap, then the split is allowed, otherwise we
+	//hit it at the wrong angle and should not dismember...
+	int	actualTime = (cg.time?cg.time:level.time);
+	if ( !Q_stricmpn( "hips", surfName, 4 ) )
+	{//FIXME: test properly for legs
+		*hitLoc = HL_WAIST;
+		if ( ent->client != NULL && ent->ghoul2.size() )
+		{
+			mdxaBone_t	boltMatrix;
+			vec3_t	tagOrg, angles;
+
+			VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+			if (ent->kneeLBolt>=0)
+			{
+				gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->kneeLBolt,
+								&boltMatrix, angles, ent->currentOrigin,
+								actualTime, NULL, ent->s.modelScale );
+				gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+				if ( DistanceSquared( point, tagOrg ) < 100 )
+				{//actually hit the knee
+					*hitLoc = HL_LEG_LT;
+				}
+			}
+			if (*hitLoc == HL_WAIST)
+			{
+				if (ent->kneeRBolt>=0)
+				{
+					gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->kneeRBolt,
+									&boltMatrix, angles, ent->currentOrigin,
+									actualTime, NULL, ent->s.modelScale );
+					gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+					if ( DistanceSquared( point, tagOrg ) < 100 )
+					{//actually hit the knee
+						*hitLoc = HL_LEG_RT;
+					}
+				}
+			}
+		}
+	}
+	else if ( !Q_stricmpn( "torso", surfName, 5 ) )
+	{
+		if ( !ent->client )
+		{
+			*hitLoc = HL_CHEST;
+		}
+		else
+		{
+			vec3_t	t_fwd, t_rt, t_up, dirToImpact;
+			float frontSide, rightSide, upSide;
+			AngleVectors( ent->client->renderInfo.torsoAngles, t_fwd, t_rt, t_up );
+			VectorSubtract( point, ent->client->renderInfo.torsoPoint, dirToImpact );
+			frontSide = DotProduct( t_fwd, dirToImpact );
+			rightSide = DotProduct( t_rt, dirToImpact );
+			upSide = DotProduct( t_up, dirToImpact );
+			if ( upSide < -10 )
+			{//hit at waist
+				*hitLoc = HL_WAIST;
+			}
+			else
+			{//hit on upper torso
+				if ( rightSide > 4 )
+				{
+					*hitLoc = HL_ARM_RT;
+				}
+				else if ( rightSide < -4 )
+				{
+					*hitLoc = HL_ARM_LT;
+				}
+				else if ( rightSide > 2 )
+				{
+					if ( frontSide > 0 )
+					{
+						*hitLoc = HL_CHEST_RT;
+					}
+					else
+					{
+						*hitLoc = HL_BACK_RT;
+					}
+				}
+				else if ( rightSide < -2 )
+				{
+					if ( frontSide > 0 )
+					{
+						*hitLoc = HL_CHEST_LT;
+					}
+					else
+					{
+						*hitLoc = HL_BACK_LT;
+					}
+				}
+				else if ( upSide > -3 && mod == MOD_SABER )
+				{
+					*hitLoc = HL_HEAD;
+				}
+				else if ( frontSide > 0 )
+				{
+					*hitLoc = HL_CHEST;
+				}
+				else
+				{
+					*hitLoc = HL_BACK;
+				}
+			}
+		}
+	}
+	else if ( !Q_stricmpn( "head", surfName, 4 ) )
+	{
+		*hitLoc = HL_HEAD;
+	}
+	else if ( !Q_stricmpn( "r_arm", surfName, 5 ) )
+	{
+		*hitLoc = HL_ARM_RT;
+		if ( ent->client != NULL && ent->ghoul2.size() )
+		{
+			mdxaBone_t	boltMatrix;
+			vec3_t	tagOrg, angles;
+
+			VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+			if (ent->handRBolt>=0)
+			{
+				gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->handRBolt,
+								&boltMatrix, angles, ent->currentOrigin,
+								actualTime, NULL, ent->s.modelScale );
+				gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+				if ( DistanceSquared( point, tagOrg ) < 256 )
+				{//actually hit the hand
+					*hitLoc = HL_HAND_RT;
+				}
+			}
+		}
+	}
+	else if ( !Q_stricmpn( "l_arm", surfName, 5 ) )
+	{
+		*hitLoc = HL_ARM_LT;
+		if ( ent->client != NULL && ent->ghoul2.size() )
+		{
+			mdxaBone_t	boltMatrix;
+			vec3_t	tagOrg, angles;
+
+			VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+			if (ent->handLBolt>=0)
+			{
+				gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->handLBolt,
+								&boltMatrix, angles, ent->currentOrigin,
+								actualTime, NULL, ent->s.modelScale );
+				gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+				if ( DistanceSquared( point, tagOrg ) < 256 )
+				{//actually hit the hand
+					*hitLoc = HL_HAND_LT;
+				}
+			}
+		}
+	}
+	else if ( !Q_stricmpn( "r_leg", surfName, 5 ) )
+	{
+		*hitLoc = HL_LEG_RT;
+		if ( ent->client != NULL && ent->ghoul2.size() )
+		{
+			mdxaBone_t	boltMatrix;
+			vec3_t	tagOrg, angles;
+
+			VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+			if (ent->footRBolt>=0)
+			{
+				gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->footRBolt,
+								&boltMatrix, angles, ent->currentOrigin,
+								actualTime, NULL, ent->s.modelScale );
+				gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+				if ( DistanceSquared( point, tagOrg ) < 100 )
+				{//actually hit the foot
+					*hitLoc = HL_FOOT_RT;
+				}
+			}
+		}
+	}
+	else if ( !Q_stricmpn( "l_leg", surfName, 5 ) )
+	{
+		*hitLoc = HL_LEG_LT;
+		if ( ent->client != NULL && ent->ghoul2.size() )
+		{
+			mdxaBone_t	boltMatrix;
+			vec3_t	tagOrg, angles;
+
+			VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+			if (ent->footLBolt>=0)
+			{
+				gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, ent->footLBolt,
+								&boltMatrix, angles, ent->currentOrigin,
+								actualTime, NULL, ent->s.modelScale );
+				gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+				if ( DistanceSquared( point, tagOrg ) < 100 )
+				{//actually hit the foot
+					*hitLoc = HL_FOOT_LT;
+				}
+			}
+		}
+	}
+	else if ( mod == MOD_SABER && WP_BreakSaber( ent, surfName, saberType ) )
+	{//saber hit and broken
+		*hitLoc = HL_HAND_RT;
+	}
+	else if ( !Q_stricmpn( "r_hand", surfName, 6 ) || !Q_stricmpn( "w_", surfName, 2 ) )
+	{//right hand or weapon
+		//FIXME: if hit weapon, chance of breaking saber (if sabers.cfg entry shows it as breakable)
+		//			if breaks, remove saber and replace with the 2 replacement sabers (preserve color, length, etc.)
+		*hitLoc = HL_HAND_RT;
+	}
+	else if ( !Q_stricmpn( "l_hand", surfName, 6 ) )
+	{
+		*hitLoc = HL_HAND_LT;
+	}
+	else if ( ent->client && ent->client->ps.powerups[PW_GALAK_SHIELD] && !Q_stricmp( "force_shield", surfName ) )
+	{
+		*hitLoc = HL_GENERIC2;
+
+	}
+#ifdef _DEBUG
+	else
+	{
+		Com_Printf( "ERROR: surface %s does not belong to any hitLocation!!!\n", surfName );
+	}
+#endif //_DEBUG
+
+	if ( g_saberRealisticCombat->integer > 1
+		|| debug_subdivision->integer )
+	{
+		dismember = qtrue;
+	}
+	else if ( ent->client && ent->client->NPC_class == CLASS_PROTOCOL )
+	{
+		dismember = qtrue;
+	}
+	else if ( ent->client && ent->client->NPC_class == CLASS_ASSASSIN_DROID )
+	{
+		dismember = qtrue;
+	}
+	else if ( ent->client && ent->client->NPC_class == CLASS_SABER_DROID )
+	{
+		dismember = qtrue;
+	}
+	else if ( debug_subdivision->integer || !ent->client->dismembered )
+	{
+		if ( dir && (dir[0] || dir[1] || dir[2]) &&
+			bladeDir && (bladeDir[0] || bladeDir[1] || bladeDir[2]) )
+		{//we care about direction (presumably for dismemberment)
+			if (  g_dismemberProbabilities->value<=0.0f||G_Dismemberable( ent, *hitLoc ) )
+			{//the probability let us continue
+				const char *tagName = NULL;
+				float	aoa = 0.5f;
+				//dir must be roughly perpendicular to the hitLoc's cap bolt
+				switch ( *hitLoc )
+				{
+					case HL_LEG_RT:
+						tagName = "*hips_cap_r_leg";
+						break;
+					case HL_LEG_LT:
+						tagName = "*hips_cap_l_leg";
+						break;
+					case HL_WAIST:
+						tagName = "*hips_cap_torso";
+						aoa = 0.25f;
+						break;
+					case HL_CHEST_RT:
+					case HL_ARM_RT:
+					case HL_BACK_LT:
+						tagName = "*torso_cap_r_arm";
+						break;
+					case HL_CHEST_LT:
+					case HL_ARM_LT:
+					case HL_BACK_RT:
+						tagName = "*torso_cap_l_arm";
+						break;
+					case HL_HAND_RT:
+						tagName = "*r_arm_cap_r_hand";
+						break;
+					case HL_HAND_LT:
+						tagName = "*l_arm_cap_l_hand";
+						break;
+					case HL_HEAD:
+						tagName = "*torso_cap_head";
+						aoa = 0.25f;
+						break;
+					case HL_CHEST:
+					case HL_BACK:
+					case HL_FOOT_RT:
+					case HL_FOOT_LT:
+					default:
+						//no dismemberment possible with these, so no checks needed
+						break;
+				}
+				if ( tagName )
+				{
+					int tagBolt = gi.G2API_AddBolt( &ent->ghoul2[ent->playerModel], tagName );
+					if ( tagBolt != -1 )
+					{
+						mdxaBone_t	boltMatrix;
+						vec3_t	tagOrg, tagDir, angles;
+						VectorSet( angles, 0, ent->currentAngles[YAW], 0 );
+						gi.G2API_GetBoltMatrix( ent->ghoul2, ent->playerModel, tagBolt,
+										&boltMatrix, angles, ent->currentOrigin,
+										actualTime, NULL, ent->s.modelScale );
+						gi.G2API_GiveMeVectorFromMatrix( boltMatrix, ORIGIN, tagOrg );
+						gi.G2API_GiveMeVectorFromMatrix( boltMatrix, NEGATIVE_Y, tagDir );
+						if ( DistanceSquared( point, tagOrg ) < 256 )
+						{//hit close
+							float dot = DotProduct( dir, tagDir );
+							if ( dot < aoa && dot > -aoa )
+							{//hit roughly perpendicular
+								dot = DotProduct( bladeDir, tagDir );
+								if ( dot < aoa && dot > -aoa )
+								{//blade was roughly perpendicular
+									dismember = qtrue;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return dismember;
+}
+// --- Funktion G_Dismemberable: g_combat.cpp:2234-2284
+static qboolean G_Dismemberable( gentity_t *self, int hitLoc )
+{
+	if ( self->client->dismembered )
+	{//cannot dismember me right now
+		return qfalse;
+	}
+	if ( !debug_subdivision->integer && g_saberRealisticCombat->integer < 2 )
+	{
+		if ( g_dismemberProbabilities->value > 0.0f )
+		{//use the ent-specific dismemberProbabilities
+			float dismemberProb = 0;
+			// check which part of the body it is. Then check the npc's probability
+			// of that body part coming off, if it doesn't pass, return out.
+			switch ( hitLoc )
+			{
+			case HL_LEG_RT:
+			case HL_LEG_LT:
+				dismemberProb = self->client->dismemberProbLegs;
+				break;
+			case HL_WAIST:
+				dismemberProb = self->client->dismemberProbWaist;
+				break;
+			case HL_BACK_RT:
+			case HL_BACK_LT:
+			case HL_CHEST_RT:
+			case HL_CHEST_LT:
+			case HL_ARM_RT:
+			case HL_ARM_LT:
+				dismemberProb = self->client->dismemberProbArms;
+				break;
+			case HL_HAND_RT:
+			case HL_HAND_LT:
+				dismemberProb = self->client->dismemberProbHands;
+				break;
+			case HL_HEAD:
+				dismemberProb = self->client->dismemberProbHead;
+				break;
+			default:
+				return qfalse;
+				break;
+			}
+
+			//check probability of this happening on this npc
+			if ( floor((Q_flrand( 1, 100 )*g_dismemberProbabilities->value)) > dismemberProb*2.0f )//probabilities seemed really really low, had to crank them up
+			{
+				return qfalse;
+			}
+		}
+	}
+	return qtrue;
+}
+// --- Funktion PM_StabDownAnim: bg_panimate.cpp:6841-6851
+qboolean PM_StabDownAnim( int anim )
+{
+	switch ( anim )
+	{
+	case BOTH_STABDOWN:
+	case BOTH_STABDOWN_STAFF:
+	case BOTH_STABDOWN_DUAL:
+		return qtrue;
+	}
+	return qfalse;
+}
+// --- Funktion WP_BreakSaber: wp_saberLoad.cpp:2175-2283
+qboolean WP_BreakSaber( gentity_t *ent, const char *surfName, saberType_t saberType )
+{//Make sure there *is* one specified and not using dualSabers
+	if ( ent == NULL || ent->client == NULL )
+	{//invalid ent or client
+		return qfalse;
+	}
+
+	if ( ent->s.number < MAX_CLIENTS )
+	{//player
+		//if ( g_spskill->integer < 3 )
+		{//only on the hardest level?
+			//FIXME: add a cvar?
+			return qfalse;
+		}
+	}
+
+	if ( ent->health <= 0 )
+	{//not if they're dead
+		return qfalse;
+	}
+
+	if ( ent->client->ps.weapon != WP_SABER )
+	{//not holding saber
+		return qfalse;
+	}
+
+	if ( ent->client->ps.dualSabers )
+	{//FIXME: handle this?
+		return qfalse;
+	}
+
+	if ( !ent->client->ps.saber[0].brokenSaber1 )
+	{//not breakable into another type of saber
+		return qfalse;
+	}
+
+	if ( PM_SaberInStart( ent->client->ps.saberMove ) //in a start
+		|| PM_SaberInTransition( ent->client->ps.saberMove ) //in a transition
+		|| PM_SaberInAttack( ent->client->ps.saberMove ) )//in an attack
+	{//don't break when in the middle of an attack
+		return qfalse;
+	}
+
+	if ( Q_stricmpn( "w_", surfName, 2 )
+		&& Q_stricmpn( "saber", surfName, 5 ) //hack because using mod-community made saber
+		&& Q_stricmp( "cylinder01", surfName ) )//hack because using mod-community made saber
+	{//didn't hit my weapon
+		return qfalse;
+	}
+
+	//Sith Sword should ALWAYS do this
+	if ( saberType != SABER_SITH_SWORD && Q_irand( 0, 50 ) )//&& Q_irand( 0, 10 ) )
+	{//10% chance - FIXME: extern this, too?
+		return qfalse;
+	}
+
+	//break it
+	char	*replacementSaber1 = G_NewString( ent->client->ps.saber[0].brokenSaber1 );
+	char	*replacementSaber2 = G_NewString( ent->client->ps.saber[0].brokenSaber2 );
+	int		i, originalNumBlades = ent->client->ps.saber[0].numBlades;
+	qboolean	broken = qfalse;
+	saber_colors_t	colors[MAX_BLADES];
+
+	//store the colors
+	for ( i = 0; i < MAX_BLADES; i++ )
+	{
+		colors[i] = ent->client->ps.saber[0].blade[i].color;
+	}
+
+	//FIXME: chance of dropping the right-hand one?  Based on damage, or...?
+	//FIXME: sound & effect when this happens, and send them into a broken parry?
+
+	//remove saber[0], replace with replacementSaber1
+	if ( replacementSaber1 )
+	{
+		WP_RemoveSaber( ent, 0 );
+		WP_SetSaber( ent, 0, replacementSaber1 );
+		for ( i = 0; i < ent->client->ps.saber[0].numBlades; i++ )
+		{
+			ent->client->ps.saber[0].blade[i].color = colors[i];
+		}
+		broken = qtrue;
+		//change my saberent's model and skin to match my new right-hand saber
+		WP_SetSaberEntModelSkin( ent, &g_entities[ent->client->ps.saberEntityNum] );
+	}
+
+	if ( originalNumBlades <= 1 )
+	{//nothing to split off
+		//FIXME: handle this?
+	}
+	else
+	{
+		//remove saber[1], replace with replacementSaber2
+		if ( replacementSaber2 )
+		{//FIXME: 25% chance that it just breaks - just spawn the second saber piece and toss it away immediately, can't be picked up.
+			//shouldn't be one in this hand, but just in case, remove it
+			WP_RemoveSaber( ent, 1 );
+			WP_SetSaber( ent, 1, replacementSaber2 );
+
+			//put the remainder of the original saber's blade colors onto this saber's blade(s)
+			for ( i = ent->client->ps.saber[0].numBlades; i < MAX_BLADES; i++ )
+			{
+				ent->client->ps.saber[1].blade[i-ent->client->ps.saber[0].numBlades].color = colors[i];
+			}
+			broken = qtrue;
+		}
+	}
+	return broken;
+}
 // --- Funktion WP_ForcePowersUpdate: wp_saber.cpp:14246-14384
 void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd )
 {
@@ -24536,6 +26078,161 @@ void SubtractLeanOfs(const gentity_t *const ent, vec3_t point)
 				}
 			}
 		}
+	}
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_koerper   // Stueck aus WP_SaberDamageForTrace - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt koerper aus WP_SaberDamageForTrace: wp_saber.cpp:2803-2941
+		if ( hitEnt->takedamage )
+		{
+			//no team damage: if ( !hitEnt->client || attacker == NULL || !attacker->client || (hitEnt->client->playerTeam != attacker->client->playerTeam) )
+			{
+				vec3_t bladeVec={0};
+				if ( attacker && attacker->client )
+				{
+					VectorScale( bladeDir, attacker->client->ps.saber[saberNum].blade[bladeNum].length, bladeVec );
+				}
+				//multiply the damage by the total distance of the swipe
+				VectorSubtract( end2, start, dir );
+				float len = VectorNormalize( dir );//VectorLength( dir );
+				if ( noGhoul || !hitEnt->ghoul2.size() )
+				{//we weren't doing a ghoul trace
+					int hitEffect = 0;
+					if ( dmg >= 1.0 && hitEnt->bmodel )
+					{
+						dmg = 1.0;
+					}
+					if ( len > 1 )
+					{
+						dmg *= len;
+					}
+#ifndef FINAL_BUILD
+					if ( d_saberCombat->integer > 1 )
+					{
+						if ( !(hitEnt->contents & CONTENTS_LIGHTSABER) )
+						{
+							gi.Printf( S_COLOR_GREEN"Hit ent, but no ghoul collisions\n" );
+						}
+					}
+#endif
+					float	trFrac, dmgFrac;
+					if ( tr.allsolid )
+					{//totally inside them
+						trFrac = 1.0;
+						dmgFrac = 0.0;
+					}
+					else if ( tr.startsolid )
+					{//started inside them
+						//we don't know how much was inside, we know it's less than all, so use half?
+						trFrac = 0.5;
+						dmgFrac = 0.0;
+					}
+					else
+					{//started outside them and hit them
+						//yeah. this doesn't account for coming out the other wide, but we can worry about that later (use ghoul2)
+						trFrac = (1.0f - tr.fraction);
+						dmgFrac = tr.fraction;
+					}
+					vec3_t backdir;
+					VectorScale( dir, -1, backdir );
+					WP_SaberDamageAdd( trFrac, tr.entityNum, dir, bladeVec, backdir, tr.endpos, dmg, dmgFrac, HL_NONE, qfalse, HL_NONE );
+					if ( !tr.allsolid && !tr.startsolid )
+					{
+						VectorScale( dir, -1, dir );
+					}
+					if ( hitEnt != NULL )
+					{
+						if ( hitEnt->client )
+						{
+							//don't do blood sparks on non-living things
+							class_t npc_class = hitEnt->client->NPC_class;
+							if ( npc_class == CLASS_SEEKER || npc_class == CLASS_PROBE || npc_class == CLASS_MOUSE ||
+								 npc_class == CLASS_GONK || npc_class == CLASS_R2D2 || npc_class == CLASS_R5D2 || npc_class == CLASS_REMOTE ||
+								 npc_class == CLASS_PROTOCOL || npc_class == CLASS_MARK1 || npc_class == CLASS_MARK2 ||
+							     npc_class == CLASS_INTERROGATOR || npc_class == CLASS_ATST || npc_class == CLASS_SENTRY )
+							{
+								if ( !WP_SaberBladeUseSecondBladeStyle( &attacker->client->ps.saber[saberNum], bladeNum )
+									&& attacker->client->ps.saber[saberNum].hitOtherEffect )
+								{
+									hitEffect = attacker->client->ps.saber[saberNum].hitOtherEffect;
+								}
+								else if ( WP_SaberBladeUseSecondBladeStyle( &attacker->client->ps.saber[saberNum], bladeNum )
+									&& attacker->client->ps.saber[saberNum].hitOtherEffect2 )
+								{
+									hitEffect = attacker->client->ps.saber[saberNum].hitOtherEffect2;
+								}
+								else
+								{
+									hitEffect = G_EffectIndex( hit_sparks );
+								}
+							}
+						}
+						else
+						{
+							if ( dmg )
+							{//only do these effects if actually trying to damage the thing...
+								if ( (hitEnt->svFlags&SVF_BBRUSH)//a breakable brush
+									&& ( (hitEnt->spawnflags&1)//INVINCIBLE
+										||(hitEnt->flags&FL_DMG_BY_HEAVY_WEAP_ONLY)//HEAVY weapon damage only
+										||(hitEnt->NPC_targetname&&attacker&&attacker->targetname&&Q_stricmp(attacker->targetname,hitEnt->NPC_targetname)) ) )//only breakable by an entity who is not the attacker
+								{//no hit effect (besides regular client-side one)
+								}
+								else
+								{
+									if ( !WP_SaberBladeUseSecondBladeStyle( &attacker->client->ps.saber[saberNum], bladeNum )
+										&& attacker->client->ps.saber[saberNum].hitOtherEffect )
+									{
+										hitEffect = attacker->client->ps.saber[saberNum].hitOtherEffect;
+									}
+									else if ( WP_SaberBladeUseSecondBladeStyle( &attacker->client->ps.saber[saberNum], bladeNum )
+										&& attacker->client->ps.saber[saberNum].hitOtherEffect2 )
+									{
+										hitEffect = attacker->client->ps.saber[saberNum].hitOtherEffect2;
+									}
+									else
+									{
+										hitEffect = G_EffectIndex( hit_sparks );
+									}
+								}
+							}
+						}
+					}
+
+					if ( !g_saberNoEffects && hitEffect != 0 )
+					{
+						G_PlayEffect( hitEffect, tr.endpos, dir );//"saber_cut"
+					}
+				}
+				else
+				{//we were doing a ghoul trace
+					if ( !attacker
+						|| !attacker->client
+						|| attacker->client->ps.saberLockTime < level.time )
+					{
+						if ( !WP_SaberDamageEffects( &tr, start, len, dmg, dir, bladeVec, attacker->client->enemyTeam, saberType, &attacker->client->ps.saber[saberNum], bladeNum ) )
+						{//didn't hit a ghoul ent
+							/*
+							if ( && hitEnt->ghoul2.size() )
+							{//it was a ghoul2 model so we should have hit it
+								return qfalse;
+							}
+							*/
+						}
+					}
+				}
+			}
+		}
+#endif
+#ifdef KAMPF_SCHEIBE_ABSCHNITT_anwenden   // Stueck aus WP_SaberDamageTrace - in den Rumpf einer Funktion der Umgebung eingebunden
+// --- Abschnitt anwenden aus WP_SaberDamageTrace: wp_saber.cpp:5756-5765
+	if ( WP_SaberApplyDamage( ent, baseDamage, baseDFlags, brokenParry, saberNum, bladeNum, (qboolean)(saberNum==0&&ent->client->ps.saberInFlight) ) )
+	{//actually did damage to something
+#ifndef FINAL_BUILD
+		if ( d_saberCombat->integer )
+		{
+			gi.Printf( "base damage was %4.2f\n", baseDamage );
+		}
+#endif
+		WP_SaberHitSound( ent, saberNum, bladeNum );
 	}
 #endif
 #ifdef KAMPF_SCHEIBE_ABSCHNITT_blitzLauf   // Stueck aus WP_ForcePowerRun - in den Rumpf einer Funktion der Umgebung eingebunden

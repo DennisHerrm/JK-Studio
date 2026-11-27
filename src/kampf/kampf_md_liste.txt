@@ -343,6 +343,27 @@ define CP_AVOID_ENEMY
 define CP_COVER
 define CP_HAS_ROUTE
 enum AMMO_MAX
+define DAMAGE_DISMEMBER
+define DAMAGE_NO_DAMAGE
+define DAMAGE_NO_HIT_LOC
+define DAMAGE_NO_KNOCKBACK
+define DAMAGE_SABER_KNOCKBACK1
+define DAMAGE_SABER_KNOCKBACK1_B2
+define DAMAGE_SABER_KNOCKBACK2
+define DAMAGE_SABER_KNOCKBACK2_B2
+define FL_DMG_BY_HEAVY_WEAP_ONLY
+define FL_SABERDAMAGE_RESIST
+define MAX_G2_COLLISIONS
+define MAX_SABER_VICTIMS
+define NPCAI_SUBBOSS_CHARACTER
+define SEF_HITENEMY
+define SEF_HITOBJECT
+define SFL2_NO_DISMEMBERMENT
+define SFL2_NO_DISMEMBERMENT2
+define SVF_BBRUSH
+enum dieF_maglock_die
+define SFL2_NO_CLASH_FLARE
+define SFL2_NO_CLASH_FLARE2
 struct saber_moveData_t
 struct animFlags_t
 struct TorsoMapEntry
@@ -358,6 +379,8 @@ tabelle forcePullCone
 tabelle forceJumpStrength
 tabelle darkStasisTime
 tabelle g_torsoMap
+tabelle damageModifier
+tabelle hitLocHealthPercentage
 # --- der Kern: Zugwahl und Zug setzen
 funktion PM_Animationstyletable
 funktion PM_WeaponLightsaber
@@ -600,6 +623,37 @@ funktion W_Animationstyletable
 # Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt - zwei Stuecke aus dem klassischen WP_SaberDamageTrace
 abschnitt WP_SaberDamageTrace schaden int ent_power_level = 0; ||| VectorCopy(mp1, base_old);
 abschnitt WP_SaberDamageTrace mano sabersCrossed >= 0 && sabersCrossed <= 32.0f
+# KAMPF c2 (23.11.): Schwerttreffer am Koerper - die Spuren rechnet saberkontakt.cpp (mit den Koerpern der Vorschau), die Scheibe den
+# Zweig "takedamage" von WP_SaberDamageForTrace, WP_SaberDamageEffects, WP_SaberDamageAdd, WP_SaberApplyDamageJKA (die klassische
+# Fassung, im Kameramodus) und WP_SaberHitSound
+abschnitt WP_SaberDamageForTrace koerper if (hitEnt->takedamage)
+funktion WP_SaberDamageEffects
+funktion WP_SaberDamageAdd
+funktion WP_SaberApplyDamageJKA
+funktion WP_SaberHitSound
+funktion G_GetHitLocFromSurfName
+funktion G_Dismemberable
+abschnitt WP_SaberDamageTrace anwenden if (WP_SaberApplyDamageJKA(
+funktion PM_LungRollAnim
+funktion PM_SaberInRollStab
+funktion PM_SaberInOverHeadSlash
+funktion PM_StabDownAnim
+funktion PM_SaberInBackAttack
+funktion PM_SaberInLockWin
+funktion PM_SaberInKillAttack
+funktion WP_SaberWearHiltHit
+funktion WP_SaberWearBoss
+funktion WP_SaberBreakable
+kopf WP_SaberWearAdd
+kopf WP_SaberBodyNoCutThisHit
+kopf WP_SaberThrowerIsYoda
+kopf WP_SaberBodyCanStick
+kopf WP_SaberTryStickInBody
+kopf G_Beskar_Attack_Bounce
+kopf G_SaberSliceSetHit
+kopf WP_BreakSaber
+kopf CG_SaberDoWeaponHitMarks
+kopf CG_SaberDoWeaponHitMarks_Rend2
 # KAMPF a (21.11.): Machtkraefte aus dem Skript (Q3_SetForcePower -> ps.forcePowersForced) - WP_ForcePowersUpdate vor dem Pmove
 namen FP_HEAL kKraftNamen
 funktion WP_ForcePowersUpdate

@@ -43,6 +43,8 @@
 #include <string>
 #include <vector>
 
+#include "bhed/saberkontakt.h"   // KAMPF c2: SaberKoerperTreffer (die Spuren der Klinge mit den Koerpern)
+
 namespace bhed {
 
 // --- Was das Regelwerk fuer den Kampf im Kinomodus festlegt -----------------
@@ -106,6 +108,8 @@ struct KampfSchwert {
     float tempoSkala = 1.0F;     // animSpeedScale
     std::string ausfallZug;      // lungeAtkMove der .sab ("LS_A_LUNGE"); leer: nicht gesetzt (LS_INVALID)
     std::array<std::string, 3> schwungKlang{};   // swingSound1..3 (leer: Vorgabe)
+    // KAMPF c2: hitSound, hitPersonEffect, hitOtherEffect, damageScale, knockbackScale, noIdleEffect, noDismemberment, noClashFlare (.sab)
+    SaberKontaktWerte kontakt;
 };
 
 // --- Die Figur, gleichbleibend ueber den Kampf -------------------------------
@@ -473,6 +477,84 @@ struct KampfKontaktAusgabe {
     int wuerfe = 0;
 };
 
+// --- KAMPF c2 (23.11.2026): Schwerttreffer am Koerper -------------------------------------
+// Die Spuren der Klinge (mit den Koerpern der Vorschau) rechnet saberkontakt.cpp; was daraus folgt, rechnet die Scheibe woertlich:
+// das Stueck "schaden" von WP_SaberDamageTrace (baseDamage, baseDFlags), der Zweig "takedamage" von WP_SaberDamageForTrace,
+// WP_SaberDamageEffects (G_GetHitLocFromSurfName, G_Dismemberable), WP_SaberDamageAdd, WP_SaberApplyDamage (Movie Duels: die
+// klassische WP_SaberApplyDamageJKA) und WP_SaberHitSound. G_Damage selbst rechnet die Vorschau im Fixpunkt (hurtTodeBerechnen).
+// Eine Figur, die eine Spur traf, wie der Server sie sieht:
+struct KampfOpfer {
+    int figur = -1;              // Index in der Szene (SaberKoerperTreffer::opfer, SaberKoerperKollision::figur)
+    int nummer = 0;              // s.number
+    std::string klasse;          // NPC_class ("CLASS_JEDI")
+    std::string team;            // playerTeam ("TEAM_PLAYER")
+    std::string waffe;           // s.weapon / ps.weapon ("WP_SABER")
+    std::string npcTyp;          // NPC_type
+    int gesundheit = 100;        // health (WP_SaberApplyDamage: vicWasAlive)
+    bool boss = false;           // NPCAI_BOSS_CHARACTER
+    bool netz = true;            // ghoul2.size(): ein Modell
+    bool zweiSchwerter = false;  // ps.dualSabers (WP_BreakSaber)
+    bool schwertBrechbar = false;   // ps.saber[0].brokenSaber1 gesetzt (WP_BreakSaber, Movie Duels WP_SaberBreakable; das Zerbrechen gemeldet)
+    int saberZug = -1;           // ps.saberMove (ein Kaempfer: aus seinem Plan; -1: LS_READY wie nach dem Spawn)
+    bool schadenFest = false;    // Movie Duels FL_SABERDAMAGE_RESIST (Beskar, Teil b3 - gemeldet)
+    float ort[3]{};              // currentOrigin
+    float winkel[3]{};           // currentAngles
+    float rumpfOrt[3]{};         // renderInfo.torsoPoint
+    float rumpfWinkel[3]{};      // renderInfo.torsoAngles
+    // .npc dismemberProbHead, dismemberProbArms, dismemberProbHands, dismemberProbWaist, dismemberProbLegs (G_Dismemberable)
+    float zerlegen[5]{};
+    // Ein Bolzen des Modells zur Zeit des Serverbilds in der Welt: Ursprung und NEGATIVE_Y (G2API_GetBoltMatrix +
+    // G2API_GiveMeVectorFromMatrix). false: das Modell hat ihn nicht (G2API_AddBolt gibt -1).
+    std::function<bool(const std::string& name, float ort[3], float negY[3])> bolzen;
+};
+// Was der Treffer einer Klinge nach aussen gibt.
+struct KampfSchwertSchaden {     // G_Damage( victim, ent, ent, dmgDir, dmgSpot, damage, dflags, MOD_SABER, hitDismemberLoc )
+    int opfer = -1;              // Index in der Szene
+    float richtung[3]{};
+    float punkt[3]{};
+    int schaden = 0;
+    int dflags = 0;
+    int trefferOrt = 0;          // hitDismemberLoc (HL_NONE 0, wenn nichts abzutrennen waere)
+    bool zerlegen = false;       // hitDismember (DAMAGE_DISMEMBER - das Abtrennen bildet die Vorschau nicht nach)
+};
+struct KampfSchwertEffekt {      // G_PlayEffect( id, Ort, Richtung )
+    std::string datei;
+    float ort[3]{};
+    float richtung[3]{};
+};
+struct KampfKlingeEingabe {
+    int zeit = 0;                // level.time des Serverbilds
+    int schwert = 0;
+    int klinge = 0;
+    bool kamera = true;          // in_camera
+    int schwierigkeit = 1;       // g_spskill
+    float hitFraction = 1.0F;    // saberHitFraction nach den Spuren (und der Entscheidung)
+    bool gebrochen = false;      // brokenParry aus der Entscheidung dieses Bilds (KampfFigur::kontakt)
+    bool keineEffekte = false;   // g_saberNoEffects
+    bool keinBlitz = false;      // g_noClashFlare
+    std::vector<SaberKoerperTreffer> spuren;
+    std::vector<KampfOpfer> opfer;
+};
+struct KampfKlingeAusgabe {
+    bool spuren = true;          // false: WP_SaberDamageTrace kehrte im Stueck "schaden" vor den Spuren zurueck
+    float baseDamage = 0.0F;
+    int baseDFlags = 0;
+    std::vector<KampfSchwertSchaden> schaden;
+    std::vector<KampfSchwertEffekt> effekte;
+    std::vector<std::string> klaenge;   // G_Sound am Angreifer (WP_SaberHitSound)
+    int marken = 0;              // CG_SaberDoWeaponHitMarks (Wunden zeichnet die Vorschau nicht)
+    std::vector<std::string> unerwartet;
+    int wuerfe = 0;
+};
+// Was eine Klinge in einem Serverbild an Koerpern anrichtete (der Speicher der Schwerter in der Vorschau).
+struct KampfKlingeTreffer {
+    double ms = 0.0;             // das Serverbild
+    int figur = -1;              // der Angreifer (Index in der Szene)
+    int schwert = 0;
+    int klinge = 0;
+    KampfKlingeAusgabe aus;
+};
+
 class KampfFigur {
 public:
     KampfFigur() = default;
@@ -488,6 +570,10 @@ public:
     virtual bool kontaktFolge(const std::string& geblockt, const std::string& prallZug) = 0;
     // ps.saberBlocked als Name ("BLOCKED_NONE", wenn nichts ansteht).
     [[nodiscard]] virtual std::string geblockt() const = 0;
+    // KAMPF c2: PM_SaberInAttack( ps.saberMove ) - WP_SaberDamageTrace unterteilt dann einen Schwung ueber 33 Grad (wp_saber.cpp:4949 OJ).
+    [[nodiscard]] virtual bool imSchlag() const = 0;
+    // KAMPF c2: ps.saberMove (WP_BreakSaber des Opfers: nicht im Start, Uebergang oder Schlag)
+    [[nodiscard]] virtual int saberZug() const = 0;
     // Stufe 2: Ort, Blick und Klingenlage, wie der Server sie in diesem Serverbild sieht - vor kontakt() zu setzen.
     virtual void lageSetzen(const KampfLage& l) = 0;
     // Stufe 2: die Klinge (e.schwert, e.klinge) dieser Figur traf in ihrer Runde das Schwert von `gegner`
@@ -496,6 +582,11 @@ public:
     // takt() jeder Figur spielt sie. Beide Figuren muessen vom selben Regelwerk sein und verschiedene Nummern haben
     // (KampfFigurWerte::nummer).
     virtual void kontakt(KampfFigur& gegner, const KampfKontaktEingabe& e, KampfKontaktAusgabe& a) = 0;
+    // KAMPF c2: brokenParry der letzten Entscheidung (kontakt) - WP_SaberApplyDamage liest es danach in derselben Klinge.
+    [[nodiscard]] virtual bool letzteParadeGebrochen() const = 0;
+    // KAMPF c2: eine Klinge dieser Figur in ihrer Runde (WP_SaberDamageTrace). Ohne Spuren (e.spuren leer, e.opfer leer) nur das Stueck
+    // "schaden": ob die Spuren ueberhaupt laufen (a.spuren); mit Spuren dazu der Schaden an den Koerpern. Lage vorher setzen (lageSetzen).
+    virtual void klinge(const KampfKlingeEingabe& e, KampfKlingeAusgabe& a) = 0;
 };
 [[nodiscard]] std::unique_ptr<KampfFigur> kampfFigur(const KampfRegeln& r, const KampfFigurWerte& w);
 
@@ -598,6 +689,9 @@ struct KampfQuelle {
     int abZeit = 0;
     std::vector<KampfTaktEingabe> eingaben;
     int nachlaufMs = 5000;                      // so lange spielt ein laufender Zug nach dem Ende des Feuerns aus
+    // KAMPF c2: der Tod der Figur (Actor::getoetetMs, -1: keiner) - player_die: die Todesanimation (SETANIM_BOTH, OVERRIDE | HOLD)
+    // und PM_DEAD; danach kein Zug, auch kein Auslauf
+    double todMs = -1.0;
 };
 // Die Figur samt Plan bis hierher. Kopierbar (Zwischenstaende); ohne Kontakt ergibt schritt() bis zum Ende genau
 // den Plan von kampfPlanRechnen.
@@ -775,6 +869,9 @@ struct KampfTeamRegel {
 inline constexpr double kKampfNachTrefferMs = 0.01;
 // BHED_KAMPF_C1=0: kein Schaden aus den Kampf-Geschossen, Tote feuern weiter, der Schmerz erreicht den Plan wie vorher (Rot-Lauf).
 [[nodiscard]] bool kampfC1An() noexcept;
+// KAMPF c2 (23.11.2026): BHED_KAMPF_C2=0 - die Klingen suchen keine Koerper, keine Schwerttreffer, gi.trace gibt einer Entity bei
+// startsolid/allsolid die Nummer wie vorher nur ueber die kuerzere fraction (Rot-Lauf: der Stand von c1).
+[[nodiscard]] bool kampfC2An() noexcept;
 
 }  // namespace bhed
 

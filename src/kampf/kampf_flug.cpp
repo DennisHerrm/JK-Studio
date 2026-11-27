@@ -461,6 +461,14 @@ bool kampfC1An() noexcept {
     return an;
 }
 
+bool kampfC2An() noexcept {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_KAMPF_C2");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return an;
+}
+
 bool kampfB2An() noexcept {
     static const bool an = [] {
         const char* v = std::getenv("BHED_KAMPF_B2");

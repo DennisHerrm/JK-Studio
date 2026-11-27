@@ -114,6 +114,13 @@ struct saberInfo_t {
     float knockbackScale2 = 0.0F;
     int hitOtherEffect = 0;
     int hitOtherEffect2 = 0;
+    // KAMPF c2 (WP_SaberDamageEffects, WP_SaberHitSound): .sab hitPersonEffect(2), hitSound1-3, hit2Sound1-3 (G_EffectIndex /
+    // G_SoundIndex; 0: nicht gesetzt, dann die Vorgaben), brokenSaber1 (WP_BreakSaber: nur ob es eines gibt)
+    int hitPersonEffect = 0;
+    int hitPersonEffect2 = 0;
+    int hitSound[3]{};
+    int hit2Sound[3]{};
+    const char* brokenSaber1 = nullptr;
     int parryBonus = 0;
     int breakParryBonus = 0;
     int breakParryBonus2 = 0;
@@ -318,12 +325,20 @@ struct KnochenAnim {
 };
 struct CGhoul2Info {
     KnochenAnim knochen[3];
+    int modell = 0;   // KAMPF c2: Stelle im ghoul2-Feld (0 der Koerper, sonst ein Anbau) - G2API_GetSurfaceName
+    int mModel = 1;   // KAMPF c2: WP_SaberDamageForTrace "hitEnt->ghoul2[0].mModel == 0" (kein Modell)
 };
 struct CGhoul2Info_v {
     CGhoul2Info info;
-    [[nodiscard]] int size() const { return 1; }
-    CGhoul2Info& operator[](int) { return info; }
-    const CGhoul2Info& operator[](int) const { return info; }
+    // KAMPF c2: die Anbauten (Waffe, Griff) - nur fuer G2API_GetSurfaceName einer Kollision an mModelIndex > 0
+    CGhoul2Info anbau[4];
+    CGhoul2Info_v() {
+        for (int i = 0; i < 4; ++i) { anbau[i].modell = i + 1; }
+    }
+    bool leer = false;   // KAMPF c2: ein Opfer ohne Modell
+    [[nodiscard]] int size() const { return leer ? 0 : 1; }
+    CGhoul2Info& operator[](int i) { return (i > 0 && i <= 4) ? anbau[i - 1] : info; }
+    const CGhoul2Info& operator[](int i) const { return (i > 0 && i <= 4) ? anbau[i - 1] : info; }
 };
 
 // --- gentity_t, gclient_t, gNPC_t (g_shared.h, b_public.h) ---------------------
@@ -366,7 +381,7 @@ struct gentity_t;
 struct gclient_t {
     playerState_t ps;
     int enemyTeam = 0;
-    int NPC_class = CLASS_NONE;
+    class_t NPC_class = CLASS_NONE;   // KAMPF c2: wie in der Quelle (WP_SaberDamageForTrace: "const class_t npc_class = ...")
     int animationstyle = CS_DEFAULT;
     // KAMPF a
     int charForceUser = 0;          // .npc "forceUser" (NPC_stats.cpp:4149)
@@ -380,6 +395,10 @@ struct gclient_t {
         struct {
             int forceUsed[128]{};
             int shotsFired = 0;   // KAMPF b1 (FireWeapon, nur der Spieler)
+            int legAttacksCnt = 0;     // KAMPF c2 (WP_SaberApplyDamageJKA, nur der Spieler)
+            int torsoAttacksCnt = 0;
+            int armAttacksCnt = 0;
+            int otherAttacksCnt = 0;
         } missionStats;
     } sess;
     int fireDelay = 0;
@@ -405,7 +424,16 @@ struct gclient_t {
         float legsFpsMod = 1.0F;
         int renderFlags = 0;   // KAMPF a4: RF_LOCKEDANGLE (NPC_UpdateAngles)
         int mPCalcTime = -100000;   // KAMPF b1: wann cgame muzzlePoint/muzzleDir zuletzt schrieb (CalcMuzzlePoint, g_weapon.cpp:528 MD)
+        vec3_t torsoPoint{};   // KAMPF c2: chestBolt "thoracic" (G_GetHitLocFromSurfName)
+        vec3_t torsoAngles{};
     } renderInfo;
+    // KAMPF c2: G_Dismemberable (.npc dismemberProbHead ... , NPC_stats.cpp) und ob schon etwas abgetrennt ist
+    float dismemberProbHead = 0.0F;
+    float dismemberProbArms = 0.0F;
+    float dismemberProbHands = 0.0F;
+    float dismemberProbWaist = 0.0F;
+    float dismemberProbLegs = 0.0F;
+    bool dismembered = false;
     qboolean IsAiming = qfalse;
     bool noclip = false;   // KAMPF a3: jedi_waiting_ambush
     int charNoKnockback = 0;   // KAMPF a3: .npc "noKnockback" (NPC_stats.cpp:4160-4168 MD; jedi_is_kick_resistant)
@@ -496,6 +524,13 @@ struct gentity_t {
     int genericBolt1 = -1;
     int genericBolt2 = -1;
     vec3_t lastAngles{};
+    // KAMPF c2: G_GetHitLocFromSurfName (Knie und Fuesse, G_SetG2PlayerModelInfo) und WP_SaberApplyDamageJKA (Wampa, Maglock)
+    int kneeLBolt = -1;
+    int kneeRBolt = -1;
+    int footLBolt = -1;
+    int footRBolt = -1;
+    gentity_t* activator = nullptr;
+    int e_DieFunc = 0;
     int fly_sound_debounce_time = 0;
     int reloadTime = 0;
     int weaponfiredelaytime = 0;
@@ -748,6 +783,24 @@ inline void vectoangles(const vec3_t value1, vec3_t angles) {
     angles[YAW] = yaw;
     angles[ROLL] = 0;
 }
+// KAMPF c2: Q_stricmpn (q_shared.cpp, woertlich) - G_GetHitLocFromSurfName vergleicht die Anfaenge der Flaechennamen
+inline int Q_stricmpn(const char* s1, const char* s2, int n) {
+    int c1 = 0;
+    int c2 = 0;
+    if (s1 == nullptr) { return s2 == nullptr ? 0 : -1; }
+    if (s2 == nullptr) { return 1; }
+    do {
+        c1 = static_cast<unsigned char>(*s1++);
+        c2 = static_cast<unsigned char>(*s2++);
+        if (!n--) { return 0; }   // strings are equal until end point
+        if (c1 != c2) {
+            if (c1 >= 'a' && c1 <= 'z') { c1 -= ('a' - 'A'); }
+            if (c2 >= 'a' && c2 <= 'z') { c2 -= ('a' - 'A'); }
+            if (c1 != c2) { return c1 < c2 ? -1 : 1; }
+        }
+    } while (c1);
+    return 0;   // strings are equal
+}
 // q_shared.cpp (Q_stricmp): ohne Gross/klein
 inline int Q_stricmp(const char* s1, const char* s2) {
     if (s1 == nullptr || s2 == nullptr) { return s1 == s2 ? 0 : (s1 == nullptr ? -1 : 1); }
@@ -763,6 +816,24 @@ inline int Q_stricmp(const char* s1, const char* s2) {
 struct cplane_t {
     vec3_t normal{};
 };
+// KAMPF c2: CCollisionRecord (ghoul2_shared.h MD) - der Konstruktor leert den Eintrag (mEntityNum -1, mDistance 100000)
+// MAX_G2_COLLISIONS schneidet die Scheibe (ghoul2_shared.h)
+#define G2_BACKFACE 0
+#define G2_FRONTFACE 1
+struct CCollisionRecord {
+    float mDistance = 100000.0F;
+    int mEntityNum = -1;
+    int mModelIndex = 0;
+    int mPolyIndex = 0;
+    int mSurfaceIndex = 0;
+    vec3_t mCollisionPosition{};
+    vec3_t mCollisionNormal{};
+    int mFlags = 0;
+    int mMaterial = 0;
+    int mLocation = 0;
+    float mBarycentricI = 0.0F;
+    float mBarycentricJ = 0.0F;
+};
 struct trace_t {
     qboolean allsolid = qfalse;
     qboolean startsolid = qfalse;
@@ -771,6 +842,7 @@ struct trace_t {
     cplane_t plane;
     int contents = 0;
     int entityNum = ENTITYNUM_NONE;
+    CCollisionRecord G2CollisionMap[MAX_G2_COLLISIONS];   // KAMPF c2
 };
 
 // animation_t (bg_public.h) und die Tabelle der Figur (level.knownAnimFileSets[...].animations).

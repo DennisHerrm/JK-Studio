@@ -216,6 +216,11 @@ bool KampfLauf::fertig() const noexcept { return z_->zuEnde; }
 bool KampfLauf::schritt() {
     if (z_->zuEnde) { return false; }
     const int t = zeit_;
+    // KAMPF c2: nach dem Tod kein Denkbild mehr (die Quelle hat dann auch keine Eingaben mehr)
+    if (q_->todMs >= 0.0 && static_cast<double>(t) > q_->todMs + 1e-6) {
+        z_->zuEnde = true;
+        return false;
+    }
     KampfTaktEingabe e = z_->letzte;
     const bool eingabeDa = z_->naechste < q_->eingaben.size();
     if (eingabeDa) {

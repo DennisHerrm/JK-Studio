@@ -197,6 +197,32 @@ void freieSpur(trace_t* results, const vec3_t, const vec3_t, const vec3_t, const
     *results = trace_t{};
     VectorCopy(end, results->endpos);
 }
+// KAMPF c2: die Opfer einer Klinge als Entities der Engine und was die Treffer nach aussen melden.
+struct OpferEntity {
+    gentity_t gent;
+    gclient_t client;
+    gNPC_t npc;
+    const KampfOpfer* opfer = nullptr;
+    std::string typ;
+};
+thread_local std::vector<OpferEntity>* t_opfer = nullptr;
+thread_local KampfKlingeAusgabe* t_schwert = nullptr;
+// G2API_GetSurfaceName: die Namen der Flaechen aus den Kollisionen der Spur (Entity, mModelIndex, mSurfaceIndex)
+thread_local std::map<std::tuple<int, int, int>, std::string>* t_flaechen = nullptr;
+// G2API_AddBolt: die Namen der Bolzen der Opfer (Nummer = kBolzenAb + Stelle)
+constexpr int kBolzenAb = 5000;
+thread_local std::vector<std::string> t_bolzen;
+const KampfOpfer* opferVon(const CGhoul2Info* g, int* nummer = nullptr) {
+    if (t_opfer == nullptr || g == nullptr) { return nullptr; }
+    for (OpferEntity& o : *t_opfer) {
+        const CGhoul2Info_v& v = o.gent.ghoul2;
+        if (g == &v.info || (g >= &v.anbau[0] && g <= &v.anbau[3])) {
+            if (nummer != nullptr) { *nummer = o.gent.s.number; }
+            return o.opfer;
+        }
+    }
+    return nullptr;
+}
 struct GameImport {
     static qboolean G2API_HaveWeGhoul2Models(const CGhoul2Info_v&) { return qtrue; }
     // G2_Get_Bone_Anim_Index (G2_bones.cpp): das Bild zur Zeit currentTime - 20 Bilder je Sekunde mal animSpeed.
@@ -266,10 +292,60 @@ struct GameImport {
     static void G2API_ClearSkinGore(CGhoul2Info_v&) {}
     // KAMPF b1: Bolzen am Modell fragt FireWeapon/CalcMuzzlePoint nur fuer AT-ST und Fahrzeuge (nicht erreichbar); die Muendung
     // eines NPCs schreibt cgame (renderInfo.muzzlePoint, KampfTaktEingabe::muendung). linkentity: kein Gitter der Welt.
-    template <typename... T>
-    static qboolean G2API_GetBoltMatrix(T&&...) { unerwartet("G2API_GetBoltMatrix"); return qfalse; }
-    template <typename... T>
-    static void G2API_GiveMeVectorFromMatrix(T&&...) { unerwartet("G2API_GiveMeVectorFromMatrix"); }
+    // KAMPF c2: die Bolzen eines Opfers (G_GetHitLocFromSurfName: Knie, Haende, Fuesse, die Kappen fuer das Abtrennen) - zur Zeit des
+    // Serverbilds aus dem Skelett der Vorschau (KampfOpfer::bolzen): ORIGIN in Spalte 3, NEGATIVE_Y als -Spalte 1. Sonst (AT-ST,
+    // Fahrzeuge) nicht erreichbar.
+    template <typename L>
+    static qboolean G2API_GetBoltMatrix(CGhoul2Info_v& g, int, int bolzen, mdxaBone_t* m, const vec3_t, const vec3_t, int, L, const vec3_t) {
+        const KampfOpfer* o = opferVon(&g.info);
+        const int i = bolzen - kBolzenAb;
+        if (o == nullptr || !o->bolzen || i < 0 || i >= static_cast<int>(t_bolzen.size())) {
+            unerwartet("G2API_GetBoltMatrix");
+            return qfalse;
+        }
+        float ort[3];
+        float negY[3];
+        if (!o->bolzen(t_bolzen[static_cast<std::size_t>(i)], ort, negY)) {
+            unerwartet("G2API_GetBoltMatrix");
+            return qfalse;
+        }
+        *m = mdxaBone_t{};
+        for (int r = 0; r < 3; ++r) {
+            m->matrix[r][3] = ort[r];
+            m->matrix[r][1] = -negY[r];
+        }
+        return qtrue;
+    }
+    // G2_API.cpp: ORIGIN und NEGATIVE_Y (die anderen Achsen liest G_GetHitLocFromSurfName nicht)
+    static void G2API_GiveMeVectorFromMatrix(mdxaBone_t& m, int flags, vec3_t& v) {
+        if (flags == ORIGIN) {
+            for (int r = 0; r < 3; ++r) { v[r] = m.matrix[r][3]; }
+        } else if (flags == NEGATIVE_Y) {
+            for (int r = 0; r < 3; ++r) { v[r] = -m.matrix[r][1]; }
+        } else {
+            unerwartet("G2API_GiveMeVectorFromMatrix");
+        }
+    }
+    // KAMPF c2: G2API_AddBolt - die Nummer eines Bolzens des Opfers, -1 wenn sein Modell ihn nicht hat
+    static int G2API_AddBolt(CGhoul2Info* g, const char* name) {
+        const KampfOpfer* o = opferVon(g);
+        if (o == nullptr || !o->bolzen || name == nullptr) { return -1; }
+        float ort[3];
+        float negY[3];
+        if (!o->bolzen(name, ort, negY)) { return -1; }
+        for (std::size_t i = 0; i < t_bolzen.size(); ++i) {
+            if (t_bolzen[i] == name) { return kBolzenAb + static_cast<int>(i); }
+        }
+        t_bolzen.emplace_back(name);
+        return kBolzenAb + static_cast<int>(t_bolzen.size()) - 1;
+    }
+    // KAMPF c2: G2API_GetSurfaceName - der Name aus der Kollision der Spur (die Vorschau kennt die Flaechen der gezeichneten Modelle)
+    static const char* G2API_GetSurfaceName(CGhoul2Info* g, int flaeche) {
+        int nummer = -1;
+        if (opferVon(g, &nummer) == nullptr || t_flaechen == nullptr) { return ""; }
+        const auto it = t_flaechen->find({nummer, g->modell, flaeche});
+        return it == t_flaechen->end() ? "" : it->second.c_str();
+    }
     template <typename... T>
     static qboolean G2API_GetSurfaceRenderStatus(T&&...) { unerwartet("G2API_GetSurfaceRenderStatus"); return qfalse; }
     static void linkentity(gentity_t*) {}
@@ -311,6 +387,36 @@ static cvar_t* const g_debugSaberLock = &c_null;          // "0" (g_main.cpp:849
 static cvar_t* const g_saberAutoBlocking = &c_eins;       // "1" (g_main.cpp:832)
 static cvar_t* const g_saberLockRandomNess = &c_eins;     // "1" (g_main.cpp:851)
 static cvar_t* const g_saberRealisticCombat = &c_eins;    // "g_saberMoreRealistic" "1" (g_main.cpp:836)
+
+// --- KAMPF c2: was WP_SaberDamageTrace fuer die Treffer am Koerper in Dateivariablen fuehrt (wp_saber.cpp:68-83 MD) -----
+// Gesetzt von WP_SaberDamageAdd, gelesen von WP_SaberApplyDamageJKA; am Anfang jeder Klinge geleert. MAX_SABER_VICTIMS (8192)
+// schneidet die Scheibe; Movie Duels fuehrt hit_loc, hitDismember und hitDismemberLoc teils je Entity-Nummer.
+static thread_local int victimEntityNum[MAX_SABER_VICTIMS];
+static thread_local float totalDmg[MAX_SABER_VICTIMS];
+static thread_local vec3_t dmgDir[MAX_SABER_VICTIMS];
+static thread_local vec3_t dmgNormal[MAX_SABER_VICTIMS];
+static thread_local vec3_t dmgBladeVec[MAX_SABER_VICTIMS];
+static thread_local vec3_t dmgSpot[MAX_SABER_VICTIMS];
+static thread_local float dmgFraction[MAX_SABER_VICTIMS];
+static thread_local int hit_loc[MAX_SABER_VICTIMS];
+static thread_local qboolean hitDismember[MAX_SABER_VICTIMS];
+static thread_local int hitDismemberLoc[MAX_SABER_VICTIMS];
+static thread_local int numVictims = 0;
+static const char* hit_blood_sparks = "sparks/blood_sparks";          // wp_saber.cpp:4616 MD
+static const char* hit_blood_sparks_MD = "sparks/blood_sparks_MD";    // :4617
+static const char* hit_blood_sparks_AMD = "sparks/blood_sparks_AMD";  // :4618
+static const char* hit_saber_cut = "saber/saber_cut";                 // :4620
+static const char* hit_saber_cut_MD = "saber/saber_cut_MD";           // :4621
+static const char* hit_saber_cut_AMD = "saber/saber_cut_AMD";         // :4622
+static const char* hit_saber_cut_droid = "saber/saber_cut_droid";     // :4623
+static const char* hit_saber_touch_droid = "saber/saber_touch_droid"; // :4624
+static cvar_t* const debug_subdivision = &c_null;               // "0" (g_main.cpp:838)
+static cvar_t* const g_dismemberProbabilities = &c_eins;        // "1" (g_main.cpp:839)
+static cvar_t* const g_saberDamageCapping = &c_eins;            // "1" (g_main.cpp:841)
+static cvar_t c_zwei{"2", 2.0F, 2};
+static cvar_t* const g_saberBreaking = &c_zwei;                 // "2" (g_main.cpp:834): NPCs mit brokenSaber1, nicht die Bosse
+static cvar_t* const com_rend2 = &c_null;                       // "0" (g_main.cpp:1052) - waehlt nur die Art der Wunde am Modell
+static cvar_t* const d_SaberactionInfo = &c_null;               // "0" (NPC.cpp:3025) - nur Meldungen
 
 // --- KAMPF a (21.11.2026): Machtkraefte aus dem Skript ----------------------------------
 // Was die Kraefte nach aussen melden (Klaenge, Effekte, Treffer am Ziel); die Vorschau spielt Klang und Effekt selbst.
@@ -395,6 +501,17 @@ static IGameInterface* Quake3Game() { return &g_icarusMeldung; }
 // g_utils.cpp: G_PlayEffect am Ort (EV_PLAY_EFFECT) - Movie Duels spielt beim Abwehren des Blitzes "saber/fizz" an der
 // Klinge (wp_saber.cpp:38278 ff.). Im Klingenkontakt (Stufe 2) nicht erreichbar.
 static void G_PlayEffect(int fx, const vec3_t org, const vec3_t dir) {
+    // KAMPF c2: der Treffereffekt am Koerper (WP_SaberDamageEffects :4947, der Zweig takedamage :5981 MD)
+    if (t_schwert != nullptr) {
+        KampfSchwertEffekt e;
+        e.datei = tafelName(g_effektTafel, fx);
+        for (int i = 0; i < 3; ++i) {
+            e.ort[i] = org[i];
+            e.richtung[i] = dir[i];
+        }
+        t_schwert->effekte.push_back(std::move(e));
+        return;
+    }
     if (t_macht == nullptr) {
         unerwartet("G_PlayEffect");
         return;
@@ -745,12 +862,68 @@ int G_SoundIndex(const char* name) { return tafelNummer(g_klangTafel, name); }
 int G_EffectIndex(const char* name) { return tafelNummer(g_effektTafel, name); }
 // g_utils.cpp (G_Sound): EV_GENERAL_SOUND am Ort der Entity - gemeldet (Treffer am Ziel).
 void G_Sound(const gentity_t* ent, const int sound_index) {
+    // KAMPF c2: WP_SaberHitSound am Angreifer
+    if (t_schwert != nullptr) {
+        t_schwert->klaenge.push_back(tafelName(g_klangTafel, sound_index));
+        return;
+    }
     if (t_macht != nullptr && ent != nullptr) { t_macht->klaenge.push_back({ent->s.number, 0, tafelName(g_klangTafel, sound_index)}); }
 }
 // g_combat.cpp:8845: der Schaden. Treffer am Koerper (Schmerz, Tod) sind Teil c (2.6) - hier nur gemeldet.
-void G_Damage(gentity_t* targ, gentity_t*, gentity_t*, const vec3_t, const vec3_t, int damage, int, int mod, int) {
+// KAMPF c2: der Schaden einer Klinge (WP_SaberApplyDamageJKA :3235) - als Auftrag gemeldet; G_Damage rechnet die Vorschau im Fixpunkt
+// (hurtTodeBerechnen), wie bei den Geschossen.
+void G_Damage(gentity_t* targ, gentity_t*, gentity_t*, const vec3_t dir, const vec3_t point, int damage, int dflags, int mod, int hitLoc) {
+    if (t_schwert != nullptr && targ != nullptr && t_opfer != nullptr) {
+        for (const OpferEntity& o : *t_opfer) {
+            if (&o.gent != targ || o.opfer == nullptr) { continue; }
+            KampfSchwertSchaden s;
+            s.opfer = o.opfer->figur;
+            for (int i = 0; i < 3; ++i) {
+                s.richtung[i] = dir != nullptr ? dir[i] : 0.0F;
+                s.punkt[i] = point != nullptr ? point[i] : 0.0F;
+            }
+            s.schaden = damage;
+            s.dflags = dflags;
+            s.trefferOrt = hitLoc;
+            s.zerlegen = (dflags & DAMAGE_DISMEMBER) != 0;
+            t_schwert->schaden.push_back(s);
+            return;
+        }
+        unerwartet("G_Damage");
+        return;
+    }
     if (t_macht != nullptr && targ != nullptr) { t_macht->schaden.push_back({targ->s.number, damage, mod}); }
 }
+// KAMPF c2: die Wunde am Modell (cg_players.cpp:7934 / :8116 MD, Gore). Wunden zeichnet die Vorschau nicht: gezaehlt.
+void CG_SaberDoWeaponHitMarks(const gclient_t*, const gentity_t*, gentity_t*, int, int, vec3_t, vec3_t, vec3_t, float) {
+    if (t_schwert != nullptr) { ++t_schwert->marken; }
+}
+void CG_SaberDoWeaponHitMarks_Rend2(gclient_t*, gentity_t*, gentity_t*, int, int, vec3_t, vec3_t, vec3_t, vec3_t, float) {
+    if (t_schwert != nullptr) { ++t_schwert->marken; }
+}
+// KAMPF c2: was nur ein geworfenes Schwert erreicht (thrown_saber ist im Kino nie gesetzt) - nicht erreichbar.
+static void WP_SaberBodyNoCutThisHit(const gentity_t*) { unerwartet("WP_SaberBodyNoCutThisHit"); }
+static qboolean WP_SaberThrowerIsYoda(const gentity_t*) {
+    unerwartet("WP_SaberThrowerIsYoda");
+    return qfalse;
+}
+static qboolean WP_SaberBodyCanStick(gentity_t*, gentity_t*) {
+    unerwartet("WP_SaberBodyCanStick");
+    return qfalse;
+}
+static void WP_SaberTryStickInBody(gentity_t*, gentity_t*, const vec3_t, const int) { unerwartet("WP_SaberTryStickInBody"); }
+// KAMPF c2: wp_saber.cpp:49495 - Beskar (FL_SABERDAMAGE_RESIST): der Abpraller am Panzer ist Teil b3 (offen) - gemeldet.
+void G_Beskar_Attack_Bounce(const gentity_t*, gentity_t*) { unerwartet("G_Beskar_Attack_Bounce"); }
+// KAMPF c2: g_combat.cpp:2635 MD - merkt die Schnittlinie fuer das Abtrennen (saber slice); das Abtrennen bildet die Vorschau nicht nach.
+void G_SaberSliceSetHit(const gentity_t*, const vec3_t, const vec3_t, const vec3_t) {}
+// KAMPF c2: wp_saberLoad.cpp:3195 MD - ein Schwert, das am Griff getroffen zerbricht (.sab brokenSaber1). Nicht nachgebildet: gemeldet.
+qboolean WP_BreakSaber(gentity_t* ent, const char*, const saberType_t) {
+    if (ent != nullptr && ent->client != nullptr && ent->client->ps.saber[0].brokenSaber1 != nullptr) { unerwartet("WP_BreakSaber"); }
+    return qfalse;
+}
+// KAMPF c2: wp_saberblocking.cpp:2361 MD - der Verschleiss der Schwerter (Movie Duels; WP_SaberBreakable woertlich aus der Scheibe):
+// gemeldet, nicht nachgebildet (das Zerbrechen, WP_SaberWearBreak, STAT_SABER_BREAK_SAFE).
+static void WP_SaberWearAdd(gentity_t*, const gentity_t*, float, const qboolean) { unerwartet("WP_SaberWearAdd"); }
 // g_utils.cpp: G_PlayEffect an einem Bolzen (force/HBlockLightning an der Hand, wp_saber.cpp:38351 ff.).
 void G_PlayEffect(int fx_id, int, int bolt_index, int entNum, const vec3_t origin, int i_loop_time, qboolean) {
     if (t_macht == nullptr) {
@@ -1179,12 +1352,24 @@ void skriptStossFake(int entID) {
 // der Funktion sind woertlich eingebunden: "schaden" (:8394-8778) bestimmt ent_power_level und base_damage wie vor
 // den Spuren, "mano" (:8945 ff.) entscheidet Abpraller, Ablenkung, Parade, Knockaway, gebrochene Parade und Sperre.
 // Die oertlichen Variablen heissen wie in der Quelle (:8314-8318).
-static void kontaktEntscheiden(gentity_t* ent, int saberNum, int bladeNum) {
+// KAMPF c2: broken_parry geht danach an WP_SaberApplyDamageJKA derselben Klinge (KampfFigur::klinge) - gemerkt auch bei einem return
+// mitten im Stueck.
+namespace {
+struct BruchMerken {
+    const qboolean& gebrochen;
+    qboolean* aus;
+    ~BruchMerken() {
+        if (aus != nullptr) { *aus = gebrochen; }
+    }
+};
+}  // namespace
+static void kontaktEntscheiden(gentity_t* ent, int saberNum, int bladeNum, qboolean* gebrochenAus = nullptr) {
     vec3_t mp1, mp2, md1, md2;
     float base_damage = 0.0F;
     int base_d_flags = 0;
     qboolean saber_hit_wall = qfalse;
     qboolean broken_parry = qfalse;
+    const BruchMerken merken{broken_parry, gebrochenAus};
 #define KAMPF_SCHEIBE_ABSCHNITT_schaden
 #include "kampf_md_scheibe.inc"
 #undef KAMPF_SCHEIBE_ABSCHNITT_schaden
@@ -1197,6 +1382,103 @@ static void kontaktEntscheiden(gentity_t* ent, int saberNum, int bladeNum) {
     (void)md2;
     (void)base_d_flags;
     (void)saber_hit_wall;
+    (void)broken_parry;
+}
+
+// --- KAMPF c2: eine Klinge in ihrer Runde - der Schaden an den Koerpern ---------------
+// Der klassische WP_SaberDamageTrace (wp_saber.cpp:8312 MD) ohne die Spuren (saberkontakt.cpp) und ohne die Entscheidung
+// (kontaktEntscheiden): die Dateivariablen leeren (:8319-8335), das Stueck "schaden" (:8394-8778: base_damage, base_d_flags - es kehrt
+// vor den Spuren zurueck, wenn die Klinge nichts tut), je Spur, die einen Koerper nahm, der Zweig "if (hitEnt->takedamage)" von
+// WP_SaberDamageForTrace (:5791-6007: WP_SaberDamageEffects bzw. ohne Netz WP_SaberDamageAdd) und am Ende "anwenden" (:9697-9708:
+// WP_SaberApplyDamageJKA, WP_SaberHitSound). Die oertlichen Variablen heissen wie in der Quelle (:5410-5424, :8314-8318).
+// mitSpuren false: nur bis zum Ende des Stuecks "schaden" (erreicht: die Spuren laufen).
+static void klingeRechnen(gentity_t* ent, int saberNum, int bladeNum, const KampfKlingeEingabe& e, bool mitSpuren, bool& erreicht,
+                          float& baseDamageAus, int& baseDFlagsAus) {
+    erreicht = false;
+    vec3_t mp1, mp2, md1, md2;
+    float base_damage = 0.0F;
+    int base_d_flags = 0;
+    qboolean saber_hit_wall = qfalse;
+    qboolean broken_parry = e.gebrochen ? qtrue : qfalse;
+    for (int& ven : victimEntityNum) { ven = ENTITYNUM_NONE; }
+    std::memset(totalDmg, 0, sizeof totalDmg);
+    std::memset(dmgDir, 0, sizeof dmgDir);
+    std::memset(dmgNormal, 0, sizeof dmgNormal);
+    std::memset(dmgSpot, 0, sizeof dmgSpot);
+    std::memset(dmgFraction, 0, sizeof dmgFraction);
+    std::memset(hit_loc, HL_NONE, sizeof hit_loc);
+    std::memset(hitDismemberLoc, HL_NONE, sizeof hitDismemberLoc);
+    std::memset(hitDismember, qfalse, sizeof hitDismember);
+    std::memset(dmgBladeVec, 0, sizeof dmgBladeVec);   // nicht in der Quelle geleert: WP_SaberDamageAdd setzt es nur, wenn es leer ist
+    numVictims = 0;
+    // Was die Spuren ergaben (saberkontakt.cpp) - WP_SaberApplyDamageJKA liest saberHitFraction
+    saberHitFraction = e.hitFraction;
+    g_saberNoEffects = e.keineEffekte ? qtrue : qfalse;
+    g_noClashFlare = e.keinBlitz ? qtrue : qfalse;
+#define KAMPF_SCHEIBE_ABSCHNITT_schaden
+#include "kampf_md_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_schaden
+    erreicht = true;
+    baseDamageAus = base_damage;
+    baseDFlagsAus = base_d_flags;
+    (void)mp1;
+    (void)mp2;
+    (void)md1;
+    (void)md2;
+    (void)saber_hit_wall;
+    if (!mitSpuren) { return; }
+    const auto nummerVonFigur = [&e](int figur) {
+        for (const KampfOpfer& o : e.opfer) {
+            if (o.figur == figur) { return o.nummer; }
+        }
+        return static_cast<int>(ENTITYNUM_NONE);
+    };
+    for (const SaberKoerperTreffer& spur : e.spuren) {
+        trace_t tr;
+        tr.allsolid = spur.allsolid ? qtrue : qfalse;
+        tr.startsolid = spur.startsolid ? qtrue : qfalse;
+        tr.fraction = spur.fraction;
+        tr.entityNum = nummerVonFigur(spur.opfer);
+        for (int i = 0; i < 3; ++i) { tr.endpos[i] = spur.endpos[i]; }
+        int z = 0;
+        for (const SaberKoerperKollision& k : spur.kollisionen) {
+            if (z >= MAX_G2_COLLISIONS) { break; }
+            CCollisionRecord& c = tr.G2CollisionMap[z++];
+            c.mDistance = k.abstand;
+            c.mEntityNum = nummerVonFigur(k.figur);
+            c.mModelIndex = k.modell;
+            c.mSurfaceIndex = k.flaeche;
+            c.mFlags = k.vorn ? G2_FRONTFACE : G2_BACKFACE;
+            for (int i = 0; i < 3; ++i) {
+                c.mCollisionPosition[i] = k.punkt[i];
+                c.mCollisionNormal[i] = k.normale[i];
+            }
+            if (t_flaechen != nullptr) { (*t_flaechen)[{c.mEntityNum, k.modell, k.flaeche}] = k.flaechenName; }
+        }
+        gentity_t* attacker = ent;
+        gentity_t* hitEnt = &g_entities[tr.entityNum];
+        vec3_t start;
+        vec3_t end2;
+        vec3_t blade_dir;
+        for (int i = 0; i < 3; ++i) {
+            start[i] = spur.start[i];
+            end2[i] = spur.ende[i];
+            blade_dir[i] = spur.klingenRichtung[i];
+        }
+        // dmg dieses Aufrufs: base_damage * 4 (die Klinge stand), base_damage, tip_dmg_mod * base_damage (:8789, :8799, :8884, :8937)
+        float dmg = spur.dmgFaktor == 1.0F ? base_damage : (spur.dmgFaktor == 4.0F ? base_damage * 4 : spur.dmgFaktor * base_damage);
+        // no_ghoul ist in allen vier Aufrufen qfalse; ohne Netz gilt "hitEnt->ghoul2.size() == 0 || hitEnt->ghoul2[0].mModel == 0"
+        const qboolean no_ghoul = qfalse;
+        const saberType_t saber_type = ent->client->ps.saber[saberNum].type;
+        (void)no_ghoul;
+#define KAMPF_SCHEIBE_ABSCHNITT_koerper
+#include "kampf_md_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_koerper
+        (void)dmg;
+    }
+#define KAMPF_SCHEIBE_ABSCHNITT_anwenden
+#include "kampf_md_scheibe.inc"
+#undef KAMPF_SCHEIBE_ABSCHNITT_anwenden
     (void)broken_parry;
 }
 
@@ -1359,6 +1641,29 @@ public:
             if (k.keinZugAngriff) { si.saberFlags |= SFL_NO_PULL_ATTACK; }
             if (k.keineSpiegel) { si.saberFlags |= SFL_NO_MIRROR_ATTACKS; }
             si.animSpeedScale = k.tempoSkala;
+            // KAMPF c2: WP_SaberParseParms (wp_saberLoad.cpp) - hitSound1..3 / hit2Sound1..3 (G_SoundIndex), hitPersonEffect(2) und
+            // hitOtherEffect(2) (G_EffectIndex), damageScale(2), knockbackScale(2), noIdleEffect(2), noDismemberment(2), noClashFlare(2)
+            const SaberKontaktWerte& kw = k.kontakt;
+            for (int i = 0; i < 3; ++i) {
+                const std::string& h1 = kw.trefferKlang[static_cast<std::size_t>(i)];
+                const std::string& h2 = kw.trefferKlang2[static_cast<std::size_t>(i)];
+                if (!h1.empty()) { si.hitSound[i] = G_SoundIndex(h1.c_str()); }
+                if (!h2.empty()) { si.hit2Sound[i] = G_SoundIndex(h2.c_str()); }
+            }
+            if (!kw.personEffekt.empty()) { si.hitPersonEffect = G_EffectIndex(kw.personEffekt.c_str()); }
+            if (!kw.personEffekt2.empty()) { si.hitPersonEffect2 = G_EffectIndex(kw.personEffekt2.c_str()); }
+            if (!kw.andereEffekt.empty()) { si.hitOtherEffect = G_EffectIndex(kw.andereEffekt.c_str()); }
+            if (!kw.andereEffekt2.empty()) { si.hitOtherEffect2 = G_EffectIndex(kw.andereEffekt2.c_str()); }
+            si.damageScale = kw.schadenSkala;
+            si.damageScale2 = kw.schadenSkala2;
+            si.knockbackScale = kw.rueckstossSkala;
+            si.knockbackScale2 = kw.rueckstossSkala2;
+            if (kw.keinLeerlauf) { si.saberFlags2 |= SFL2_NO_IDLE_EFFECT; }
+            if (kw.keinLeerlauf2) { si.saberFlags2 |= SFL2_NO_IDLE_EFFECT2; }
+            if (kw.keinZerlegen) { si.saberFlags2 |= SFL2_NO_DISMEMBERMENT; }
+            if (kw.keinZerlegen2) { si.saberFlags2 |= SFL2_NO_DISMEMBERMENT2; }
+            if (kw.keinBlitz) { si.saberFlags2 |= SFL2_NO_CLASH_FLARE; }
+            if (kw.keinBlitz2) { si.saberFlags2 |= SFL2_NO_CLASH_FLARE2; }
             if (!k.ausfallZug.empty()) { si.lungeAtkMove = nummerVon(zugTafel(), k.ausfallZug, LS_INVALID); }
             for (int i = 0; i < 3; ++i) {
                 schwung_[static_cast<std::size_t>(s * 3 + i)] = k.schwungKlang[static_cast<std::size_t>(i)];
@@ -1369,7 +1674,7 @@ public:
                 si.blade[b].lengthMax = 40.0F;
             }
         }
-        client_.NPC_class = nummerVon(klassenTafel(), w.klasse, CLASS_NONE);
+        client_.NPC_class = static_cast<class_t>(nummerVon(klassenTafel(), w.klasse, CLASS_NONE));
         client_.animationstyle =
             nummerVon(animStilTafel(), w.animStil.empty() ? std::string("CS_DEFAULT") : w.animStil, CS_DEFAULT);
         npc_.rank = rangVon(w.rang);
@@ -1417,7 +1722,7 @@ public:
         : regeln_(o.regeln_), saat_(o.saat_), animStilAn_(o.animStilAn_), nummer_(o.nummer_), anims_(o.anims_), client_(o.client_), npc_(o.npc_),
           gent_(o.gent_), timer_(o.timer_), schwung_(o.schwung_), killZeit_(o.killZeit_), erster_(o.erster_),
           beineVomZug_(o.beineVomZug_), beineEin_(o.beineEin_), macht_(o.macht_), blitzZahlung_(o.blitzZahlung_), kaempft_(o.kaempft_), zielAnims_(o.zielAnims_),
-          schiesst_(o.schiesst_), waffe_(o.waffe_), waffeBegonnen_(o.waffeBegonnen_), schussAnim_(o.schussAnim_) {}
+          schiesst_(o.schiesst_), waffe_(o.waffe_), waffeBegonnen_(o.waffeBegonnen_), schussAnim_(o.schussAnim_), gebrochen_(o.gebrochen_) {}
 
     [[nodiscard]] std::unique_ptr<KampfFigur> kopie() const override { return std::make_unique<Figur>(*this, 0); }
 
@@ -1443,6 +1748,9 @@ public:
         }
         return "BLOCKED_NONE";
     }
+    // KAMPF c2: PM_SaberInAttack( ps.saberMove ) (wp_saber.cpp:8823 MD)
+    [[nodiscard]] bool imSchlag() const override { return PM_SaberInAttack(client_.ps.saberMove) != qfalse; }
+    [[nodiscard]] int saberZug() const override { return client_.ps.saberMove; }
 
     // Stufe 2: was der Server von der Figur sieht (ClientThink: currentOrigin, viewangles; CG_AddSaberBlade schreibt
     // die Lage der Klingen, WP_SaberUpdateOldBladeData die des vorigen Serverbilds).
@@ -1531,7 +1839,9 @@ public:
         KontaktMeldung m;
         t_kontakt = &m;
         t_spurErlaubt = true;
-        kontaktEntscheiden(&gent_, e.schwert, e.klinge);
+        qboolean gebrochen = qfalse;
+        kontaktEntscheiden(&gent_, e.schwert, e.klinge, &gebrochen);
+        gebrochen_ = gebrochen;
         t_spurErlaubt = false;
         t_kontakt = nullptr;
         a.klang = m.klang == 1 ? KampfKontaktAusgabe::Klang::Block
@@ -1547,6 +1857,116 @@ public:
         t_feld[nummer_] = nullptr;
         t_feld[g->nummer_] = nullptr;
         t_feld[kSchwertAb + g->nummer_] = nullptr;
+        NPC = nullptr;
+        NPCInfo = nullptr;
+        client = nullptr;
+        t_starts = nullptr;
+        t_lauf = Lauf{};
+    }
+
+    [[nodiscard]] bool letzteParadeGebrochen() const override { return gebrochen_ != qfalse; }
+
+    // KAMPF c2: eine Klinge in der Runde dieser Figur (klingeRechnen). Die Opfer werden Entities der Engine mit ihren Nummern; die Wuerfe
+    // (Q_irand in WP_SaberApplyDamageJKA und WP_SaberHitSound, Q_flrand in G_Dismemberable) liegen in einem eigenen Nummernbereich des
+    // Serverbilds.
+    void klinge(const KampfKlingeEingabe& e, KampfKlingeAusgabe& a) override {
+        a = KampfKlingeAusgabe{};
+        KampfTaktAusgabe hilf;
+        std::vector<KnochenStart> starts;
+        t_lauf = Lauf{&hilf, saat_, e.zeit, 2000 + 100 * e.schwert + 10 * e.klinge, &timer_};
+        t_starts = &starts;
+        gent_.client = &client_;
+        gent_.NPC = &npc_;
+        t_feld[nummer_] = &gent_;
+        t_leeresEntity = gentity_t{};
+        NPC = &gent_;
+        NPCInfo = &npc_;
+        client = &client_;
+        level.time = e.zeit;
+        cg = cg_t{};
+        cg.time = e.zeit;
+        in_camera = e.kamera;
+        t_animSatz[0].animations = const_cast<animation_t*>(anims_->data());
+        level.knownAnimFileSets = t_animSatz;
+        client_.clientInfo.animFileIndex = 0;
+        t_spskill.integer = e.schwierigkeit;
+        t_spskill.value = static_cast<float>(e.schwierigkeit);
+        t_sjeMode.integer = 0;   // G_SetSJEModeScope: im Kameramodus und in BS_CINEMATIC (g_active.cpp:12154)
+        t_sjeMode.value = 0.0F;
+        std::vector<OpferEntity> opfer(std::min<std::size_t>(e.opfer.size(), 60));
+        std::map<std::tuple<int, int, int>, std::string> flaechen;
+        t_opfer = &opfer;
+        t_flaechen = &flaechen;
+        t_schwert = &a;
+        t_bolzen.clear();
+        for (std::size_t i = 0; i < opfer.size(); ++i) {
+            const KampfOpfer& k = e.opfer[i];
+            OpferEntity& o = opfer[i];
+            o.opfer = &k;
+            gentity_t& g = o.gent;
+            gclient_t& c = o.client;
+            const int nr = std::clamp(k.nummer, 0, kFigurenMax - 1);
+            if (nr == nummer_) { continue; }
+            g.s.number = nr;
+            c.ps.clientNum = nr;
+            g.client = &c;
+            g.NPC = nr != 0 ? &o.npc : nullptr;
+            g.health = k.gesundheit;
+            c.ps.stats[STAT_HEALTH] = k.gesundheit;
+            g.takedamage = qtrue;   // NPC_Begin bzw. ClientSpawn
+            for (int j = 0; j < 3; ++j) {
+                g.currentOrigin[j] = k.ort[j];
+                g.currentAngles[j] = k.winkel[j];
+                c.ps.viewangles[j] = k.winkel[j];
+                c.renderInfo.torsoPoint[j] = k.rumpfOrt[j];
+                c.renderInfo.torsoAngles[j] = k.rumpfWinkel[j];
+            }
+            VectorAdd(g.currentOrigin, g.mins, g.absmin);
+            VectorAdd(g.currentOrigin, g.maxs, g.absmax);
+            c.ps.weapon = k.waffe.empty() ? WP_NONE : nummerVon(waffenTafel(), k.waffe, WP_NONE);
+            g.s.weapon = c.ps.weapon;
+            c.ps.dualSabers = k.zweiSchwerter ? qtrue : qfalse;
+            c.ps.saber[0].brokenSaber1 = k.schwertBrechbar ? "brokenSaber1" : nullptr;
+            if (k.saberZug >= 0) { c.ps.saberMove = k.saberZug; }
+            c.NPC_class = static_cast<class_t>(nummerVon(klassenTafel(), k.klasse, CLASS_NONE));
+            c.playerTeam = nummerVon(teamTafel(), k.team, TEAM_FREE);
+            if (k.boss) { o.npc.aiFlags |= NPCAI_BOSS_CHARACTER; }
+            if (k.schadenFest) { g.flags |= FL_SABERDAMAGE_RESIST; }
+            o.typ = k.npcTyp;
+            g.NPC_type = o.typ.empty() ? nullptr : o.typ.data();
+            c.dismemberProbHead = k.zerlegen[0];
+            c.dismemberProbArms = k.zerlegen[1];
+            c.dismemberProbHands = k.zerlegen[2];
+            c.dismemberProbWaist = k.zerlegen[3];
+            c.dismemberProbLegs = k.zerlegen[4];
+            g.ghoul2.leer = !k.netz;
+            g.ghoul2.info.mModel = k.netz ? 1 : 0;
+            t_feld[nr] = &g;
+        }
+        // G_SetG2PlayerModelInfo (g_client.cpp MD): die Bolzen, die G_GetHitLocFromSurfName liest
+        for (OpferEntity& o : opfer) {
+            if (o.gent.client == nullptr) { continue; }
+            o.gent.kneeLBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*hips_l_knee");
+            o.gent.kneeRBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*hips_r_knee");
+            o.gent.handLBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*l_hand");
+            o.gent.handRBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*r_hand");
+            o.gent.footLBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*l_leg_foot");
+            o.gent.footRBolt = GameImport::G2API_AddBolt(&o.gent.ghoul2[0], "*r_leg_foot");
+        }
+        t_spurErlaubt = true;   // die Spur "push enemies away" im Stueck "schaden" antwortet frei (wie im Kontakt)
+        bool erreicht = false;
+        klingeRechnen(&gent_, e.schwert, e.klinge, e, !e.spuren.empty(), erreicht, a.baseDamage, a.baseDFlags);
+        a.spuren = erreicht;
+        t_spurErlaubt = false;
+        a.unerwartet = hilf.unerwartet;
+        a.wuerfe = hilf.wuerfe;
+        for (const OpferEntity& o : opfer) {
+            if (o.gent.client != nullptr) { t_feld[o.gent.s.number] = nullptr; }
+        }
+        t_feld[nummer_] = nullptr;
+        t_opfer = nullptr;
+        t_flaechen = nullptr;
+        t_schwert = nullptr;
         NPC = nullptr;
         NPCInfo = nullptr;
         client = nullptr;
@@ -1963,7 +2383,7 @@ private:
             zps.saber[0].blade[0].lengthMax = 40.0F;
             zps.groundEntityNum = k.amBoden ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
             g.s.groundEntityNum = zps.groundEntityNum;   // KAMPF a3: BG_PlayerStateToEntityState (ForceJump liest s.groundEntityNum)
-            c.NPC_class = nummerVon(klassenTafel(), k.klasse, CLASS_NONE);
+            c.NPC_class = static_cast<class_t>(nummerVon(klassenTafel(), k.klasse, CLASS_NONE));
             c.playerTeam = nummerVon(teamTafel(), k.team, TEAM_FREE);
             z.npc.rank = rangVon(k.rang);
             if (k.keineMacht) { z.npc.scriptFlags |= SCF_NO_FORCE; }
@@ -2148,6 +2568,8 @@ private:
     weaponData_t waffe_{};
     bool waffeBegonnen_ = false;
     int schussAnim_ = -1;
+    // KAMPF c2: broken_parry der letzten Entscheidung (kontakt) fuer WP_SaberApplyDamageJKA derselben Klinge
+    qboolean gebrochen_ = qfalse;
 };
 
 }  // namespace

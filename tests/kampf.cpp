@@ -1592,6 +1592,157 @@ void koerperProbe() {
            "b2b1: CG_MissileHitPlayer je Waffe und Regelwerk (blaster/flesh_impact, clone/flesh_impact)");
 }
 
+// --- KAMPF c2: Schwerttreffer am Koerper (KampfFigur::klinge) -------------------------------------------------------------------
+// Die Spuren rechnet saberkontakt.cpp; hier steht eine Spur fest: die Klinge von A tritt bei 15 in den Rumpf eines Sturmtrupplers (kein
+// Schwert, TEAM_ENEMY) ein und bei 25 wieder aus (G2_FRONTFACE, dann G2_BACKFACE). Die Scheibe rechnet daraus wie WP_SaberDamageTrace.
+void schwertProbe(bool md) {
+    const std::string r = md ? "Movie Duels: " : "OpenJK: ";
+    const KampfFigurWerte wa = figurWerte(0x1234);
+    const std::unique_ptr<KampfFigur> fa = kampfFigur(kampfRegeln(md), wa);
+    KampfTaktAusgabe ta;
+    int i = 0;
+    bool schlag = false;
+    for (; i < 800 && !schlag; ++i) {
+        KampfTaktEingabe e = gehend(127);
+        e.zeit = 1000 + i * kKampfDenkMs;
+        fa->takt(e, ta);
+        schlag = ta.schlag && ta.feuert;
+    }
+    const int zeit = 1000 + (i - 1) * kKampfDenkMs;
+    KampfLage l;
+    KampfKlinge& kl = l.klinge[0][0];
+    kl.aktiv = true;
+    kl.laenge = 40.0F;
+    kl.laengeAlt = 40.0F;
+    kl.mp[0] = 12.0F;
+    kl.mp[2] = 30.0F;
+    kl.md[0] = 1.0F;
+    kl.mpAlt[0] = 12.0F;
+    kl.mpAlt[2] = 30.0F;
+    kl.mdAlt[1] = 1.0F;
+    fa->lageSetzen(l);
+    KampfOpfer b;
+    b.figur = 7;
+    b.nummer = 8;
+    b.klasse = "CLASS_STORMTROOPER";
+    b.team = "TEAM_ENEMY";
+    b.waffe = "WP_BLASTER";
+    b.gesundheit = 50;
+    b.ort[0] = 30.0F;
+    SaberKoerperTreffer t;
+    t.ms = zeit;
+    t.figur = 0;
+    t.opfer = 7;
+    t.start[0] = 20.0F;
+    t.start[1] = -20.0F;
+    t.start[2] = 30.0F;
+    t.ende[0] = 20.0F;
+    t.ende[1] = 20.0F;
+    t.ende[2] = 30.0F;
+    t.laenge = 40.0F;
+    t.richtung[1] = 1.0F;
+    t.klingenRichtung[0] = 1.0F;
+    t.fraction = 0.375F;
+    for (int k = 0; k < 2; ++k) {
+        SaberKoerperKollision c;
+        c.figur = 7;
+        c.abstand = k == 0 ? 15.0F : 25.0F;
+        c.punkt[0] = 20.0F;
+        c.punkt[1] = k == 0 ? -5.0F : 5.0F;
+        c.punkt[2] = 30.0F;
+        c.normale[1] = k == 0 ? -1.0F : 1.0F;
+        c.flaeche = 3;
+        c.vorn = k == 0;
+        c.flaechenName = "torso";
+        t.kollisionen.push_back(c);
+    }
+    const auto eingabe = [&](float hitFraction) {
+        KampfKlingeEingabe e;
+        e.zeit = zeit;
+        e.schwierigkeit = md ? 2 : 0;
+        e.hitFraction = hitFraction;
+        e.spuren.push_back(t);
+        e.opfer.push_back(b);
+        return e;
+    };
+    // vor den Spuren: das Stueck "schaden" laesst sie laufen
+    KampfKlingeAusgabe vor;
+    fa->klinge(KampfKlingeEingabe{zeit, 0, 0}, vor);
+    pruefe(schlag && vor.spuren && vor.baseDamage > 0.1F && vor.schaden.empty() && vor.unerwartet.empty(),
+           r + "vor den Spuren: im Schlag mit WEAPON_FIRING laufen sie, baseDamage " + std::to_string(vor.baseDamage) +
+               (vor.unerwartet.empty() ? std::string() : ", unerwartet " + vor.unerwartet.front()));
+    KampfKlingeAusgabe a;
+    fa->klinge(eingabe(1.0F), a);
+    const bool einer = a.schaden.size() == 1;
+    const KampfSchwertSchaden s = einer ? a.schaden.front() : KampfSchwertSchaden{};
+    constexpr int kOhneRueckstoss = 0x00000008;   // DAMAGE_NO_KNOCKBACK
+    constexpr int kOhneOrt = 0x00000010;          // DAMAGE_NO_HIT_LOC
+    constexpr int kZerlegen = 0x00000400;         // DAMAGE_DISMEMBER
+    pruefe(einer && s.opfer == 7 && s.schaden >= 25 && s.schaden <= 100 && (s.dflags & kOhneRueckstoss) != 0 && (s.dflags & kOhneOrt) != 0 &&
+               ((s.dflags & kZerlegen) != 0) == md && a.unerwartet.empty(),
+           r + "ein G_Damage an den Sturmtruppler: Schaden " + std::to_string(s.schaden) + " (zwischen 25 und 100 geklemmt), dflags " +
+               std::to_string(s.dflags) + " (DAMAGE_NO_KNOCKBACK, DAMAGE_NO_HIT_LOC" + (md ? ", DAMAGE_DISMEMBER: g_saberRealisticCombat 1)" : ")") +
+               (a.unerwartet.empty() ? std::string() : ", unerwartet " + a.unerwartet.front()));
+    const std::string blut = md ? "sparks/blood_sparks" : "sparks/blood_sparks2";
+    pruefe(a.effekte.size() == 1 && a.effekte.front().datei == blut && a.effekte.front().ort[1] == -5.0F,
+           r + "der Treffereffekt am Eintritt: " + (a.effekte.empty() ? std::string("keiner") : a.effekte.front().datei) + " (erwartet " + blut + ")");
+    pruefe(a.klaenge.size() == 1 && a.klaenge.front().rfind("sound/weapons/saber/", 0) == 0 && a.marken == 1,
+           r + "der Trefferklang (WP_SaberHitSound): " + (a.klaenge.empty() ? std::string("keiner") : a.klaenge.front()) +
+               ", eine Wunde (CG_SaberDoWeaponHitMarks)");
+    // traf die Klinge vorher ein Schwert (saberHitFraction 0.2 vor dem Eintritt bei 15/40), richtet sie dahinter nichts an
+    KampfKlingeAusgabe c;
+    fa->klinge(eingabe(0.2F), c);
+    pruefe(c.schaden.empty() && c.klaenge.empty() && c.effekte.size() == 1,
+           r + "hinter einem Schwert (saberHitFraction 0.2): kein G_Damage, kein Trefferklang - der Effekt am Eintritt bleibt");
+    // eine stehende Klinge (LS_READY): baseDamage 0, DAMAGE_NO_KILL - an einem Gegner ohne Schwert kein Schaden (enemyTeam der Figur ist
+    // TEAM_FREE: doDmg bleibt 0)
+    const std::unique_ptr<KampfFigur> fs = kampfFigur(kampfRegeln(md), figurWerte(0x99));
+    KampfTaktEingabe still = gehend(0);
+    still.feuer = false;
+    still.zeit = 1000;
+    KampfTaktAusgabe ts;
+    fs->takt(still, ts);
+    fs->lageSetzen(l);
+    KampfKlingeAusgabe d;
+    KampfKlingeEingabe ed = eingabe(1.0F);
+    ed.zeit = 1000;
+    fs->klinge(ed, d);
+    constexpr int kKeinTod = 0x00000800;   // DAMAGE_NO_KILL
+    pruefe(d.spuren && d.baseDamage == 0.0F && (d.baseDFlags & kKeinTod) != 0 && d.schaden.empty() && d.effekte.size() == 1,
+           r + "eine stehende Klinge: baseDamage 0 mit DAMAGE_NO_KILL, kein G_Damage, der Effekt am Eintritt kommt (baseDFlags " +
+               std::to_string(d.baseDFlags) + ")");
+    // Der Griff eines zerbrechlichen Schwerts (.sab brokenSaber1, Flaeche "w_saber"): Movie Duels WP_SaberWearHiltHit -> WP_SaberBreakable
+    // (g_saberBreaking 2, kein Boss) -> WP_SaberWearAdd (gemeldet); ein Boss (CLASS_VADER) verschleisst nicht. OpenJK WP_BreakSaber: nicht,
+    // solange das Opfer selbst schlaegt (PM_SaberInAttack seines Zugs) - dann auch kein Wurf.
+    KampfOpfer jedi = b;
+    jedi.klasse = "CLASS_REBORN";
+    jedi.waffe = "WP_SABER";
+    jedi.schwertBrechbar = true;
+    jedi.saberZug = fa->saberZug();
+    const auto griff = [&](const KampfOpfer& o) {
+        KampfKlingeEingabe e = eingabe(1.0F);
+        e.opfer = {o};
+        for (SaberKoerperKollision& c : e.spuren.front().kollisionen) { c.flaechenName = "w_saber"; }
+        KampfKlingeAusgabe x;
+        fa->klinge(e, x);
+        return x;
+    };
+    const auto gemeldet = [](const KampfKlingeAusgabe& x, const char* was) {
+        return std::find(x.unerwartet.begin(), x.unerwartet.end(), std::string(was)) != x.unerwartet.end();
+    };
+    const KampfKlingeAusgabe g1 = griff(jedi);
+    KampfOpfer vader = jedi;
+    vader.klasse = "CLASS_VADER";
+    const KampfKlingeAusgabe g2 = griff(vader);
+    if (md) {
+        pruefe(gemeldet(g1, "WP_SaberWearAdd") && !gemeldet(g2, "WP_SaberWearAdd") && g1.schaden.size() == 1,
+               r + "der Griff eines zerbrechlichen Schwerts verschleisst (WP_SaberWearAdd gemeldet), der eines Bosses nicht");
+    } else {
+        pruefe(fa->imSchlag() && g1.unerwartet.empty() && g1.schaden.size() == 1,
+               r + "WP_BreakSaber: ein Opfer im Schlag bricht nicht (PM_SaberInAttack seines Zugs " + std::to_string(jedi.saberZug) + ")");
+    }
+}
+
 int main() {
     // --- der Zufall ---
     {
@@ -1638,6 +1789,8 @@ int main() {
     flugProbe();         // KAMPF b2a
     koerperProbe();      // KAMPF b2b1
     schadenProbe();      // KAMPF c1
+    schwertProbe(true);  // KAMPF c2
+    schwertProbe(false);
     std::printf(g_fehler == 0 ? "\nkampf: alles in Ordnung\n" : "\nkampf: %d FEHLER\n", g_fehler);
     return g_fehler == 0 ? 0 : 1;
 }

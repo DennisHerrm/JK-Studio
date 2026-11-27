@@ -43,6 +43,7 @@ enum EV_ALT_FIRE
 enum FORCE_LEVEL_1
 enum FP_RAGE
 enum SABER_ARC
+enum SABER_RED
 enum STAT_HEALTH
 enum SWING_FAST
 enum TR_STATIONARY
@@ -237,6 +238,27 @@ enum PERS_ACCURACY_SHOTS
 define flrand
 define STANDARD_VIEWHEIGHT_OFFSET
 enum AMMO_MAX
+define DAMAGE_DISMEMBER
+define DAMAGE_NO_DAMAGE
+define DAMAGE_NO_HIT_LOC
+define DAMAGE_NO_KNOCKBACK
+define DAMAGE_SABER_KNOCKBACK1
+define DAMAGE_SABER_KNOCKBACK1_B2
+define DAMAGE_SABER_KNOCKBACK2
+define DAMAGE_SABER_KNOCKBACK2_B2
+define FL_DMG_BY_HEAVY_WEAP_ONLY
+define MAX_G2_COLLISIONS
+define MAX_SABER_VICTIMS
+define NPCAI_SUBBOSS_CHARACTER
+define SEF_HITENEMY
+define SEF_HITOBJECT
+define SFL2_NO_DISMEMBERMENT
+define SFL2_NO_DISMEMBERMENT2
+define SVF_BBRUSH
+enum dieF_maglock_die
+define SFL2_NO_CLASH_FLARE
+define SFL2_NO_CLASH_FLARE2
+define MAX_BLADES
 struct saberMoveData_t
 tabelle parryDebounce
 tabelle saberMoveData
@@ -248,6 +270,8 @@ tabelle forcePushPullRadius
 tabelle forcePushCone
 tabelle forcePullCone
 tabelle forceJumpStrength
+tabelle damageModifier
+tabelle hitLocHealthPercentage
 # --- der Kern: Zugwahl und Zug setzen
 funktion PM_WeaponLightsaber
 funktion PM_SetSaberMove
@@ -424,6 +448,23 @@ funktion WP_MissileBlockForBlock
 # Stufe 2: die Entscheidung des Servers nach einem Klingenkontakt - zwei Stuecke aus WP_SaberDamageTrace
 abschnitt WP_SaberDamageTrace schaden int entPowerLevel = 0; ||| VectorCopy( mp1, baseOld );
 abschnitt WP_SaberDamageTrace mano sabersCrossed>=0&&sabersCrossed<=32.0f
+# KAMPF c2 (23.11.): Schwerttreffer am Koerper - die Spuren rechnet saberkontakt.cpp (mit den Koerpern der Vorschau), die Scheibe den
+# Zweig "takedamage" von WP_SaberDamageForTrace, WP_SaberDamageEffects, WP_SaberDamageAdd, WP_SaberApplyDamage und WP_SaberHitSound
+abschnitt WP_SaberDamageForTrace koerper if ( hitEnt->takedamage )
+abschnitt WP_SaberDamageTrace anwenden if ( WP_SaberApplyDamage(
+funktion WP_SaberDamageEffects
+funktion WP_SaberDamageAdd
+funktion WP_SaberApplyDamage
+funktion WP_SaberHitSound
+funktion G_GetHitLocFromSurfName
+funktion G_Dismemberable
+funktion PM_StabDownAnim
+kopf G_NewString
+kopf WP_RemoveSaber
+kopf WP_SetSaber
+kopf WP_SetSaberEntModelSkin
+funktion WP_BreakSaber
+kopf CG_SaberDoWeaponHitMarks
 # KAMPF a (21.11.): Machtkraefte aus dem Skript (Q3_SetForcePower -> ps.forcePowersForced) - WP_ForcePowersUpdate vor dem Pmove
 namen FP_HEAL kKraftNamen
 funktion WP_ForcePowersUpdate
