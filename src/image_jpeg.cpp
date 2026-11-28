@@ -19,13 +19,42 @@
 #include "bhed/image.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
+
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define BHED_JPEG_SSE2 1
+#endif
 
 namespace bhed::image {
 namespace {
+
+// TEMPO8: rot im selben Programm (der Weg bis TEMPO8) - BHED_TEMPO8_VORHER mit 'j', oder je Faden ueber tempo8JpegVorher
+thread_local bool t_jpegVorher = false;
+bool jpegVorher() {
+    static const bool umgebung = [] {
+        const char* v = std::getenv("BHED_TEMPO8_VORHER");
+        return v != nullptr && std::strchr(v, 'j') != nullptr;
+    }();
+    return umgebung || t_jpegVorher;
+}
+
+// TEMPO8: std::lround(float) genau, ohne Sprung und ohne die Laufzeitbibliothek: in double ist x + 0.5 (bzw. x - 0.5) exakt (float hat
+// 24 Bit, double 53), und der Wandel nach long schneidet zum Nullpunkt hin ab - das ist das Runden mit halben Werten vom Nullpunkt weg
+// (ab |x| >= 2^23 ist x schon ganz). Ausserhalb von long, unendlich und NaN: lround selbst.
+inline long lroundGenau(float x) {
+    if (x > -2147483648.0F && x < 2147483648.0F) {
+        const double d = static_cast<double>(x);
+        return static_cast<long>(d + std::copysign(0.5, d));
+    }
+    return std::lround(x);
+}
 
 // Die Reihenfolge, in der die 64 Koeffizienten in der Datei stehen: von der
 // linken oberen Ecke im Zickzack nach rechts unten. Grobe Strukturen zuerst,
@@ -45,6 +74,9 @@ struct HuffmanTable {
     int maxCode[17] = {};
     int valuePointer[17] = {};
     bool present = false;
+    // TEMPO8: fuer die ersten 8 Bits gleich die Laenge und das Zeichen - dieselbe Pruefung je Laenge wie decodeHuffman (Bits 9-12
+    // Laenge, Bit 8: Stelle ausserhalb der Zeichen, decodeHuffman gibt -1; Bits 0-7 Zeichen); -1: der Code ist laenger als 8 Bits
+    short look[256] = {};
 
     void build() {
         int code = 0;
@@ -56,6 +88,17 @@ struct HuffmanTable {
             k += counts[length];
             maxCode[length] = (counts[length] != 0U) ? code - 1 : -1;
             code <<= 1;
+        }
+        for (int v = 0; v < 256; ++v) {
+            look[v] = -1;
+            for (int length = 1; length <= 8; ++length) {
+                const int c = v >> (8 - length);
+                if (maxCode[length] >= 0 && c <= maxCode[length]) {
+                    const int index = valuePointer[length] + c - minCode[length];
+                    look[v] = static_cast<short>((length << 9) | (index < 0 || index >= 256 ? 0x100 : symbols[index]));
+                    break;
+                }
+            }
         }
         present = true;
     }
@@ -128,11 +171,75 @@ public:
     }
 
     int bits(int count) {
+        unsigned v = 0;
+        if (schnell && count > 0 && count <= 16 && vorschau(count, v)) {   // TEMPO8
+            ueberspringen(count);
+            return static_cast<int>(v);
+        }
         int value = 0;
         for (int i = 0; i < count; ++i) { value = (value << 1) | bit();
 }
         return value;
     }
+
+    // TEMPO8: die naechsten n Bits (1..16), wie n Aufrufe von bit() sie liefern wuerden, ohne etwas zu verbrauchen - nur, wenn
+    // dabei nichts Besonderes geschieht (kein Ende der Daten, keine Kennung, kein frueherer Ueberlauf); sonst false, und der
+    // Aufrufer nimmt bit() wie bisher.
+    bool vorschau(int n, unsigned& wert) const {
+        if (overrun_) { return false; }
+        if (n <= bitCount_) {   // alles noch im angefangenen Byte
+            wert = (static_cast<unsigned>(current_) >> (bitCount_ - n)) & ((1U << n) - 1U);
+            return true;
+        }
+        if (pos_ + 1 < size_ && data_[pos_] != 0xFF && data_[pos_ + 1] != 0xFF) {   // der Rest und die naechsten zwei Bytes, ohne 0xFF
+            const unsigned w = ((static_cast<unsigned>(current_) & ((1U << bitCount_) - 1U)) << 16) | (static_cast<unsigned>(data_[pos_]) << 8) |
+                               static_cast<unsigned>(data_[pos_ + 1]);
+            wert = (w >> (bitCount_ + 16 - n)) & ((1U << n) - 1U);
+            return true;
+        }
+        unsigned v = 0;
+        int rest = bitCount_;
+        unsigned cur = current_;
+        size_t p = pos_;
+        for (int geholt = 0; geholt < n;) {
+            if (rest == 0) {
+                if (p >= size_) { return false; }
+                cur = data_[p++];
+                if (cur == 0xFF) {
+                    if (p < size_ && data_[p] == 0x00) {
+                        ++p;
+                    } else {
+                        return false;
+                    }
+                }
+                rest = 8;
+            }
+            const int nimm = std::min(rest, n - geholt);
+            v = (v << nimm) | ((cur >> (rest - nimm)) & ((1U << nimm) - 1U));
+            rest -= nimm;
+            geholt += nimm;
+        }
+        wert = v;
+        return true;
+    }
+    // TEMPO8: n Bits verbrauchen wie n Aufrufe von bit() - nur nach einer gelungenen vorschau(n) (dieselben Bytes, 0xFF 0x00 geprueft)
+    void ueberspringen(int n) {
+        if (n <= bitCount_) {
+            bitCount_ -= n;
+            return;
+        }
+        while (n > 0) {
+            if (bitCount_ == 0) {
+                current_ = data_[pos_++];
+                if (current_ == 0xFF) { ++pos_; }
+                bitCount_ = 8;
+            }
+            const int nimm = std::min(bitCount_, n);
+            bitCount_ -= nimm;
+            n -= nimm;
+        }
+    }
+    bool schnell = true;   // TEMPO8: false = Bit fuer Bit wie bisher (rot)
 
     void alignAndSkipRestart() {
         // Nach einem Neustart beginnt ein neues Byte, und die Kennung
@@ -161,6 +268,26 @@ private:
 };
 
 int decodeHuffman(BitReader& reader, const HuffmanTable& table) {
+    // TEMPO8: dieselben Schritte ohne Einzelbits, wenn die naechsten 16 Bits ohne Sonderfall bereitstehen (sonst unten Bit fuer Bit)
+    unsigned v = 0;
+    if (reader.schnell && table.present && reader.vorschau(16, v)) {
+        const int l = table.look[v >> 8];
+        if (l >= 0) {
+            reader.ueberspringen(l >> 9);
+            return (l & 0x100) != 0 ? -1 : (l & 0xFF);
+        }
+        for (int length = 9; length <= 16; ++length) {
+            const int c = static_cast<int>(v >> (16 - length));
+            if (table.maxCode[length] >= 0 && c <= table.maxCode[length]) {
+                const int index = table.valuePointer[length] + c - table.minCode[length];
+                reader.ueberspringen(length);
+                if (index < 0 || index >= 256) { return -1; }
+                return table.symbols[index];
+            }
+        }
+        reader.ueberspringen(16);
+        return -1;
+    }
     int code = 0;
     for (int length = 1; length <= 16; ++length) {
         code = (code << 1) | reader.bit();
@@ -191,7 +318,7 @@ int extend(int value, int length) {
 // sie ist nachvollziehbar, und der Unterschied faellt beim Laden einer Textur
 // nicht auf. Eine schnelle DCT einzubauen, ohne sie pruefen zu koennen, waere
 // die schlechtere Wahl.
-void inverseDct(const int* input, unsigned char* output, int stride) {
+void inverseDctVorher(const int* input, unsigned char* output, int stride) {
     static float cosTable[8][8];
     static bool ready = false;
     if (!ready) {
@@ -231,6 +358,85 @@ void inverseDct(const int* input, unsigned char* output, int stride) {
     }
 }
 
+// TEMPO8: dieselbe Rechnung wie inverseDctVorher, Bildpunkt fuer Bildpunkt dieselben float-Schritte in derselben Folge
+// (sum = 0; sum += (scale * Wert) * cos; dann * 0.5) - nur je x eine Spur (SSE2 rechnet je Spur wie skalar, ohne FMA), die
+// Tabelle einmal und das Runden ohne die Laufzeitbibliothek. Ergebnis bitgleich (Selbsttest ke_tempo5 Teil jpeg, imagetest).
+struct Kosinus {
+    float c[8][8];               // [x][u] wie cosTable
+    alignas(16) float t[8][8];   // [u][x]: dieselben Werte, fuer die Zeilen
+};
+const Kosinus& kosinus() {
+    static const Kosinus k = [] {
+        Kosinus r{};
+        for (int x = 0; x < 8; ++x) {
+            for (int u = 0; u < 8; ++u) {
+                r.c[x][u] =
+                    std::cos((2.0F * static_cast<float>(x) + 1.0F) *
+                             static_cast<float>(u) * std::numbers::pi_v<float> / 16.0F);
+                r.t[u][x] = r.c[x][u];
+            }
+        }
+        return r;
+    }();
+    return k;
+}
+
+void inverseDct(const int* input, unsigned char* output, int stride) {
+    const Kosinus& k = kosinus();
+    alignas(16) float temp[64];
+#if defined(BHED_JPEG_SSE2)
+    const __m128 halb = _mm_set1_ps(0.5F);
+    for (int y = 0; y < 8; ++y) {
+        __m128 s0 = _mm_setzero_ps();
+        __m128 s1 = _mm_setzero_ps();
+        for (int u = 0; u < 8; ++u) {
+            const __m128 a = _mm_set1_ps((u == 0 ? 0.70710678F : 1.0F) * static_cast<float>(input[y * 8 + u]));
+            s0 = _mm_add_ps(s0, _mm_mul_ps(a, _mm_load_ps(&k.t[u][0])));
+            s1 = _mm_add_ps(s1, _mm_mul_ps(a, _mm_load_ps(&k.t[u][4])));
+        }
+        _mm_store_ps(&temp[y * 8], _mm_mul_ps(s0, halb));
+        _mm_store_ps(&temp[y * 8 + 4], _mm_mul_ps(s1, halb));
+    }
+    for (int y = 0; y < 8; ++y) {
+        __m128 s0 = _mm_setzero_ps();
+        __m128 s1 = _mm_setzero_ps();
+        for (int v = 0; v < 8; ++v) {
+            const __m128 sc = _mm_set1_ps(v == 0 ? 0.70710678F : 1.0F);
+            const __m128 c = _mm_set1_ps(k.c[y][v]);
+            s0 = _mm_add_ps(s0, _mm_mul_ps(_mm_mul_ps(sc, _mm_load_ps(&temp[v * 8])), c));
+            s1 = _mm_add_ps(s1, _mm_mul_ps(_mm_mul_ps(sc, _mm_load_ps(&temp[v * 8 + 4])), c));
+        }
+        alignas(16) float h[8];
+        _mm_store_ps(h, _mm_mul_ps(s0, halb));
+        _mm_store_ps(h + 4, _mm_mul_ps(s1, halb));
+        for (int x = 0; x < 8; ++x) {
+            const int value = static_cast<int>(lroundGenau(h[x])) + 128;
+            output[y * stride + x] = static_cast<unsigned char>(value < 0 ? 0 : (value > 255 ? 255 : value));
+        }
+    }
+#else
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            float sum = 0.0F;
+            for (int u = 0; u < 8; ++u) {
+                sum += (u == 0 ? 0.70710678F : 1.0F) * static_cast<float>(input[y * 8 + u]) * k.c[x][u];
+            }
+            temp[y * 8 + x] = sum * 0.5F;
+        }
+    }
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            float sum = 0.0F;
+            for (int v = 0; v < 8; ++v) {
+                sum += (v == 0 ? 0.70710678F : 1.0F) * temp[v * 8 + x] * k.c[y][v];
+            }
+            const int value = static_cast<int>(lroundGenau(sum * 0.5F)) + 128;
+            output[y * stride + x] = static_cast<unsigned char>(value < 0 ? 0 : (value > 255 ? 255 : value));
+        }
+    }
+#endif
+}
+
 unsigned char clampByte(int v) {
     return static_cast<unsigned char>(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
@@ -243,8 +449,12 @@ unsigned char clampByte(int v) {
 // das Lesen nicht scheitern.
 Image decodeJpeg(const unsigned char* data, size_t size) { return decodeJpeg(data, size, false); }
 
+void tempo8JpegVorher(bool an) { t_jpegVorher = an; }
+
 Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
     Image out;
+    const bool vorher = jpegVorher();   // TEMPO8: rot
+    const auto idct = vorher ? &inverseDctVorher : &inverseDct;
     auto fail = [&](const char* why) {
         out.error = why;
         return out;
@@ -475,6 +685,7 @@ Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
                     if (scan.empty()) { return fail("scan names no component"); }
 
                     BitReader br(data, size, pos + length);
+                    br.schnell = !vorher;   // TEMPO8
                     for (auto* c : scan) { c->previousDc = 0; }
                     int eobRun = 0;
 
@@ -712,6 +923,7 @@ Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
                 // eingesammelt, und es geht direkt ans Zusammensetzen.
                 if (!progressive) {
                 BitReader reader(data, size, pos + length);
+                reader.schnell = !vorher;   // TEMPO8
                 int block[64];
                 unsigned char samples[64];
                 int mcuCount = 0;
@@ -779,7 +991,7 @@ Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
                                     }
 
                                     if (nurMass) { continue; }
-                                    inverseDct(block, samples, 8);
+                                    idct(block, samples, 8);
 
                                     const int originX =
                                         (mcuX * c.hSampling + bx) * 8;
@@ -828,7 +1040,7 @@ Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
                                         co[k] * quant[c.quantTable & 3]
                                                      [kZigZag[k]];
                                 }
-                                inverseDct(blk, smp, 8);
+                                idct(blk, smp, 8);
                                 for (int y = 0; y < 8; ++y) {
                                     const int ty = by * 8 + y;
                                     if (ty >= c.rawHeight) { break; }
@@ -855,7 +1067,50 @@ Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
                     return out;
                 }
                 out.rgba.assign(static_cast<size_t>(width) * height * 4, 255);
-                for (int y = 0; y < height; ++y) {
+                if (!vorher) {
+                    // TEMPO8: dieselben Proben wie sampleOf unten - die Spalte je Komponente einmal je Bildspalte, die Zeile einmal je
+                    // Bildzeile statt je Bildpunkt -, dieselbe Umrechnung, gerundet mit lroundGenau
+                    const size_t teile = components.size() >= 3 ? 3U : 1U;
+                    std::array<std::vector<int>, 3> spalte;
+                    for (size_t i = 0; i < teile; ++i) {
+                        const Component& c = components[i];
+                        spalte[i].resize(static_cast<size_t>(width));
+                        for (int x = 0; x < width; ++x) {
+                            const int sx = x * c.hSampling / hMax;
+                            spalte[i][static_cast<size_t>(x)] = sx < c.rawWidth ? sx : c.rawWidth - 1;
+                        }
+                    }
+                    for (int y = 0; y < height; ++y) {
+                        const unsigned char* zeile[3] = {nullptr, nullptr, nullptr};
+                        for (size_t i = 0; i < teile; ++i) {
+                            const Component& c = components[i];
+                            const int sy = y * c.vSampling / vMax;
+                            const int cy = sy < c.rawHeight ? sy : c.rawHeight - 1;
+                            zeile[i] = c.raw.data() + static_cast<size_t>(cy) * c.rawWidth;
+                        }
+                        unsigned char* o = out.rgba.data() + static_cast<size_t>(y) * width * 4;
+                        if (teile == 3) {
+                            for (int x = 0; x < width; ++x, o += 4) {
+                                const auto Y = static_cast<float>(static_cast<int>(zeile[0][spalte[0][static_cast<size_t>(x)]]));
+                                const auto cb = static_cast<float>(static_cast<int>(zeile[1][spalte[1][static_cast<size_t>(x)]]) - 128);
+                                const auto cr = static_cast<float>(static_cast<int>(zeile[2][spalte[2][static_cast<size_t>(x)]]) - 128);
+                                o[0] = clampByte(static_cast<int>(lroundGenau(Y + 1.402F * cr)));
+                                o[1] = clampByte(static_cast<int>(lroundGenau(Y - 0.344136F * cb - 0.714136F * cr)));
+                                o[2] = clampByte(static_cast<int>(lroundGenau(Y + 1.772F * cb)));
+                                o[3] = 255;
+                            }
+                        } else {
+                            for (int x = 0; x < width; ++x, o += 4) {
+                                const int grey = static_cast<int>(zeile[0][spalte[0][static_cast<size_t>(x)]]);
+                                o[0] = clampByte(grey);
+                                o[1] = clampByte(grey);
+                                o[2] = clampByte(grey);
+                                o[3] = 255;
+                            }
+                        }
+                    }
+                }
+                for (int y = 0; y < height && vorher; ++y) {
                     for (int x = 0; x < width; ++x) {
                         auto sampleOf = [&](const Component& c) {
                             const int sx = x * c.hSampling / hMax;

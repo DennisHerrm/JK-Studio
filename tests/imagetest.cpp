@@ -547,6 +547,45 @@ int main() {
         }
     }
 
+    // --- TEMPO8: der JPEG-Leser rechnet schneller und gleich -------------------
+    //
+    // Huffman ohne Einzelbits, die IDCT je x in einer SSE2-Spur, Runden ohne die
+    // Laufzeitbibliothek, die Proben je Zeile/Spalte einmal: gegen den Weg von
+    // vorher (tempo8JpegVorher) Byte fuer Byte - auch fuer jede abgeschnittene
+    // und jede gekippte Fassung (Ende der Daten, Kennungen mitten im Strom,
+    // kaputte Codes, riesige Koeffizienten).
+    {
+        const std::vector<std::pair<const char*, std::vector<unsigned char>>> jpegs = {
+            {"JPEG baseline", std::vector<unsigned char>(kBaselineJpeg, kBaselineJpeg + sizeof(kBaselineJpeg))},
+            {"JPEG progressiv", std::vector<unsigned char>(kProgressiveJpeg, kProgressiveJpeg + sizeof(kProgressiveJpeg))},
+        };
+        for (const auto& [name, d] : jpegs) {
+            std::size_t faelle = 0;
+            std::size_t gleich = 0;
+            std::size_t okFaelle = 0;
+            const auto vergleich = [&](const unsigned char* p, std::size_t n) {
+                bhed::image::tempo8JpegVorher(true);
+                const bhed::image::Image a = bhed::image::decode(p, n);
+                bhed::image::tempo8JpegVorher(false);
+                const bhed::image::Image b = bhed::image::decode(p, n);
+                ++faelle;
+                okFaelle += a.ok ? 1U : 0U;
+                if (a.ok == b.ok && a.error == b.error && a.width == b.width && a.height == b.height && a.hasAlpha == b.hasAlpha && a.rgba == b.rgba) { ++gleich; }
+            };
+            for (std::size_t n = 0; n <= d.size(); ++n) { vergleich(d.data(), n); }
+            std::vector<unsigned char> v = d;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                for (const unsigned char x : {static_cast<unsigned char>(0xFF), static_cast<unsigned char>(0x01), static_cast<unsigned char>(0x80)}) {
+                    v[i] ^= x;
+                    vergleich(v.data(), v.size());
+                    v[i] ^= x;
+                }
+            }
+            std::printf("  TEMPO8 %s neu/vorher: %zu Fassungen (lesbar %zu), gleich %zu\n", name, faelle, okFaelle, gleich);
+            expect((std::string("TEMPO8 ") + name + ": JPEG neu = vorher Byte fuer Byte fuer jede Fassung").c_str(), gleich == faelle && okFaelle > 0);
+        }
+    }
+
     // --- Shaderskripte -----------------------------------------------------
     {
         const char* text =

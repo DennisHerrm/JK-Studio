@@ -88,6 +88,9 @@ Mass mass(const unsigned char* data, size_t size);
 Image decodeTga(const unsigned char* data, size_t size, bool nurMass);
 Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass);
 Image decodePng(const unsigned char* data, size_t size, bool nurMass);
+// TEMPO8 (Selbsttest, imagetest): der JPEG-Leser rechnet in diesem Faden wie vor TEMPO8 (Huffman Bit fuer Bit, IDCT, Runden und Farben
+// ueber die Laufzeitbibliothek) - fuer den Vergleich Byte fuer Byte; im ganzen Programm: BHED_TEMPO8_VORHER mit 'j'.
+void tempo8JpegVorher(bool an);
 
 // Welches Format steckt drin? Fuer Meldungen.
 enum class Format { Unknown, Tga, Png, Jpeg };
