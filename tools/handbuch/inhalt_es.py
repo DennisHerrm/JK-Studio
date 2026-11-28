@@ -5426,6 +5426,8 @@ TEXTE = {
         "Variable",
     "The new value, for example `1`.":
         "El valor nuevo, por ejemplo `1`.",
+    "For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text becomes a number (`abc` is 0). The mission preview counts the same way as the game.":
+        "En una variable `FLOAT`, un valor que empieza por `+` o `-` cuenta: `+1` suma 1 y `-0.5` resta 0,5. Cualquier otro texto se convierte en número (`abc` es 0). La vista previa de misión cuenta igual que el juego.",
     "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.":
         "`set ( \"visto\", \"1\" )` al final de la escena: la próxima vez el `if` es falso.",
     "set - change a variable":

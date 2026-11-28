@@ -163,6 +163,7 @@
  "The event editor for `set` with a variable.": "Der Ereignis-Editor für `set` mit einer Variable.",
  "Variable": "Variable",
  "The new value, for example `1`.": "Der neue Wert, zum Beispiel `1`.",
+ "For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text becomes a number (`abc` is 0). The mission preview counts the same way as the game.": "Bei einer `FLOAT`-Variable zählt ein Wert, der mit `+` oder `-` beginnt: `+1` zählt 1 dazu, `-0.5` zieht 0,5 ab. Jeder andere Text wird zur Zahl (`abc` ist 0). Die Mission-Vorschau zählt genauso wie das Spiel.",
  "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.": "`set ( \"seen\", \"1\" )` am Ende der Szene - beim nächsten Mal ist das `if` falsch.",
  "set - change a variable": "set - eine Variable ändern",
  "Gives a declared variable a new value.": "Gibt einer angelegten Variable einen neuen Wert.",

@@ -163,6 +163,7 @@
  "The event editor for `set` with a variable.": "変数を設定する `set` のイベントエディター。",
  "Variable": "変数",
  "The new value, for example `1`.": "新しい値。たとえば `1`。",
+ "For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text becomes a number (`abc` is 0). The mission preview counts the same way as the game.": "`FLOAT` 変数では、`+` または `-` で始まる値はカウントになります。`+1` は 1 を足し、`-0.5` は 0.5 を引きます。それ以外のテキストは数値になります(`abc` は 0)。ミッションプレビューもゲームと同じように数えます。",
  "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.": "シーンの最後に `set ( \"seen\", \"1\" )`。次回は `if` が偽になります。",
  "set - change a variable": "set - 変数を変更",
  "Gives a declared variable a new value.": "宣言した変数に新しい値を与えます。",

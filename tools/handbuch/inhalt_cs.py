@@ -5423,6 +5423,8 @@ TEXTE = {
         "Proměnná",
     "The new value, for example `1`.":
         "Nová hodnota, například `1`.",
+    "For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text becomes a number (`abc` is 0). The mission preview counts the same way as the game.":
+        "U proměnné `FLOAT` hodnota začínající `+` nebo `-` počítá: `+1` přičte 1, `-0.5` odečte 0,5. Jakýkoli jiný text se změní na číslo (`abc` je 0). Náhled mise počítá stejně jako hra.",
     "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.":
         "`set ( \"seen\", \"1\" )` na konci scény - příště bude `if` nepravdivé.",
     "set - change a variable":

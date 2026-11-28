@@ -249,7 +249,8 @@ SEITEN_BEFEHLE = [
            [("Variable", "The name used in `declare`."), ("Value", "The new value, for example `1`.")],
            "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.",
            _SPUR_PUNKT,
-           [],
+           ["For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text "
+            "becomes a number (`abc` is 0). The mission preview counts the same way as the game."],
            bild_unter="The event editor for `set` with a variable."),
     # ----------------------------------------------------------- Tasks
     _seite("task", "task - a named group of commands",

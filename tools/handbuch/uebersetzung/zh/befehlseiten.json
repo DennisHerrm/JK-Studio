@@ -163,6 +163,7 @@
  "The event editor for `set` with a variable.": "设置变量的 `set` 的事件编辑器。",
  "Variable": "变量",
  "The new value, for example `1`.": "新值,例如 `1`。",
+ "For a `FLOAT` variable a value that starts with `+` or `-` counts: `+1` adds 1, `-0.5` takes 0.5 away. Any other text becomes a number (`abc` is 0). The mission preview counts the same way as the game.": "对于 `FLOAT` 变量,以 `+` 或 `-` 开头的值表示计数:`+1` 加 1,`-0.5` 减 0.5。其他文本会变成数字(`abc` 为 0)。任务预览的计数方式与游戏相同。",
  "`set ( \"seen\", \"1\" )` at the end of the scene - next time the `if` is false.": "在场景结尾放 `set ( \"seen\", \"1\" )`——下一次 `if` 就为假。",
  "set - change a variable": "set——更改变量",
  "Gives a declared variable a new value.": "给已声明的变量赋一个新值。",
