@@ -885,6 +885,17 @@ int main(int argc, char** argv) {
                         saat, ein.editor, ein.erzeugt, r.zellen.unbaubar, ein.q3unter4, r.zellen.q3detail, ein.fern);
             std::snprintf(was, sizeof(was), "Saat %d: jeder Brush kommt im Editor an, jeder strukturelle hat fuer q3map2 4 Seiten und 0,1 Dicke, Punkte in der Welt", saat);
             expect(was, ein.editor == ein.erzeugt && ein.q3unter4 == 0 && ein.q3duenn == 0 && ein.fern == 0);
+            // OBJBRUSH7: und so, wie die .map ihn schreibt (nur Seiten mit Wicklung im Editor) und q3map2 ihn liest: bis rc614 fehlten
+            // Seiten, deren Normale eine andere bis 0,001 gleich hat (plane_unique) - der Brush ragte in der .map heraus, bis an den Weltrand
+            const std::vector<ImportPinsel> wl = mess::wiederGelesen({r});
+            std::size_t offen = 0;
+            for (const ImportPinsel& ip : wl) { offen += mess::koerperAus(ip).offen ? 1 : 0; }
+            const mess::Ergebnis ew = mess::auswerten(netz, wl, 64);
+            std::printf("    Saat %d: wieder gelesen %zu Brushes, offen %zu | Strahlen %zu: Brush spaeter %zu, frueher %zu, nur Netz %zu, nur Brushes %zu\n", saat,
+                        wl.size(), offen, ew.bildStrahlen, ew.bildSpaeter, ew.bildFrueher, ew.bildNurNetz, ew.bildNurPinsel);
+            std::snprintf(was, sizeof(was), "Saat %d: die wieder gelesene .map hat jeden Brush, keinen bis an den Weltrand und keine Seite vor dem Netz", saat);
+            expect(was, wl.size() == r.pinsel.size() && offen == 0 && ew.bildFrueher == 0 && ew.bildNurPinsel == 0 && ew.bildSpaeter == 0 &&
+                            ew.bildNurNetz * 2000 <= ew.bildStrahlen);
         }
     }
 
