@@ -191,8 +191,10 @@ danach bis ruhig, "da" = bis das Verzeichnis und seine Vorschaubilder da sind (r
 - Mit den Daten von Movie Duels kostet die Suche im Dateisystem je Verzeichnis 24-36 ms (`Dateisystem::dateien` geht ueber alle
   Eintraege aller Archive) - im Bild des Klicks; ein Verzeichnisindex im Dateisystem waere der Weg (Kern).
 - Movie-Duels-Bilder sind nicht geprueft (shank: "erstmal nur JKA"); der Teil mass/jpeg prueft sie mit der Vorgabe-cfg genauso.
-- Handbuch: kein Bild betroffen (die Anzeige "Loading Textures" steht nur waehrend des Ladens, Fotos warten auf `kameraBilderFertig`);
-  ein Satz zur Anzeige im Abschnitt Texturbrowser waere moeglich (nicht geaendert, Texte von 1920).
+- Handbuch: kein Bild betroffen (die Anzeige "Loading Textures" steht nur waehrend des Ladens, Fotos warten auf `kameraBilderFertig`).
+  Text nachgezogen (Auftrag main): Absatz "Einen Ordner oeffnen" im Abschnitt Texturen der Seite Karten-Editor in 6 Sprachen
+  (`tools/handbuch/inhalt_tempo8.py`, eingehaengt in `inhalt_karteneditor.py`, `inhalt_es.py`, `inhalt_cs.py`); handbuch_sprachen,
+  handbuch_suche, handbuch_bildlicht gruen, es/cs 0 Texte englisch.
 
 ## 9. Changelog (nur, was Nutzer merken)
 - EN: Map editor: opening a texture folder in the texture browser (tree, Recent, Shader's Folder, double click) no longer freezes the

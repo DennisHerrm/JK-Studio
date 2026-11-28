@@ -7599,5 +7599,7 @@ import inhalt_modell  # noqa: E402
 TEXTE.update(inhalt_modell.weitere("CS"))
 from inhalt_klein import CS as _KLEIN  # noqa: E402
 TEXTE.update(_KLEIN)
+from inhalt_tempo8 import CS as _TEMPO8  # noqa: E402
+TEXTE.update(_TEMPO8)
 from inhalt_echtziehen import CS as _ECHTZIEHEN  # noqa: E402
 TEXTE.update(_ECHTZIEHEN)
