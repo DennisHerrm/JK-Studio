@@ -1185,6 +1185,62 @@ void r2bIcarus() {
     }
 }
 
+// KAMPF12 (e0-Fix): Zaehler in ICARUS-Variablen. CQuake3GameInterface::SetVar, VTYPE_FLOAT (Q3_Interface.cpp:7025-7062 OpenJK,
+// :7542-7580 MD, codeJK2 :6477-6515): beginnt der Wert mit '+' oder '-' und folgt etwas, zaehlt Q3_CheckStringCounterIncrement
+// (:650-673 OpenJK, :870-895 MD, codeJK2 :622-645) um atof(Rest) hoch bzw. herunter; ist das 0, gilt atof(Wert). STRING und VECTOR
+// nehmen den Text. DeclareVariable (:11120-11154): ein zweites declare aendert nichts, FLOAT beginnt bei 0.0f, STRING bei "NULL".
+// $get( FLOAT )$ liefert den Wert mit "%f" (TaskManager.cpp:581-596). Die Probe liest ihn ueber use ( $get$ ) (Marke = Wert).
+void zaehlerVariablen() {
+    using namespace f4b;
+    std::printf("KAMPF12: Zaehler in Variablen\n");
+    MapData m;
+    m.entities = {ent("worldspawn", {})};
+    const std::string zeig = "use ( $get( FLOAT, \"n\" )$ );\n";
+    const auto wert = [&](const std::string& vorn, const std::string& marke, const std::string& was) {
+        const Ablauf a = lauf(m, "declare ( FLOAT, \"n\" );\n" + vorn + zeig + "wait ( 100.000 );\n");
+        std::string ist;
+        for (const Ablauf::Benutzung& b : a.benutzt) { ist += " " + b.name; }
+        pruefe(zeiten(a, marke).size() == 1U, (was + ": use ( $get( FLOAT, \"n\" )$ ) =" + (ist.empty() ? " -" : ist) + " (soll " + marke + ")").c_str());
+    };
+    // (1) wie t2_wedge/beacon1: zweimal "+1" -> 2, und das if am Wert
+    wert("set ( \"n\", \"+1\" );\nset ( \"n\", \"+1\" );\n", "2.000000", "(1) zweimal \"+1\" zaehlt auf 2");
+    {
+        const Ablauf a = lauf(m, "declare ( FLOAT, \"n\" );\nset ( \"n\", \"0\" );\nset ( \"n\", \"+1\" );\n"
+                                 "if ( $get( FLOAT, \"n\" )$, $=$, 1.000 )\n{\n\tuse ( \"marke_eins\" );\n}\n"
+                                 "set ( \"n\", \"+1\" );\n"
+                                 "if ( $get( FLOAT, \"n\" )$, $=$, 2.000 )\n{\n\tuse ( \"marke_zwei\" );\n}\nwait ( 100.000 );\n");
+        pruefeZeiten(a, "marke_eins", {0.0}, "(1) if nach dem ersten \"+1\" (Wert 1)");
+        pruefeZeiten(a, "marke_zwei", {0.0}, "(1) if nach dem zweiten \"+1\" (Wert 2)");
+    }
+    // (2) "-": herunterzaehlen, auch mit Nachkommastellen
+    wert("set ( \"n\", \"5\" );\nset ( \"n\", \"-1\" );\n", "4.000000", "(2) \"5\", dann \"-1\" zaehlt auf 4");
+    wert("set ( \"n\", \"5\" );\nset ( \"n\", \"-1\" );\nset ( \"n\", \"-0.5\" );\n", "3.500000", "(2) danach \"-0.5\" auf 3,5");
+    wert("set ( \"n\", \"+2.25\" );\nset ( \"n\", \"+2.25\" );\n", "4.500000", "(2) zweimal \"+2.25\" auf 4,5");
+    // (3) was sonst atof nimmt: "+"/"-" allein, "+0" (Zuwachs 0), Text, Zahl mit Rest
+    wert("set ( \"n\", \"7\" );\nset ( \"n\", \"+\" );\n", "0.000000", "(3) \"+\" allein: atof(\"+\") = 0");
+    wert("set ( \"n\", \"7\" );\nset ( \"n\", \"-\" );\n", "0.000000", "(3) \"-\" allein: atof(\"-\") = 0");
+    wert("set ( \"n\", \"7\" );\nset ( \"n\", \"+0\" );\n", "0.000000", "(3) \"+0\": Zuwachs 0, also atof(\"+0\") = 0");
+    wert("set ( \"n\", \"abc\" );\n", "0.000000", "(3) \"abc\": atof = 0");
+    wert("set ( \"n\", \"3x\" );\n", "3.000000", "(3) \"3x\": atof = 3");
+    wert("", "0.000000", "(3) nur declare: 0.0f");
+    // (4) DeclareVariable: ein zweites declare setzt den Zaehler nicht zurueck
+    wert("set ( \"n\", \"+1\" );\ndeclare ( FLOAT, \"n\" );\nset ( \"n\", \"+1\" );\n", "2.000000",
+         "(4) declare, \"+1\", declare, \"+1\": 2");
+    // (5) STRING nimmt den Text ("+1" bleibt "+1"), beginnt bei "NULL"
+    {
+        const Ablauf a = lauf(m, "declare ( STRING, \"s\" );\n"
+                                 "if ( $get( STRING, \"s\" )$, $=$, \"NULL\" )\n{\n\tuse ( \"marke_null\" );\n}\n"
+                                 "set ( \"s\", \"+1\" );\nset ( \"s\", \"+1\" );\nuse ( $get( STRING, \"s\" )$ );\nwait ( 100.000 );\n");
+        pruefeZeiten(a, "marke_null", {0.0}, "(5) STRING beginnt bei \"NULL\"");
+        pruefeZeiten(a, "+1", {0.0}, "(5) STRING: \"+1\" bleibt Text");
+    }
+    // (6) ohne declare: set legt nichts ab, get liefert nichts (wie vorher)
+    {
+        const Ablauf a = lauf(m, "set ( \"u\", \"+1\" );\nif ( $get( FLOAT, \"u\" )$, $=$, 1.000 )\n{\n\tuse ( \"marke_u\" );\n}\nwait ( 100.000 );\n");
+        pruefeZeiten(a, "marke_u", {}, "(6) ohne declare kein Wert");
+    }
+}
+
 // mb7 (Fund 1): NPC_Begin spawnt nicht in einen anderen Koerper. SpotWouldTelefrag( ent, TEAM_FREE ) ueber den Kasten der
 // neuen Figur (NPC_spawn.cpp:1727-1752 MD / 999-1020 OpenJK, g_client.cpp:284-316 MD / 120-152 OpenJK): trifft er einen
 // lebenden Client mit CONTENTS_BODY, versucht NPC_Begin es ent->wait spaeter wieder (Spawner "wait", Vorgabe 500 ms, sonst
@@ -1284,6 +1340,7 @@ int main(int argc, char** argv) {
     f6bKette();            // F6b
     r2bIcarus();           // rc610 R2b
     spawnBlockiert();      // mb7
+    zaehlerVariablen();    // KAMPF12 e0-Fix
     std::printf("%s\n", fehler == 0 ? "alle Proben bestanden" : "FEHLGESCHLAGEN");
     return fehler == 0 ? 0 : 1;
 }

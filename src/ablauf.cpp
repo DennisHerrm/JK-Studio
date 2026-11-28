@@ -488,8 +488,11 @@ private:
     bool schadenTod_ = false;   // Rc608: benutzeEine fuer G_Damage statt use
     std::vector<Eintrag> eintraege_;
     std::set<std::string> signale_;
-    std::map<std::string, std::string> variablen_;   // klein -> Wert
-    std::set<std::string> deklariert_;
+    std::map<std::string, std::string> variablen_;   // klein -> Wert (FLOAT: mit "%f" wie $get( FLOAT )$, TaskManager.cpp:591)
+    // KAMPF12 (e0-Fix): der Typ aus declare (m_varFloats, m_varStrings, m_varVectors) und der float-Wert einer FLOAT-Variablen
+    enum class VarTyp : std::uint8_t { Float, Text, Vektor };
+    std::map<std::string, VarTyp> deklariert_;
+    std::map<std::string, float> zahlen_;
     std::vector<Geplant> geplant_;
     std::vector<const Script*> geladen_;             // parallel zu aus_.skripte
     std::map<std::string, int> skriptNach_;
@@ -2416,10 +2419,24 @@ private:
         if (c == "signal") {
             if (!n.args.empty()) { signale_.insert(klein(argText(w, n.args[0]))); }
         } else if (c == "declare") {
+            // KAMPF12 (e0-Fix): CQuake3GameInterface::DeclareVariable (Q3_Interface.cpp:11120-11154 OpenJK, :12140-12172 MD,
+            // codeJK2 Q3_Registers.cpp:72-105): ein zweites declare aendert nichts ("Cannot declare the same variable twice"),
+            // FLOAT beginnt bei 0.0f, STRING bei "NULL", VECTOR bei "0.0 0.0 0.0"; ein anderer Typ deklariert nichts.
             if (n.args.size() >= 2) {
                 const std::string name = klein(argText(w, n.args[1]));
-                deklariert_.insert(name);
-                variablen_[name] = "0";
+                const std::string typ = klein(argText(w, n.args[0]));
+                if (deklariert_.count(name) == 0) {
+                    if (typ == "float") {
+                        deklariert_[name] = VarTyp::Float;
+                        floatSetzen(name, 0.0F);
+                    } else if (typ == "string") {
+                        deklariert_[name] = VarTyp::Text;
+                        variablen_[name] = "NULL";
+                    } else if (typ == "vector") {
+                        deklariert_[name] = VarTyp::Vektor;
+                        variablen_[name] = "0.0 0.0 0.0";
+                    }
+                }
             }
         } else if (c == "free") {
             if (!n.args.empty()) { deklariert_.erase(klein(argText(w, n.args[0]))); }
@@ -2531,13 +2548,37 @@ private:
         }
     }
 
+    // KAMPF12 (e0-Fix): SetFloatVariable (m_varFloats) und der Text, den $get( FLOAT )$ daraus macht (Com_sprintf "%f",
+    // TaskManager.cpp:581-596 OpenJK).
+    void floatSetzen(const std::string& name, float wert) {
+        zahlen_[name] = wert;
+        char text[64];
+        std::snprintf(text, sizeof(text), "%f", static_cast<double>(wert));
+        variablen_[name] = text;
+    }
+
     bool fuehreSetAus(Wesen& w, int wi, const Node& n, int id) {
         const std::string typ = argText(w, n.args[0]);
         const std::string wert = wertArg(w, n.args[1]);
         const std::string k = klein(typ);
         const double t = jetzt_;
-        if (deklariert_.count(k) != 0) {
-            variablen_[k] = wert;
+        if (const auto d = deklariert_.find(k); d != deklariert_.end()) {
+            // KAMPF12 (e0-Fix): CQuake3GameInterface::SetVar (Q3_Interface.cpp:7025-7062 OpenJK, :7542-7580 MD, codeJK2
+            // :6477-6515). FLOAT: Q3_CheckStringCounterIncrement (:650-673 OpenJK, :870-895 MD, codeJK2 :622-645) - '+' bzw.
+            // '-' mit etwas dahinter zaehlt um atof(Rest) hoch bzw. herunter; ist der Zuwachs 0, gilt atof(Wert). STRING und
+            // VECTOR nehmen den Text. Vorher stand jeder Wert als Text da: "+1" blieb "+1", ein zweites "+1" zaehlte nicht.
+            if (d->second == VarTyp::Float) {
+                const char* s = wert.c_str();
+                float zuwachs = 0.0F;
+                if (s[0] == '+' && s[1] != '\0') {
+                    zuwachs = static_cast<float>(std::atof(s + 1));
+                } else if (s[0] == '-' && s[1] != '\0') {
+                    zuwachs = static_cast<float>(std::atof(s + 1) * -1);
+                }
+                floatSetzen(k, zuwachs != 0.0F ? zahlen_[k] + zuwachs : static_cast<float>(std::atof(s)));
+            } else {
+                variablen_[k] = wert;
+            }
             return true;
         }
         if (k.rfind("set_parm", 0) == 0) {
