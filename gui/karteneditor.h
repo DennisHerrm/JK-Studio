@@ -1626,8 +1626,16 @@ void texturShaderWaehlen(const std::string& shader);
 // SelectTexture (Klick in den Browser): texturieren = false wie M1 (setzt
 // den Shader auf die Auswahl), true wie M3. mx/my in Geraetepunkten.
 void texturKlick(int mx, int my, bool nurWaehlen);
-// TextureBrowser_ShowDirectory mit Konsole ("Showing N shaders.").
+// TextureBrowser_ShowDirectory mit Konsole ("Showing N shaders."). TEMPO8: sobald die Masse der Bilder des Verzeichnisses da sind
+// (Arbeitsfaeden; sind schon alle da und wartet nichts davor, sofort) - bis dahin bleibt das Fenster bedienbar, weitere Verzeichnisse
+// und die Befehle des Browsers (texturBefehl) warten dahinter in ihrer Folge.
 void texturVerzeichnisZeigen(const std::string& dir);
+// TEMPO8: warten noch Verzeichnisse (oder Befehle dahinter)? Die Hauptschleife bleibt so lange wach (kameraBrauchtBilder).
+[[nodiscard]] bool texturenLaden();
+// TEMPO8: was der Browser dabei zeigt ("Loading Textures: textures/<dir>  n / m  (+k)"), leer ohne Wartendes
+[[nodiscard]] std::string texturLadenText();
+// TEMPO8: die Faeden, die die Bildmasse lesen, beenden (texturBilderAnhalten)
+void texturMassLaderAnhalten();
 // TextureBrowser_exportTitle: "Textures: <dir>" bzw. "Textures: all" (Programmsprache).
 [[nodiscard]] std::string texturTitel();
 // Fuer den Selbsttest: wo der Texturbrowser steht (Bildpunkte) und wo eine

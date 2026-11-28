@@ -386,23 +386,13 @@ const AktiverShader* TexturBrowser::texturBei(int mx, int my, const AktiveShader
 // TextureBrowser_ShowDirectory (texwindow.cpp:704-737) mit
 // TextureCategoryLoadShader und LoadTexturesByTypeVisitor /
 // TexturePath_loadTexture (Bildmodule alphabetisch: jpg, png, tga).
-std::size_t TexturBrowser::verzeichnisZeigen(const std::string& dir, AktiveShader& aktiv, const Texturinventar& inventar,
-                                             const Dateisystem& fs, std::vector<std::string>* warnungen) {
-    tagSuche = false;   // TextureBrowser_ShowDirectory: m_searchedTags = false
-    verzeichnis = dir;
-    // foreachShaderName: g_shaderDefinitions = die Definitionen und die ohne
-    // Definition angeforderten Namen (CreateDefault).
-    std::vector<std::string> namen;
-    for (const ShaderEintrag* s : inventar.shader()) { namen.push_back(s->name); }
-    for (const auto& [n, s] : aktiv.alle()) {
-        if (s.standard && inventar.shaderFinden(n) == nullptr) { namen.push_back(n); }
-    }
-    std::size_t anzahl = 0;
-    for (const std::string& n : namen) {
-        if (praefixOhneFall(n, kTexturPraefix) && praefixOhneFall(n.substr(std::strlen(kTexturPraefix)), dir)) {
-            ++anzahl;
-            (void)aktiv.holen(n, &inventar);
-        }
+// TEMPO8: aufgeteilt in das, was nicht an aktiv haengt (verzeichnisTeile, einmal gerechnet), und die angeforderten Namen ohne Definition
+// (beim Aufruf) - dieselben Namen in derselben Folge wie bisher in einem Durchgang: erst die Definitionen und die angeforderten Namen
+// ohne Definition mit dem Praefix (foreachShaderName: g_shaderDefinitions), dann die Bilder je Bildmodul.
+TexturBrowser::VerzeichnisTeile TexturBrowser::verzeichnisTeile(const std::string& dir, const Texturinventar& inventar, const Dateisystem& fs) {
+    VerzeichnisTeile t;
+    for (const ShaderEintrag* s : inventar.shader()) {
+        if (praefixOhneFall(s->name, kTexturPraefix) && praefixOhneFall(s->name.substr(std::strlen(kTexturPraefix)), dir)) { t.shader.push_back(s->name); }
     }
     const std::string ordner = std::string(kTexturPraefix) + dir;
     for (const char* typ : {"jpg", "png", "tga"}) {
@@ -410,26 +400,64 @@ std::size_t TexturBrowser::verzeichnisZeigen(const std::string& dir, AktiveShade
             const std::string name = ordner + ohneEndung(datei);
             if (texturNameIgnorieren(name)) { continue; }
             if (!shaderGueltig(name)) {
-                if (warnungen != nullptr) { warnungen->push_back("Skipping invalid texture name: [" + name + "]"); }
+                t.warnungen.push_back("Skipping invalid texture name: [" + name + "]");
                 continue;
             }
-            (void)aktiv.holen(name, &inventar);   // if a texture is already in use to represent a shader, ignore it
+            t.bilder.push_back(name);   // if a texture is already in use to represent a shader, ignore it (holen findet ihn dann)
         }
     }
+    return t;
+}
+
+std::size_t TexturBrowser::verzeichnisZeigen(const std::string& dir, AktiveShader& aktiv, const Texturinventar& inventar,
+                                             const Dateisystem& fs, std::vector<std::string>* warnungen) {
+    return verzeichnisZeigen(dir, aktiv, inventar, verzeichnisTeile(dir, inventar, fs), warnungen);
+}
+
+std::size_t TexturBrowser::verzeichnisZeigen(const std::string& dir, AktiveShader& aktiv, const Texturinventar& inventar, const VerzeichnisTeile& teile,
+                                             std::vector<std::string>* warnungen) {
+    tagSuche = false;   // TextureBrowser_ShowDirectory: m_searchedTags = false
+    verzeichnis = dir;
+    // foreachShaderName: g_shaderDefinitions = die Definitionen und die ohne
+    // Definition angeforderten Namen (CreateDefault).
+    std::vector<std::string> ohneDefinition;
+    for (const auto& [n, s] : aktiv.alle()) {
+        if (s.standard && inventar.shaderFinden(n) == nullptr && praefixOhneFall(n, kTexturPraefix) &&
+            praefixOhneFall(n.substr(std::strlen(kTexturPraefix)), dir)) {
+            ohneDefinition.push_back(n);
+        }
+    }
+    const std::size_t anzahl = teile.shader.size() + ohneDefinition.size();
+    for (const std::string& n : teile.shader) { (void)aktiv.holen(n, &inventar); }
+    for (const std::string& n : ohneDefinition) { (void)aktiv.holen(n, &inventar); }
+    if (warnungen != nullptr) { warnungen->insert(warnungen->end(), teile.warnungen.begin(), teile.warnungen.end()); }
+    for (const std::string& n : teile.bilder) { (void)aktiv.holen(n, &inventar); }
     zuletztMerken(dir);
     unbenutzteSetzen(false);
     setzeUrsprungY(0, aktiv);
     return anzahl;
 }
 
+std::string TexturBrowser::verzeichnisVon(const std::string& name) {
+    const std::size_t erstes = name.find('/');
+    const std::size_t letztes = name.rfind('/');
+    if (erstes == std::string::npos || letztes == erstes) { return {}; }   // range.empty()
+    return name.substr(erstes + 1, letztes - erstes);
+}
+
 // TextureBrowser_ShowDirectoryOfShader (texwindow.cpp:739-748)
 bool TexturBrowser::verzeichnisDesShaders(const std::string& name, AktiveShader& aktiv, const Texturinventar& inventar,
                                           const Dateisystem& fs, std::vector<std::string>* warnungen, std::size_t* anzahl) {
-    const std::size_t erstes = name.find('/');
-    const std::size_t letztes = name.rfind('/');
-    if (erstes == std::string::npos || letztes == erstes) { return false; }   // range.empty()
-    const std::string dir = name.substr(erstes + 1, letztes - erstes);
-    const std::size_t n = verzeichnisZeigen(dir, aktiv, inventar, fs, warnungen);
+    const std::string dir = verzeichnisVon(name);
+    if (dir.empty()) { return false; }   // range.empty()
+    return verzeichnisDesShaders(name, aktiv, inventar, verzeichnisTeile(dir, inventar, fs), warnungen, anzahl);
+}
+
+bool TexturBrowser::verzeichnisDesShaders(const std::string& name, AktiveShader& aktiv, const Texturinventar& inventar, const VerzeichnisTeile& teile,
+                                          std::vector<std::string>* warnungen, std::size_t* anzahl) {
+    const std::string dir = verzeichnisVon(name);
+    if (dir.empty()) { return false; }   // range.empty()
+    const std::size_t n = verzeichnisZeigen(dir, aktiv, inventar, teile, warnungen);
     if (anzahl != nullptr) { *anzahl = n; }
     fokus(name, aktiv);
     return true;

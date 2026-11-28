@@ -1161,4 +1161,8 @@ bool prozessLaeuft(unsigned long pid) {
     return laeuft;
 }
 
+// TEMPO8 (gui/karte_tempo8.h): der aufrufende Faden laeuft unter den anderen des Programms - Arbeitsfaeden, die im Hintergrund lesen,
+// nehmen dem Hauptfaden (dem Fenster) keine Zeit
+void fadenUnterNormal() { (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+
 }  // namespace bhed::platform

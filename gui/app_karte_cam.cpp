@@ -797,6 +797,7 @@ void texturBilderAnhalten() {
     lager().anhalten();
     assetVorschauAnhalten();   // TEMPO6: der Faden der Vorschauen des Asset-Browsers
     modellBrowserAnhalten();   // TEMPO6: der Faden, der die Modelle eines Ordners liest
+    texturMassLaderAnhalten();   // TEMPO8: die Faeden, die die Bildmasse der Verzeichnisse des Texturbrowsers lesen
 }
 
 namespace {
@@ -1629,12 +1630,14 @@ void kameraTastenLoslassen() {
 bool kameraBrauchtBilder() {
     const Editor& ed = e();
     // TEMPO6: auch, solange der Asset-Browser Vorschauen im Arbeitsfaden liest (wie die Bilder: fertige kommen je Bild herein)
-    return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig() || assetVorschauLaeuft() || modellBrowserLaedt();
+    // TEMPO8: und solange ein Verzeichnis des Texturbrowsers auf seine Bildmasse wartet
+    return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig() || assetVorschauLaeuft() || modellBrowserLaedt() ||
+           texturenLaden();
 }
 
 bool kameraBilderFertig() {
     lager().abholen();
-    return lager().fertig();
+    return lager().fertig() && !texturenLaden();   // TEMPO8: auch die Verzeichnisse des Texturbrowsers, die auf ihre Bildmasse warten
 }
 
 bool kameraPixel(int x, int y, unsigned char rgba[4]) { return kartegpu::pixel(200, x, y, rgba); }

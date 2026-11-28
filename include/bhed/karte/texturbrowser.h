@@ -197,11 +197,28 @@ public:
     // Shader ("Showing N shaders.") und haengt Warnungen an.
     std::size_t verzeichnisZeigen(const std::string& dir, AktiveShader& aktiv, const Texturinventar& inventar,
                                   const Dateisystem& fs, std::vector<std::string>* warnungen = nullptr);
+    // TEMPO8: was verzeichnisZeigen anfordert und nicht an den schon angeforderten Shadern haengt - die Definitionen mit dem Praefix
+    // (TextureCategoryLoadShader) und die Bilder je Bildmodul (TexturePath_loadTexture) samt Warnungen, in ihrer Folge. Einmal
+    // gerechnet (die Suche im Dateisystem kostet), fuer das Vorladen der Bildmasse (Texturinventar::bildMass) und den Aufruf selbst;
+    // dazwischen kommen beim Aufruf die angeforderten Namen ohne Definition (die haengen an aktiv und werden dann gerechnet).
+    struct VerzeichnisTeile {
+        std::vector<std::string> shader;      // Definitionen mit dem Praefix
+        std::vector<std::string> bilder;      // textures/<dir><bild> ohne Endung, je Bildmodul (jpg, png, tga)
+        std::vector<std::string> warnungen;   // "Skipping invalid texture name: [...]"
+    };
+    [[nodiscard]] static VerzeichnisTeile verzeichnisTeile(const std::string& dir, const Texturinventar& inventar, const Dateisystem& fs);
+    std::size_t verzeichnisZeigen(const std::string& dir, AktiveShader& aktiv, const Texturinventar& inventar, const VerzeichnisTeile& teile,
+                                  std::vector<std::string>* warnungen = nullptr);
+    // TEMPO8: das Verzeichnis eines Shaders wie verzeichnisDesShaders ("" = keines, dann tut es nichts)
+    [[nodiscard]] static std::string verzeichnisVon(const std::string& name);
     // TextureBrowser_ShowDirectoryOfShader: das Verzeichnis des Shaders und
     // der Fokus darauf; false, wenn der Name kein Verzeichnis hat.
     bool verzeichnisDesShaders(const std::string& name, AktiveShader& aktiv, const Texturinventar& inventar,
                                const Dateisystem& fs, std::vector<std::string>* warnungen = nullptr,
                                std::size_t* anzahl = nullptr);
+    // TEMPO8: dasselbe mit den Teilen des Verzeichnisses (verzeichnisTeile(verzeichnisVon(name)))
+    bool verzeichnisDesShaders(const std::string& name, AktiveShader& aktiv, const Texturinventar& inventar, const VerzeichnisTeile& teile,
+                               std::vector<std::string>* warnungen = nullptr, std::size_t* anzahl = nullptr);
     // TextureBrowser_trackRecentFolders
     void zuletztMerken(const std::string& dir);
     // TextureBrowser_SetHideUnused

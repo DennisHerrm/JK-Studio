@@ -887,6 +887,7 @@ std::vector<Schritt> maus() {
         e.shaderText.offen = false;
         ke::texturVerzeichnisZeigen("system/");
     }));
+    add(warteBis("Texturbrowser: system/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.4));
     add(maus("Umschalt+M1 auf system/caulk", [] {
         ImVec2 p{0, 0};
@@ -937,6 +938,7 @@ std::vector<Schritt> maus() {
         (void)e;
         *vorRollen = e.texBro.ursprungY(e.aktiveShader);
     }));
+    add(warteBis("Texturbrowser: common/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.3));
     add(tu("Ursprung merken", [vorRollen] { *vorRollen = ke::editor().texBro.ursprungY(ke::editor().aktiveShader); }));
     add(maus("Umschalt+M2 im Texturbrowser 10 nach unten ziehen", [] {

@@ -245,6 +245,7 @@ std::vector<Schritt> texturlisteSchritte() {
     // --- E: Ordner ersetzen mit Luecke ------------------------------------------------------------
     add(klickAn("Texturliste E: Klick in die Zeile textures/k_alt/b (alter Ordner textures/k_alt/)", [] { return ke::texturListeOrt("textures/k_alt/b"); }));
     add(tu("Texturliste E: Texturbrowser zeigt k_neu/", [] { ke::texturVerzeichnisZeigen("k_neu/"); }));
+    add(warteBis("Texturliste E: k_neu/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.3));
     add(klickAn("Texturliste: Ordner des Texturbrowsers", [] { return ke::texturListeOrt("ordnerbrowser"); }));
     add(pause(0.2));
@@ -332,6 +333,7 @@ std::vector<Schritt> texturlisteHandbuchSchritte() {
         ke::texturShaderWaehlen("textures/k_neu/a");
         ke::texturVerzeichnisZeigen("k_neu/");
     }));
+    add(warteBis("Handbuch Texturliste: k_neu/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.3));
     add(klickAn("Handbuch Texturliste: Aus dem Texturbrowser", [] { return ke::texturListeOrt("browser"); }));
     add(klickAn("Texturliste: Ordner des Texturbrowsers", [] { return ke::texturListeOrt("ordnerbrowser"); }));

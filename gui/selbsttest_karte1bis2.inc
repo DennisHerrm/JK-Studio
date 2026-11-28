@@ -2120,6 +2120,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
              }
              return k.tun(b);
          }});
+    add(warteBis("Baum: Doppelklick - Verzeichnis gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.2));
     add(pruefe("Doppelklick: Verzeichnis gezeigt, Konsole \"Showing N shaders.\", Titel", [konsoleHat] {
         ke::Editor& e = ke::editor();
@@ -2128,6 +2129,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
                ke::texturTitel() == karteTexturTitel(e.texBro.verzeichnis.c_str());
     }));
     add(tu("system/ zeigen (TextureBrowser_ShowDirectory)", [] { ke::texturVerzeichnisZeigen("system/"); }));
+    add(warteBis("Texturen: system/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.3));
     add(pruefe("system/: Shader aus shaders/system.shader, caulk dabei", [namen] {
         const auto n = namen();
@@ -2331,6 +2333,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
                finde("     textures/common/caulk##texkopieren", "", 0, false) != nullptr;
     }));
     add(klick("-> system/##texcommon"));
+    add(warteBis("Texturen: -> system/ gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.2));
     add(pruefe("-> system/: das Verzeichnis", [] { return ke::editor().texBro.verzeichnis == "system/"; }));
     add({"M2 auf einen Shader mit Datei (system/)", [](int b) {
@@ -2409,6 +2412,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
     }));
     add(pause(0.2));
     add(klickAn("Doppelklick (M1) auf common/caulk", texturOrt("textures/common/caulk"), 0, true));
+    add(warteBis("Doppelklick: Verzeichnis des Shaders gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.2));
     add(pruefe("Doppelklick: Verzeichnis des Shaders (common/)", [] { return ke::editor().texBro.verzeichnis == "common/"; }));
     // Flush & Reload Shaders
@@ -2443,6 +2447,7 @@ std::vector<Schritt> karteneditorTexturSchritte() {
         e.findenAktiv = true;
         ke::texturVerzeichnisZeigen("system/");
     }));
+    add(warteBis("Texturen: system/ bei offenem Find gezeigt", [] { return !ke::texturenLaden(); }, 20000));   // TEMPO8: die Bildmasse im Hintergrund
     add(pause(0.3));
     add(klickAn("M1 auf system/caulk bei offenem Dialog", texturOrt("textures/system/caulk")));
     add(pruefe("bei offenem Find-Dialog: Find-Feld = system/caulk, nichts gesetzt", [pinsel] {

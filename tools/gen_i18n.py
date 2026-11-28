@@ -2410,6 +2410,8 @@ from i18n_tester1811 import zeilen_vier as _tester1811  # noqa: E402  (TESTER181
 S += _tester1811()
 from i18n_efxgrenze import zeilen_vier as _efxgrenze  # noqa: E402  (EFXGRENZE: Effekte wie im Spiel - Vorrat 1200, PVS, cullrange)
 S += _efxgrenze()
+from i18n_tempo8 import zeilen_vier as _tempo8  # noqa: E402  (TEMPO8: Texturbrowser liest die Bildmasse eines Verzeichnisses im Hintergrund)
+S += _tempo8()
 
 # --- Weitere Sprachen (tools/sprachen.py) ----------------------------------
 #

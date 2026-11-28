@@ -3181,3 +3181,5 @@ from i18n_kampf import texte as _kampf  # noqa: E402
 TEXTE.update(_kampf("cs"))
 from i18n_efxgrenze import texte as _efxgrenze  # noqa: E402
 TEXTE.update(_efxgrenze("cs"))
+from i18n_tempo8 import texte as _tempo8  # noqa: E402
+TEXTE.update(_tempo8("cs"))

@@ -7199,6 +7199,7 @@ enum class Str {
     MapEffectsAsGame,
     MapEffectsAsGameHint,
     KeEffekteVorrat,
+    KeTexLaden,
     Count,
 };
 

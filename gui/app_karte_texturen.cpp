@@ -39,6 +39,7 @@
 #include "bhed/karte/pinsel.h"
 #include "bhed/sicherschreiben.h"
 #include "karte_gpu.h"
+#include "karte_tempo8.h"   // TEMPO8: Schalter (Verzeichnisse im Hauptfaden wie vorher)
 #include "platform.h"
 
 #include "imgui.h"
@@ -46,12 +47,18 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -106,10 +113,227 @@ struct Zustand {
     float rollPack = 0;
     bool teilerGezogen = false;
     TexturBrowserLage lage;
+    // TEMPO8: was der Browser in seiner Folge noch tun wird - Verzeichnisse, deren Bildmasse vorab gelesen werden, und Befehle,
+    // die dahinter warten (Notizen tempo8_2811)
+    struct Ladeauftrag {
+        enum class Art { Verzeichnis, OrdnerDesShaders, Befehl };
+        Art art = Art::Verzeichnis;
+        std::string text;                      // Verzeichnis, Shader oder Befehl
+        bool namenDa = false;
+        karte::TexturBrowser::VerzeichnisTeile teile;   // einmal gerechnet (die Suche im Dateisystem), auch fuer den Aufruf
+        std::vector<std::string> namen;        // teile.shader und teile.bilder: die Namen, deren Masse vorab gelesen werden
+        std::size_t geprueft = 0;              // namen[0..geprueft) haben ihr Mass
+        std::size_t angefordert = static_cast<std::size_t>(-1);   // Stand des MassLaders bei der Anforderung
+    };
+    std::deque<Ladeauftrag> laden;
+    bool ladenLaeuft = false;   // auftraegeAbarbeiten laeuft (RefreshShaders ruft texturenAktualisieren)
+    int teileBild = -1;         // in diesem Bild (ImGui::GetFrameCount) schon die Teile eines wartenden Verzeichnisses gerechnet
 };
 Zustand& z() {
     static Zustand s;
     return s;
+}
+
+// TEMPO8: liest die Masse der Editorbilder (Texturinventar::bildMass, gemerkt im Inventar) in Arbeitsfaeden. NRC laedt beim Zeigen
+// eines Verzeichnisses jedes Bild sofort, hinter dem modalen Fenster "Loading Textures" (texwindow.cpp:1203, 747,
+// ScopeDisableScreenUpdates; mainframe.cpp:757 create_wait_dialog) - hier bleibt das Fenster bedienbar, und das Verzeichnis erscheint,
+// sobald alle Masse da sind, mit genau dem Aufruf von bisher (TexturBrowser::verzeichnisZeigen findet sie dann gemerkt). Endet mit
+// texturBilderAnhalten.
+class MassLader {
+public:
+    void anfordern(const std::shared_ptr<Spielkontext>& spiel, const std::vector<std::string>& namen) {
+        if (!spiel || namen.empty()) { return; }
+        {
+            std::lock_guard<std::mutex> l(m_sperre);
+            if (m_ende) { return; }
+            for (const std::string& n : namen) { m_auftraege.push_back({spiel, n}); }
+            m_offen += namen.size();
+        }
+        starten();
+        m_cv.notify_all();
+    }
+    // Wartende verwerfen und die laufenden abwarten - vor Texturinventar::laden (RefreshShaders), danach gilt keine Anforderung mehr
+    void leeren() {
+        std::unique_lock<std::mutex> l(m_sperre);
+        m_offen -= m_auftraege.size();
+        m_auftraege.clear();
+        ++m_stand;
+        m_fertig.wait(l, [this] { return m_offen == 0; });
+    }
+    void anhalten() {
+        {
+            std::lock_guard<std::mutex> l(m_sperre);
+            m_ende = true;
+            m_offen -= m_auftraege.size();
+            m_auftraege.clear();
+        }
+        m_cv.notify_all();
+        for (std::thread& t : m_faeden) { t.join(); }
+        m_faeden.clear();
+    }
+    [[nodiscard]] std::size_t stand() const {
+        std::lock_guard<std::mutex> l(m_sperre);
+        return m_stand;
+    }
+    [[nodiscard]] std::size_t faeden() const { return m_faeden.size(); }
+
+private:
+    struct Auftrag {
+        std::shared_ptr<Spielkontext> spiel;
+        std::string name;
+    };
+    void starten() {
+        if (!m_faeden.empty()) { return; }
+        // so viele, dass ein grosses Verzeichnis unter einer Sekunde braucht, aber hoechstens ein Viertel der Kerne (das Fenster und
+        // die Bilder des Bildlagers laufen daneben weiter)
+        const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4U, 2U, 8U);
+        for (unsigned i = 0; i < n; ++i) {
+            m_faeden.emplace_back([this] { arbeiten(); });
+        }
+    }
+    void arbeiten() {
+        platform::fadenUnterNormal();   // im Hintergrund: das Fenster geht vor
+        for (;;) {
+            Auftrag a;
+            {
+                std::unique_lock<std::mutex> l(m_sperre);
+                m_cv.wait(l, [this] { return m_ende || !m_auftraege.empty(); });
+                if (m_ende) { return; }
+                a = std::move(m_auftraege.front());
+                m_auftraege.pop_front();
+            }
+            (void)a.spiel->inventar.bildMass(a.name);
+            a.spiel.reset();
+            std::lock_guard<std::mutex> l(m_sperre);
+            if (--m_offen == 0) { m_fertig.notify_all(); }
+        }
+    }
+    mutable std::mutex m_sperre;
+    std::condition_variable m_cv;
+    std::condition_variable m_fertig;
+    std::deque<Auftrag> m_auftraege;
+    std::size_t m_offen = 0;    // angefordert, noch nicht gelesen (wartend und laufend)
+    std::size_t m_stand = 0;    // zaehlt jedes leeren()
+    bool m_ende = false;
+    std::vector<std::thread> m_faeden;
+};
+MassLader& massLader() {
+    static MassLader* const l = new MassLader;   // ohne Abbau bei den statischen Variablen (endet in texturBilderAnhalten)
+    return *l;
+}
+
+void texturBefehlJetzt(const std::string& name);   // unten: die Befehle des Browsers
+
+// TextureBrowser_ShowDirectory bzw. _ShowDirectoryOfShader (Doppelklick, "-> Shader's Folder") - der Aufruf von bisher, jetzt erst,
+// wenn die Masse da sind, mit den einmal gerechneten Teilen (ohne Teile, im Hauptfaden wie bis TEMPO8: hier gerechnet)
+void auftragJetzt(const Zustand::Ladeauftrag& a, Spielkontext& sp) {
+    const auto t0 = std::chrono::steady_clock::now();
+    struct Uhr {   // TEMPO8: die Zeit des Aufrufs (Selbsttest)
+        std::chrono::steady_clock::time_point t0;
+        ~Uhr() {
+            tempo8::Zahlen& z = tempo8::zahlen();
+            ++z.gezeigt;
+            z.zeigenMsMeist = std::max(z.zeigenMsMeist, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+    } uhr{t0};
+    Editor& ed = e();
+    karte::TexturBrowser& tb = ed.texBro;
+    std::vector<std::string> w;
+    std::size_t n = 0;
+    bool gezeigt = true;
+    if (a.art == Zustand::Ladeauftrag::Art::Verzeichnis) {
+        n = a.namenDa ? tb.verzeichnisZeigen(a.text, ed.aktiveShader, sp.inventar, a.teile, &w)
+                      : tb.verzeichnisZeigen(a.text, ed.aktiveShader, sp.inventar, sp.fs, &w);
+    } else {
+        gezeigt = a.namenDa ? tb.verzeichnisDesShaders(a.text, ed.aktiveShader, sp.inventar, a.teile, &w, &n)
+                            : tb.verzeichnisDesShaders(a.text, ed.aktiveShader, sp.inventar, sp.fs, &w, &n);
+    }
+    if (!gezeigt) { return; }
+    for (const std::string& m : w) { warnung(m); }   // waehrend des Aufbaus (texwindow.cpp:679)
+    ausgabe("Showing " + std::to_string(n) + " shaders.");
+}
+
+// Sind die Masse aller Namen des Auftrags da? Sonst die fehlenden anfordern (einmal je Stand des MassLaders). Die Teile des
+// Verzeichnisses rechnet das erste Mal (die Suche im Dateisystem).
+bool massBereit(Zustand::Ladeauftrag& a, const std::shared_ptr<Spielkontext>& sp) {
+    Editor& ed = e();
+    if (!a.namenDa) {
+        const bool ordner = a.art == Zustand::Ladeauftrag::Art::OrdnerDesShaders;
+        const std::string dir = ordner ? karte::TexturBrowser::verzeichnisVon(a.text) : a.text;
+        if (ordner && dir.empty()) { return true; }   // ohne Verzeichnis tut der Aufruf nichts (verzeichnisDesShaders)
+        a.namenDa = true;
+        const auto t0 = std::chrono::steady_clock::now();
+        a.teile = karte::TexturBrowser::verzeichnisTeile(dir, sp->inventar, sp->fs);
+        tempo8::Zahlen& z = tempo8::zahlen();
+        ++z.teile;
+        z.teileMsMeist = std::max(z.teileMsMeist, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        a.namen = a.teile.shader;
+        a.namen.insert(a.namen.end(), a.teile.bilder.begin(), a.teile.bilder.end());
+    }
+    const auto da = [&](const std::string& n) { return ed.aktiveShader.finden(n) != nullptr || sp->inventar.bildMassBekannt(n); };
+    while (a.geprueft < a.namen.size() && da(a.namen[a.geprueft])) { ++a.geprueft; }
+    if (a.geprueft == a.namen.size()) { return true; }
+    if (a.angefordert != massLader().stand()) {
+        a.angefordert = massLader().stand();
+        std::vector<std::string> fehlt;
+        for (std::size_t i = a.geprueft; i < a.namen.size(); ++i) {
+            if (!da(a.namen[i])) { fehlt.push_back(a.namen[i]); }
+        }
+        massLader().anfordern(sp, fehlt);
+    }
+    return false;
+}
+
+// Die Auftraege in ihrer Folge: ein Verzeichnis, sobald seine Masse da sind - hoechstens eines je Bild, damit kein Bild lang wird -,
+// die Befehle dahinter sofort danach. sofort: alles jetzt im Hauptfaden wie bis TEMPO8 (BHED_TEMPO8_VORHER=a; der Wechsel des
+// Spiels), mit dem Spiel sp.
+void auftraegeAbarbeiten(const std::shared_ptr<Spielkontext>& sp, bool sofort) {
+    Zustand& s = z();
+    if (s.ladenLaeuft) { return; }
+    s.ladenLaeuft = true;
+    bool gezeigt = false;
+    while (!s.laden.empty()) {
+        Zustand::Ladeauftrag& a = s.laden.front();
+        if (a.art == Zustand::Ladeauftrag::Art::Befehl) {
+            const std::string befehl = a.text;
+            s.laden.pop_front();
+            texturBefehlJetzt(befehl);
+            continue;
+        }
+        if (!sp) {   // ohne Spiel tut der Aufruf nichts (wie bisher)
+            s.laden.pop_front();
+            continue;
+        }
+        if (!sofort && (gezeigt || !massBereit(a, sp))) { break; }
+        const Zustand::Ladeauftrag jetzt = std::move(a);
+        s.laden.pop_front();
+        auftragJetzt(jetzt, *sp);
+        gezeigt = true;
+    }
+    // die wartenden Verzeichnisse dahinter schon anfordern (die Masse haengen nicht an der Folge) - die Teile hoechstens eines neuen
+    // je Bild (die Suche im Dateisystem; mehrere Klicks in einem Bild gibt es im Selbsttest)
+    for (std::size_t i = 1; sp && !sofort && i < s.laden.size(); ++i) {
+        Zustand::Ladeauftrag& a = s.laden[i];
+        if (a.art == Zustand::Ladeauftrag::Art::Befehl) { continue; }
+        if (!a.namenDa) {
+            if (s.teileBild == ImGui::GetFrameCount()) { continue; }
+            s.teileBild = ImGui::GetFrameCount();
+        }
+        (void)massBereit(a, sp);
+    }
+    s.ladenLaeuft = false;
+}
+
+// Ein Verzeichnis (oder das Verzeichnis eines Shaders) zeigen: hinten anstellen und, wenn nichts davor wartet und die Masse schon
+// alle da sind, sofort wie bisher
+void auftragDazu(Zustand::Ladeauftrag::Art art, const std::string& text) {
+    Editor& ed = e();
+    Zustand& s = z();
+    Zustand::Ladeauftrag a;
+    a.art = art;
+    a.text = text;
+    s.laden.push_back(std::move(a));
+    auftraegeAbarbeiten(ed.karteSpiel, tempo8::vorher('a'));
 }
 
 const karte::Texturinventar* inventar() {
@@ -338,8 +562,12 @@ void baumZeichnen(ImVec2 a, ImVec2 c, float sc) {
     Editor& ed = e();
     Zustand& s = z();
     if (s.baumAlt && ed.karteSpiel) {   // TextureBrowser_constructTreeStore
+        const auto t0 = std::chrono::steady_clock::now();
         s.baum = karte::texturGruppenBaum(karte::texturGruppen(ed.aktiveShader, ed.karteSpiel->inventar, ed.texBro.e.nurShaderliste));
         s.baumAlt = false;
+        tempo8::Zahlen& z = tempo8::zahlen();   // TEMPO8 (Selbsttest)
+        ++z.baum;
+        z.baumMsMeist = std::max(z.baumMsMeist, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
     ImGui::SetCursorScreenPos(a);
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::round(static_cast<float>(kRollbalken) * sc));
@@ -517,14 +745,7 @@ void kontextMenue() {
         qtMenueEnde();
     }
     if (punkt(trK(Str::KeTexShaderFolder))) {   // TextureBrowser_ShowDirectoryOfShader
-        if (ed.karteSpiel) {
-            std::vector<std::string> w;
-            std::size_t n = 0;
-            if (ed.texBro.verzeichnisDesShaders(name, ed.aktiveShader, ed.karteSpiel->inventar, ed.karteSpiel->fs, &w, &n)) {
-                for (const std::string& m : w) { warnung(m); }   // waehrend des Aufbaus (texwindow.cpp:679)
-                ausgabe("Showing " + std::to_string(n) + " shaders.");
-            }
-        }
+        if (ed.karteSpiel) { auftragDazu(Zustand::Ladeauftrag::Art::OrdnerDesShaders, name); }   // TEMPO8: sobald die Masse da sind
     }
     if (punkt("-> " + ed.texBro.commonVerzeichnis + "##texcommon")) { texturVerzeichnisZeigen(ed.texBro.commonVerzeichnis); }
     qtPopupEnde();
@@ -669,6 +890,20 @@ void ansichtZeichnen(ImVec2 a, ImVec2 c) {
     }
     dl->PopClipRect();
     ImGui::PopFont();
+    // TEMPO8: solange ein Verzeichnis seine Bilder liest - wie NRCs Fenster "Loading Textures" mit dem Verzeichnis, aber im Browser
+    // und ohne das Fenster zu sperren; dazu wie weit (Bilder mit Mass / alle) und wie viele Verzeichnisse dahinter warten
+    if (!s.laden.empty()) {
+        const std::string t = texturLadenText();
+        const float rand = std::round(4.0F * massstab());
+        const ImVec2 g = ImGui::CalcTextSize(t.c_str());
+        const ImVec2 p0{a.x + rand, a.y + rand};
+        const ImVec2 p1{std::min(c.x - rand, p0.x + g.x + 2.0F * rand), p0.y + g.y + 2.0F * rand};
+        dl->PushClipRect(a, c, true);
+        dl->AddRectFilled(p0, p1, stil(ImGuiCol_PopupBg, 0.94F), ImGui::GetStyle().FrameRounding);
+        dl->AddRect(p0, p1, stil(ImGuiCol_Border), ImGui::GetStyle().FrameRounding);
+        dl->AddText(ImVec2{p0.x + rand, p0.y + rand}, stil(ImGuiCol_Text), t.c_str());
+        dl->PopClipRect();
+    }
 }
 
 void ansichtMaus(ImVec2 a, ImVec2 c) {
@@ -688,14 +923,7 @@ void ansichtMaus(ImVec2 a, ImVec2 c) {
         if (!(ueber && ImGui::IsMouseClicked(bt))) { continue; }
         const Druck d = druecken(bt);   // mousePressEvent
         if (d == Druck::Links2) {         // mouseDoubleClick: load directory, containing active shader + focus on it
-            if (ed.karteSpiel) {
-                std::vector<std::string> w;
-                std::size_t n = 0;
-                if (tb.verzeichnisDesShaders(tb.shader, ed.aktiveShader, ed.karteSpiel->inventar, ed.karteSpiel->fs, &w, &n)) {
-                    for (const std::string& m : w) { warnung(m); }   // waehrend des Aufbaus (texwindow.cpp:679)
-                    ausgabe("Showing " + std::to_string(n) + " shaders.");
-                }
-            }
+            if (ed.karteSpiel) { auftragDazu(Zustand::Ladeauftrag::Art::OrdnerDesShaders, tb.shader); }   // TEMPO8: sobald die Masse da sind
         } else if (d == Druck::Rechts) {   // TextureBrowser_Tracking_MouseDown
             s.verschieben = true;
             s.verschiebeMenge = 0;
@@ -830,6 +1058,11 @@ void texturenAktualisieren() {
     Editor& ed = e();
     Zustand& s = z();
     if (ed.karteSpiel != s.spiel) {   // anderes Spiel: die Shader neu (FreeShaders)
+        // TEMPO8: was noch wartet, galt dem bisherigen Spiel - wie bis TEMPO8 jetzt zu Ende (im Hauptfaden), dann das neue
+        if (!s.laden.empty()) {
+            auftraegeAbarbeiten(s.spiel, true);
+            massLader().leeren();   // was die Faeden fuer das bisherige Spiel noch lesen wuerden, braucht niemand mehr
+        }
         ed.aktiveShader.leeren();
         ed.texBro.neuGeladen();
         s.spiel = ed.karteSpiel;
@@ -840,6 +1073,8 @@ void texturenAktualisieren() {
     if (!ed.karteSpiel) { return; }
     // common_shaders_dir aus ja.game / jk2.game
     ed.texBro.commonVerzeichnis = "system/";
+    // TEMPO8: die wartenden Verzeichnisse und Befehle, jedes Bild (auch wenn der Browser nicht zu sehen ist)
+    if (!s.laden.empty()) { auftraegeAbarbeiten(ed.karteSpiel, tempo8::vorher('a')); }
     // Nach jedem Befehl, Rueckgaengig und neuer Karte: die Shader der Karte
     // anfordern (GlobalShaderCache().capture) und ihren Gebrauch setzen
     // (FaceShader::instanceAttach -> incrementUsed -> SetInUse).
@@ -942,13 +1177,39 @@ void texturKlick(int mx, int my, bool nurWaehlen) {   // SelectTexture
 void texturVerzeichnisZeigen(const std::string& dir) {
     Editor& ed = e();
     if (!ed.karteSpiel) { return; }
-    std::vector<std::string> w;
-    const std::size_t n = ed.texBro.verzeichnisZeigen(dir, ed.aktiveShader, ed.karteSpiel->inventar, ed.karteSpiel->fs, &w);
-    for (const std::string& m : w) { warnung(m); }   // waehrend des Aufbaus (texwindow.cpp:679)
-    ausgabe("Showing " + std::to_string(n) + " shaders.");
+    auftragDazu(Zustand::Ladeauftrag::Art::Verzeichnis, dir);   // TEMPO8: sobald die Masse da sind (auftragJetzt)
+}
+
+bool texturenLaden() { return !z().laden.empty(); }
+
+void texturMassLaderAnhalten() { massLader().anhalten(); }
+
+std::string texturLadenText() {
+    const Zustand& s = z();
+    if (s.laden.empty()) { return {}; }
+    const Zustand::Ladeauftrag& a = s.laden.front();
+    std::string t = std::string(trK(Str::KeTexLaden)) + ": textures/";
+    if (a.art == Zustand::Ladeauftrag::Art::OrdnerDesShaders) {
+        t += karte::TexturBrowser::verzeichnisVon(a.text);
+    } else if (a.art == Zustand::Ladeauftrag::Art::Verzeichnis) {
+        t += a.text;
+    }
+    if (a.namenDa && !a.namen.empty()) { t += "  " + std::to_string(a.geprueft) + " / " + std::to_string(a.namen.size()); }
+    std::size_t weitere = 0;
+    for (std::size_t i = 1; i < s.laden.size(); ++i) { weitere += s.laden[i].art != Zustand::Ladeauftrag::Art::Befehl ? 1U : 0U; }
+    if (weitere > 0) { t += "  (+" + std::to_string(weitere) + ")"; }
+    return t;
 }
 
 void texturBrowserZeichnen(int breite, int hoehe) {
+    const auto t0 = std::chrono::steady_clock::now();
+    struct Uhr {   // TEMPO8: die Zeit des Browsers je Bild (Selbsttest)
+        std::chrono::steady_clock::time_point t0;
+        ~Uhr() {
+            tempo8::Zahlen& z = tempo8::zahlen();
+            z.browserMsMeist = std::max(z.browserMsMeist, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+    } uhr{t0};
     Editor& ed = e();
     Zustand& s = z();
     const float sc = massstab();
@@ -1048,7 +1309,23 @@ bool texturBefehlAn(const std::string& name) {
     return false;
 }
 
+// TEMPO8: warten Verzeichnisse auf ihre Masse, kommt der Befehl dahinter - in der Folge der Klicks, wie bei NRC, wo vor dem Ende
+// des modalen Ladens nichts anderes drankam
 void texturBefehl(const std::string& name) {
+    Zustand& s = z();
+    if (!s.laden.empty() && !s.ladenLaeuft) {
+        Zustand::Ladeauftrag a;
+        a.art = Zustand::Ladeauftrag::Art::Befehl;
+        a.text = name;
+        s.laden.push_back(std::move(a));
+        return;
+    }
+    texturBefehlJetzt(name);
+}
+
+namespace {
+
+void texturBefehlJetzt(const std::string& name) {
     Editor& ed = e();
     karte::TexturBrowser& tb = ed.texBro;
     if (name == "ShowInUse") {   // TextureBrowser_ToggleHideUnused
@@ -1080,12 +1357,22 @@ void texturBefehl(const std::string& name) {
         tb.neuGeladen();
         ++ed.neuGeladen;
         if (ed.karteSpiel) {
+            // TEMPO8: kein Arbeitsfaden liest mehr im Inventar, wenn es neu geladen wird; die Namen und Masse der Verzeichnisse,
+            // die noch warten, gelten danach nicht mehr (neu gerechnet, wenn sie drankommen)
+            massLader().leeren();
+            Zustand& s = z();
+            for (Zustand::Ladeauftrag& a : s.laden) {
+                a.namenDa = false;
+                a.teile = {};
+                a.namen.clear();
+                a.geprueft = 0;
+                a.angefordert = static_cast<std::size_t>(-1);
+            }
             ed.karteSpiel->inventar.importOrdner = importOrdner();
             ed.karteSpiel->inventar.laden(ed.karteSpiel->fs);
             shaderVorrangLesen(*ed.karteSpiel);   // REST8: q3map2 liest bei jedem Bau neu
             ed.aktiveShader.leeren();
             texturBilderNeuLaden();
-            Zustand& s = z();
             s.baumAlt = true;
             s.gebrauchStand = static_cast<std::size_t>(-1);
             texturenAktualisieren();   // die Shader der Karte wieder anfordern
@@ -1096,6 +1383,8 @@ void texturBefehl(const std::string& name) {
     }
     einstellungenSpeichern();
 }
+
+}  // namespace
 
 // --- Dialoge -------------------------------------------------------------------------------
 
