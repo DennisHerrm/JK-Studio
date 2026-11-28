@@ -645,3 +645,237 @@ Handbuchbilder.
 - cs: Import geometry as brushes / Convert model to brushes, přesný režim: výrazně rychlejší se zcela stejnými brushi - nejvíce získají
   zakřivené modely s mnoha plochami a atlasovými texturami (klenba s vlastním polem atlasu na každém čtyřúhelníku: dříve 35 s, nyní
   0,2 s), kameny a jiné uzavřené modely jsou nyní rychlejší než před posledními opravami přesnosti.
+
+# OBJBRUSH7 (28.11.2026): jeder Brush kommt so in die .map und durch q3map2, wie er gerechnet ist
+
+Auftrag (main, Fund von OBJBRUSH6): die gewackelte Kiste kiste_w4 (Saat 4) baut q3map2 mit "Entity in solid ... leaked" und laesst einen
+Brush weg (map 64, bsp 63). Vermutung von OBJBRUSH6: ein Splitter, den `haltbarMachen` nicht als zu duenn erkennt - pruefen, nicht
+uebernehmen. Ziel: dicht und vollstaendig in der .bsp, so wie q3map2 die Brushes sieht; Regeln wie R7 bis R9.
+
+## Befund
+q3map2 (-meta, ein Faden) ueber 896 Karten - 448 Modelle (Messweg, gewackelte Kisten w1-w8, Gewoelbe, die Dateien der Selbsttests, die
+431 map_objects der assets*.pk3), je als Brushes und als Clip -, Stand OBJBRUSH6: Rueckgabe ueberall 0, aber 7 Karten fehlerhaft, mit
+5 Ursachen. Die Vermutung stimmt nur halb: kiste_w4 hat zwei voneinander unabhaengige Fehler, keiner ist ein Splitter unter 0,1.
+1. kiste_w4 (Brushes und Clip), Brush 4: der Editor gibt 2 seiner 7 Seiten keine Wicklung, und die .map schreibt nur Seiten mit Wicklung
+   (kartenformat.cpp `pinselSchreiben`, wie NRCs BrushTokenExporter). Ohne die beiden reicht der Brush in der .map bis y = 8,35 Mio.;
+   q3map2 verwirft ihn ohne Meldung (CreateBrushWindings/BoundBrush, brush.cpp :318, :48). Daher map 64 / bsp 63.
+2. desert_crawler_junk5 (Brushes und Clip): ein Pinsel mit weniger als 4 beitragenden Seiten - `bRepBauen` leert dann alle Wicklungen,
+   `editorBaut` (nur anzahl >= 4 und nicht entartet) nahm ihn trotzdem an; in der .map steht nur "// brush n".
+3. taspir_floor_joist (Brushes und Clip): eine Platte 0,012 dick. q3map2 macht die eine Normale achsgerade (SnapNormal, map.cpp :154,
+   zwei Komponenten unter 0,00025) und findet zur Gegenseite dann dieselbe Ebene umgedreht (PlaneEqual mit distanceEpsilon 0,005):
+   "mirrored plane", der Brush faellt weg (RemoveDuplicateBrushPlanes :1128).
+4. hoth_window (Brushes): "Entity in solid" im zweiten Durchgang - ein Fehler im M3-Vermerk der q3map2-Portierung (unten), offen.
+5. kiste_w4 (Brushes), Brush 3: ein flaches Tetraeder 47 x 47, hoechstens 0,14 dick (Breite nach R9 0,14, aber 91 % der groessten
+   Flaeche duenner als 0,1). SplitBrush (brush.cpp :703: vorn weniger als 0,1 -> ganz nach hinten, so auch im Original) legt an der Ebene
+   y = -32 von Brush 26 das Stueck x < 0, z < 0 (vorn hoechstens 0,024) ganz nach hinten, in das Aussenblatt (-96..0, -96..-32, -96..0),
+   das damit fest wird: "Entity in solid", "leaked". Nachgestellt: nur Brush 3 und 26 mit dem Raum lecken, ohne einen von beiden nicht
+   (o7_suche.py, das Blatt aus der .bsp mit o7_bspblatt.py). Offen.
+
+Fund P (Ursache 1 im Grossen, `o7_export.py`: .map gegen Rohausgabe): die geschriebenen Brushes waren oft groesser als die gerechneten
+- ueber 0,01 bei 1059 Brushes in 252 Karten, ueber 0,1 bei 145 in 84, ueber 0,5 bei 57 in 41, ueber 4 bei 27 in 21 (kiste_w5 63,9;
+roof_top_podbod 14,5; imperial_crate_02 11,5; taspir_floor_joist 11,4). q3map2 baut sie ohne Meldung; im Bild sah man sie (unten).
+
+## Messweg (tests/karteobjbrush_messen.inc)
+- `--editorgrund`: je Seite ohne Wicklung im Editor der Grund (wie `Pinsel::wicklungenBauen`/`bRepBauen`, NRC brush.h buildWindings/
+  buildBRep) und ob der Brush sie braucht (ohne genau diese Seite mehr als 0,01 groesser), dazu wie viel groesser der geschriebene Brush
+  ist (EDITORGRUND; mit O7_GRUND=1 je Seite eine Zeile). Stand OBJBRUSH6, 862 lesbare Karten: fast gleiche Normale (plane_unique) 1044
+  Seiten, davon 477 noetig; Schnitt leer (Splitterseiten) 856, davon 94; Aufraeumen (Kanten unter 1/256) 284, davon 184; Pinsel leer
+  28, davon 6.
+- `--wieder`: dieselbe Messung an der geschriebenen und wieder gelesenen .map (`wiederGelesen`: Einfuegen wie Insert, karteSchreiben,
+  karteLesen) - so sieht q3map2 die Brushes. `--bild`: die Strahlen wie im Bild (BILDSTRAHLEN) ohne die teure Abweichung.
+
+## Ursache und Abhilfe (R10, src/karte/geometrieimport.cpp)
+Der Editor (NRC 1:1) laesst eine Seite ohne Wicklung, wenn eine andere fast dieselbe Normale hat (`plane_unique`/`plane3_inside`: jede
+Komponente bis 0,001 gleich - die mit dem groesseren Abstand faellt weg, auch als Schnittebene), wenn die Schnitte sie zu einem Splitter
+machen oder die Aufraeumschritte (Kanten unter 1/256) sie auf zwei Punkte bringen; die .map schreibt sie dann nicht. Bei Modellen im
+md3-Raster liegen nebeneinander fast gleiche Ebenen, ein Zellbrush hat oft zwei oder mehr davon als aeussere Seiten (die Kappe einer
+gewackelten Seite aus bis zu 16 leicht geneigten Flaechen). Abhilfe an der Ursache, sonst wie R8:
+- `editorUrteil` (ersetzt `editorBaut`): legt der Editor ihn an, schreibt er mindestens 4 Seiten, behaelt q3map2 den so geschriebenen
+  Brush (`q3::behaelt`), und ist er nicht groesser als gerechnet (kEps 0,01)? Fehlt ihm eine Seite wegen fast gleicher Normale, die er
+  braucht: aufteilen.
+- `q3::behaelt` rechnet wie q3map2 (NRC 20260114): die Punkte, wie q3map2 sie aus der .map liest; MapPlaneFromPoints (PlaneFromPoints in
+  double), FindFloatPlane (Plane3f, SnapPlaneImproved mit SnapNormal, PlaneEqual mit normalEpsilon 0,00005 und distanceEpsilon 0,005,
+  die drei Punkte naeher als distanceEpsilon) und RemoveDuplicateBrushPlanes innerhalb des Brushs (keine Ebene, doppelt, gespiegelt);
+  CreateBrushWindings mit brushMinMaxFromPlanes, solve3Planes, BaseWindingForPlaneAccu, ChopWindingInPlaceAccu, FixWindingAccu/
+  SnapWeldVectorAccu, float-Windungen und BoundBrush. Die Zahl aus der .map (`gelesen`) ohne Text: v * 10^10 auf die naechste ganze Zahl
+  (fma gibt den Rest des Produkts genau), durch 10^10 - geprueft gegen strtod(dezimal(v)) an allen Punkten aller 896 Laeufe:
+  0 Abweichungen. Bei mehr als 12 Seiten ueberspringt brushMinMaxFromPlanes Paare von Ebenen, deren Gerade nirgends in allen um
+  ON_EPSILON erweiterten Halbraeumen liegt, und dritte Ebenen, die sie ausserhalb davon schneiden (mit Spielraum fuer die Rundung) -
+  dieselben Ecken; die Windungen wechseln zwischen zwei Puffern.
+- `aufteilen`: je Seite k der Gruppe (alle ueber "fast gleiche Normale" verbundenen Seiten) der Teil, in dem k begrenzt
+  (n_k . p - d_k >= n_j . p - d_j fuer jede andere Seite j der Gruppe, als Halbraum (n_j - n_k) . p <= d_j - d_k); dort liegen die
+  anderen Seiten der Gruppe ausserhalb. Die Seiten bleiben, wie sie sind (Shader, Punkte, st), die Teilungsseiten sind caulk zwischen
+  den Teilen. Jeder Teil muss selbst so in die .map kommen (sonst weiter geteilt, bis 8 Stufen); einen Teil, den der Editor nicht
+  anlegt oder q3map2 verwirft, wie R8 (verdicken, sonst faellt er weg - wie er auch in der .map bzw. bei q3map2 wegfiele).
+- `nurInnen`: ragt der geschriebene Brush nur ins Innere eines geschlossenen Teils (jede ueberstehende Ecke, ein Hundertstel zur Mitte,
+  im Netz - wie verdicken prueft), bleibt er, wie er ist.
+- sonst R8: verdicken (geschlossene Teile; auch der verdickte Brush muss so in die .map kommen, sonst aufgeteilt). Geht das nicht und legt
+  der Editor ihn gar nicht an bzw. verwirft q3map2 ihn, wird er weggelassen wie bisher; ragt er nur hinaus, bleibt er (weggelassen gaebe
+  er ein Loch).
+
+## q3map2: M3-Vermerk (Ursache 4) - offen
+BuildFaceTree_r (facebsp.cpp, BehavEd Stufe 6 aus PR #316, M3 sliver) vermerkt Seiten ANDERER Ebenen, die innerhalb ON_EPSILON auf der
+Knotenebene liegen (coplanarBrushes); FilterBrushIntoTree_r schickt den Brush dann ganz auf die vermerkte Seite. Eine Seite auf der
+eigenen Ebene des Knotens wird nicht vermerkt. Hat ein duenner Keil eine Seite auf der Knotenebene und die fast gegenueberliegende
+innerhalb 0,1, ist nur diese vermerkt - der Brush geht ganz nach vorn, vor seine eigene Seite (hoth/window als Brushes: Brush 222 im
+Aussenblatt, "Entity in solid"). Probe (nicht uebernommen, Patch Y:\werkzeuge\objbrush\o7_q3map2_m3vermerk.patch): die eigene Seite
+zaehlt nur, wenn schon ein Vermerk anderer Ebenen da ist, bei Widerspruch SplitBrush. hoth_window baut dann ohne Fehler, aber von 992
+Karten (ctest, die 81 Faelle von PR #316, bm_duel1, duel_mos_espa, 896 Importkarten) sind 249 .bsp ungleich (19 mit anderer Groesse;
+markendecal und markenmeta schwanken auch mit derselben exe), und yavin_trunk2 (Brushes) bekommt neu "Entity in solid". Grund: ein
+Splitter duenner als 0,1, dessen beide Seiten an diesem Knoten verbraucht werden, wird darunter von keiner Ebene mehr begrenzt und macht
+auf jeder Seite ein fremdes Blatt fest - vorn (wie bisher) war hoth falsch, hinten (SplitBrush, wie q3map2 ohne M3) yavin_trunk2.
+NRC: PR #316 ist offen und nicht in NRC master (dort gibt es den Vermerk nicht); im Kopf des PR (auto-pigeon/q3map2, af15db071b vom
+17.11.) steht dieselbe Ausnahme `( split.planenum | 1 ) != ( node->planenum | 1 )`. q3map2 bleibt unveraendert (main), ein eigener
+Auftrag nur auf Wort.
+
+## Belege
+Stand "vor" = OBJBRUSH6 (der Code von karte1, mit dem neuen Messweg gebaut: o7_exe/rot.exe), "neu" = OBJBRUSH7; die 896 Karten wie
+oben (`o7_lauf.py g3`, `o7_auswertung.py`, `o7_q3alle.sh`, `o7_ausdehnung.py`, `o7_ueberschuss.py`, Werkzeuge in Y:\werkzeuge\objbrush).
+- Rot/Gruen q3map2: vor 7 Karten mit Befund (kiste_w4 Brushes: leaked und map 64 / bsp 63; kiste_w4 Clip 60/59; junk5 Brushes und Clip
+  map/bsp um 1 verschieden; taspir_floor_joist Brushes und Clip "mirrored plane", map/bsp um 1; hoth_window "Entity in solid"). Neu: in
+  allen 896 Karten Rueckgabe 0 und so viele Brushes in der .bsp wie in der .map; Fehlerzeilen nur noch kiste_w4 als Brushes (Ursache 5)
+  und hoth_window (Ursache 4), beide offen.
+- Rot/Gruen Unit-Test `karteobjbrush`, Block "Formtreue: geschlossene Kiste mit fast gleichen Ebenen" (6 Saaten), neue Pruefung "die
+  wieder gelesene .map hat jeden Brush, keinen bis an den Weltrand und keine Seite vor dem Netz": mit dem Code von karte1 6 FEHL (Saat 4:
+  frueher 97, nur Brushes 546 von 13 586 Strahlen), neu 0 Fehler. Modi: t1 5 FEHL (wie vorher); alt (Fill volumes aus, Prismen wie bis
+  rc613) 34 (vorher 27 + die neue Pruefung): Saat 1, 2, 5, 6 der neuen Pruefung und neu "Saat 2: Loch" - dort verwirft q3map2 drei Prismen
+  ohnehin (vorher map 62 / bsp 59), der Import laesst sie jetzt weg (59 / 59); die Prismen werden nicht aufgeteilt (nur R8 fuer das, was
+  der Editor nicht anlegt oder q3map2 verwirft).
+- Ausdehnung (genaue Ecken der Brushes der .map): vor reichten 18 Brushes in 14 Karten (alle gewackelten Kisten) ueber den Raum hinaus
+  (mehr als 64 ueber das Netz), 2 davon bis jenseits 65536; neu 0.
+- Geschriebener Brush groesser als gerechnet (EDITORGRUND, 896 Karten): ueber 0,01 1061 -> 602 Brushes, ueber 0,1 147 -> 116, ueber 0,5
+  59 -> 39, ueber 4 29 -> 12. Die uebrigen ragen nur ins Innere eines geschlossenen Teils (nurInnen) oder ihnen fehlen Splitterseiten,
+  von denen keine allein noetig ist (offen).
+- Formtreue der wieder gelesenen .map (Strahlen wie im Bild, Raster 24, die Karten als Brushes): was sie mehr zeigt als die gerechneten
+  Brushes - frueher (eine gezeichnete Seite mehr als 0,5 vor dem Netz) 211 -> 18 Strahlen, nur Brushes (eine Flaeche, die das Modell nicht
+  hat) 703 -> 42, Karten mit Unterschied 19 -> 7 (Reste: imperial_crate_02 16/22, kiste_w8 1/11, roof_top_junkpile2 0/5,
+  danger_ship_item01 0/2, imperial_crate_01 0/2, desert_crawler_junk2 1/0; taspir_floor_joist "nur Netz"/"spaeter" wie vorher).
+  Die gerechneten Brushes selbst: frueher 58 -> 29, nur Brushes 130 -> 89, nur Netz und spaeter gleich.
+- Gleichheit (cmp gegen vor): 734 von 896 Karten mit .map, Rohausgabe und Messzeilen Byte fuer Byte gleich. 137 mit anderer .map - jede
+  hatte vorher einen geschriebenen Brush mehr als kEps 0,01 groesser als gerechnet (bis 0,1: 81, darunter imperial_junction mit 0,0100,
+  bis 0,5: 24, bis 4: 11, ueber 4: 19; darunter junk5 mit dem Pinsel ohne Seiten und taspir_floor_joist). 11 nur mit anderer Rohausgabe
+  (Seiten ohne Wicklung, die die .map nicht schreibt, und Zaehler), 14 nur mit anderen Messzeilen (Zaehler einer verworfenen Variante,
+  Prismen gegen Zellen). Liste mit dem Mass vorher/nachher: Y:\werkzeuge\objbrush\o7_auswertung_g3_liste.txt.
+- Die Dateien der Selbsttests (strasse.obj mit Atlas, kiste_offen, kiste_schwebend, gewoelbe, beispiel_geo, der Export aus ke_bau), je
+  als Brushes und als Clip: 12 von 12 gleich (.map und Rohausgabe).
+- `q3::gelesen` gegen strtod(dezimal(v)) an allen Punkten aller 896 Laeufe: 0 Abweichungen.
+- Gegenprobe (auf karte1 26447be65): Direct3D 12 objbrush 40 OK, tutgeo 25 OK, ke_bau 624 OK, teil13b 7 OK, editorportal 21 OK;
+  Direct3D 11 objbrush 39 OK.
+- Lints 0 von 33, `tools/gen_i18n.py` und `tools/gen_hilfe_orte.py` ohne Unterschied, ctest -j8 im eigenen Bauordner: 295 von 295 (Stand vor der Vorpruefung der Ebenenpaare, deren Ergebnis in allen 896 Karten Byte fuer Byte gleich ist); auf dem Endstand 294 von 295 - q3map2_visfest (Anhalten/Fortsetzen von -vis, kein Bezug zu dieser Aenderung, q3map2 unveraendert) unter Last rot, allein gruen.
+
+Die Modelle des Messwegs und die Karten mit einem q3map2-Befund, als Brushes (q3map2: Fehlerzeilen, Brushes map/bsp mit dem Raum):
+
+| Modell | Brushes | geschrieben groesser als gerechnet (groesste) | .map wieder gelesen: Strahlen frueher / nur Brushes mehr als gerechnet | q3map2 Fehlerzeilen, map/bsp |
+|---|---|---|---|---|
+| imperial_crate | 51 -> 51 | 0 -> 0 | 0/0 -> 0/0 | 0, 57/57 -> 0, 57/57 |
+| factory_s_crate_01 | 105 -> 105 | 0 -> 0 | 0/0 -> 0/0 | 0, 111/111 -> 0, 111/111 |
+| bounty_pillar | 158 -> 158 | 0 -> 0 | 0/0 -> 0/0 | 0, 164/164 -> 0, 164/164 |
+| korriban_pillar_base | 139 -> 139 | 0 -> 0 | 0/0 -> 0/0 | 0, 145/145 -> 0, 145/145 |
+| desert_cave_pillar | 159 -> 159 | 0 -> 0 | 0/0 -> 0/0 | 0, 165/165 -> 0, 165/165 |
+| desert_rock | 36 -> 36 | 0 -> 0 | 0/0 -> 0/0 | 0, 42/42 -> 0, 42/42 |
+| rocky_ruins_cell_wall | 19 -> 19 | 0 -> 0 | 0/0 -> 0/0 | 0, 25/25 -> 0, 25/25 |
+| hoth_hall | 1635 -> 1635 | 0 -> 0 | 0/0 -> 0/0 | 0, 1641/1641 -> 0, 1641/1641 |
+| ships_x_wing_nogear | 248 -> 248 | 1,64e-11 -> 1,64e-11 | 0/0 -> 0/0 | 0, 254/254 -> 0, 254/254 |
+| ships_tie_fighter | 731 -> 735 | 0,019 -> 0,0139 | 0/0 -> 0/0 | 0, 737/737 -> 0, 741/741 |
+| imp_detention_atst | 340 -> 340 | 0,0443 -> 0,0443 | 0/0 -> 0/0 | 0, 346/346 -> 0, 346/346 |
+| korriban_statue_sith_lord | 1404 -> 1405 | 0,0484 -> 0,0484 | 4/0 -> 0/0 | 0, 1410/1410 -> 0, 1411/1411 |
+| treppe_offen | 8 -> 8 | 0 -> 0 | 0/0 -> 0/0 | 0, 14/14 -> 0, 14/14 |
+| kiste_w1 | 77 -> 93 | 15,9 -> 0,0625 | 0/1 -> 0/0 | 0, 83/83 -> 0, 99/99 |
+| kiste_w2 | 58 -> 85 | 15,9 -> 0,0938 | 0/1 -> 0/0 | 0, 64/64 -> 0, 91/91 |
+| kiste_w3 | 61 -> 86 | 0,0625 -> 0,125 | 36/93 -> 0/0 | 0, 67/67 -> 0, 92/92 |
+| kiste_w4 | 58 -> 80 | offen -> 0,125 | 81/248 -> 0/0 | 2, 64/63 -> 2, 86/86 |
+| kiste_w5 | 59 -> 90 | offen -> 0,0938 | 0/0 -> 0/0 | 0, 65/65 -> 0, 96/96 |
+| kiste_w6 | 76 -> 92 | 7,94 -> 0,0625 | 0/2 -> 0/0 | 0, 82/82 -> 0, 98/98 |
+| kiste_w7 | 79 -> 107 | 5,32 -> 0,125 | 0/4 -> 0/0 | 0, 85/85 -> 0, 113/113 |
+| kiste_w8 | 73 -> 95 | 0,219 -> 0,125 | 64/318 -> 1/11 | 0, 79/79 -> 0, 101/101 |
+| gewoelbe_durch | 1 -> 1 | 0 -> 0 | 0/0 -> 0/0 | 0, 7/7 -> 0, 7/7 |
+| gewoelbe_atlas | 457 -> 457 | 0 -> 0 | 0/0 -> 0/0 | 0, 463/463 -> 0, 463/463 |
+| hoth_window | 242 -> 242 | 0,634 -> 0,634 | 0/0 -> 0/0 | 1, 248/248 -> 1, 248/248 |
+| desert_crawler_junk5 | 1038 -> 1037 | 0,206 -> 0,206 | 0/0 -> 0/0 | 0, 1044/1043 -> 0, 1043/1043 |
+| taspir_floor_joist | 39 -> 38 | 11,4 -> 0,00909 | -3/4 -> 0/0 | 1, 45/44 -> 0, 44/44 |
+| imperial_crate_02 | 59 -> 62 | 11,5 -> 11,5 | 16/22 -> 16/22 | 0, 65/65 -> 0, 68/68 |
+| roof_top_podbod | 208 -> 208 | 0,0129 -> 0,0129 | 0/0 -> 0/0 | 0, 214/214 -> 0, 214/214 |
+
+Zeiten unter der Messsperre (28.11. 13:06-13:07, ein Prozess, `karteobjbrush messen <modell> --art pinsel --raster 16`, gemessen wird
+nur `teilUmwandeln` aller Teile), je Modell drei Durchgaenge abwechselnd, Median; OBJBRUSH6 = der Code von karte1:
+
+| Modell | OBJBRUSH6 (ms) | OBJBRUSH7 (ms) |
+|---|---|---|
+| crate | 4 | 5 |
+| s_crate_01 | 18 | 19 |
+| pillar | 41 | 44 |
+| pillar_base | 19 | 20 |
+| cave_pillar | 13 | 15 |
+| rock | 23 | 24 |
+| cell_wall | 4 | 5 |
+| hall | 114 | 123 |
+| x_wing_nogear | 50 | 53 |
+| tie_fighter | 99 | 114 |
+| atst | 81 | 76 |
+| statue_sith_lord | 84 | 85 |
+| treppe_offen | 1 | 1 |
+| kiste_w1 | 22 | 23 |
+| kiste_w2 | 22 | 24 |
+| kiste_w3 | 22 | 24 |
+| kiste_w4 | 20 | 24 |
+| kiste_w5 | 26 | 29 |
+| kiste_w6 | 25 | 27 |
+| kiste_w7 | 27 | 27 |
+| kiste_w8 | 29 | 40 |
+| gewoelbe_durch | 187 | 210 |
+| gewoelbe_atlas | 207 | 219 |
+| Summe 23 Modelle | 1138 | 1231 |
+
+- Zusammen 8 % mehr: die Pruefung je Brush, wie q3map2 ihn liest und baut (`q3::behaelt`), und bei den gewackelten Kisten die Teile
+  (kiste_w8 73 -> 95 Brushes). Ohne die schnelle Rueckrechnung der Zahlen aus der .map (vorher printf/strtod) war hall unter Last
+  180 -> 330 ms, ohne die Vorpruefung der Ebenenpaare das Gewoelbe aus einem Brush mit 266 Seiten 176 -> 289 ms (jetzt 197; dieselben
+  Ergebnisse: 896 von 896 Karten, Rohausgaben und Messzeilen gleich). Mit main abgesprochen (die Richtigkeit geht vor, die Kosten hier
+  genannt).
+
+## Offen
+- Ursache 5 (kiste_w4 Brush 3, Leck): aus SplitBrush (vorn weniger als 0,1) laesst sich kein Kriterium je Brush ableiten, das nur
+  fehlerhafte Karten trifft - ob ein Stueck falsch einsortiert wird, haengt von den Knotenebenen anderer Brushes ab (hier y = -32 von
+  Brush 26, der der Keil in 0,024 fast parallel folgt). "detail unter 0,2" traefe 127 strukturelle Brushes in etwa 40 Karten, die heute
+  ohne Meldung bauen; "mehr als die Haelfte duenner als 0,1" 48 Karten. Das Zusammenlegen fast gleicher Ebenen vor dem Teilen bleibt offen.
+- Ursache 4 (hoth_window): q3map2, siehe oben.
+- Seiten ohne Wicklung, von denen keine allein noetig ist: fehlen einem Brush mehrere Splitterseiten zugleich (Schnitt leer, Aufraeumen),
+  findet `editorUrteil` keine Gruppe; bei offenen Teilen (kein Inneres zum Pruefen, kein verdicken) bleibt er, wie er ist - nach dem Mass
+  oben 39 Brushes ueber 0,5 und 12 ueber 4, sichtbar in 7 Karten (imperial_crate_02 11,5; roof_top_junkpile2 1,7). Abhilfe waere, die
+  Splitterseite selbst zu vermeiden (Zellen, die dort duenner als 1/4096 werden, mit der Nachbarzelle vereinen) - eigener Auftrag.
+- Die Prismen (Fill volumes aus, wie bis rc613; Notfall; offene Teile mit Prismen) werden nicht aufgeteilt; dort gilt nur R8 fuer das, was
+  der Editor nicht anlegt oder q3map2 verwirft.
+
+## Geaenderte gemeinsame Dateien
+`include/bhed/karte/geometrieimport.h` (TeilErgebnis::Zellen::geteilt). Keine Texte, kein Handbuch, keine Handbuchbilder (die Bilder
+zeigen Fenster und Ablauf, nicht einzelne Brushes); q3map2 unveraendert.
+
+## Changelog
+- en: Import geometry as brushes / Convert model to brushes, exact mode: the saved map now holds the brushes as they were computed. When
+  writing the map the editor leaves out a side whose normal almost equals that of another side (models on the md3 grid have many of
+  these), so such brushes stuck out of the model in the map - up to the edge of the world, where q3map2 then dropped them. These brushes
+  are now split along those sides. A brush the editor would write without sides, or that q3map2 would reject (a plate thinner than
+  q3map2 can tell apart), is thickened or left out as before, so q3map2 builds every brush of the map.
+- de: Import geometry as brushes / Convert model to brushes, genauer Modus: die gespeicherte Karte enthält die Brushes jetzt so, wie sie
+  gerechnet sind. Der Editor lässt beim Schreiben eine Seite weg, deren Normale fast der einer anderen Seite gleicht (Modelle im
+  md3-Raster haben viele davon), dadurch ragten solche Brushes in der Karte aus dem Modell - bis an den Rand der Welt, wo q3map2 sie dann
+  verwarf. Diese Brushes werden jetzt an diesen Seiten geteilt. Ein Brush, den der Editor ohne Seiten schreiben würde oder den q3map2
+  verwerfen würde (eine Platte, dünner als q3map2 unterscheiden kann), wird wie bisher verdickt oder weggelassen - so baut q3map2 jeden
+  Brush der Karte.
+- zh: Import geometry as brushes / Convert model to brushes 精确模式: 保存的地图现在包含与计算结果一致的画刷。编辑器写入地图时会省略法线与另一面几乎相同的面
+  (md3 网格上的模型有很多这样的面), 因此这类画刷在地图中会突出模型之外 - 甚至延伸到世界边缘, 随后被 q3map2 丢弃。现在这些画刷会沿这些面拆分。
+  编辑器会写成没有面的画刷, 或 q3map2 会拒绝的画刷(比 q3map2 能分辨的更薄的板), 照旧加厚或省略, 因此 q3map2 会构建地图中的每个画刷。
+- ja: Import geometry as brushes / Convert model to brushes の正確モード: 保存したマップに、計算どおりのブラシが入るようになりました。
+  エディタはマップを書き出すとき、法線が他の面とほぼ同じ面を省きます(md3 グリッド上のモデルにはこうした面が多くあります)。そのため
+  こうしたブラシはマップ内でモデルから突き出し、ワールドの端まで達して q3map2 に捨てられることもありました。これらのブラシは今後
+  その面に沿って分割されます。エディタが面なしで書き出すブラシや q3map2 が拒否するブラシ(q3map2 が区別できないほど薄い板)は、
+  これまでどおり厚くするか省くので、q3map2 はマップのすべてのブラシをビルドします。
+- es: Import geometry as brushes / Convert model to brushes, modo exacto: el mapa guardado contiene ahora los brushes tal como se
+  calcularon. Al escribir el mapa, el editor omite una cara cuya normal es casi igual a la de otra (los modelos en la rejilla md3 tienen
+  muchas), por lo que esos brushes sobresalían del modelo en el mapa, hasta el borde del mundo, donde q3map2 los descartaba. Ahora esos
+  brushes se dividen a lo largo de esas caras. Un brush que el editor escribiría sin caras o que q3map2 rechazaría (una placa más fina
+  de lo que q3map2 distingue) se engrosa u omite como antes, de modo que q3map2 construye cada brush del mapa.
+- cs: Import geometry as brushes / Convert model to brushes, přesný režim: uložená mapa nyní obsahuje brushe tak, jak byly spočítány.
+  Editor při zápisu mapy vynechá stěnu, jejíž normála je téměř stejná jako u jiné stěny (modely v mřížce md3 jich mají mnoho), proto
+  takové brushe v mapě vyčnívaly z modelu - až na okraj světa, kde je q3map2 zahodil. Tyto brushe se nyní podél těchto stěn rozdělí.
+  Brush, který by editor zapsal bez stěn nebo který by q3map2 odmítl (deska tenčí, než q3map2 rozliší), se jako dosud zesílí nebo
+  vynechá, takže q3map2 sestaví každý brush mapy.
