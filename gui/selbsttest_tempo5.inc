@@ -17,6 +17,11 @@ bool teilGewaehlt(const char* name) {
     if (t == nullptr || t[0] == '\0') { return true; }
     return ("," + std::string(t) + ",").find("," + std::string(name) + ",") != std::string::npos;
 }
+// TEMPO7: ein Teil, der nur laeuft, wenn BHED_TEMPO5 ihn nennt (nicht in "alle")
+bool teilAusdruecklich(const char* name) {
+    const char* t = std::getenv("BHED_TEMPO5");
+    return t != nullptr && ("," + std::string(t) + ",").find("," + std::string(name) + ",") != std::string::npos;
+}
 
 std::string zahlen(const std::vector<double>& v) {
     if (v.empty()) { return "-"; }
@@ -45,6 +50,7 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
         double ruhigMs = -1.0;
         std::chrono::steady_clock::time_point vorher{};
         std::chrono::steady_clock::time_point anfang{};
+        tempo7::Zahlen z7;   // TEMPO7: Stand der Zaehler bei der Handlung
     };
     auto st = std::make_shared<Stand>();
     return {"TEMPO5 " + name, [=](int b) {
@@ -66,6 +72,9 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                     ed.xyNeubauMs = 0;
                     st->anfang = jetzt;
                     st->vorher = jetzt;
+                    tempo7::zahlen().meistJeBild = 0;
+                    tempo7::zahlen().anlegenMsMeistJeBild = 0.0;
+                    st->z7 = tempo7::zahlen();
                     if (tun) { tun(); }
                     return false;
                 }
@@ -97,6 +106,16 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                 diag::detail("TEMPO5 " + name + ": Prozessor " + zahlen(st->cpu) + " | Grafikkarte " + zahlen(st->gpu) + " | Abstand " + zahlen(st->abstand) +
                              " | erste Bilder (Prozessor) " + erste + " | gesamt " +
                              std::to_string(static_cast<int>(std::chrono::duration<double, std::milli>(jetzt - st->anfang).count())) + " ms" + n);
+                // TEMPO7: was das Bildlager in dieser Zeit angelegt hat - je Bild hoechstens wie viele und wie lange, wie viele auf ein
+                // spaeteres Bild warteten (Zeitbudget), und die Aufrufe von holen
+                const tempo7::Zahlen& z7 = tempo7::zahlen();
+                char t7[480];
+                std::snprintf(t7, sizeof(t7), "TEMPO7 %s: angelegt %zu in %zu Bildern, hoechstens %zu je Bild (%.1f ms), aufgeschoben %zu, Anlegen %.1f ms, Budget %.1f ms, "
+                              "Bilder ueber 4/8/16 ms %zu/%zu/%zu, abholen %zu",
+                              name.c_str(), z7.angelegt - st->z7.angelegt, z7.bilderMitAnlegen - st->z7.bilderMitAnlegen, z7.meistJeBild,
+                              z7.anlegenMsMeistJeBild, z7.aufgeschoben - st->z7.aufgeschoben, z7.anlegenMsSumme - st->z7.anlegenMsSumme, z7.budgetMs, z7.bilderUeber[0] - st->z7.bilderUeber[0], z7.bilderUeber[1] - st->z7.bilderUeber[1], z7.bilderUeber[2] - st->z7.bilderUeber[2],
+                              z7.abholenAufrufe - st->z7.abholenAufrufe);
+                diag::detail(t7);
                 return true;
             }};
 }
@@ -162,6 +181,46 @@ Schritt texturBrowserMelden(const std::string& wann) {
     });
 }
 
+// TEMPO7: die Bilder, die der Texturbrowser jetzt zeigt (jede Stufe jedes sichtbaren Vorschaubilds von der Grafikkarte) als Pruefsumme -
+// gleich zwischen vorher/nachher, wenn alle Bilder da sind (kameraBilderFertig)
+Schritt texturBrowserBilderMelden(const std::string& wann) {
+    return tu("TEMPO7 Texturbrowser Bilder " + wann, [wann] {
+        ke::Editor& ed = ke::editor();
+        std::uint64_t h = 1469598103934665603ULL;
+        const auto dazu = [&h](std::uint64_t x) { h = (h ^ x) * 1099511628211ULL; };
+        std::size_t mit = 0;
+        std::size_t ohne = 0;
+        std::size_t stufen = 0;
+        for (const karte::TexturLage& l : ed.texBro.sichtbare(ed.aktiveShader)) {
+            void* srv = ke::texturBild(l.shader->name);
+            if (srv == nullptr) {
+                ++ohne;
+                dazu(0);
+                continue;
+            }
+            ++mit;
+            int anzahl = 1;
+            for (int s = 0; s < anzahl; ++s) {
+                std::vector<unsigned char> px;
+                int b = 0;
+                int hh = 0;
+                if (!kartegpu::texturLesen(srv, s, px, b, hh, anzahl)) {
+                    dazu(1);
+                    break;
+                }
+                ++stufen;
+                dazu(static_cast<std::uint64_t>(b));
+                dazu(static_cast<std::uint64_t>(hh));
+                for (const unsigned char c : px) { dazu(c); }
+            }
+        }
+        char t[240];
+        std::snprintf(t, sizeof(t), "TEMPO7 Texturbrowser Bilder %s: %zu mit Bild, %zu ohne, %zu Stufen, Pruefsumme %016llx", wann.c_str(), mit, ohne, stufen,
+                      static_cast<unsigned long long>(h));
+        diag::detail(t);
+    });
+}
+
 // Was ausgewaehlt ist (Nummer der Entity, des Primitivs) als Pruefsumme
 Schritt auswahlMelden(const std::string& wann) {
     return tu("TEMPO5 Auswahl " + wann, [wann] {
@@ -217,10 +276,22 @@ std::string zahlen6Text() {
     return t;
 }
 
+std::string zahlen7Text() {
+    const tempo7::Zahlen& z = tempo7::zahlen();
+    char t[520];
+    std::snprintf(t, sizeof(t),
+                  "Bildlager angelegt %zu in %zu Bildern, aufgeschoben %zu, Anlegen %.1f ms, Bilder ueber 4/8/16 ms %zu/%zu/%zu, abholen %zu; Lichter neu "
+                  "gesammelt nach Bildern %zu",
+                  z.angelegt, z.bilderMitAnlegen, z.aufgeschoben, z.anlegenMsSumme, z.bilderUeber[0], z.bilderUeber[1], z.bilderUeber[2], z.abholenAufrufe,
+                  ke::editor().tempo.lichtBildNachgeholt);
+    return t;
+}
+
 Schritt zahlenMelden(const std::string& wann) {
     return tu("TEMPO5 Zaehler " + wann, [wann] {
         diag::detail("TEMPO5 Zaehler " + wann + ": " + zahlenText());
         diag::detail("TEMPO6 Zaehler " + wann + ": " + zahlen6Text());
+        diag::detail("TEMPO7 Zaehler " + wann + ": " + zahlen7Text());
     });
 }
 
@@ -329,6 +400,21 @@ std::vector<Schritt> schritte() {
         add(tu("TEMPO5: Ansicht zurueck", [anker] { ez::ansichtSetzen(*anker + karte::Vektor3f(-256, -256, 96), karte::Vektor3f(-15, 45, 0), *anker, 0.5F); }));
         add(pause(0.5));
     }
+    // TEMPO7 (nur mit BHED_TEMPO5=...,echt): das Echtzeit-Licht still - der Prozessor je Bild und die Zaehler davor und danach (die Messung
+    // von Bildlager::holen je Bild, Notizen tempo7 Abschnitt 2)
+    if (teilAusdruecklich("echt")) {
+        add(tu("TEMPO7: Echtzeit-Licht an", [] { ke::editor().echtLicht.an = true; }));
+        add(stufe9c::langeWarten("TEMPO7: Echtzeit-Licht gerechnet", [] {
+            const ke::Editor& e = ke::editor();
+            return e.echtLicht.gezeichnet > 0 && e.echtLicht.wuerfelAusstehend == 0 && ke::kameraBilderFertig();
+        }, 60000));
+        add(pause(1.0));
+        add(zahlenMelden("vor echt_ruhe"));
+        bildzeit(s, "echt_ruhe", nullptr);
+        add(zahlenMelden("nach echt_ruhe"));
+        add(tu("TEMPO7: Echtzeit-Licht aus", [] { ke::editor().echtLicht.an = false; }));
+        add(pause(0.5));
+    }
     // Texturbrowser: je Tastendruck im Filter (wie das Tippen: texFilterText und filter, hoeheGeaendert)
     const auto texTippen = [&add](const std::string& art, const std::string& wort) {
         for (std::size_t i = 1; i <= wort.size(); ++i) {
@@ -339,8 +425,14 @@ std::vector<Schritt> schritte() {
                 ed.texBro.filter = f;
                 ed.texBro.hoeheGeaendert();
             }));
+            if (i == 1) {   // TEMPO7: der erste Buchstabe bringt die meisten neuen Vorschaubilder - das fertige Bild
+                add(warteBis("TEMPO7: Bilder des Texturbrowsers " + art + " '" + f + "'", [] { return ke::kameraBilderFertig(); }, 20000));
+                add(texturBrowserBilderMelden(art + " '" + f + "'"));
+            }
         }
         add(texturBrowserMelden(art + " '" + wort + "'"));
+        add(warteBis("TEMPO7: Bilder des Texturbrowsers " + art + " '" + wort + "'", [] { return ke::kameraBilderFertig(); }, 20000));
+        add(texturBrowserBilderMelden(art + " '" + wort + "'"));
         add(handeln("texsuche_" + art + " leeren", [] {
             ke::Editor& ed = ke::editor();
             ed.texFilterText.clear();
@@ -355,7 +447,8 @@ std::vector<Schritt> schritte() {
         }));
         texTippen("karte", "wall");
         // Wie nach einer Weile im Browser: die Verzeichnisse der Shader der Karte und alle (Show All, zweimal: erst die benutzten)
-        add(tu("TEMPO5: Texturbrowser - Verzeichnisse der Karte laden, Show All", [] {
+        // TEMPO7: als Handlung gemessen (bis ruhig) - Show All bringt die meisten neuen Vorschaubilder auf einmal
+        add(handeln("texbrowser_showall", [] {
             ke::Editor& ed = ke::editor();
             std::set<std::string> dirs;
             for (const auto& [n, sh] : ed.aktiveShader.alle()) {
@@ -373,15 +466,36 @@ std::vector<Schritt> schritte() {
         add(warteBis("TEMPO5: Bilder des Texturbrowsers", [] { return ke::kameraBilderFertig(); }, 20000));
         add(pause(1.0));
         add(texturBrowserMelden("viele"));
+        add(texturBrowserBilderMelden("viele"));
         add(zahlenMelden("vor texbrowser_ruhe"));
         bildzeit(s, "texbrowser_ruhe", nullptr);
         add(zahlenMelden("nach texbrowser_ruhe"));
         add(texturBrowserMelden("nach Ruhe"));
         texTippen("viele", "wall");
+        add(zahlenMelden("vor texbrowser_rollen"));
         bildzeit(s, "texbrowser_rollen", [](int b) {
             ke::Editor& ed = ke::editor();
             ed.texBro.setzeUrsprungY(ed.texBro.ursprungY(ed.aktiveShader) + ((b / 60) % 2 == 0 ? -24 : 24), ed.aktiveShader);
         });
+        add(zahlenMelden("nach texbrowser_rollen"));
+        // TEMPO7: was holen je Vorschaubild kostet (texturBild wie ansichtZeichnen, alle sichtbaren, 2000 Runden; Notizen tempo7 Abschnitt 2)
+        add(tu("TEMPO7 holen je Vorschaubild", [] {
+            ke::Editor& ed = ke::editor();
+            std::vector<std::string> namen;
+            for (const karte::TexturLage& l : ed.texBro.sichtbare(ed.aktiveShader)) { namen.push_back(l.shader->name); }
+            constexpr int kRunden = 2000;
+            std::size_t da = 0;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int r = 0; r < kRunden; ++r) {
+                for (const std::string& n : namen) { da += ke::texturBild(n) != nullptr ? 1U : 0U; }
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const double aufrufe = static_cast<double>(namen.size()) * kRunden;
+            char t[260];
+            std::snprintf(t, sizeof(t), "TEMPO7 holen: %zu sichtbare Vorschaubilder, %d Runden, %.3f us je Aufruf, %.1f us je Bild (alle sichtbaren), %zu mit Bild",
+                          namen.size(), kRunden, aufrufe > 0.0 ? ms * 1000.0 / aufrufe : 0.0, ms * 1000.0 / kRunden, da / kRunden);
+            diag::detail(t);
+        }));
     }
     if (teilGewaehlt("asset")) {
         add(tu("TEMPO5: Asset-Browser auf (Modelle)", [] {

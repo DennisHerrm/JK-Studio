@@ -674,6 +674,124 @@ std::vector<Schritt> editor() {
     return s;
 }
 
+// TEMPO7: das Fenster "Modelle" filtert nur, wenn sich Suche oder Liste aendern (bis TEMPO7 jedes Bild; rot im selben Programm:
+// BHED_TEMPO7_VORHER=m). Je Stand: was das Fenster zeigt, gleich einem neuen Filterlauf (Pruefsumme der Pfade); die Filterlaeufe
+// beim Stillstand und beim Tippen; der Prozessor je Bild; was ein Filterlauf kostet.
+std::uint64_t trefferSumme(const std::vector<std::size_t>& t) {
+    const auto& l = modellBrowserListe();
+    std::uint64_t h = 1469598103934665603ULL;
+    for (const std::size_t i : t) {
+        for (const char c : i < l.size() ? l[i].pfad : std::string("?")) { h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL; }
+        h = (h ^ 0x0AU) * 1099511628211ULL;
+    }
+    return h;
+}
+
+Schritt tempo7Bilder(const std::string& name, int bilder) {
+    struct Stand {
+        std::vector<double> cpu;
+        int cpuBilder = 0;
+        tempo7::Zahlen z;
+    };
+    auto st = std::make_shared<Stand>();
+    return {"TEMPO7 " + name, [=](int b) {
+                if (b == 0) {
+                    *st = Stand();
+                    render::bildMessung(true);
+                    st->cpuBilder = render::bildZeiten().cpuBilder;
+                    st->z = tempo7::zahlen();
+                    return false;
+                }
+                const render::BildZeiten z = render::bildZeiten();
+                if (z.cpuBilder != st->cpuBilder) {
+                    if (b > 2) { st->cpu.push_back(z.cpuMs); }   // zwei Bilder Anlauf (das erste nach bildMessung(true) misst nicht ein Bild)
+                    st->cpuBilder = z.cpuBilder;
+                }
+                if (b <= bilder + 2) { return false; }
+                render::bildMessung(false);
+                std::vector<double> v = st->cpu;
+                std::sort(v.begin(), v.end());
+                double summe = 0.0;
+                for (const double x : v) { summe += x; }
+                const tempo7::Zahlen& n = tempo7::zahlen();
+                char t[320];
+                std::snprintf(t, sizeof(t), "TEMPO7 %s: %zu Bilder, Prozessor Mittel %.3f p50 %.3f max %.3f ms | Filter %zu, gemerkt %zu", name.c_str(), v.size(),
+                              v.empty() ? 0.0 : summe / static_cast<double>(v.size()), v.empty() ? 0.0 : v[v.size() / 2], v.empty() ? 0.0 : v.back(),
+                              n.missionFilter - st->z.missionFilter, n.missionGemerkt - st->z.missionGemerkt);
+                diag::detail(t);
+                return true;
+            }};
+}
+
+Schritt tempo7Gleich(const std::string& wann) {
+    return pruefe("TEMPO7 Mission Modelle " + wann + ": das Fenster zeigt dieselben Treffer wie ein neuer Filterlauf", [wann] {
+        const std::vector<std::size_t>& f = modellFensterTreffer();
+        const std::vector<std::size_t> n = modellBrowserTreffer(g_app->modellSuche);
+        char t[260];
+        std::snprintf(t, sizeof(t), "TEMPO7 Mission Modelle %s: Suche '%s', %zu von %zu Modellen, Pruefsumme %016llx (neu %016llx)", wann.c_str(), g_app->modellSuche,
+                      f.size(), modellBrowserListe().size(), static_cast<unsigned long long>(trefferSumme(f)), static_cast<unsigned long long>(trefferSumme(n)));
+        diag::detail(t);
+        return f == n && !n.empty();
+    });
+}
+
+std::vector<Schritt> tempo7Schritte() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    add(tu("TEMPO7 Mission Modelle: Fenster auf, Suche leer", [] {
+        g_app->leftMode = 1;
+        g_app->modellFensterOffen = true;
+        g_app->modellSuche[0] = '\0';
+    }));
+    add(pause(0.5));
+    add(tempo7Gleich("leer"));
+    auto still = std::make_shared<tempo7::Zahlen>();
+    add(tu("TEMPO7 Mission Modelle: Zaehler vor dem Stillstand", [still] { *still = tempo7::zahlen(); }));
+    add(tempo7Bilder("mission_modelle still", 120));
+    add(pruefe("TEMPO7 Mission Modelle still: kein Filterlauf ohne Aenderung (rot: jedes Bild)", [still] {
+        const tempo7::Zahlen& z = tempo7::zahlen();
+        const std::size_t filter = z.missionFilter - still->missionFilter;
+        const std::size_t gemerkt = z.missionGemerkt - still->missionGemerkt;
+        diag::detail("TEMPO7 Mission Modelle still: Filter " + std::to_string(filter) + ", gemerkt " + std::to_string(gemerkt));
+        return tempo7::vorher('m') ? filter >= 100U && gemerkt == 0U : filter == 0U && gemerkt >= 100U;
+    }));
+    const std::string wort = "factory crate";
+    auto tippen = std::make_shared<tempo7::Zahlen>();
+    add(tu("TEMPO7 Mission Modelle: Zaehler vor dem Tippen", [tippen] { *tippen = tempo7::zahlen(); }));
+    for (std::size_t i = 1; i <= wort.size(); ++i) {
+        const std::string f = wort.substr(0, i);
+        add(tu("TEMPO7 Mission Modelle: Suche '" + f + "'", [f] { std::snprintf(g_app->modellSuche, sizeof(g_app->modellSuche), "%s", f.c_str()); }));
+        add(tempo7Bilder("mission_modelle '" + f + "'", 6));
+    }
+    add(pruefe("TEMPO7 Mission Modelle Tippen: ein Filterlauf je Aenderung der Suche (rot: jedes Bild)", [tippen, n = wort.size()] {
+        const tempo7::Zahlen& z = tempo7::zahlen();
+        const std::size_t filter = z.missionFilter - tippen->missionFilter;
+        diag::detail("TEMPO7 Mission Modelle Tippen: " + std::to_string(n) + " Aenderungen, Filter " + std::to_string(filter) + ", gemerkt " +
+                     std::to_string(z.missionGemerkt - tippen->missionGemerkt));
+        return tempo7::vorher('m') ? filter > n : filter == n;
+    }));
+    add(tempo7Gleich("'" + wort + "'"));
+    add(tu("TEMPO7 Mission Modelle: was ein Filterlauf kostet (bis TEMPO7 jedes Bild)", [wort] {
+        for (const std::string& w : {std::string(), wort}) {
+            constexpr int kRunden = 200;
+            std::size_t n = 0;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int r = 0; r < kRunden; ++r) { n += modellBrowserTreffer(w).size(); }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            char t[240];
+            std::snprintf(t, sizeof(t), "TEMPO7 Mission Modelle: Filter '%s' ueber %zu Modelle: %.1f us je Lauf, %zu Treffer", w.c_str(), modellBrowserListe().size(),
+                          ms * 1000.0 / kRunden, n / kRunden);
+            diag::detail(t);
+        }
+    }));
+    add(tu("TEMPO7 Mission Modelle: Fenster zu, Suche leer", [] {
+        g_app->modellFensterOffen = false;
+        g_app->modellSuche[0] = '\0';
+    }));
+    add(pause(0.3));
+    return s;
+}
+
 }  // namespace m0
 
 // BHED_EDITORTEST=handbuch BHED_HB_NUR=modellsetzen: das Bild h_m0_modelle (Fenster "Modelle" mit Suche, die Kiste als
@@ -700,7 +818,18 @@ std::vector<Schritt> modellsetzenSchritte() {
     std::vector<Schritt> s = m0::mission();
     const char* nur = std::getenv("BHED_M0_NUR");
     if (nur != nullptr && std::strcmp(nur, "mission") == 0) { return s; }
+    // TEMPO7 allein (Messung): die Karte laden und die Kamera setzen wie M0 (bis vor den Browser), dann der Teil TEMPO7
+    if (nur != nullptr && std::strcmp(nur, "tempo7") == 0) {
+        std::size_t n = 0;
+        while (n < s.size() && s[n].text.find("M0 Browser:") == std::string::npos) { ++n; }
+        s.resize(n);
+        for (Schritt& x : m0::tempo7Schritte()) { s.push_back(std::move(x)); }
+        return s;
+    }
     if (nur != nullptr && std::strcmp(nur, "editor") == 0) { s.clear(); }
+    if (nur == nullptr || std::strcmp(nur, "editor") != 0) {
+        for (Schritt& x : m0::tempo7Schritte()) { s.push_back(std::move(x)); }
+    }
     for (Schritt& x : m0::editor()) { s.push_back(std::move(x)); }
     return s;
 }
