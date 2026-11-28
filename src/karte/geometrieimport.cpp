@@ -102,9 +102,10 @@ std::array<long long, 6> kantenLage(V von, V nach) {
 
 using Wind = std::vector<V>;
 
-// ClipWindingEpsilon: die Seite hinter der Ebene behalten
-Wind hinten(const Wind& w, const Ebene& e) {
-    Wind r;
+// ClipWindingEpsilon: die Seite hinter der Ebene behalten. OBJBRUSH6: hintenIn schreibt in einen vorhandenen Puffer r (nicht w) - dieselbe
+// Rechnung, ohne neuen Speicher je Schnitt (die Ketten unten wechseln zwischen zwei Puffern)
+void hintenIn(const Wind& w, const Ebene& e, Wind& r) {
+    r.clear();
     const std::size_t n = w.size();
     for (std::size_t i = 0; i < n; ++i) {
         const V a = w[i];
@@ -114,12 +115,27 @@ Wind hinten(const Wind& w, const Ebene& e) {
         if (da <= kEps) { r.push_back(a); }
         if ((da < -kEps && db > kEps) || (da > kEps && db < -kEps)) { r.push_back(a + (b - a) * (da / (da - db))); }
     }
+}
+Wind hinten(const Wind& w, const Ebene& e) {
+    Wind r;
+    hintenIn(w, e, r);
     return r;
 }
 
-// OBJBRUSH4: wie hinten, aber ohne kEps (die genaue Seite - fuer die Ecken, an denen geprueft wird, ob ein Brush in seiner Zelle bleibt)
-Wind hintenGenau(const Wind& w, const Ebene& e) {
-    Wind r;
+// OBJBRUSH6: die Kette von CreateBrushWindings - w der Reihe nach an eb[0..n) ausser eb[ausser] geschnitten (hinten), bis weniger als drei
+// Punkte bleiben; puffer ist Arbeitsspeicher
+void kette(Wind& w, const std::vector<Ebene>& eb, std::size_t n, std::size_t ausser, Wind& puffer) {
+    for (std::size_t j = 0; j < n && w.size() >= 3; ++j) {
+        if (j == ausser) { continue; }
+        hintenIn(w, eb[j], puffer);
+        w.swap(puffer);
+    }
+}
+
+// OBJBRUSH4: wie hinten, aber ohne kEps (die genaue Seite - fuer die Ecken, an denen geprueft wird, ob ein Brush in seiner Zelle bleibt).
+// OBJBRUSH6: hintenGenauIn wie hintenIn in einen vorhandenen Puffer
+void hintenGenauIn(const Wind& w, const Ebene& e, Wind& r) {
+    r.clear();
     const std::size_t n = w.size();
     for (std::size_t i = 0; i < n; ++i) {
         const V a = w[i];
@@ -129,6 +145,10 @@ Wind hintenGenau(const Wind& w, const Ebene& e) {
         if (da <= 0) { r.push_back(a); }
         if ((da < 0 && db > 0) || (da > 0 && db < 0)) { r.push_back(a + (b - a) * (da / (da - db))); }
     }
+}
+Wind hintenGenau(const Wind& w, const Ebene& e) {
+    Wind r;
+    hintenGenauIn(w, e, r);
     return r;
 }
 
@@ -169,10 +189,14 @@ Wind grundWindung(const Ebene& e) {
 // OBJBRUSH4: die genauen Ecken des Koerpers aus Halbraeumen
 std::vector<V> eckenGenau(const std::vector<Ebene>& eb) {
     std::vector<V> r;
+    Wind puffer;
     for (std::size_t i = 0; i < eb.size(); ++i) {
         Wind w = grundWindung(eb[i]);
         for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-            if (j != i) { w = hintenGenau(w, eb[j]); }
+            if (j != i) {
+                hintenGenauIn(w, eb[j], puffer);   // OBJBRUSH6: zwischen zwei Puffern
+                w.swap(puffer);
+            }
         }
         if (w.size() >= 3) { r.insert(r.end(), w.begin(), w.end()); }
     }
@@ -187,6 +211,95 @@ std::vector<char> ueberragt(const std::vector<Ebene>& ist, const std::vector<Ebe
     }
     return r;
 }
+
+// OBJBRUSH6: die Windung jeder Ebene eines Koerpers wie in CreateBrushWindings - die Grundwindung, der Reihe nach an jeder anderen Ebene
+// geschnitten (hinten), bis weniger als drei Punkte bleiben (die bleiben, wie sie sind)
+std::vector<Wind> windungenAus(const std::vector<Ebene>& eb) {
+    std::vector<Wind> r(eb.size());
+    Wind puffer;
+    for (std::size_t i = 0; i < eb.size(); ++i) {
+        Wind w = grundWindung(eb[i]);
+        kette(w, eb, eb.size(), i, puffer);
+        r[i] = std::move(w);
+    }
+    return r;
+}
+
+// OBJBRUSH6: dieselben Windungen fuer eb mit der Ebene neu hinten dran, aus den Windungen ws von eb - Bit fuer Bit dieselbe Rechnung wie
+// windungenAus: die Kette jeder alten Ebene ist die alte, um den Schnitt an neu verlaengert (endete sie schon, bleibt sie), die von neu
+// laeuft ueber alle alten Ebenen. Statt n mal n Schnitte nur n + n.
+std::vector<Wind> windungenMit(const std::vector<Ebene>& eb, const std::vector<Wind>& ws, const Ebene& neu) {
+    std::vector<Wind> r;
+    r.reserve(ws.size() + 1);
+    for (const Wind& w : ws) { r.push_back(w.size() >= 3 ? hinten(w, neu) : w); }
+    Wind w = grundWindung(neu);
+    Wind puffer;
+    kette(w, eb, eb.size(), static_cast<std::size_t>(-1), puffer);
+    r.push_back(std::move(w));
+    return r;
+}
+
+// OBJBRUSH6: von den ersten n Ebenen aus eb nur die Windungen mit mindestens drei Punkten, mit ihrer Ebene (Index), der Reihe nach - die
+// Seiten einer Zelle im Baum (blattNeu). Eine Kette mit weniger als drei Punkten endet und bleibt leer, auch mit mehr Ebenen.
+using Seiten = std::vector<std::pair<std::size_t, Wind>>;
+Seiten seitenAus(const std::vector<Ebene>& eb, std::size_t n) {
+    Seiten r;
+    Wind puffer;
+    for (std::size_t i = 0; i < n; ++i) {
+        Wind w = grundWindung(eb[i]);
+        kette(w, eb, n, i, puffer);
+        if (w.size() >= 3) { r.emplace_back(i, std::move(w)); }
+    }
+    return r;
+}
+
+// OBJBRUSH6: die Seiten der ersten n + 1 Ebenen aus eb, aus den Seiten s der ersten n (wie windungenMit: die Kette jeder alten Ebene um den
+// Schnitt an eb[n] verlaengert, die von eb[n] ueber die ersten n)
+Seiten seitenMit(const std::vector<Ebene>& eb, std::size_t n, const Seiten& s) {
+    const Ebene& neu = eb[n];
+    Seiten r;
+    r.reserve(s.size() + 1);
+    for (const auto& [i, w] : s) {
+        Wind x = hinten(w, neu);
+        if (x.size() >= 3) { r.emplace_back(i, std::move(x)); }
+    }
+    Wind w = grundWindung(neu);
+    Wind puffer;
+    kette(w, eb, n, static_cast<std::size_t>(-1), puffer);
+    if (w.size() >= 3) { r.emplace_back(n, std::move(w)); }
+    return r;
+}
+
+// OBJBRUSH6: die Seiten der Zellen auf dem Pfad von zellen (Bauer), je Stufe erst, wenn ein Blatt sie braucht (blattNeu: jedes Blatt eines
+// geschlossenen Teils, bei offenen Teilen die Blaetter, deren Probe nicht in der Zelle liegt) - dann aus der tiefsten Stufe darueber, die sie
+// schon hat (seitenMit), statt aus dem ganzen Pfad. Stufe s gehoert zu den ersten basis + s Ebenen des Pfads.
+struct PfadSeiten {
+    std::size_t basis = 0;
+    std::vector<Seiten> stufe;
+    std::vector<char> da;
+    void hinein() {
+        stufe.emplace_back();
+        da.push_back(0);
+    }
+    void heraus() {
+        stufe.pop_back();
+        da.pop_back();
+    }
+    const Seiten& oben(const std::vector<Ebene>& pfad) {
+        std::size_t a = da.size();
+        while (a > 0 && da[a - 1] == 0) { --a; }
+        if (a == 0) {
+            stufe[0] = seitenAus(pfad, basis);
+            da[0] = 1;
+            a = 1;
+        }
+        for (std::size_t s = a; s < da.size(); ++s) {
+            stufe[s] = seitenMit(pfad, basis + s - 1, stufe[s - 1]);
+            da[s] = 1;
+        }
+        return stufe.back();
+    }
+};
 
 // Die Netz-Daten eines Teils: geschweisste Punkte, Dreiecke, Ebenen
 struct Daten {
@@ -950,6 +1063,17 @@ struct Bauer {
     std::vector<Knoten> baum;
     std::vector<std::vector<Ebene>> festeZellen;
     std::vector<int> festKnoten;   // OBJBRUSH2: je fester Zelle ihr Knoten im Baum (auslaufen leert ihn)
+    // OBJBRUSH6: je fester Zelle ihre Seiten (seitenAus), aus zellen mitgebracht oder beim ersten Bedarf gerechnet (festSeiten) - auslaufen
+    // prueft jede Zelle in jedem Durchgang, zellenVereinen beginnt mit jeder
+    std::vector<Seiten> festeSeiten;
+    std::vector<char> festeSeitenDa;
+    const Seiten& festSeiten(std::size_t z) {
+        if (festeSeitenDa[z] == 0) {
+            festeSeiten[z] = seitenAus(festeZellen[z], festeZellen[z].size());
+            festeSeitenDa[z] = 1;
+        }
+        return festeSeiten[z];
+    }
     V kastenMin{}, kastenMax{};
     bool zellModus = false;
     WindungsBaum windungen;
@@ -1083,20 +1207,25 @@ struct Bauer {
     // Ein Brush aus Halbraeumen: Windungen (CreateBrushWindings), leere Seiten weg. triFest: das Dreieck, dessen Flaeche die Seiten
     // mit einer Netz-Ebene tragen (prismen kennt es); sonst wird es unter den Dreiecken der Ebene gesucht
     // OBJBRUSH4: muss - je Ebene von eb, ob sie in jedem Fall eine Seite wird (zweiter Versuch, wenn der Brush sonst ueber seine Zelle ragt)
-    void pinselAusEbenen(const std::vector<Ebene>& eb, std::size_t triFest = static_cast<std::size_t>(-1), const std::vector<char>* muss = nullptr) {
+    // OBJBRUSH6: fertig - die Windungen von eb (windungenAus), wenn der Aufrufer sie schon hat (zelleAusgeben, der zweite Versuch)
+    void pinselAusEbenen(const std::vector<Ebene>& eb, std::size_t triFest = static_cast<std::size_t>(-1), const std::vector<char>* muss = nullptr,
+                         const std::vector<Wind>* fertig = nullptr) {
+        std::vector<Wind> eigen;
+        if (fertig == nullptr) {
+            eigen = windungenAus(eb);
+            fertig = &eigen;
+        }
+        const std::vector<Wind>& ws = *fertig;
         ImportPinsel pin;
         const std::size_t gemischtVorher = gemischt, ueberLeerVorher = ueberLeer;
         V zentrum{};
         bool zentrumDa = false;
         std::vector<std::size_t> nahSeiten;   // OBJBRUSH5: Seiten, deren Punkte nicht auf der Seite liegen (punkteNah) - keine Ecken
         for (std::size_t i = 0; i < eb.size(); ++i) {
-            Wind w = grundWindung(eb[i]);
-            for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-                if (j != i) { w = hinten(w, eb[j]); }
-            }
             const bool erzwungen = muss != nullptr && (*muss)[i] != 0;
-            const bool klein = w.size() < 3 || flaeche(w, eb[i].n) < 0.01;
+            const bool klein = ws[i].size() < 3 || flaeche(ws[i], eb[i].n) < 0.01;
             if (klein && !erzwungen) { continue; }
+            Wind w = ws[i];
             // doppelte Ebene (gleiche Normale und Abstand) nur einmal
             bool doppelt = false;
             for (std::size_t j = 0; j < i; ++j) {
@@ -1213,11 +1342,7 @@ struct Bauer {
                 rest.push_back({n, dot(n, a), -1});
             }
             V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
-            for (std::size_t i = 0; i < eb.size(); ++i) {
-                Wind w = grundWindung(eb[i]);
-                for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-                    if (j != i) { w = hinten(w, eb[j]); }
-                }
+            for (const Wind& w : ws) {
                 for (const V& q : w) {
                     mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
                     mx = {std::max(mx.x, q.x), std::max(mx.y, q.y), std::max(mx.z, q.z)};
@@ -1231,7 +1356,7 @@ struct Bauer {
                     gemischt = gemischtVorher;
                     ueberLeer = ueberLeerVorher;
                     ++ergaenzt;
-                    pinselAusEbenen(eb, triFest, &fehlt);
+                    pinselAusEbenen(eb, triFest, &fehlt, &ws);
                     return;
                 }
             }
@@ -1350,26 +1475,29 @@ struct Bauer {
     // neben dem Netz; x_wing 3,4). Bei geschlossenen Teilen (dort ist die Windungszahl 0 oder 1) wird so eine Zelle an ihrem Schwerpunkt und an
     // ihren Ecken ein Viertel zur Mitte hin geprueft; sind sie sich nicht einig, bleibt sie leer - die festen Nachbarn zeigen dann ihre Seite
     // auf der fast gleichen Ebene. Offene Teile und dicke Zellen wie bisher.
-    int blattNeu(V q, const std::vector<Ebene>& zelle, int& zustand) {
+    // OBJBRUSH6: ps - die Seiten der Zellen auf dem Pfad (zelle ist der Pfad), sonst aus zelle neu
+    int blattNeu(V q, const std::vector<Ebene>& zelle, int& zustand, PfadSeiten* ps = nullptr) {
         bool drin = true;
         for (const Ebene& e : zelle) { drin = drin && abst(e, q) < -1e-7; }
         bool raum = true;
         std::vector<V> eckpunkte;
         std::vector<std::size_t> traeger;   // OBJBRUSH4: die Ebenen mit einer Seite (fuer die Breite)
         if (!drin || geschlossen) {
+            Seiten eigen;
+            const Seiten* fertig = nullptr;
+            if (ps != nullptr) {
+                fertig = &ps->oben(zelle);
+            } else {
+                eigen = seitenAus(zelle, zelle.size());
+                fertig = &eigen;
+            }
             V m{};
             std::size_t ecken = 0;
             double vol = 0;
-            std::vector<Wind> fl;
-            for (std::size_t i = 0; i < zelle.size(); ++i) {
-                Wind w = grundWindung(zelle[i]);
-                for (std::size_t j = 0; j < zelle.size() && w.size() >= 3; ++j) {
-                    if (j != i) { w = hinten(w, zelle[j]); }
-                }
-                if (w.size() < 3) { w.clear(); }
+            for (const auto& [i, w] : *fertig) {
                 for (const V& x : w) { m = m + x; }
                 ecken += w.size();
-                if (geschlossen && !w.empty()) {
+                if (geschlossen) {
                     traeger.push_back(i);
                     for (const V& x : w) {
                         bool neuPunkt = true;
@@ -1377,13 +1505,10 @@ struct Bauer {
                         if (neuPunkt) { eckpunkte.push_back(x); }
                     }
                 }
-                fl.push_back(std::move(w));
             }
             if (ecken > 0) {
                 m = m * (1.0 / static_cast<double>(ecken));
-                for (std::size_t i = 0; i < zelle.size(); ++i) {
-                    if (!fl[i].empty()) { vol += std::fabs(flaeche(fl[i], zelle[i].n)) * (zelle[i].d - dot(zelle[i].n, m)) / 3.0; }
-                }
+                for (const auto& [i, w] : *fertig) { vol += std::fabs(flaeche(w, zelle[i].n)) * (zelle[i].d - dot(zelle[i].n, m)) / 3.0; }
             }
             if (!drin) {
                 raum = ecken >= 4 && vol > 1e-6;
@@ -1472,12 +1597,18 @@ struct Bauer {
         int zh = kLeer;
         int kh = -1;
         V probeV{};
+        Seiten seitenH;   // OBJBRUSH6: die Seiten der Rueckseite (aus PfadSeiten, wenn ein Blatt sie brauchte)
+        char seitenHDa = 0;
     };
     int zellen(std::vector<Poly> polys, std::vector<Ebene>& pfad, std::vector<char>& benutzt, int& zustandAus) {
         std::vector<Rahmen> stapel;
         stapel.push_back({std::move(polys), V{}, 0});
         int rz = kLeer;   // Zustand und Knoten des zuletzt fertigen Teilbaums
         int rk = -1;
+        // OBJBRUSH6: je Stufe des Pfads die Seiten der Zelle, sobald ein Blatt sie braucht
+        PfadSeiten ps;
+        ps.basis = pfad.size();
+        ps.hinein();
         while (!stapel.empty() && !abgebrochen) {
             const std::size_t i = stapel.size() - 1;
             if (stapel[i].phase == 0) {
@@ -1490,7 +1621,7 @@ struct Bauer {
                     if (!benutzt[static_cast<std::size_t>(q.ebene)] && std::find(kand.begin(), kand.end(), q.ebene) == kand.end()) { kand.push_back(q.ebene); }
                 }
                 if (kand.empty()) {
-                    rk = blattNeu(stapel[i].probe, pfad, rz);
+                    rk = blattNeu(stapel[i].probe, pfad, rz, &ps);
                     stapel.pop_back();
                     continue;
                 }
@@ -1511,11 +1642,12 @@ struct Bauer {
                 hs.quelle = best;
                 hs.netz = best;
                 pfad.push_back(hs);
+                ps.hinein();
                 stapel[i].best = best;
                 stapel[i].polys = std::move(vorn);
                 stapel[i].phase = 1;
                 if (hint.empty()) {
-                    rk = blattNeu(probeH, pfad, rz);
+                    rk = blattNeu(probeH, pfad, rz, &ps);
                 } else {
                     stapel.push_back({std::move(hint), probeH, 0});
                 }
@@ -1528,7 +1660,11 @@ struct Bauer {
                 stapel[i].zh = rz;
                 stapel[i].kh = rk;
                 pfad.pop_back();
+                stapel[i].seitenHDa = ps.da.back();
+                if (ps.da.back() != 0) { stapel[i].seitenH = std::move(ps.stufe.back()); }
+                ps.heraus();
                 pfad.push_back({s.n * -1, -s.d, d.gegen[static_cast<std::size_t>(best)], best});
+                ps.hinein();
                 stapel[i].phase = 2;
                 std::vector<Poly> vorn = std::move(stapel[i].polys);
                 const V probe = stapel[i].probeV;
@@ -1538,6 +1674,10 @@ struct Bauer {
             // beide Seiten fertig
             const Ebene vs = pfad.back();
             pfad.pop_back();
+            const char seitenVDa = ps.da.back();
+            Seiten seitenV;
+            if (seitenVDa != 0) { seitenV = std::move(ps.stufe.back()); }
+            ps.heraus();
             Ebene hs = s;
             hs.quelle = best;
             hs.netz = best;
@@ -1555,11 +1695,15 @@ struct Bauer {
                     festeZellen.push_back(pfad);
                     festeZellen.back().push_back(hs);
                     festKnoten.push_back(stapel[i].kh);
+                    festeSeiten.push_back(std::move(stapel[i].seitenH));
+                    festeSeitenDa.push_back(stapel[i].seitenHDa);
                 }
                 if (zv == kFest) {
                     festeZellen.push_back(pfad);
                     festeZellen.back().push_back(vs);
                     festKnoten.push_back(kv);
+                    festeSeiten.push_back(std::move(seitenV));
+                    festeSeitenDa.push_back(seitenVDa);
                 }
                 rz = zh == kLeer && zv == kLeer ? kLeer : kGemischt;
             }
@@ -1596,6 +1740,8 @@ struct Bauer {
         if (zustand == kFest) {
             festeZellen.push_back(pfad);
             festKnoten.push_back(0);
+            festeSeiten.emplace_back();
+            festeSeitenDa.push_back(0);
         }
         zellenFest = festeZellen.size();
         if (!geschlossen) { auslaufen(); }   // ein geschlossenes Netz hat keine offene Stelle
@@ -1606,7 +1752,7 @@ struct Bauer {
                 ++inAnderen;
                 continue;
             }
-            zelleAusgeben(z.eb, 0);
+            zelleAusgeben(z.eb, 0, windungenAus(z.eb));
         }
         // Dreiecke ohne Brush dahinter und davor: als Prisma (nach den ausgegebenen Brushes - eine Zelle, die keinen Brush ergab, laesst
         // ihre Flaechen nicht ohne)
@@ -1805,13 +1951,10 @@ struct Bauer {
                 if (lebt[z] == 0) { continue; }
                 const std::vector<Ebene>& eb = festeZellen[z];
                 bool leck = false;
-                for (std::size_t i = 0; i < eb.size() && !leck; ++i) {
+                for (const auto& [i, w] : festSeiten(z)) {   // OBJBRUSH6: nur die Windungen mit drei Punkten, einmal je Zelle
+                    if (leck) { break; }
                     if (eb[i].netz < 0) { continue; }   // der Kasten
-                    Wind w = grundWindung(eb[i]);
-                    for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-                        if (j != i) { w = hinten(w, eb[j]); }
-                    }
-                    if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 0.01) { continue; }
+                    if (std::fabs(flaeche(w, eb[i].n)) < 0.01) { continue; }
                     V m{};
                     for (const V& q : w) { m = m + q; }
                     m = m * (1.0 / static_cast<double>(w.size()));
@@ -1840,26 +1983,33 @@ struct Bauer {
         }
         std::vector<std::vector<Ebene>> bleibt;
         std::vector<int> bleibtKnoten;
+        std::vector<Seiten> bleibtSeiten;
+        std::vector<char> bleibtDa;
         for (std::size_t z = 0; z < festeZellen.size(); ++z) {
             if (lebt[z] == 0) { continue; }
             bleibt.push_back(std::move(festeZellen[z]));
             bleibtKnoten.push_back(festKnoten[z]);
+            bleibtSeiten.push_back(std::move(festeSeiten[z]));
+            bleibtDa.push_back(festeSeitenDa[z]);
         }
         festeZellen = std::move(bleibt);
         festKnoten = std::move(bleibtKnoten);
+        festeSeiten = std::move(bleibtSeiten);
+        festeSeitenDa = std::move(bleibtDa);
     }
 
     // OBJBRUSH2: eine Seite kann nur eine Abbildung zeigen. Ueberdeckt eine sichtbare Seite einer festen Zelle Dreiecke mit verschiedener
     // Abbildung (ein Atlas, zwei Felder auf einer Flaeche), wird die Zelle an einer Kante geteilt, die zwei solche Dreiecke trennt
     // (senkrecht zur Flaeche) - wie prismen nur Dreiecke gleicher Abbildung zusammenlegt.
-    void zelleAusgeben(const std::vector<Ebene>& eb, int tiefe) {
+    // OBJBRUSH6: ws - die Windungen von eb (windungenAus). Jede Teilung haengt ihre Ebene hinten an, die Windungen der beiden Haelften kommen
+    // aus denen der Zelle (windungenMit) statt neu aus allen Ebenen; pinselAusEbenen bekommt sie mit. Dieselbe Rechnung, Bit fuer Bit - eine
+    // Zelle eines Gewoelbes traegt Hunderte Ebenen (je Viereck eine), die meisten beruehren ihre Haelften nicht mehr, kosteten aber je Stufe
+    // n mal n Schnitte.
+    void zelleAusgeben(const std::vector<Ebene>& eb, int tiefe, const std::vector<Wind>& ws) {
         if (!alleClip && tiefe < 24) {
             for (std::size_t i = 0; i < eb.size(); ++i) {
                 if (eb[i].quelle < 0 || static_cast<std::size_t>(eb[i].quelle) >= triJeEbene.size()) { continue; }
-                Wind w = grundWindung(eb[i]);
-                for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-                    if (j != i) { w = hinten(w, eb[j]); }
-                }
+                const Wind& w = ws[i];
                 if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 0.01) { continue; }
                 // die Dreiecke der Ebene, die von aussen sichtbar auf der Seite liegen (innen: caulk, die Abbildung zaehlt nicht)
                 const std::vector<std::size_t> drauf = sichtbareDreiecke(w, eb[i]);
@@ -1886,8 +2036,8 @@ struct Bauer {
                                 std::vector<Ebene> h = eb, v = eb;
                                 h.push_back(te);
                                 v.push_back({te.n * -1, -te.d, -1});
-                                zelleAusgeben(h, tiefe + 1);
-                                zelleAusgeben(v, tiefe + 1);
+                                zelleAusgeben(h, tiefe + 1, windungenMit(eb, ws, h.back()));
+                                zelleAusgeben(v, tiefe + 1, windungenMit(eb, ws, v.back()));
                                 return;
                             }
                         }
@@ -1895,7 +2045,7 @@ struct Bauer {
                 }
             }
         }
-        pinselAusEbenen(eb);
+        pinselAusEbenen(eb, static_cast<std::size_t>(-1), nullptr, &ws);
     }
 
     // OBJBRUSH2: eine feste Zelle mit nur den Ebenen, die eine Seite tragen (doppelte einmal - die des Netzes vor der des Kastens), ihrem
@@ -1922,10 +2072,37 @@ struct Bauer {
     std::vector<Zelle> vereint;
 
     // OBJBRUSH4: muss - Ebenen, die bleiben, auch wenn hinten() ihre Seite leer schneidet (sonst waere die Zelle groesser als im Baum)
-    static Zelle zelleAus(const std::vector<Ebene>& eb) {
+    // OBJBRUSH6: fertig - die Seiten von eb (seitenAus), wenn der Aufrufer sie hat; die Windungen und die doppelten Ebenen haengen nicht von
+    // muss ab, sie werden fuer alle Runden einmal gerechnet
+    static Zelle zelleAus(const std::vector<Ebene>& eb, const Seiten* fertig = nullptr) {
+        Seiten eigen;
+        if (fertig == nullptr) {
+            eigen = seitenAus(eb, eb.size());
+            fertig = &eigen;
+        }
+        // doppelt: dieselbe Ebene schon vorher (bzw. spaeter mit Netzflaeche, wenn diese keine hat). OBJBRUSH6: geprueft werden nur die
+        // Paare, deren Abstaende hoechstens 2e-6 auseinander liegen (nach d geordnet) - alle anderen verfehlen die Bedingung (1e-6) ohnehin;
+        // das Ergebnis haengt nicht von der Reihenfolge ab (irgendein Partner, der die Regel erfuellt)
+        std::vector<char> doppelt(eb.size(), 0);
+        std::vector<std::size_t> nachD(eb.size());
+        for (std::size_t i = 0; i < eb.size(); ++i) { nachD[i] = i; }
+        std::sort(nachD.begin(), nachD.end(), [&eb](std::size_t a, std::size_t b) { return eb[a].d < eb[b].d || (eb[a].d == eb[b].d && a < b); });
+        for (std::size_t a = 0; a < nachD.size(); ++a) {
+            const std::size_t i = nachD[a];
+            std::size_t von = a, bis = a + 1;
+            while (von > 0 && eb[nachD[von - 1]].d >= eb[i].d - 2e-6) { --von; }
+            while (bis < nachD.size() && eb[nachD[bis]].d <= eb[i].d + 2e-6) { ++bis; }
+            bool dop = false;
+            for (std::size_t b = von; b < bis && !dop; ++b) {
+                const std::size_t j = nachD[b];
+                if (j == i || dot(eb[j].n, eb[i].n) < 1 - 1e-9 || std::fabs(eb[j].d - eb[i].d) > 1e-6) { continue; }
+                dop = (eb[j].quelle >= 0 && eb[i].quelle < 0) || ((eb[j].quelle >= 0) == (eb[i].quelle >= 0) && j < i);
+            }
+            doppelt[i] = dop ? 1 : 0;
+        }
         std::vector<char> muss(eb.size(), 0);
         for (int runde = 0; runde < 4; ++runde) {
-            Zelle z = zelleAusMit(eb, muss);
+            Zelle z = zelleAusMit(eb, muss, *fertig, doppelt);
             const std::vector<char> fehlt = ueberragt(z.eb, eb);
             bool neu = false;
             for (std::size_t j = 0; j < eb.size(); ++j) {
@@ -1936,43 +2113,36 @@ struct Bauer {
             }
             if (!neu) { return z; }
         }
-        return zelleAusMit(eb, muss);
+        return zelleAusMit(eb, muss, *fertig, doppelt);
     }
-    static Zelle zelleAusMit(const std::vector<Ebene>& eb, const std::vector<char>& muss) {
+    static Zelle zelleAusMit(const std::vector<Ebene>& eb, const std::vector<char>& muss, const Seiten& sei, const std::vector<char>& doppelt) {
         Zelle z;
         std::vector<Wind> fl;
         z.mn = {1e300, 1e300, 1e300};
         z.mx = {-1e300, -1e300, -1e300};
         V mitte{};
         std::size_t ecken = 0;
+        std::size_t k = 0;   // OBJBRUSH6: die naechste Seite in sei (nach Ebene geordnet; fehlt eine Ebene, hatte ihre Windung unter drei Punkte)
         for (std::size_t i = 0; i < eb.size(); ++i) {
-            // doppelt: dieselbe Ebene schon vorher (bzw. spaeter mit Netzflaeche, wenn diese keine hat)
-            bool doppelt = false;
-            for (std::size_t j = 0; j < eb.size() && !doppelt; ++j) {
-                if (j == i || dot(eb[j].n, eb[i].n) < 1 - 1e-9 || std::fabs(eb[j].d - eb[i].d) > 1e-6) { continue; }
-                doppelt = (eb[j].quelle >= 0 && eb[i].quelle < 0) || ((eb[j].quelle >= 0) == (eb[i].quelle >= 0) && j < i);
-            }
-            if (doppelt) { continue; }
-            Wind w = grundWindung(eb[i]);
-            for (std::size_t j = 0; j < eb.size() && w.size() >= 3; ++j) {
-                if (j != i) { w = hinten(w, eb[j]); }
-            }
-            if (w.size() < 3 || std::fabs(flaeche(w, eb[i].n)) < 1e-6) {
+            if (doppelt[i] != 0) { continue; }
+            while (k < sei.size() && sei[k].first < i) { ++k; }
+            const Wind* w = k < sei.size() && sei[k].first == i ? &sei[k].second : nullptr;
+            if (w == nullptr || std::fabs(flaeche(*w, eb[i].n)) < 1e-6) {
                 if (muss[i] != 0) {   // OBJBRUSH4
                     z.eb.push_back(eb[i]);
                     fl.emplace_back();
                 }
                 continue;
             }
-            for (const V& q : w) {
+            for (const V& q : *w) {
                 mitte = mitte + q;
                 z.ecken.push_back(q);
                 z.mn = {std::min(z.mn.x, q.x), std::min(z.mn.y, q.y), std::min(z.mn.z, q.z)};
                 z.mx = {std::max(z.mx.x, q.x), std::max(z.mx.y, q.y), std::max(z.mx.z, q.z)};
             }
-            ecken += w.size();
+            ecken += w->size();
             z.eb.push_back(eb[i]);
-            fl.push_back(std::move(w));
+            fl.push_back(*w);
         }
         if (ecken == 0) { return z; }
         mitte = mitte * (1.0 / static_cast<double>(ecken));
@@ -1985,8 +2155,8 @@ struct Bauer {
     // Volumen), werden eine. Der Reihe nach, bis keine mehr passt.
     void zellenVereinen() {
         vereint.clear();
-        for (const std::vector<Ebene>& z : festeZellen) {
-            Zelle c = zelleAus(z);
+        for (std::size_t z = 0; z < festeZellen.size(); ++z) {
+            Zelle c = zelleAus(festeZellen[z], &festSeiten(z));
             if (c.vol > 1e-9) { vereint.push_back(std::move(c)); }
         }
         const auto schluessel = [](const V& n, double dd) {
