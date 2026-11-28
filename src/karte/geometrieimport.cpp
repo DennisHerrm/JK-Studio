@@ -12,6 +12,7 @@
 
 #include "bhed/image.h"
 #include "bhed/karte/karte.h"
+#include "bhed/karte/kartenformat.h"
 #include "bhed/karte/modellimport.h"
 #include "bhed/karte/pinsel.h"
 #include "bhed/karte/rueckgaengig.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <queue>
@@ -1010,24 +1012,490 @@ struct ImportWindung {
 
 namespace {
 
-// OBJBRUSH5: legt der Editor den Brush so an wie importEinfuegen (Pinsel aus den drei Punkten je Seite, buildBRep)? Weniger als 4 Seiten
-// oder entartet (eine Seite bleibt offen) - dann verwarf importEinfuegen ihn wortlos.
-bool editorBaut(const ImportPinsel& ip) {
-    const Kontext kx;
-    auto p = std::make_shared<Pinsel>();
-    for (const ImportSeite& s : ip.seiten) {
-        (void)p->ebeneHinzufuegen(Vektor3d(s.p[0].x, s.p[0].y, s.p[0].z), Vektor3d(s.p[1].x, s.p[1].y, s.p[1].z), Vektor3d(s.p[2].x, s.p[2].y, s.p[2].z),
-                                  s.shader, TexturProjektion(), kx);
-    }
-    return p->anzahl() >= 4 && !p->entartet(kx);
-}
-
 // OBJBRUSH5: die Ebene einer Seite aus ihren drei Punkten ((p2-p0) x (p1-p0) = n)
 Ebene ebeneAusSeite(const ImportSeite& s) {
     const V a = vonP(s.p[0]), b = vonP(s.p[1]), c = vonP(s.p[2]);
     const V n = norm(cross(c - a, b - a));
     return {n, dot(n, a), -1};
 }
+
+// OBJBRUSH7: behaelt q3map2 den Brush, wie die .map ihn schreibt? Die Punkte der Seiten so, wie q3map2 sie liest (kartenformat.cpp dezimal:
+// "%10.10lf", Parse1DMatrix: atof), dann wie q3map2 (NRC 20260114):
+// - map.cpp MapPlaneFromPoints :439 (PlaneFromPoints qmath.h :196 in double), FindFloatPlane :340 (Plane3f, SnapPlaneImproved :301 mit
+//   SnapNormal :139, PlaneEqual :60 mit normalEpsilon 0,00005 und distanceEpsilon 0,005 aus q3map2.h :2084/:2098, dazu die drei Punkte
+//   naeher als distanceEpsilon) und RemoveDuplicateBrushPlanes :1128: keine Ebene (bad normal), doppelt oder gespiegelt - gespiegelt
+//   verwirft q3map2 den Brush, die beiden anderen melden sich ("degenerate plane", "duplicate plane"). Verglichen wird nur mit den Ebenen
+//   desselben Brushs (die der anderen kennt der Import nicht).
+// - brush.cpp CreateBrushWindings :318-405 (brushMinMaxFromPlanes :297, solve3Planes :254, BaseWindingForPlaneAccu polylib.cpp :150,
+//   ChopWindingInPlaceAccu :478, FixWindingAccu :217 mit SnapWeldVectorAccu :113, float-Windungen) und BoundBrush :48 (der Kasten der
+//   Windungen in jeder Achse echt ausgedehnt und in +-65536). Sonst verwirft q3map2 ihn ohne Meldung (FinishBrush map.cpp :786).
+namespace q3 {
+
+struct D3 {
+    double v[3] = {0, 0, 0};
+    double& operator[](std::size_t i) { return v[i]; }
+    double operator[](std::size_t i) const { return v[i]; }
+};
+D3 minus(const D3& a, const D3& b) { return {{a[0] - b[0], a[1] - b[1], a[2] - b[2]}}; }
+double punkt(const D3& a, const D3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+D3 kreuz(const D3& a, const D3& b) { return {{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}}; }
+
+struct EbeneD {   // Plane3
+    D3 n;
+    double d = 0;
+};
+struct EbeneF {   // Plane3f
+    float n[3] = {0, 0, 0};
+    float d = 0;
+};
+
+constexpr double kNormalEps = 0.00005;    // normalEpsilon (Q3MAP2_EXPERIMENTAL_SNAP_NORMAL_FIX)
+constexpr double kAbstandEps = 0.005;     // distanceEpsilon (Q3MAP2_EXPERIMENTAL_HIGH_PRECISION_MATH_FIXES)
+constexpr double kOnEps = 0.1;            // ON_EPSILON (polylib.h)
+constexpr double kEntartet = 0.1;         // DEGENERATE_EPSILON (brush.cpp :159)
+constexpr double kSnap = 0.01;            // SNAP_EPSILON (brush.cpp :67)
+constexpr double kFein = static_cast<double>(1.1920928955078125e-07F) * 0.5;   // ChopWindingInPlaceAccu: FLT_EPSILON * 0.5
+constexpr float kWelt = 65536.0F;         // MAX_WORLD_COORD
+
+// SnapNormal (map.cpp :139-199, Q3MAP2_EXPERIMENTAL_SNAP_NORMAL_FIX)
+bool snapNormal(float (&n)[3]) {
+    bool geaendert = false;
+    if ((n[0] != 0 || n[1] != 0) && std::fabs(n[0]) < 0.00025F && std::fabs(n[1]) < 0.00025F) {
+        n[0] = n[1] = 0;
+        geaendert = true;
+    } else if ((n[0] != 0 || n[2] != 0) && std::fabs(n[0]) < 0.00025F && std::fabs(n[2]) < 0.00025F) {
+        n[0] = n[2] = 0;
+        geaendert = true;
+    } else if ((n[2] != 0 || n[1] != 0) && std::fabs(n[2]) < 0.00025F && std::fabs(n[1]) < 0.00025F) {
+        n[2] = n[1] = 0;
+        geaendert = true;
+    }
+    for (float& c : n) {
+        if (c != 0 && -kNormalEps < c && c < kNormalEps) {
+            c = 0;
+            geaendert = true;
+        }
+    }
+    if (geaendert) {   // VectorNormalize (qmath.h :143): in double
+        const double x = n[0], y = n[1], z = n[2];
+        const double l = std::sqrt(x * x + y * y + z * z);
+        if (l == 0) {
+            n[0] = n[1] = n[2] = 0;
+        } else {
+            n[0] = static_cast<float>(x / l);
+            n[1] = static_cast<float>(y / l);
+            n[2] = static_cast<float>(z / l);
+        }
+    }
+    return geaendert;
+}
+
+// SnapPlaneImproved (map.cpp :301-328) mit den drei Punkten
+void snapEbene(EbeneF& e, const std::array<D3, 3>& p) {
+    if (snapNormal(e.n)) {
+        D3 c{};
+        for (const D3& q : p) {
+            for (std::size_t i = 0; i < 3; ++i) { c[i] += q[i]; }
+        }
+        for (std::size_t i = 0; i < 3; ++i) { c[i] /= 3.0; }
+        e.d = static_cast<float>(static_cast<double>(e.n[0]) * c[0] + static_cast<double>(e.n[1]) * c[1] + static_cast<double>(e.n[2]) * c[2]);
+    }
+    int null = 0;
+    for (const float c : e.n) { null += c == 0 ? 1 : 0; }
+    if (null > 1) {   // VectorIsOnAxis (qmath.h :170)
+        const float ganz = std::rint(e.d);
+        if (-kAbstandEps < e.d - ganz && e.d - ganz < kAbstandEps) { e.d = ganz; }
+    }
+}
+
+// PlaneEqual (map.cpp :60-79)
+bool ebeneGleich(const EbeneF& p, const EbeneF& e) {
+    const auto ne = static_cast<float>(kNormalEps);
+    const auto de = static_cast<float>(kAbstandEps);
+    if (!(p.d == e.d || std::fabs(p.d - e.d) < de)) { return false; }
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (!(p.n[i] == e.n[i] || std::fabs(p.n[i] - e.n[i]) < ne)) { return false; }
+    }
+    return true;
+}
+
+double abstandF(const EbeneF& e, const D3& q) {   // plane3_distance_to_point (plane.h :162)
+    return q[0] * static_cast<double>(e.n[0]) + q[1] * static_cast<double>(e.n[1]) + q[2] * static_cast<double>(e.n[2]) - static_cast<double>(e.d);
+}
+
+// solve3Planes (brush.cpp :254-295)
+bool dreiEbenen(const EbeneD& p1, const EbeneD& p2, const EbeneD& p3, D3& aus) {
+    const double m[3][3] = {{p1.n[0], p1.n[1], p1.n[2]}, {p2.n[0], p2.n[1], p2.n[2]}, {p3.n[0], p3.n[1], p3.n[2]}};
+    const double b[3] = {p1.d, p2.d, p3.d};
+    const auto det3 = [](const double (&a)[3][3]) {
+        return a[0][0] * (a[1][1] * a[2][2] - a[2][1] * a[1][2]) - a[0][1] * (a[1][0] * a[2][2] - a[2][0] * a[1][2]) +
+               a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    };
+    const double det = det3(m);
+    if (std::fabs(det) < 1e-9) { return false; }
+    const double mx[3][3] = {{b[0], m[0][1], m[0][2]}, {b[1], m[1][1], m[1][2]}, {b[2], m[2][1], m[2][2]}};
+    const double my[3][3] = {{m[0][0], b[0], m[0][2]}, {m[1][0], b[1], m[1][2]}, {m[2][0], b[2], m[2][2]}};
+    const double mz[3][3] = {{m[0][0], m[0][1], b[0]}, {m[1][0], m[1][1], b[1]}, {m[2][0], m[2][1], b[2]}};
+    aus[0] = det3(mx) / det;
+    aus[1] = det3(my) / det;
+    aus[2] = det3(mz) / det;
+    return true;
+}
+
+// SnapWeldVectorAccu (brush.cpp :113-151)
+D3 schweissen(const D3& a, const D3& b) {
+    D3 r;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double ai = std::rint(a[i]), bi = std::rint(b[i]);
+        const double ad = std::fabs(ai - a[i]), bd = std::fabs(bi - b[i]);
+        if (ad < bd) {
+            r[i] = ad < kSnap ? ai : a[i];
+        } else {
+            r[i] = bd < kSnap ? bi : b[i];
+        }
+    }
+    return r;
+}
+
+// FixWindingAccu (brush.cpp :217-250)
+void reparieren(std::vector<D3>& w) {
+    while (w.size() > 1) {
+        bool fertig = true;
+        for (std::size_t j = 0, i = w.size() - 1; j < w.size(); i = j++) {
+            const D3 d = minus(w[i], w[j]);
+            if (std::sqrt(punkt(d, d)) < kEntartet) {
+                w[i] = schweissen(w[i], w[j]);
+                w.erase(w.begin() + static_cast<std::ptrdiff_t>(j));
+                fertig = false;
+                break;
+            }
+        }
+        if (fertig) { break; }
+    }
+}
+
+// ChopWindingInPlaceAccu (polylib.cpp :478-596) mit crudeEpsilon 0: die Vorderseite bleibt. f, ab, seite: Arbeitsspeicher
+struct Puffer {
+    std::vector<D3> f;
+    std::vector<double> ab;
+    std::vector<int> seite;
+};
+void hacken(std::vector<D3>& w, const EbeneD& e, Puffer& pu) {
+    const std::size_t n = w.size();
+    std::vector<double>& ab = pu.ab;
+    std::vector<int>& seite = pu.seite;
+    ab.resize(n + 1);
+    seite.resize(n + 1);
+    std::size_t vorn = 0, hinten = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        ab[i] = punkt(w[i], e.n) - e.d;
+        seite[i] = ab[i] > kFein ? 0 : (ab[i] < -kFein ? 1 : 2);
+        vorn += seite[i] == 0 ? 1 : 0;
+        hinten += seite[i] == 1 ? 1 : 0;
+    }
+    seite[n] = seite[0];
+    ab[n] = ab[0];
+    if (vorn == 0) {
+        w.clear();
+        return;
+    }
+    if (hinten == 0) { return; }
+    std::vector<D3>& f = pu.f;
+    f.clear();
+    for (std::size_t i = 0; i < n; ++i) {
+        const D3& p1 = w[i];
+        if (seite[i] == 2 || seite[i] == 0) {
+            f.push_back(p1);
+            if (seite[i] == 2) { continue; }
+        }
+        if (seite[i + 1] == 2 || seite[i + 1] == seite[i]) { continue; }
+        const D3& p2 = w[(i + 1) % n];
+        const double t = ab[i] / (ab[i] - ab[i + 1]);
+        D3 mitte;
+        for (std::size_t j = 0; j < 3; ++j) {
+            if (e.n[j] == 1) {
+                mitte[j] = e.d;
+            } else if (e.n[j] == -1) {
+                mitte[j] = -e.d;
+            } else {
+                mitte[j] = p1[j] + (t * (p2[j] - p1[j]));
+            }
+        }
+        f.push_back(mitte);
+    }
+    w.swap(f);
+}
+
+// die Zahl, wie q3map2 sie aus der .map liest: dezimal ("%10.10lf": der genaue Wert auf 10 Nachkommastellen gerundet; Nullen hinten
+// weg) und atof (genau gerundet). Ohne den Text (der hier die meiste Zeit kostete): N = die naechste ganze Zahl zu v * 10^10 (fma gibt
+// den Rest des Produkts genau, nur bei x genau auf einer Haelfte entscheidet er), dann N / 10^10 - Zaehler und Nenner genau, die Division
+// also genau gerundet wie atof. Ein genauer Gleichstand (sehr selten) und Werte ab 1e5 gehen ueber dezimal.
+double gelesen(double v) {
+    if (!(std::fabs(v) < 1e5)) { return std::strtod(dezimal(v).c_str(), nullptr); }
+    const double x = v * 1e10;
+    const double rest = std::fma(v, 1e10, -x);   // x + rest = v * 10^10 genau
+    double n = std::rint(x);
+    const double d = x - n;   // genau, |d| <= 0,5
+    if ((d == 0.5 || d == -0.5) && rest == 0) { return std::strtod(dezimal(v).c_str(), nullptr); }
+    if (d == 0.5 && rest > 0) {
+        n += 1;
+    } else if (d == -0.5 && rest < 0) {
+        n -= 1;
+    }
+    return n / 1e10;
+}
+
+bool behaelt(const std::vector<std::array<ImportPunkt, 3>>& seiten) {
+    std::vector<EbeneD> eb;
+    std::vector<EbeneF> gefunden;   // je Seite die Ebene, die FindFloatPlane ihr gab
+    for (const auto& s : seiten) {
+        std::array<D3, 3> p{};
+        for (std::size_t k = 0; k < 3; ++k) { p[k] = {{gelesen(s[k].x), gelesen(s[k].y), gelesen(s[k].z)}}; }
+        // PlaneFromPoints: normal = (p2 - p0) x (p1 - p0), VectorNormalize, dist = p0 . normal
+        D3 n = kreuz(minus(p[2], p[0]), minus(p[1], p[0]));
+        const double l = std::sqrt(punkt(n, n));
+        if (l == 0) { return false; }   // FloatPlane: bad normal -> "degenerate plane"
+        for (std::size_t i = 0; i < 3; ++i) { n[i] = n[i] / l; }
+        EbeneD e{n, punkt(p[0], n)};
+        eb.push_back(e);
+        EbeneF f;
+        for (std::size_t i = 0; i < 3; ++i) { f.n[i] = static_cast<float>(e.n[i]); }
+        f.d = static_cast<float>(e.d);
+        snapEbene(f, p);
+        if (std::sqrt(static_cast<double>(f.n[0]) * f.n[0] + static_cast<double>(f.n[1]) * f.n[1] + static_cast<double>(f.n[2]) * f.n[2]) < 0.5) {
+            return false;   // CreateNewFloatPlane :101: bad normal
+        }
+        // FindFloatPlane: eine vorhandene Ebene (beide Richtungen), die gleich ist und der alle drei Punkte naeher als distanceEpsilon liegen
+        for (std::size_t j = 0; j < gefunden.size(); ++j) {
+            for (const int r : {1, -1}) {
+                EbeneF g = gefunden[j];
+                if (r < 0) {
+                    for (float& c : g.n) { c = -c; }
+                    g.d = -g.d;
+                }
+                if (!ebeneGleich(g, f)) { continue; }
+                bool nah = true;
+                for (const D3& q : p) {
+                    const double d = std::fabs(abstandF(g, q));
+                    nah = nah && (d == 0 || d < kAbstandEps);
+                }
+                if (nah) { return false; }   // doppelt ("duplicate plane") oder gespiegelt ("mirrored plane": der Brush faellt weg)
+            }
+        }
+        gefunden.push_back(f);
+    }
+    // brushMinMaxFromPlanes: jede Ecke dreier Ebenen, die keiner Ebene um ON_EPSILON oder mehr voraus liegt
+    // Schneller bei vielen Seiten, dieselben Ecken: liegt die Gerade zweier Ebenen nirgends in allen um ON_EPSILON erweiterten Halbraeumen
+    // (mit Spielraum fuer die Rundung), gibt keine dritte Ebene mit ihnen eine gueltige Ecke, ebenso keine, deren Schnittpunkt mit der
+    // Geraden ausserhalb des Stuecks darin liegt - fuer alle anderen rechnet die Schleife wie brushMinMaxFromPlanes.
+    const bool vorpruefen = eb.size() > 12;
+    double mn[3] = {1e300, 1e300, 1e300}, mx[3] = {-1e300, -1e300, -1e300};
+    for (std::size_t i = 0; i < eb.size(); ++i) {
+        for (std::size_t j = i + 1; j < eb.size(); ++j) {
+            D3 dir{}, p0{};
+            double t0 = -1e300, t1 = 1e300;
+            if (vorpruefen) {
+                dir = kreuz(eb[i].n, eb[j].n);
+                const double dd = punkt(dir, dir);
+                if (dd < 0.25e-18) { continue; }   // |n_i x n_j| < 0,5e-9: jedes det < 1e-9 (solve3Planes verwirft)
+                const double nij = punkt(eb[i].n, eb[j].n), nii = punkt(eb[i].n, eb[i].n), njj = punkt(eb[j].n, eb[j].n);
+                const double a = (eb[i].d * njj - eb[j].d * nij) / dd, b = (eb[j].d * nii - eb[i].d * nij) / dd;
+                for (std::size_t q = 0; q < 3; ++q) { p0[q] = a * eb[i].n[q] + b * eb[j].n[q]; }
+                bool leer = false;
+                for (std::size_t q = 0; q < eb.size() && !leer; ++q) {
+                    const double s = punkt(eb[q].n, dir), w = punkt(eb[q].n, p0) - eb[q].d;
+                    const double grenze = kOnEps + 1e-6 * (1 + std::fabs(w));
+                    if (std::fabs(s) < 1e-12) {
+                        leer = w >= grenze + 1e-6;
+                    } else if (s > 0) {
+                        t1 = std::min(t1, (grenze - w) / s);
+                    } else {
+                        t0 = std::max(t0, (grenze - w) / s);
+                    }
+                    leer = leer || t0 > t1 + 1e-6 * (1 + std::fabs(t0) + std::fabs(t1));
+                }
+                if (leer) { continue; }
+            }
+            for (std::size_t k = j + 1; k < eb.size(); ++k) {
+                if (vorpruefen) {
+                    const double s = punkt(eb[k].n, dir);
+                    if (std::fabs(s) >= 0.5e-9) {
+                        const double t = (eb[k].d - punkt(eb[k].n, p0)) / s;
+                        const double spiel = 1e-6 * (1 + std::fabs(t0) + std::fabs(t1) + std::fabs(t));
+                        if (t < t0 - spiel || t > t1 + spiel) { continue; }
+                    }
+                }
+                D3 v;
+                if (!dreiEbenen(eb[i], eb[j], eb[k], v)) { continue; }
+                bool drin = true;
+                for (std::size_t q = 0; q < eb.size() && drin; ++q) { drin = punkt(v, eb[q].n) - eb[q].d < kOnEps; }
+                if (!drin) { continue; }
+                for (std::size_t a = 0; a < 3; ++a) {
+                    mn[a] = std::min(mn[a], v[a]);
+                    mx[a] = std::max(mx[a], v[a]);
+                }
+            }
+        }
+    }
+    for (std::size_t a = 0; a < 3; ++a) {
+        if (!(mn[a] < mx[a])) { return false; }
+    }
+    D3 off;
+    for (std::size_t a = 0; a < 3; ++a) {
+        off[a] = (mn[a] + mx[a]) * 0.5;
+        mx[a] -= off[a];
+        mn[a] -= off[a];
+    }
+    std::vector<EbeneD> schnitt;   // plane3_translated( plane3_flipped( p ), -offset )
+    for (const EbeneD& e : eb) { schnitt.push_back({{{-e.n[0], -e.n[1], -e.n[2]}}, -e.d + punkt(e.n, off)}); }
+    float kmn[3] = {3.4e38F, 3.4e38F, 3.4e38F}, kmx[3] = {-3.4e38F, -3.4e38F, -3.4e38F};
+    Puffer pu;
+    std::vector<D3> w;
+    for (std::size_t i = 0; i < eb.size(); ++i) {
+        // BaseWindingForPlaneAccu( plane3_flipped( planes[ i ] ), minmax )
+        const D3 n = {{-schnitt[i].n[0], -schnitt[i].n[1], -schnitt[i].n[2]}};
+        const double dist = -schnitt[i].d;
+        const std::size_t zi = std::fabs(n[2]) > std::fabs(n[std::fabs(n[1]) > std::fabs(n[0]) ? 1 : 0]) ? 2 : (std::fabs(n[1]) > std::fabs(n[0]) ? 1 : 0);
+        const std::size_t xi = zi == 2 ? 0 : zi + 1;
+        const std::size_t yi = xi == 2 ? 0 : xi + 1;
+        if (std::fabs(n[zi]) < 0.56) { return false; }
+        const auto ecke = [&](double px, double py) {
+            D3 q;
+            q[xi] = px;
+            q[yi] = py;
+            q[zi] = (dist - q[xi] * n[xi] - q[yi] * n[yi]) / n[zi];
+            return q;
+        };
+        const D3 a = ecke(mx[xi], mx[yi]), b = ecke(mx[xi], mn[yi]), c = ecke(mn[xi], mn[yi]), d = ecke(mn[xi], mx[yi]);
+        w.clear();
+        if (n[zi] > 0) {
+            w.push_back(a);
+            w.push_back(b);
+            w.push_back(c);
+            w.push_back(d);
+        } else {
+            w.push_back(d);
+            w.push_back(c);
+            w.push_back(b);
+            w.push_back(a);
+        }
+        for (std::size_t j = 0; j < eb.size() && !w.empty(); ++j) {
+            if (j != i) { hacken(w, schnitt[j], pu); }
+        }
+        reparieren(w);
+        if (w.size() < 3) { continue; }
+        for (const D3& q : w) {   // + offset, CopyWindingAccuToRegular (float), WindingExtendBounds
+            for (std::size_t k = 0; k < 3; ++k) {
+                const auto f = static_cast<float>(q[k] + off[k]);
+                kmn[k] = std::min(kmn[k], f);
+                kmx[k] = std::max(kmx[k], f);
+            }
+        }
+    }
+    for (std::size_t k = 0; k < 3; ++k) {   // BoundBrush: valid() und c_worldMinmax.surrounds
+        if (!(kmn[k] < kmx[k]) || kmn[k] < -kWelt || kmx[k] > kWelt) { return false; }
+    }
+    return true;
+}
+
+}  // namespace q3
+
+// OBJBRUSH5: legt der Editor den Brush so an wie importEinfuegen (Pinsel aus den drei Punkten je Seite, buildBRep)? Weniger als 4 Seiten
+// oder entartet (eine Seite bleibt offen) - dann verwarf importEinfuegen ihn wortlos.
+// OBJBRUSH7 (R10): kommt er so in die .map und durch q3map2, wie er gerechnet ist? Die .map schreibt nur die Seiten, denen der Editor
+// eine Wicklung gibt (kartenformat.cpp pinselSchreiben wie NRC BrushTokenExporter). Fehlt eine, die den Brush begrenzt, ist er in der
+// .map (und im Editor nach dem Laden) groesser als gerechnet - bis an den Rand der Welt, dann verwirft q3map2 ihn. Gibt der Editor keiner
+// Seite eine Wicklung (weniger als 4 beitragende, bRepBauen), steht nur "// brush n" in der .map. Urteil: 0 gut, 1 nicht so anzulegen
+// (verdicken oder weglassen wie R8), 2 teilen - Seite weg bekommt keine Wicklung, weil Seite mit fast dieselbe Normale hat (plane_unique,
+// plane3_inside: jede Komponente bis 0,001 gleich, die mit dem groesseren Abstand faellt weg, auch als Schnittebene), und der Brush
+// braucht sie: dann laesst er sich an der Linie der beiden in zwei teilen, von denen jeder nur eine der beiden hat.
+struct EditorUrteil {
+    int art = 0;
+    bool zwingend = false;             // der Editor legt ihn nicht an (keine Seite in der .map) oder q3map2 verwirft ihn
+    std::vector<std::size_t> gruppe;   // art 2: die Seiten, deren Normalen der Editor fuer gleich haelt (zusammenhaengend), aufsteigend
+    std::vector<V> ueber, ecken;       // die Ecken des geschriebenen Brushs, die mehr als kEps ueber den gerechneten hinausragen; alle
+};
+
+// wie weit liegen die Ecken des Brushs aus eb[nur] ueber den Ebenen von eb hinaus (offen: bis an die Grundwindung)
+double ragtUeber(const std::vector<Ebene>& eb, const std::vector<std::size_t>& nur) {
+    std::vector<Ebene> teil;
+    for (const std::size_t i : nur) { teil.push_back(eb[i]); }
+    double m = 0;
+    for (const V& q : eckenGenau(teil)) {
+        for (const Ebene& e : eb) { m = std::max(m, abst(e, q)); }
+    }
+    return m;
+}
+
+EditorUrteil editorUrteil(const ImportPinsel& ip) {
+    const Kontext kx;
+    auto p = std::make_shared<Pinsel>();
+    for (const ImportSeite& s : ip.seiten) {
+        (void)p->ebeneHinzufuegen(Vektor3d(s.p[0].x, s.p[0].y, s.p[0].z), Vektor3d(s.p[1].x, s.p[1].y, s.p[1].z), Vektor3d(s.p[2].x, s.p[2].y, s.p[2].z),
+                                  s.shader, TexturProjektion(), kx);
+    }
+    EditorUrteil r;
+    if (p->anzahl() < 4 || p->entartet(kx)) {
+        r.art = 1;
+        r.zwingend = true;
+        return r;
+    }
+    const auto& fl = p->flaechen();
+    std::vector<std::size_t> bleiben;
+    for (std::size_t i = 0; i < fl.size(); ++i) {
+        if (fl[i]->traegtBei()) { bleiben.push_back(i); }
+    }
+    if (bleiben.size() < 4) {
+        r.art = 1;
+        r.zwingend = true;
+        return r;
+    }
+    std::vector<std::array<ImportPunkt, 3>> geschrieben;
+    for (const std::size_t i : bleiben) { geschrieben.push_back(ip.seiten[i].p); }
+    r.zwingend = !q3::behaelt(geschrieben);
+    if (bleiben.size() < fl.size()) {
+        std::vector<Ebene> eb, ge;
+        for (const ImportSeite& s : ip.seiten) { eb.push_back(ebeneAusSeite(s)); }
+        for (const std::size_t i : bleiben) { ge.push_back(eb[i]); }
+        r.ecken = eckenGenau(ge);
+        for (const V& q : r.ecken) {
+            double m = 0;
+            for (const Ebene& e : eb) { m = std::max(m, abst(e, q)); }
+            if (m > kEps) { r.ueber.push_back(q); }
+        }
+        if (!r.ueber.empty()) {
+            r.art = 1;
+            for (std::size_t i = 0; i < fl.size() && r.art != 2; ++i) {
+                if (fl[i]->traegtBei() || !ebeneGueltig(fl[i]->ebene())) { continue; }
+                bool einzig = true;
+                for (std::size_t j = 0; j < fl.size() && einzig; ++j) { einzig = j == i || ebeneInnen(fl[i]->ebene(), fl[j]->ebene(), i < j); }
+                if (einzig) { continue; }
+                std::vector<std::size_t> ohne;
+                for (std::size_t k = 0; k < fl.size(); ++k) {
+                    if (k != i) { ohne.push_back(k); }
+                }
+                if (ragtUeber(eb, ohne) <= kEps) { continue; }
+                // die Gruppe: alle Seiten, die ueber "fast gleiche Normale" (gleichEps 0,001 wie plane3_inside) mit i verbunden sind
+                std::vector<char> drin(fl.size(), 0);
+                r.gruppe = {i};
+                drin[i] = 1;
+                for (std::size_t q = 0; q < r.gruppe.size(); ++q) {
+                    for (std::size_t j = 0; j < fl.size(); ++j) {
+                        if (drin[j] == 0 && ebeneGueltig(fl[j]->ebene()) && gleichEps(fl[r.gruppe[q]]->ebene().normal(), fl[j]->ebene().normal(), 0.001)) {
+                            drin[j] = 1;
+                            r.gruppe.push_back(j);
+                        }
+                    }
+                }
+                std::sort(r.gruppe.begin(), r.gruppe.end());
+                r.art = 2;
+            }
+        }
+    }
+    if (r.art == 0 && r.zwingend) { r.art = 1; }
+    return r;
+}
+
 
 // OBJBRUSH5: drei Punkte fuer die Ebene e, 64 Einheiten um den Fusspunkt von zentrum, in den Richtungen der Grundwindung (BaseWindingForPlane)
 std::array<ImportPunkt, 3> punkteNah(const Ebene& e, V zentrum) {
@@ -1089,6 +1557,8 @@ struct Bauer {
     std::size_t umgeordnet = 0;    // OBJBRUSH4: Blaetter, die die Mehrheit der Proben anders einordnet als die eine Probe (blattNeu)
     std::size_t unbaubar = 0;      // OBJBRUSH5: Brushes, die der Editor nicht anlegen kann (weggelassen, pinselAusEbenen)
     std::size_t verdickt = 0;      // OBJBRUSH5: Splitter, die erst verdickt der Editor anlegt (verdicken)
+    std::size_t geteilt = 0;       // OBJBRUSH7: Brushes, die an zwei Seiten fast gleicher Normale geteilt wurden (editorUrteil, pinselAusEbenen)
+    int verdickTiefe = 0;          // OBJBRUSH7: aufteilen verdickt Teile nur ausserhalb von verdicken (sonst ohne Ende)
     bool geschlossen = false;      // OBJBRUSH2: der Teil ist geschlossen (teilUmwandeln) - nichts kann auslaufen
     // OBJBRUSH3 T2a: je Dreieck (d.tri), ob es ein Deckel ist (unsichtbar: caulk, kein Prisma); Seiten, die Deckel und Netzflaeche zeigen
     const std::vector<char>* deckel = nullptr;
@@ -1118,7 +1588,126 @@ struct Bauer {
     // oder 0,1 nach aussen, dazu als caulk der Kasten des Splitters, in diese Richtungen erweitert. Genommen nur, wenn jede Ecke des neuen
     // Brushs (ein Hundertstel zur Mitte) im Netz liegt und der Editor ihn anlegt - dann zeigen seine Seiten mit Netzflaeche, was der Splitter
     // zeigte; ohne ihn sah man durch die caulk-Seite der Nachbarzelle ins Leere. nahSeiten: die Seiten, deren Punkte keine Ecken sind.
-    bool verdicken(ImportPinsel& pin, std::vector<std::size_t>& nahSeiten) const {
+    // OBJBRUSH7: ragt der geschriebene Brush nur ins Innere eines geschlossenen Teils (jede ueberstehende Ecke, ein Hundertstel zur Mitte
+    // seiner Ecken, im Netz - wie verdicken prueft), aendert das nichts, was man sieht oder woran man stoesst
+    bool nurInnen(const EditorUrteil& u) const {
+        if (u.art == 0 || u.zwingend || !geschlossen || !zellModus || u.ueber.empty() || u.ecken.empty()) { return false; }
+        V mitte{};
+        for (const V& q : u.ecken) { mitte = mitte + q; }
+        mitte = mitte * (1.0 / static_cast<double>(u.ecken.size()));
+        for (const V& q : u.ueber) {
+            const V x = q + (mitte - q) * 0.01;
+            const bool imK = x.x >= kastenMin.x && x.y >= kastenMin.y && x.z >= kastenMin.z && x.x <= kastenMax.x && x.y <= kastenMax.y && x.z <= kastenMax.z;
+            if (!imK || windung(x) <= 0.5) { return false; }
+        }
+        return true;
+    }
+    // OBJBRUSH7 (R10): pin nach der Gruppe von Seiten fast gleicher Normale aufteilen - je Seite k der Gruppe der Teil, in dem k begrenzt
+    // (n_k . p - d_k >= n_j . p - d_j fuer jede andere Seite j der Gruppe, als Halbraum (n_j - n_k) . p <= d_j - d_k). Dort liegen die
+    // anderen Seiten der Gruppe ausserhalb (n_j . p - d_j <= n_k . p - d_k <= 0) und fallen weg; die Teilungsseiten sind caulk zwischen den
+    // Teilen, die Seiten von pin bleiben, wie sie sind (Shader, Punkte, st). Leere Teile ergeben keinen Brush. Jeder Teil muss so in die
+    // .map und durch q3map2 kommen (oder nur nach innen groesser sein); hat er selbst wieder so eine Gruppe, wird er weiter aufgeteilt.
+    // Legt der Editor einen Teil nicht an oder verwirft q3map2 ihn, wie R8: verdicken, sonst faellt er weg (wie er auch in der .map bzw.
+    // bei q3map2 wegfiele); ragt ein Teil nur hinaus, bleibt er. false: tiefer als 8 Stufen (dann R8 fuer den ganzen Brush).
+    // Die Zaehler (weggelassen, verdickt) erst, wenn es geht.
+    bool aufteilen(const ImportPinsel& pin, const std::vector<std::size_t>& gruppe, std::vector<ImportPinsel>& teile, int tiefe) {
+        std::size_t weg = 0, dick = 0;
+        if (!aufteilenZaehlen(pin, gruppe, teile, tiefe, weg, dick)) { return false; }
+        unbaubar += weg;
+        verdickt += dick;
+        return true;
+    }
+    bool aufteilenZaehlen(const ImportPinsel& pin, const std::vector<std::size_t>& gruppe, std::vector<ImportPinsel>& teile, int tiefe, std::size_t& weg,
+                          std::size_t& dick) {
+        if (tiefe >= 8) { return false; }
+        std::vector<Ebene> eb;
+        for (const ImportSeite& s : pin.seiten) { eb.push_back(ebeneAusSeite(s)); }
+        std::vector<char> inGruppe(eb.size(), 0);
+        for (const std::size_t k : gruppe) { inGruppe[k] = 1; }
+        std::vector<ImportPinsel> neu;
+        for (const std::size_t k : gruppe) {
+            std::vector<Ebene> te;
+            std::vector<int> quelle;   // Seite von pin, -1 Teilungsseite
+            for (std::size_t i = 0; i < eb.size(); ++i) {
+                if (i == k || inGruppe[i] == 0) {
+                    te.push_back(eb[i]);
+                    quelle.push_back(static_cast<int>(i));
+                }
+            }
+            for (const std::size_t j : gruppe) {
+                if (j == k) { continue; }
+                const V dn = eb[j].n - eb[k].n;
+                const double m = len(dn);
+                if (m <= 0) { continue; }
+                te.push_back({dn * (1.0 / m), (eb[j].d - eb[k].d) / m, -1, -1});
+                quelle.push_back(-1);
+            }
+            const std::vector<V> ecken = eckenGenau(te);
+            if (ecken.size() < 4) { continue; }   // k begrenzt nirgends: kein Teil
+            V zentrum{};
+            for (const V& q : ecken) { zentrum = zentrum + q; }
+            zentrum = zentrum * (1.0 / static_cast<double>(ecken.size()));
+            ImportPinsel teil;
+            teil.detail = pin.detail;
+            Wind puffer;
+            for (std::size_t i = 0; i < te.size(); ++i) {
+                Wind w = grundWindung(te[i]);
+                for (std::size_t j = 0; j < te.size() && w.size() >= 3; ++j) {
+                    if (j != i) {
+                        hintenGenauIn(w, te[j], puffer);
+                        w.swap(puffer);
+                    }
+                }
+                if (w.size() < 3 || std::fabs(flaeche(w, te[i].n)) <= 1e-6) { continue; }
+                if (quelle[i] >= 0) {
+                    teil.seiten.push_back(pin.seiten[static_cast<std::size_t>(quelle[i])]);
+                } else {
+                    ImportSeite s;
+                    s.p = punkteNah(te[i], zentrum);
+                    s.shader = caulk;
+                    teil.seiten.push_back(std::move(s));
+                }
+            }
+            if (teil.seiten.size() < 4) { continue; }
+            const EditorUrteil u = editorUrteil(teil);
+            if (u.art == 2) {
+                std::vector<ImportPinsel> st;
+                std::size_t w2 = 0, d2 = 0;
+                if (aufteilenZaehlen(teil, u.gruppe, st, tiefe + 1, w2, d2)) {
+                    for (ImportPinsel& x : st) { neu.push_back(std::move(x)); }
+                    weg += w2;
+                    dick += d2;
+                    continue;
+                }
+            }
+            if (u.art == 0 || nurInnen(u)) {
+                neu.push_back(std::move(teil));
+                continue;
+            }
+            ImportPinsel kopie = teil;
+            std::vector<std::size_t> nah;
+            std::vector<ImportPinsel> st;
+            if (geschlossen && verdickTiefe == 0) {
+                ++verdickTiefe;
+                const bool ok = verdicken(kopie, nah, st);
+                --verdickTiefe;
+                if (ok) {
+                    ++dick;
+                    if (st.empty()) { st.push_back(std::move(kopie)); }
+                    for (ImportPinsel& x : st) { neu.push_back(std::move(x)); }
+                    continue;
+                }
+            }
+            if (u.zwingend) {
+                ++weg;
+                continue;
+            }
+            neu.push_back(std::move(teil));
+        }
+        for (ImportPinsel& x : neu) { teile.push_back(std::move(x)); }
+        return true;
+    }
+    bool verdicken(ImportPinsel& pin, std::vector<std::size_t>& nahSeiten, std::vector<ImportPinsel>& teile) {
         if (alleClip) { return false; }   // alle Seiten clip: welche zum Netz gehoeren, ist nicht zu sehen
         std::vector<Ebene> eb;
         for (const ImportSeite& s : pin.seiten) { eb.push_back(ebeneAusSeite(s)); }
@@ -1137,12 +1726,12 @@ struct Bauer {
             schieben[i] = umfang > 0 && 2 * std::fabs(flaeche(w, eb[i].n)) / umfang >= 0.25 ? 1 : 0;   // Breite ~ 2 Flaeche / Umfang
         }
         for (const double delta : {0.5, 0.25, 0.1}) {
-            if (verdickenUm(pin, eb, ecken, schieben, delta, nahSeiten)) { return true; }
+            if (verdickenUm(pin, eb, ecken, schieben, delta, nahSeiten, teile)) { return true; }
         }
         return false;
     }
     bool verdickenUm(ImportPinsel& pin, const std::vector<Ebene>& eb, const std::vector<V>& ecken, const std::vector<char>& schieben, double delta,
-                     std::vector<std::size_t>& nahSeiten) const {
+                     std::vector<std::size_t>& nahSeiten, std::vector<ImportPinsel>& teile) {
         V mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
         const auto erweitern = [&](V q) {
             mn = {std::min(mn.x, q.x), std::min(mn.y, q.y), std::min(mn.z, q.z)};
@@ -1198,7 +1787,19 @@ struct Bauer {
             const bool imK = x.x >= kastenMin.x && x.y >= kastenMin.y && x.z >= kastenMin.z && x.x <= kastenMax.x && x.y <= kastenMax.y && x.z <= kastenMax.z;
             if (!imK || windung(x) <= 0.5) { return false; }
         }
-        if (!editorBaut(neu)) { return false; }
+        // OBJBRUSH7: so in der .map und bei q3map2 (oder nur nach innen groesser) - fehlt ihm dort eine Seite wegen fast gleicher Normale,
+        // in Teilen (aufteilen)
+        // (bei den Prismen wie bisher: nur, ob der Editor ihn anlegt und q3map2 ihn behaelt)
+        const EditorUrteil u = editorUrteil(neu);
+        if (!zellModus) {
+            if (u.zwingend) { return false; }
+        } else if (u.art == 2) {
+            std::vector<ImportPinsel> st;
+            if (!aufteilen(neu, u.gruppe, st, 0)) { return false; }
+            teile = std::move(st);
+        } else if (u.art != 0 && !nurInnen(u)) {
+            return false;
+        }
         pin = std::move(neu);
         nahSeiten = std::move(nah);
         return true;
@@ -1221,6 +1822,7 @@ struct Bauer {
         V zentrum{};
         bool zentrumDa = false;
         std::vector<std::size_t> nahSeiten;   // OBJBRUSH5: Seiten, deren Punkte nicht auf der Seite liegen (punkteNah) - keine Ecken
+        std::vector<std::size_t> seiteEbene;  // OBJBRUSH7: je Seite von pin ihre Ebene in eb
         for (std::size_t i = 0; i < eb.size(); ++i) {
             const bool erzwungen = muss != nullptr && (*muss)[i] != 0;
             const bool klein = ws[i].size() < 3 || flaeche(ws[i], eb[i].n) < 0.01;
@@ -1330,6 +1932,7 @@ struct Bauer {
             }
             if (alleClip) { s.shader = shader; }
             pin.seiten.push_back(std::move(s));
+            seiteEbene.push_back(i);
         }
         if (pin.seiten.size() < 4) { return; }
         // OBJBRUSH2: eine Seite unter 0,01 Flaeche faellt weg - schliessen die uebrigen den Brush dann nicht mehr (ein Splitter), waere er
@@ -1375,18 +1978,50 @@ struct Bauer {
         }
         // OBJBRUSH5: legt der Editor ihn nicht an (ein Splitter mit fast parallelen Seiten, duenner als seine Genauigkeit), wird er bei einem
         // geschlossenen Teil verdickt; sonst kommt er nicht heraus (importEinfuegen verwarf ihn bisher wortlos, die Messung zaehlte ihn mit)
-        if (!editorBaut(pin)) {
-            if (!geschlossen || !verdicken(pin, nahSeiten)) {
+        // OBJBRUSH7 (R10): kommt er nicht so in die .map und durch q3map2, wie er gerechnet ist - fehlt ihm dort eine Seite, weil andere
+        // fast dieselbe Normale haben (plane_unique), wird er nach diesen Seiten aufgeteilt (aufteilen); ragt er nur ins Innere des Netzes,
+        // bleibt er; sonst wie R8.
+        const EditorUrteil urteil = editorUrteil(pin);
+        // Bei den Prismen (Fill volumes aus wie bis rc613, Notfall, offene Teile) nur R8 wie bisher fuer das, was der Editor nicht anlegt
+        // oder q3map2 verwirft - Aufteilen und "nur innen" gehoeren zu den Zellen
+        const bool harmlos = nurInnen(urteil);
+        std::vector<ImportPinsel> teile;
+        if (zellModus && !harmlos && urteil.art == 2 && aufteilen(pin, urteil.gruppe, teile, 0)) {
+            ++geteilt;
+            for (ImportPinsel& x : teile) { pinselAusgeben(std::move(x), nullptr); }
+            return;
+        }
+        if (!harmlos && urteil.art != 0 && (zellModus || urteil.zwingend)) {
+            // R8: verdicken (geschlossene Teile). Geht das nicht und legt der Editor ihn gar nicht an bzw. verwirft q3map2 ihn, wird er
+            // weggelassen wie bisher; ragt er nur hinaus, bleibt er, wie er ist (weggelassen gaebe er ein Loch)
+            if (geschlossen && verdicken(pin, nahSeiten, teile)) {
+                ++verdickt;
+                if (!teile.empty()) {
+                    ++geteilt;
+                    for (ImportPinsel& x : teile) { pinselAusgeben(std::move(x), nullptr); }
+                    return;
+                }
+            } else if (urteil.zwingend) {
                 ++unbaubar;
                 return;
             }
-            ++verdickt;
         }
+        pinselAusgeben(std::move(pin), &nahSeiten);
+    }
+
+    // OBJBRUSH7: einen fertigen Brush ausgeben (vorher am Ende von pinselAusEbenen). nahSeiten: Seiten, deren Punkte keine Ecken sind
+    // nahSeiten nullptr (Teile aus aufteilen): die genauen Ecken aus den Ebenen der Seiten
+    void pinselAusgeben(ImportPinsel&& pin, const std::vector<std::size_t>* nahSeiten) {
         if (zellModus) {
             // OBJBRUSH2: die schmalste Breite des Brushs (ueber die Normalen seiner Seiten) - unter 1 ein Splitter
             std::vector<V> ecken;
-            for (std::size_t i = 0; i < pin.seiten.size(); ++i) {
-                if (std::find(nahSeiten.begin(), nahSeiten.end(), i) != nahSeiten.end()) { continue; }   // OBJBRUSH5: keine Ecken
+            if (nahSeiten == nullptr) {
+                std::vector<Ebene> eb;
+                for (const ImportSeite& s : pin.seiten) { eb.push_back(ebeneAusSeite(s)); }
+                ecken = eckenGenau(eb);
+            }
+            for (std::size_t i = 0; i < pin.seiten.size() && nahSeiten != nullptr; ++i) {
+                if (std::find(nahSeiten->begin(), nahSeiten->end(), i) != nahSeiten->end()) { continue; }   // OBJBRUSH5: keine Ecken
                 for (const ImportPunkt& q : pin.seiten[i].p) { ecken.push_back(vonP(q)); }
             }
             double schmal = 1e300;
@@ -2869,7 +3504,7 @@ bool shaderUnterTextures(const std::string& shader) {
 namespace {
 
 // OBJBRUSH5: jeder Brush soll so in der Karte und in der .bsp ankommen, wie er gerechnet ist.
-// - Der Editor legt ihn wie importEinfuegen an (editorBaut): pinselAusEbenen, durch das jeder Brush kommt (Zellen, Prismen, Deckel), gibt
+// - Der Editor legt ihn wie importEinfuegen an (editorUrteil): pinselAusEbenen, durch das jeder Brush kommt (Zellen, Prismen, Deckel), gibt
 //   keinen aus, den er nicht anlegen kann (verdickt oder weggelassen).
 // - q3map2 verschweisst in CreateBrushWindings die Kanten unter 0,1 (brush.cpp :387 FixWindingAccu, DEGENERATE_EPSILON :159). Bleibt keine
 //   Seite, verwirft es den Brush ohne Meldung (BoundBrush :48) - hier auch. Bleiben einem strukturellen weniger als 4, meldet es "ignoring
@@ -3011,6 +3646,7 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
             r.zellen.splitter = b.splitter;
             r.zellen.unbaubar = b.unbaubar;   // OBJBRUSH5
             r.zellen.verdickt = b.verdickt;
+            r.zellen.geteilt = b.geteilt;   // OBJBRUSH7
             if (o.deckel && !r.geschlossen) {
                 // OBJBRUSH3 T2a: ebene, konvexe Oeffnungen bekommen einen unsichtbaren Deckel, dann umschliesst der Teil sein Volumen
                 // (ein Kasten ohne Boden ueber seiner Unterkante wurde sonst bis an sie gefuellt oder lief ganz aus). Genommen, wenn es nicht
@@ -3060,6 +3696,7 @@ TeilErgebnis teilUmwandeln(const ImportTeil& teil, TeilArt wahl, const ZerlegOpt
                             r.zellen.splitter = c.splitter;
                             r.zellen.unbaubar = c.unbaubar;   // OBJBRUSH5
                             r.zellen.verdickt = c.verdickt;
+                            r.zellen.geteilt = c.geteilt;   // OBJBRUSH7
                         }
                     }
                 }

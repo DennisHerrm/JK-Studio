@@ -182,6 +182,8 @@ struct TeilErgebnis {
         // OBJBRUSH5: Brushes, die der Editor nicht anlegen kann (weggelassen - importEinfuegen verwarf sie bisher wortlos), Splitter, die
         // erst verdickt anzulegen sind, und strukturelle, denen q3map2 weniger als 4 Seiten laesst (detail, wie q3map2 sie selbst macht)
         std::size_t unbaubar = 0, verdickt = 0, q3detail = 0;
+        // OBJBRUSH7: Brushes, die in der .map eine Seite verloeren (eine andere hat fast dieselbe Normale) und darum geteilt wurden
+        std::size_t geteilt = 0;
     } zellen;
 };
 
