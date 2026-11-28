@@ -505,3 +505,143 @@ Keine (die Bilder zeigen Fenster und Ablauf, nicht die einzelnen Brushes).
   klapky vedle modelu a žádné vyčnívající klíny tam, kde plochy leží téměř v jedné rovině (modely v mřížce md3); každý spočítaný brush se
   nyní dostane do mapy (tenké třísky, které editor nedokáže vytvořit, se zesílí dovnitř tělesa, místo aby potichu chyběly), a q3map2 u
   importovaných modelů už nehlásí "ignoring malformed structural brush" ani únik (brushe příliš tenké pro q3map2 jsou detail).
+
+# OBJBRUSH6 (28.11.2026): "Modell zu Brush" schneller, Bit fuer Bit dasselbe Ergebnis
+
+Auftrag (shank 28.11., "Modell zu Brush schneller"): der exakte Modus von Convert model to brushes / Import geometry as brushes
+(`src/karte/geometrieimport.cpp`) soll schneller werden, bei Byte fuer Byte gleichem Ergebnis - gleiche Brushes, gleiche .map, gleiche
+Kartenpruefung. OBJBRUSH5 hatte gemessen: Gewoelbe mit Atlas je Viereck (457 Brushes) 42,6 s, davon 27 s in `pinselAusEbenen`
+(18 ms je Brush) und rund 18 s in `zelleAusgeben`; der Stein (rock) 57 -> 139 ms (`blattNeu`).
+
+## Ursache
+Jede Stelle, die einen konvexen Koerper aus Halbraeumen braucht, rechnet die Windungen wie CreateBrushWindings: je Ebene die Grundwindung
+(131072 gross), der Reihe nach an jeder anderen Ebene geschnitten - n mal n Schnitte. Das geschah fuer dieselben Ebenen immer wieder:
+- `zelleAusgeben` teilt eine feste Zelle, deren sichtbare Seite Dreiecke mit verschiedener Abbildung zeigt, an einer Kante und ruft sich
+  fuer beide Haelften selbst auf (bis 24 tief). Jede Stufe rechnete alle Windungen neu, dann `pinselAusEbenen` fuer das Blatt noch zweimal
+  (Seiten, Kasten) und beim zweiten Versuch (ergaenzt) noch einmal. Das Gewoelbe (528 Dreiecke, 296 Ebenen) hat eine einzige feste Zelle
+  mit Hunderten Ebenen; jedes Viereck zeigt zwei Atlasfelder, also wird sie hunderte Male geteilt, und jede Haelfte schleppt alle Ebenen
+  mit (die meisten beruehren sie nicht mehr, kosten aber in jeder Kette).
+- `blattNeu` (OBJBRUSH4: bei geschlossenen Teilen jedes Blatt, bei offenen jedes, dessen Probe nicht in der Zelle liegt) rechnete die
+  Windungen des ganzen Pfads von der Wurzel - der Pfad ist so tief wie der Baum.
+- `zelleAus` (zellenVereinen) rechnete in bis zu fuenf Runden dieselben Windungen und die doppelten Ebenen (n mal n Paare) neu, `auslaufen`
+  in jedem Durchgang die Windungen jeder festen Zelle.
+- jeder Schnitt legte eine neue Windung an (Speicher je Schnitt).
+
+## Der Ansatz der Uebergabe, geprueft und verworfen
+Vorschlag (OBJBRUSH5): Ebenen weglassen, hinter denen alle genauen Ecken der Zelle deutlich liegen (abst < -10 kEps). Das ist nicht
+dieselbe Rechnung: die Ketten beginnen mit der Grundwindung, und eine fuer die fertige Zelle ueberfluessige Ebene schneidet die
+Zwischenwindungen trotzdem - ohne sie entstehen die Ecken auf anderem Weg (andere Rundung, anderer erster Punkt, damit andere drei Punkte
+je Seite in der .map), und die Entscheidungen mit Schwellen (Flaeche unter 0,01, ueberragt, Kasten, Splitter) fallen anders. Nachgebaut
+als Versuch (Stand "weg", nie committet: in `zelleAusgeben` vor jeder Stufe die Ebenen weg, hinter denen alle Ecken aus `eckenGenau`
+weiter als 10 kEps liegen) und gegen karte1 verglichen (o6_gleich g1, 23 Modelle als Brushes und als Clip): 16 von 46 Karten anders,
+darunter mit anderer Zahl der Brushes x_wing_nogear 248 -> 244, atst 340 -> 341, gewoelbe_atlas 457 -> 431; dazu crate, s_crate_01,
+cave_pillar, cell_wall, tie_fighter (andere Punkte in der .map) und die gewackelten Kisten w2, w5, w6, w8 (je als Brushes und als
+Clip). Verworfen.
+
+## Verfahren: dieselbe Rechnung, nur einmal
+Alle Schnitte bleiben dieselben, in derselben Reihenfolge, mit denselben Zahlen - nur wird nichts mehr doppelt gerechnet:
+- (A) `windungenMit`: eine Teilung in `zelleAusgeben` haengt ihre Ebene hinten an die Ebenen der Zelle. Die Kette jeder alten Ebene ist
+  dann die alte, um genau einen Schnitt verlaengert (endete sie schon, bleibt sie), die der neuen laeuft ueber alle alten. Statt n mal n
+  Schnitten je Stufe n + n. `zelleAusgeben` bekommt die Windungen der Zelle mit und reicht sie an `pinselAusEbenen` weiter.
+- (B) `pinselAusEbenen(..., fertig)`: nimmt die mitgebrachten Windungen fuer die Seiten, den Kasten und den zweiten Versuch.
+- (C) `PfadSeiten`: `zellen` haelt je Stufe des Pfads die Seiten der Zelle (nur Windungen mit drei Punkten - eine kuerzere Kette bleibt
+  leer), aber erst, wenn ein Blatt sie braucht, dann aus der tiefsten Stufe darueber (`seitenMit`). `blattNeu` nimmt sie von dort; die
+  festen Zellen bekommen sie mit (`festeSeiten`), `auslaufen` und `zelleAus` rechnen sie nicht neu.
+- (D) `zelleAus`: Windungen und doppelte Ebenen einmal fuer alle Runden; doppelte nur unter Ebenen mit Abstaenden bis 2e-6 auseinander
+  gesucht (nach d geordnet - alle anderen Paare verfehlen die Bedingung 1e-6 ohnehin, das Ergebnis haengt nicht von der Reihenfolge ab).
+- (E) `hintenIn`/`kette`/`hintenGenauIn`: die Ketten wechseln zwischen zwei Puffern statt fuer jeden Schnitt neuen Speicher anzulegen.
+Kein Schwellwert, keine Naeherung, keine andere Reihenfolge.
+
+## Belege
+Messweg neu: `karteobjbrush messen <datei> --roh <datei>` schreibt alles, was `teilUmwandeln` liefert, ohne Rundung (Zaehler je Teil,
+je Brush detail und jede Seite: Shader, die drei Punkte und st als %a) - die .map rundet auf 10 Stellen und wuerde eine Abweichung im
+letzten Bit verschweigen. Verglichen wird je Modell und Art (Brushes, Clip) mit `cmp`: die .map (`--map`, mit caulk-Raum und
+info_player_start), die Rohausgabe und die Zeilen der Messung (MESSUNG, EINFUEGEN, ohne Zeitangabe). Stand "vor" = karte1-Code mit dem
+neuen Messweg.
+- Modelle des bisherigen Messwegs (OBJBRUSH5: 12 Spielmodelle, treppe_offen, gewackelte Kisten w1-w8, dazu gewoelbe_durch wie im
+  Selbsttest objbrush und gewoelbe_atlas, dasselbe mit eigenem Atlasfeld je Viereck): 46 von 46 Karten, Rohausgaben und Messzeilen gleich (Zwischenstaende neu2,
+  neu3, neu4 je 46/46).
+- Alle 431 Modelle unter models/map_objects/ der assets*.pk3, als Brushes und als Clip: 862 von 862 gleich, keins nicht lesbar.
+- Unit-Test `karteobjbrush` in allen drei Modi (neu, t1, alt): Ausgabe ohne Zeitangaben gleich; neu 0 Fehler, t1 5, alt 27 wie bisher.
+- q3map2 -meta: die 32 Karten von OBJBRUSH5 (16 Modelle als Brushes und als Clip) Rueckgabe 0, keine Fehlerzeile, in der .bsp so viele
+  Brushes wie in der .map. Dazu erstmals gebaut kiste_w2/w3/w4/w6/w7 und die Gewoelbe (46 Karten): kiste_w4 als Brushes "Entity in
+  solid ... leaked", .bsp 63 statt 64 Brushes (als Clip 59 statt 60) - die .map ist byte-gleich zu der aus karte1 (kein Folgefehler,
+  siehe Offen).
+- Selbsttests (auf karte1 097c8349d): Direct3D 12 objbrush 40 OK, tutgeo 25 OK, ke_bau 624 OK, teil13b 7 OK, editorportal 21 OK;
+  Direct3D 11 objbrush 39 OK - wie bei OBJBRUSH5. Die Dateien, die diese Selbsttests schreiben (strasse.obj mit Atlas, kiste_offen,
+  kiste_schwebend, gewoelbe, beispiel_geo von TUT-GEO, der Export aus ke_bau), alt gegen neu: 12 von 12 gleich.
+- Lints 0 von 33, `tools/gen_i18n.py` und `tools/gen_hilfe_orte.py` ohne Unterschied, ctest -j8 im eigenen Bauordner: 295 von 295.
+
+## Zeiten vorher/nachher
+Unter der Messsperre (28.11. 09:37-09:41, je ein Prozess, `karteobjbrush messen <modell> --art pinsel --raster 16`, gemessen wird nur
+`teilUmwandeln` aller Teile), je Modell drei Durchgaenge abwechselnd karte1 und neu, Median; "T2b" = der Stand vor den Formtreue-Fixes
+von OBJBRUSH4/5 (o5_exe/vor.exe), nur fuer rock, statue_sith_lord, hall (dort hatte OBJBRUSH5 den Rueckschritt gesehen) und atst:
+
+| Modell | karte1 (ms) | neu (ms) | Faktor | T2b vor den Formtreue-Fixes (ms) |
+|---|---|---|---|---|
+| crate | 7 | 5 | 1,4 | - |
+| s_crate_01 | 46 | 19 | 2,4 | - |
+| pillar | 154 | 47 | 3,3 | - |
+| pillar_base | 54 | 21 | 2,6 | - |
+| cave_pillar | 35 | 13 | 2,7 | - |
+| rock | 146 | 27 | 5,4 | 52 |
+| cell_wall | 8 | 5 | 1,6 | - |
+| hall | 282 | 117 | 2,4 | 209 |
+| x_wing_nogear | 84 | 54 | 1,6 | - |
+| tie_fighter | 418 | 99 | 4,2 | - |
+| atst | 122 | 71 | 1,7 | 78 |
+| statue_sith_lord | 157 | 81 | 1,9 | 109 |
+| treppe_offen | 2 | 2 | 1,0 | - |
+| kiste_w1 | 51 | 23 | 2,2 | - |
+| kiste_w2 | 52 | 22 | 2,4 | - |
+| kiste_w3 | 44 | 22 | 2,0 | - |
+| kiste_w4 | 42 | 21 | 2,0 | - |
+| kiste_w5 | 79 | 28 | 2,8 | - |
+| kiste_w6 | 59 | 26 | 2,3 | - |
+| kiste_w7 | 55 | 27 | 2,0 | - |
+| kiste_w8 | 97 | 32 | 3,0 | - |
+| gewoelbe_durch | 941 | 159 | 5,9 | - |
+| gewoelbe_atlas | 35401 | 185 | 191,4 | - |
+| Summe 23 Modelle | 38336 | 1106 | 35 | - |
+| Summe ohne gewoelbe_atlas | 2935 | 921 | 3,2 | - |
+
+- Das Gewoelbe mit eigenem Atlasfeld je Viereck (der Fall der Uebergabe, dort 42,6 s unter Last): 35,4 s -> 0,19 s.
+- Der Stein: 146 -> 27 ms, schneller als vor den Formtreue-Fixes (52 ms); ebenso hall, statue_sith_lord, atst.
+- Alle 431 Modelle aus models/map_objects (unter Last, zwei Prozesse, nur Hinweis): als Brushes zusammen 36,8 -> 11,5 s, als Clip
+  31,0 -> 9,4 s; das langsamste (mp_sphere) 2,7 -> 0,16 s.
+- Profil des Gewoelbes (Zeitnahme o6_patch_zeit.py, unter Last; die Uhren selbst verlangsamen, zusammen 89,7 s): vorher die Windungen
+  je Stufe in `zelleAusgeben` 35,1 s, in `pinselAusEbenen` die der Seiten 26,7 s und die des Kastens 26,3 s (1487 Aufrufe). Nachher
+  (0,3 s mit Uhren) sind die groessten Reste `windungenMit` (die Kette der neuen Ebene ueber alle Ebenen der Zelle - gehoert zur
+  Rechnung) und `zellen`; beim Stein die Vereinigungsversuche in `zellenVereinen` (je Versuch `zelleAus` mit eigenen Windungen).
+
+## Offen
+- Gewackelte Kisten (fast gleiche Ebenen vor dem Teilen zusammenlegen) - aendert das Ergebnis, nicht in diesem Auftrag (Offen OBJBRUSH5).
+- Der Ansatz "Ebenen weglassen" gaebe beim Gewoelbe weniger Brushes (457 -> 431) - eine Aenderung des Ergebnisses, nur mit Auftrag und
+  Formtreue-Messung.
+- kiste_w4 (gewackelte Kiste, Saat 4): q3map2 meldet "Entity in solid", "leaked" und "node without a volume ... tiny portals" und laesst
+  einen Brush weg - schon mit dem Code von karte1 (dieselbe .map). Vermutlich wie R9 ein struktureller Splitter, den `haltbarMachen` nicht
+  als zu duenn erkennt. Gehoert zu den gewackelten Kisten (OBJBRUSH5 Offen); bei den 431 Spielmodellen nicht geprueft (q3map2 nur fuer
+  die 46 Karten).
+
+## Geaenderte gemeinsame Dateien
+Keine (nur `src/karte/geometrieimport.cpp`, `tests/karteobjbrush_messen.inc` (--roh), diese Notizen). Keine Texte, kein Handbuch, keine
+Handbuchbilder.
+
+## Changelog
+- en: Import geometry as brushes / Convert model to brushes, exact mode: much faster with exactly the same brushes - curved models with
+  many faces and atlas textures gain the most (a vault with its own atlas field on every quad: 35 s before, 0.2 s now), rocks and
+  other closed models are now faster than before the last accuracy fixes.
+- de: Import geometry as brushes / Convert model to brushes, genauer Modus: deutlich schneller bei genau denselben Brushes - am meisten
+  bei gekruemmten Modellen mit vielen Flaechen und Atlas-Texturen (ein Gewoelbe mit eigenem Atlasfeld auf jedem Viereck: vorher
+  35 s, jetzt 0,2 s), Steine und andere geschlossene Modelle sind jetzt schneller als vor den letzten Genauigkeitskorrekturen.
+- zh: Import geometry as brushes / Convert model to brushes 精确模式: 速度大幅提升, 生成的画刷完全相同 - 对面数多且使用图集纹理的曲面
+  模型提升最大(每个四边形都有自己图集区域的穹顶: 以前 35 秒, 现在 0.2 秒), 岩石等封闭模型现在比上次精度修正之前还快。
+- ja: Import geometry as brushes / Convert model to brushes の正確モード: ブラシはまったく同じまま大幅に高速化しました - 面が多く
+  アトラステクスチャを使う曲面モデルほど効果が大きく(四角形ごとに別のアトラス領域を持つドーム: 以前は 35 秒、現在は
+  0.2 秒)、岩などの閉じたモデルは前回の精度修正より前よりも速くなりました。
+- es: Import geometry as brushes / Convert model to brushes, modo exacto: mucho más rápido con exactamente los mismos brushes - lo que
+  más gana son los modelos curvos con muchas caras y texturas de atlas (una bóveda con su propio campo de atlas en cada cuadrilátero:
+  antes 35 s, ahora 0,2 s); las rocas y otros modelos cerrados son ahora más rápidos que antes de las últimas correcciones de precisión.
+- cs: Import geometry as brushes / Convert model to brushes, přesný režim: výrazně rychlejší se zcela stejnými brushi - nejvíce získají
+  zakřivené modely s mnoha plochami a atlasovými texturami (klenba s vlastním polem atlasu na každém čtyřúhelníku: dříve 35 s, nyní
+  0,2 s), kameny a jiné uzavřené modely jsou nyní rychlejší než před posledními opravami přesnosti.
