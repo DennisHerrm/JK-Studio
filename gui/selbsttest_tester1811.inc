@@ -2,7 +2,8 @@
 // Portalhimmel und deren Licht; Wetter; bewegte Entities).
 //
 // Allein: BHED_KARTE_NUR=tester1811 (Modus karteneditor), Teile mit BHED_T1811=himmel,... (ohne: alle). Eingebunden in
-// gui/selbsttest.cpp nach den Editor-Tests (braucht stufe9c, stufe9d, editorportal). Notizen: docs/intern/NOTIZEN_tester1811_1811.md.
+// gui/selbsttest.cpp nach den Editor-Tests (braucht stufe9c, stufe9d, editorportal). Notizen: docs/intern/NOTIZEN_tester1811_1811.md;
+// Teil autosprite (Flaechenlicht auf autosprite-Shadern, BHED_AUTOSPRITE_VORHER=1 fuer den Rot-Lauf): docs/intern/NOTIZEN_autosprite_2811.md.
 //
 // Massstab ist die mit bhed_q3map2 gebaute Karte in "Built map as in the game" (Spielbild, der Zeichner der Vorschau): je Stelle
 // dieselbe Kamera im Echtzeit-Licht und im Spielbild, verglichen wird die mittlere Farbe um die Bildmitte.
@@ -46,6 +47,11 @@ constexpr const char* kFluessig = "textures/t1811/fluessig";        // gruene Fl
 constexpr const char* kFluessigAlpha = "textures/t1811/fluessig_a"; // ... gemischt mit alphaGen const
 constexpr const char* kStein = "textures/yavin/temple_stone2";
 constexpr const char* kTeil = "textures/t1811/teil";                // Lightmap mal Weiss (bewegte Teile)
+// AUTOSPRITE (28.11.): Leuchtflecke wie in den Spieldaten (durchsichtig, ohne Kollision und Lightmap, additiv), mit Flaechenlicht. In den
+// Spieldaten (base, Movie Duels) traegt kein Shader autosprite und q3map_surfacelight zugleich - deshalb eigene.
+constexpr const char* kFlare = "textures/t1811/flare";              // autosprite, q3map_surfacelight 400, q3map_lightRGB 1 0.5 0.25
+constexpr const char* kFlare2 = "textures/t1811/flare2";            // autosprite2, q3map_surfacelight 400, Farbe aus dem Bild (si.color)
+constexpr const char* kFlareAus = "textures/t1811/flare_aus";       // wie flare, ohne q3map_surfacelight (Kontrolle)
 
 void quelleSchreiben() {
     std::vector<Pk3Datei> pk3;
@@ -76,6 +82,14 @@ void quelleSchreiben() {
           "\n{\n\tqer_editorimage textures/t1811/gruen\n\tqer_trans 0.5\n\tsurfaceparm nonsolid\n\tsurfaceparm trans\n\tsurfaceparm water\n"
           "\tsurfaceparm nolightmap\n\tcull disable\n\t{\n\t\tmap textures/t1811/gruen\n\t\tblendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA\n"
           "\t\talphaGen const 0.5\n\t}\n}\n";
+    // AUTOSPRITE: die Leuchtflecke (flare_aus: dieselben Flaechen ohne Licht - autosprite macht sie wie flare zu detail)
+    const auto flare = [](const char* bild, const char* deform, const char* licht) {
+        return std::string("\n{\n\tqer_editorimage ") + bild + "\n\tsurfaceparm trans\n\tsurfaceparm nonsolid\n\tsurfaceparm nolightmap\n" +
+               "\tsurfaceparm nomarks\n\tdeformVertexes " + deform + "\n" + licht + "\t{\n\t\tmap " + bild + "\n\t\tblendFunc GL_ONE GL_ONE\n\t}\n}\n";
+    };
+    sh += std::string(kFlare) + flare("textures/t1811/flare", "autosprite", "\tq3map_surfacelight 400\n\tq3map_lightRGB 1 0.5 0.25\n");
+    sh += std::string(kFlare2) + flare("textures/t1811/flare2", "autosprite2", "\tq3map_surfacelight 400\n");
+    sh += std::string(kFlareAus) + flare("textures/t1811/flare", "autosprite", "");
     pk3.push_back({"shaders/t1811.shader", sh});
     // unter Jedi Academy lesen Editor (ShaderList_addFromArchive) und bhed_q3map2 nur die Dateien der shaderlist.txt - jedes Archiv
     // traegt seine eigene bei
@@ -94,6 +108,9 @@ void quelleSchreiben() {
     pk3.push_back({"textures/t1811/wolke_d.tga", einfarbig(33, 32, 33, 255)});      // dazu ein Achtel
     pk3.push_back({"textures/t1811/gruen.tga", einfarbig(33, 130, 33, 255)});
     pk3.push_back({"textures/t1811/weiss.tga", einfarbig(255, 255, 255, 255)});
+    pk3.push_back({"textures/t1811/flare.tga", einfarbig(255, 132, 66, 255)});
+    // flare2: die Farbe des Lichts ist das Mittel des Bilds (si.color, LoadShaderImages shaders.cpp:704-724) - eine, die DXT genau traegt
+    pk3.push_back({"textures/t1811/flare2.tga", einfarbig(255, 203, 99, 255)});
     // Bildpunkt (x, y) mit y von unten (tga32): Rot 4 x + 2, Gruen 4 y + 2 - linear gefiltert Rot = 256 * s, Gruen = 256 * (1 - t)
     pk3.push_back({"textures/t1811/wolke_m.tga", editorportal::tga32(64, 64, [](int x, int y) {
                        return std::array<unsigned char, 4>{static_cast<unsigned char>(4 * x + 2), static_cast<unsigned char>(4 * y + 2), 0, 255};
@@ -1156,6 +1173,204 @@ std::vector<Schritt> pendel() {
     return s;
 }
 
+// --- AUTOSPRITE (28.11.): Flaechenlicht auf Shadern mit deformVertexes autosprite/autosprite2 ----------------------------------------
+// q3map2 macht daraus je Zeichenflaeche ein Punktlicht (CreateSurfaceLights, third_party/q3map2/tools/quake3/q3map2/light.cpp:645-664):
+// photons = q3map_surfacelight * pointScale, fade 1, mit Winkel (LightFlags::DefaultQ3A), Ort = Mitte des Kastens ihrer Ecken
+// (info.minmax.origin(); autosprite nimmt die ganze Seite, surface.cpp:1415-1416), Farbe si.color. Bis AUTOSPRITE fehlten diese Lichter im
+// Echtzeit-Licht (weltAktualisieren nahm aus der Geometrie nur Flaechenlicht und Sonnen). Im Hof ohne anderes Licht ein Wuerfel (16) mit dem
+// Shader auf allen sechs Seiten: sechs Punktlichter an den Mitten der Seiten. Kontrolle: derselbe Wuerfel mit flare_aus und sechs "light"
+// 400 mit _color 1 0.5 0.25 an denselben Stellen - so leuchtet q3map2 dort mit Lichtern, die das Echtzeit-Licht immer nahm.
+const karte::Vektor3f kFlareMitte(150, -150, 240);
+constexpr float kFlareHalb = 8.0F;
+// Spielraum in Stufen (0..255) zwischen Echtzeit-Licht und gebauter Karte: die sechs light der Kontrolle liegen darunter (Notizen)
+constexpr double kFlareGrenze = 2.0;
+
+// Fotos fuer den Bericht: "vorher" im Lauf mit BHED_AUTOSPRITE_VORHER=1 (wie vor AUTOSPRITE), sonst "nachher"
+std::string autospriteZeit() {
+    const char* v = std::getenv("BHED_AUTOSPRITE_VORHER");
+    return v != nullptr && v[0] == '1' ? "vorher" : "nachher";
+}
+
+// die Mitten der sechs Seiten eines Wuerfels um mitte (= info.minmax.origin() ihrer vier Ecken)
+std::vector<karte::Vektor3f> flareSeiten(const karte::Vektor3f& mitte) {
+    std::vector<karte::Vektor3f> r;
+    for (std::size_t a = 0; a < 3; ++a) {
+        for (const float v : {-kFlareHalb, kFlareHalb}) {
+            karte::Vektor3f p = mitte;
+            p[a] += v;
+            r.push_back(p);
+        }
+    }
+    return r;
+}
+
+// dieselben Orte ohne Reihenfolge?
+bool gleicheOrte(std::vector<karte::Vektor3f> a, std::vector<karte::Vektor3f> b) {
+    const auto vor = [](const karte::Vektor3f& x, const karte::Vektor3f& y) {
+        return x[0] != y[0] ? x[0] < y[0] : x[1] != y[1] ? x[1] < y[1] : x[2] < y[2];
+    };
+    std::sort(a.begin(), a.end(), vor);
+    std::sort(b.begin(), b.end(), vor);
+    if (a.size() != b.size()) { return false; }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i][0] != b[i][0] || a[i][1] != b[i][1] || a[i][2] != b[i][2]) { return false; }
+    }
+    return true;
+}
+
+// der Wuerfel der Karte (der einzige Pinsel mit Kantenlaenge 16); nullptr: keiner
+std::shared_ptr<karte::Pinsel> flarePinsel() {
+    const ke::Editor& e = ke::editor();
+    for (const auto& p : e.karte.welt()->kinder()) {
+        if (p->art() != karte::Primitiv::Art::Pinsel) { continue; }
+        const auto pi = std::static_pointer_cast<karte::Pinsel>(p);
+        const karte::Kasten g = pi->grenzen(e.karte.kontext);
+        if (std::fabs(g.extents[0] - kFlareHalb) < 0.01F && std::fabs(g.extents[1] - kFlareHalb) < 0.01F && std::fabs(g.extents[2] - kFlareHalb) < 0.01F) {
+            return pi;
+        }
+    }
+    return nullptr;
+}
+
+// Der Hof ohne Licht mit dem Wuerfel; lichter: dazu die sechs "light" der Kontrolle
+Hof flareHof(const std::string& shader, bool lichter) {
+    Hof h;
+    h.beckenLicht = false;
+    h.zusatz = [shader, lichter](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto p = std::make_shared<karte::Pinsel>();
+        p->quaderBauen(karte::Kasten(kFlareMitte, karte::Vektor3f(kFlareHalb, kFlareHalb, kFlareHalb)), shader.c_str(), proj, k.kontext);
+        k.weltHolenOderAnlegen()->kindEinfuegen(p);
+        if (!lichter) { return; }
+        for (const karte::Vektor3f& o : flareSeiten(kFlareMitte)) {
+            auto e = k.neueEntitaet("light", false);
+            char z[96];
+            std::snprintf(z, sizeof(z), "%g %g %g", static_cast<double>(o[0]), static_cast<double>(o[1]), static_cast<double>(o[2]));
+            e->setzen("origin", z);
+            e->setzen("light", "400");
+            e->setzen("_color", "1 0.5 0.25");
+            k.entitaetEinfuegen(e);
+        }
+    };
+    return h;
+}
+
+// Ruhig: alle Schattenwuerfel fertig, die Bilder da
+Schritt flareRuhig(const std::string& text) {
+    return stufe9c::langeWarten(text, [] { return ke::editor().echtLicht.wuerfelAusstehend == 0 && ke::kameraBilderFertig(); }, 20000);
+}
+
+std::vector<Schritt> autosprite() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto add2 = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    // der Boden unter dem Wuerfel und 350 daneben, die Westseite des Turms - der Wuerfel steht nie in der Mitte des Bilds; "bild" nur fuer
+    // die Fotos des Berichts (Wuerfel, Boden und Turm)
+    const std::vector<Stelle> stellen = {
+        {"boden_unter", karte::Vektor3f(-350, -150, 260), karte::Vektor3f(150, -150, 0)},
+        {"boden_weit", karte::Vektor3f(-350, -500, 260), karte::Vektor3f(150, -500, 0)},
+        {"turm", karte::Vektor3f(-400, -60, 160), karte::Vektor3f(384, -60, 160)},
+        {"bild", karte::Vektor3f(-420, -620, 330), karte::Vektor3f(300, 0, 120)},
+    };
+    const std::vector<std::string> gemessen = {"boden_unter", "boden_weit", "turm"};
+    const auto platz = [](const std::shared_ptr<Messung>& m, const std::string& name) {
+        for (std::size_t i = 0; i < m->stellen.size(); ++i) {
+            if (m->stellen[i].name == name) { return i; }
+        }
+        return m->stellen.size();
+    };
+    auto mk = std::make_shared<Messung>();
+    mk->stellen = stellen;
+    add2(messen("as_kontrolle", flareHof(kFlareAus, true), mk));
+    auto ma = std::make_shared<Messung>();
+    ma->stellen = stellen;
+    add2(messen("as_" + autospriteZeit(), flareHof(kFlare, false), ma));
+    add(pruefe("AUTOSPRITE: die gebaute Karte ist unter dem Wuerfel hell (q3map2 macht die Punktlichter, der Test misst etwas)", [ma, platz] {
+        const std::size_t i = platz(ma, "boden_unter");
+        return i < ma->gebaut.size() && ma->gebaut[i][0] >= 20.0;
+    }));
+    for (const std::string& st : gemessen) {
+        add(gleich("AUTOSPRITE Kontrolle: " + st + " - sechs light 400 im Echtzeit-Licht wie in der gebauten Karte", mk, st, kFlareGrenze));
+        add(gleich("AUTOSPRITE: " + st + " - die sechs Punktlichter des Wuerfels (deformVertexes autosprite) im Echtzeit-Licht wie in der gebauten Karte", ma, st,
+                   kFlareGrenze));
+        add(pruefe("AUTOSPRITE: " + st + " - wie die sechs light der Kontrolle, im Echtzeit-Licht und in der gebauten Karte (dieselben Punktlichter)",
+                   [mk, ma, st, platz] {
+                       const std::size_t i = platz(ma, st);
+                       const std::size_t j = platz(mk, st);
+                       if (i >= ma->echt.size() || j >= mk->echt.size()) { return false; }
+                       diag::detail("Knopftest: AUTOSPRITE " + st + " - Echtzeit " + stufe9d::farbText(ma->echt[i]) + " / Kontrolle " + stufe9d::farbText(mk->echt[j]) +
+                                    ", gebaut " + stufe9d::farbText(ma->gebaut[i]) + " / Kontrolle " + stufe9d::farbText(mk->gebaut[j]));
+                       return ma->echt[i][0] >= 0.0 && ma->gebaut[i][0] >= 0.0 && abweichung(ma->echt[i], mk->echt[j]) <= 0.5 &&
+                              abweichung(ma->gebaut[i], mk->gebaut[j]) <= 0.5;
+                   }));
+    }
+    // Bearbeiten: der Wuerfel zweimal verschoben (SelectNudgeUp, SelectNudgeDown) - seine sechs Punktlichter gehen mit, im Teil-Neubau der
+    // Lichter aus der Geometrie (TEMPO2: nur die Lichter des geaenderten Pinsels neu; mit BHED_TEMPO_PROBE=1 je Teil-Neubau ein voller zum
+    // Vergleich)
+    auto zahlen = std::make_shared<std::array<std::size_t, 3>>();
+    auto orte = std::make_shared<std::array<std::vector<karte::Vektor3f>, 3>>();
+    auto mitten = std::make_shared<std::array<karte::Vektor3f, 3>>();
+    const auto merken = [orte, mitten](std::size_t n) {
+        (*orte)[n] = ke::echtLichtAutospriteOrte();
+        const auto p = flarePinsel();
+        (*mitten)[n] = p ? p->grenzen(ke::editor().karte.kontext).origin : karte::Vektor3f(-1e9F, -1e9F, -1e9F);
+    };
+    add(tu("AUTOSPRITE: den Wuerfel waehlen", [] {
+        ke::Editor& e = ke::editor();
+        e.karte.auswahl.leeren();
+        if (const auto p = flarePinsel()) { e.karte.auswahl.waehlen(e.karte.welt(), p); }
+        ke::auswahlGeaendert();
+        ke::neuZeichnen();
+    }));
+    add(bilder("AUTOSPRITE gewaehlt", 6));
+    add(flareRuhig("AUTOSPRITE: ruhig vor dem Verschieben"));
+    add(tu("AUTOSPRITE: Lichter merken, Wuerfel verschieben (SelectNudgeUp)", [zahlen, merken] {
+        const ke::Editor& e = ke::editor();
+        (*zahlen)[0] = e.tempo.lichtTeilNeubauten;
+        (*zahlen)[1] = e.tempo.lichtProbeVergleiche;
+        (*zahlen)[2] = e.tempo.lichtProbeAbweichungen;
+        merken(0);
+        (void)ke::ausfuehren("SelectNudgeUp");
+        ke::neuZeichnen();
+    }));
+    add(bilder("AUTOSPRITE verschoben", 12));
+    add(flareRuhig("AUTOSPRITE: ruhig nach dem Verschieben"));
+    add(tu("AUTOSPRITE: Lichter merken, Wuerfel zurueck (SelectNudgeDown)", [merken] {
+        merken(1);
+        (void)ke::ausfuehren("SelectNudgeDown");
+        ke::neuZeichnen();
+    }));
+    add(bilder("AUTOSPRITE zurueck", 12));
+    add(flareRuhig("AUTOSPRITE: ruhig nach dem Zurueckschieben"));
+    add(tu("AUTOSPRITE: Lichter merken", [merken] { merken(2); }));
+    add(pruefe("AUTOSPRITE: Wuerfel verschoben und zurueck - seine sechs Punktlichter gehen mit, im Teil-Neubau der Lichter (wie ein volles Sammeln)",
+               [zahlen, orte, mitten] {
+                   const ke::Editor& e = ke::editor();
+                   const karte::Vektor3f d = (*mitten)[1] - (*mitten)[0];
+                   char z[400];
+                   std::snprintf(z, sizeof(z),
+                                 "Knopftest: AUTOSPRITE Verschieben - Lichter %zu / %zu / %zu, Wuerfel um %.1f %.1f %.1f, Teil-Neubauten der Lichter %zu, "
+                                 "Probe %zu Vergleiche, %zu Abweichungen",
+                                 (*orte)[0].size(), (*orte)[1].size(), (*orte)[2].size(), static_cast<double>(d[0]), static_cast<double>(d[1]),
+                                 static_cast<double>(d[2]), e.tempo.lichtTeilNeubauten - (*zahlen)[0], e.tempo.lichtProbeVergleiche - (*zahlen)[1],
+                                 e.tempo.lichtProbeAbweichungen - (*zahlen)[2]);
+                   diag::detail(z);
+                   const bool bewegt = std::fabs(d[0]) + std::fabs(d[1]) + std::fabs(d[2]) > 0.5F;
+                   return bewegt && gleicheOrte((*orte)[0], flareSeiten((*mitten)[0])) && gleicheOrte((*orte)[1], flareSeiten((*mitten)[1])) &&
+                          gleicheOrte((*orte)[2], flareSeiten((*mitten)[2])) && gleicheOrte((*orte)[2], (*orte)[0]) &&
+                          e.tempo.lichtTeilNeubauten >= (*zahlen)[0] + 1 && e.tempo.lichtProbeAbweichungen == (*zahlen)[2];
+               }));
+    // autosprite2 mit der Farbe aus dem Bild (flare2.tga 255 203 99: si.color normiert 1 0.796 0.388)
+    auto m2 = std::make_shared<Messung>();
+    m2->stellen = {stellen[0], stellen[2]};
+    add2(messen("as2_" + autospriteZeit(), flareHof(kFlare2, false), m2));
+    for (const std::string& st : {std::string("boden_unter"), std::string("turm")}) {
+        add(gleich("AUTOSPRITE autosprite2: " + st + " - die Punktlichter mit der Farbe des Bilds im Echtzeit-Licht wie in der gebauten Karte", m2, st, kFlareGrenze));
+    }
+    return s;
+}
+
 // --- Einrichten und Aufraeumen ------------------------------------------------------------------------------------------------------
 std::vector<Schritt> quelleEinrichten() {
     std::vector<Schritt> s;
@@ -1269,6 +1484,7 @@ std::vector<Schritt> schritte() {
     if (teilGewaehlt("bewegung")) { dazu(bewegung()); }
     if (teilGewaehlt("pendel")) { dazu(pendel()); }
     if (teilGewaehlt("wetter")) { dazu(wetter()); }
+    if (teilGewaehlt("autosprite")) { dazu(autosprite()); }   // AUTOSPRITE (28.11.)
     if (teilGewaehlt("md")) {
         dazu(regelwerk(kRegelwerkMovieDuels, regelVorher));
         dazu(himmelMovieDuels());
