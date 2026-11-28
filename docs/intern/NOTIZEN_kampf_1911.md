@@ -1763,3 +1763,103 @@ Alle Läufe auf den Daten von Jedi Academy (Einstellungen `Y:/werkzeuge/rest613/
 **Der Schalter der Datenquelle:** die Einstellungsdatei (gamePath) - in `tools/testrunde.py` `TR_CFG` (Vorgabe `sp_af9c\behaved.cfg.sicher`: „GameData Movie Duels\base“ und „...\MD“), in den Werkzeugen von KAMPF `CFG` (`a_lauf.sh`). Die JKA-Pfade setzt testrunde immer (`TR_STEAM` -> BHED_JKA_BASIS, BHED_MB_JKA, BHED_KEMD_JA, BHED_JA_PFAD); „GameData Movie Duels\base“ enthält dieselben vier JKA-Archive. Fest auf Movie Duels stehen unabhängig davon die Läufe ablauf, umriss, missionfoto und letzte (MD_Missions_Ep3.pk3, md_am_sith) und mb_*_md (`BHED_MB_SPIEL=md`); optsicher, we_jtg und die ke_*-Teile lesen Kopien außerhalb des Spielordners.
 
 Alle Läufe auf karte1 = 6bb18fc73 mit c2 (Bau e1 ALL_BUILD bzw. k16 nach KAMPF 46, derselbe Baum wie die Themen-Commits).
+
+## 21. KAMPF12 (28.11.2026): e0 geprüft und nicht gebaut, Zähler in Skriptvariablen wie im Spiel
+
+Zweig `p_kampf_a` (auf c2 = 6715cf08f), Werkzeuge `Y:/werkzeuge/kampf` (Dateien `e0_*`). Nur Jedi Academy: Regelwerk OpenJK, Daten Steam „Jedi Academy\GameData\base“, Einstellungen `rest613/behaved_jaorig.cfg`. Die Movie-Duels-Quelle nur gelesen, keine MD-Läufe.
+
+### 21.1 Entscheidung von main (27.11.): Pläne d und e zurückgestellt
+
+Grundlage sind die Pläne von KPLAN (`Y:/werkzeuge/kplan/plan_d.md`, `plan_e.md`, nur gelesen und gezählt):
+
+- **Plan d (Saber-Sperre unter OpenJK):** In keiner JKA-Zwischensequenz kann eine Sperre entstehen. Gelesen sind 110 Skripte mit `camera ( ENABLE )` und 57, die daraus starten (167). Es gibt 0 Kämpfer der Stufe 2; WP_SabersCheckLock verlangt einen Angriffszug BOTH_A1..A7 am Oberkörper (wp_saber.cpp:3642-4022). Aufwand 6 bis 8,5 Tage; Nutzen nur in selbst geschriebenen Szenen.
+- **Plan e (KI-Kampf über Feindwahl):** 3 JKA-Szenen mit zusammen rund 8 s, jeweils kurz vor dem Schnitt (t3_stamp/intro 1,5 s, yavin2/droid_attack 5,1 s, taspir2/tauntingalora3 1,8 s; unsicher t1_rail/intro und t2_dpredicament/amb2_rax_run). Aufwand 15,5 bis 22 Tage (drei KI-Familien, Bewegung aus der KI).
+- Gebaut werden sollte nur das Einzelstück **e0** (SET_ENEMY an Geschützen), falls die Vorschau es zeigt (21.2).
+
+### 21.2 e0: SET_ENEMY an den Geschützen in t2_wedge/beacon1 - die Vorschau zeigt den Zweig nicht
+
+In t2_wedge/beacon1 bekommen die vier Turbolaser (misc_turret, targetname turbo1, script_targetname turbo1..4) in jedem der sechs Zweige `SET_ENEMY wedge` (24 Zeilen), danach folgt `camera ( ENABLE )`. Die Zweige hängen an `$get( FLOAT, "fBeaconsSet" )$` = 1 bis 6.
+
+- **Vorschau (Lauf e0_s1, Modus `szenen`):** t2_wedge/beacon1 hat den Träger beacon4, Dauer 1,6 s, 16 Befehle aus 1 Skript, 0 Klänge (keine Stimme eines Zweigs), keine Kamera („No camera commands in the script“); die sechs `if` stehen im Skriptbaum mit „?“. Zum Vergleich t2_wedge/playerspawn im selben Lauf: 28,9 s, 47 Befehle, 2 Klänge.
+- **Ursache:** fBeaconsSet deklarieren nur t2_wedge/playerspawn und playerspawn_skip (`declare`, `set ( "fBeaconsSet", "0" )`), die im Spiel beim Kartenstart laufen. Die Vorschau baut eine Szene nur aus dem geöffneten Skript (simuliereAblauf; ebenso beim Öffnen aus dem Mission-Tab); der Kartenstart liefert Zeiten, keine Variablen. Ohne declare legt `set` nichts ab, `get` liefert "0", und alle sechs `if` sind falsch.
+- **Im Spiel (nur Quelle):** Das X-Wing „wedge“ ist ein misc_model_breakable ohne health (spawnflags 64): health 0, takedamage aus, contents 0 (misc_model_breakable_init g_breakable.cpp:759-800). playerspawn setzt aber `SET_HEALTH 100` auf scriptname_wedge, und Q3_SetHealth setzt health auch ohne client (Q3_Interface.cpp:2271-2304). Plan e (2.3: „ohne health, ein Schuss, dann turret_turnoff“) stimmt darum nicht. spawnflags 5 = START_OFF | TURBO (g_turret.cpp:39); Turbo: radius 32768, wait 500 ms, Geschosstempo 4000, Streuung 2 Grad (:931-973); turret_find_enemies kehrt beim Turbo sofort zurück („HACK for t2_wedge!!!“, :441-443), den Feind gibt nur SET_ENEMY (Q3_SetEnemy :2093-2141 -> G_SetEnemy NPC_combat.cpp:403-431: ohne NPC `self->enemy = enemy`). turret_base_think (:553-645): Der Feind lebt (:587), der Turbo sieht ihn ohne Sichtspur (:620, PVS vorausgesetzt); turret_head_think schießt alle 500 ms (:236-279, :188-202), turret_aim folgt mit höchstens 30 Grad Gier und 15 Grad Nick je Denkbild (:282-336). Die Bolzen gehen durch das X-Wing (contents 0). In g_turret.cpp gibt es kein in_camera. Zweige 1-5: Kamera an 12,0 / 15,0 / 16,5 / 13,5 / 17,8 s, also bis zu 24-35 Schüsse je Geschütz. Zweig 6 hat vorn kein `use ( "turbo1" )`: die Geschütze sind aus, turret_turnoff löscht den Feind, kein Schuss. Nach der Geometrie der Kamerapunkte (`e0_kamerablick.py`, ohne PVS, Nebel, Verdeckung) hat die Kamera in Zweig 2 turbo2 fast mittig im Bild.
+- **Entscheidung (main, 28.11.):** e0 wird nicht gebaut - in der Vorschau hätte es keine sichtbare Wirkung.
+
+### 21.3 Offen mit Nutzen (nicht bauen)
+
+- **Der Stand der Mission vor einem Skript:** Variablen aus dem Kartenstart (playerspawn deklariert fBeaconsSet) und die Wahl, zum wievielten Mal ein Skript läuft (beacon1: 1 bis 6). Im Spiel hängt das am Spielverlauf; in der Vorschau wäre es eine neue Bedienung (Startwerte der Variablen oder Wahl des Durchgangs). Nutzen: Zweige wie die sechs von t2_wedge/beacon1 würden sichtbar; erst danach hätte e0 eine Wirkung.
+
+### 21.4 Fehler im Skriptablauf: Zähler in Variablen (behoben)
+
+**Was falsch war:** `set` auf eine deklarierte Variable legte jeden Wert als Text ab (src/ablauf.cpp, `fuehreSetAus`). `set ( "n", "+1" )` ergab "+1": das erste Mal zufällig 1, ein zweites "+1" in derselben Szene wieder 1 statt 2; "-1" ergab -1, statt herunterzuzählen. Dazu setzte ein zweites `declare` die Variable auf "0" zurück, und STRING und VECTOR begannen mit "0".
+
+**Was das Spiel tut** (OpenJK, Movie Duels und Jedi Outcast gleich; Movie Duels in beiden Ständen wortgleich, `md9_neu` 03e8c88 / `sp_654alt/md9` cb841d7):
+
+| Stelle | OpenJK | Movie Duels 9 | Jedi Outcast |
+|---|---|---|---|
+| SetVar: FLOAT mit Zuwachs oder atof, STRING und VECTOR als Text | Q3_Interface.cpp:7025-7062 | :7616-7654 / :7542-7580 | codeJK2 Q3_Interface.cpp:6477-6515 |
+| Q3_CheckStringCounterIncrement: '+'/'-' mit etwas dahinter -> ±atof(Rest), sonst 0 | :650-673 | :876-901 / :870-895 | :622-645 |
+| DeclareVariable: ein zweites declare ändert nichts; FLOAT 0.0f, STRING "NULL", VECTOR "0.0 0.0 0.0"; ein anderer Typ deklariert nichts | :11120-11154 | :12239-12271 / :12140-12172 | codeJK2 Q3_Registers.cpp:72-105 |
+| $get( FLOAT ) als Text: Com_sprintf "%f" | code/icarus/TaskManager.cpp:581-596 | | |
+
+Ein Zuwachs von 0 („+“ oder „-“ allein, „+0“) zählt nicht, sondern setzt atof(Wert), also 0. Jeder andere Text wird mit atof zur Zahl („abc“ 0, „3x“ 3).
+
+**Der Fix** (src/ablauf.cpp): `declare` merkt den Typ (`deklariert_`: Float, Text, Vektor) und legt nichts neu an, wenn der Name schon deklariert ist; eine FLOAT-Variable führt ihren float-Wert (`zahlen_`) und als Text "%f" (`floatSetzen`); `set` auf eine FLOAT-Variable rechnet wie SetVar, STRING und VECTOR nehmen wie bisher den Text. Nicht nachgebildet: die Grenze MAX_VARIABLES (32, zählt im Spiel über die ganze Karte) und `free` (die Vorschau liest danach den alten Wert weiter; im Spiel scheitert das `get`).
+
+**Rot/Grün im Unit-Test** `ablauf` (tests/ablauftest.cpp, `zaehlerVariablen`; der Wert wird über `use ( $get( FLOAT, "n" )$ )` als Name gelesen):
+
+| Prüfung | Rot (vor dem Fix) | Grün |
+|---|---|---|
+| (1) zweimal "+1" -> 2 | "+1" | 2.000000 |
+| (1) `if` nach dem ersten "+1" (1) und nach dem zweiten (2) | 1 ja, 2 nein | beide |
+| (2) "5", "-1" -> 4; danach "-0.5" -> 3,5; zweimal "+2.25" -> 4,5 | "-1", "-0.5", "+2.25" | 4, 3,5, 4,5 |
+| (3) "+" und "-" allein, "+0", "abc" -> 0; "3x" -> 3; nur declare -> 0.000000 | der Text | atof |
+| (4) declare, "+1", declare, "+1" -> 2 | "+1" | 2.000000 |
+| (5) STRING beginnt bei "NULL" | "0" | "NULL" |
+| (5) STRING: "+1" bleibt Text; (6) ohne declare kein Wert | OK | OK |
+| Summe des Abschnitts | 3 OK, 13 FEHLER | 16 OK, 0 FEHLER |
+
+### 21.5 Zählung (nur JKA): wo die Vorschau sich ändert
+
+- **Die Zeilen:** In den JKA-Skripten stehen 28 Zeilen `set ( "<name>", "+..." )` bzw. `"-..."` in 21 Skripten. 3 davon (in t2_rancor/rancor_active und t3_stamp/end_crane_3) setzen `SET_ANIM_HOLDTIME_BOTH` "-1" - ein Feld der Entity, keine Variable, vom Fix nicht berührt. Bleiben 25 Zeilen in 19 Skripten auf 17 Variablen. Nur 2 dieser Skripte deklarieren ihre Variable selbst: t3_byss/tie_wave_1 (fNumDeadTies, liest sie nirgends) und t3_hevil/spawnfakeplayer1 (fakePlayerPitch). In den 17 übrigen deklariert ein anderes Skript (meist das des Kartenstarts) - die Vorschau rechnet nur das geöffnete Skript, `set` legt dort vorher wie nachher nichts ab.
+- **Die Szenen:** 53 = alle JKA-Skripte mit `declare` (27) oder mit einem `+`/`-`-set auf eine Variable (19), dazu die, die eines davon per `run` oder `use` starten (`e0_zaehlliste.py`, Liste `e0_zaehl_szenen.txt`).
+  - **Ablauf** (das flache Skript mit eingesetzten `$get$`-Werten, Werkzeug `ablauftest <skripte> <skript> <karte.bsp>` mit dem Stand vor und nach dem Fix; `e0_flach.py`, `e0_flachvergleich.py`): **2 Szenen anders, beide aus demselben Skript t3_hevil/spawnfakeplayer1** - als eigene Szene und aus t3_hevil/playerspawn über `use ( "introFakePlayer" )`. Dort zählt `set ( "fakePlayerPitch", "-2" )` in `loop ( 60 )` herunter; `SET_DPITCH` bekommt jetzt 0, -2, -4 ... -118 statt 0, -2, -2 ... -2 (58 Zeilen, Zeiten und Befehle gleich). 1 Szene ändert nur die Schreibweise einer Zahl (t1_danger/piece_pickup: `SET_COUNT` 1.000000 statt 1, wie `$get( FLOAT )$` im Spiel). 50 Szenen gleich.
+  - **Szenenbericht** der Vorschau (Modus `szenen`, Läufe e0_zv vorher und e0_zn nachher; Träger, Dauer, Befehle, Skripte, Figuren, Effekte, Klänge, Hinweise; `e0_vergleich.py`): **53 von 53 gleich**.
+- **Ergebnis, ehrlich:** Eine Szene, die zweimal hochzählt und danach ein `if` am Wert hat: **0**. Eine Szene, in der der neue Wert gelesen wird: **1 Skript** (t3_hevil/spawnfakeplayer1, in 2 Szenen). **Sichtbar in der Vorschau: 0** - den Nickwinkel aus `SET_DPITCH` zeichnet die Szene nicht (src/scene.cpp:1224-1228); nur die Aufgabe TID_ANGLE_FACE hängt daran, und auf sie wartet in spawnfakeplayer1 niemand. Im Spiel hebt der Ersatzspieler in der Einleitung von t3_hevil den Blick schrittweise (desiredPitch -2, -4 ..., Q3_SetDPitch begrenzt auf -headPitchRangeUp + 1, Q3_Interface.cpp:2574-2613 OJ). Offen: der Nickwinkel aus `SET_DPITCH` in der Szene.
+- Behoben ist der Fehler trotzdem (Vorgabe von main): Er trifft jede selbst geschriebene Szene, die eine Variable deklariert und hochzählt.
+
+### 21.6 Gegenproben, Lints, ctest
+
+Alle Läufe auf den Daten von Jedi Academy (`TR_CFG` = `rest613/behaved_jaorig.cfg`). Vorher ist derselbe Stand ohne den Fix (Kopie des Baus von 6715cf08f), nachher der Bau mit dem Fix. Die FEHLER sind vorher und nachher dieselben und brauchen Movie Duels.
+
+| Lauf | Vorher | Nachher | Ohne Movie Duels |
+|---|---|---|---|
+| Unit-Test `ablauf` | 101 OK, 13 FEHLER (alle im neuen Abschnitt) | 114 OK, 0 FEHLER | - |
+| Selbsttest `szenen` (testrunde) | 24 OK, 4 FEHLER | 24 OK, 4 FEHLER | teilweise: die 4 FEHLER sind „Regelwerk: automatisch mit Movie-Duels-Ordner“, „der Wechsel baut die Szene neu“ und zwei Bewegungsproben auf MD-Szenen |
+| Selbsttest `szenen` mit den 53 Szenen der Zählung | 24 OK, 4 FEHLER, 53 Szenenberichte | dasselbe, 53 von 53 Berichten gleich | ja (die Szenen) |
+| Selbsttest `missionsbau` | 92 OK, 5 FEHLER | 92 OK, 5 FEHLER | teilweise: die 5 FEHLER bauen die Mission auf der Vorlage md_academy1_jedi (wie bei c2) |
+| Selbsttest `mission` | 3 OK, 11 FEHLER | 3 OK, 11 FEHLER | nein: alle 11 brauchen das Missionsarchiv von Movie Duels (md_am_sith) |
+| Selbsttest `kampf`, Direct3D 12 | 8 OK, 0 FEHLER, 77 übersprungen | 8 OK, 0 FEHLER, 77 übersprungen | nur KAMPF 73-78 |
+| Selbsttest `kampf`, Direct3D 11 (`BHED_D3D12=0`) | (c2: 7 OK, 0 FEHLER) | 7 OK, 0 FEHLER, 77 übersprungen | wie oben |
+| Prüfzeilen der vier testrunde-Läufe (`--vergleich`) | 146 | 146, anderer Stand 0 (verschieden nur die zwei Messzeilen des Direct3D-12-Abgebers) | - |
+| Lints (`hauptchat_lints.py`) | - | 0 von 33 rot | - |
+| `gen_i18n.py`, `gen_hilfe_orte.py` | - | ohne Unterschied (keine neuen Texte im Programm) | - |
+| ctest -j8 im eigenen Bauordner (ALL_BUILD) | - | 295 von 295 (4:30 min; darin `ablauf` und `handbuch_sprachen`) | - |
+
+Alle Läufe auf c2 = 6715cf08f mit dem Fix (Bau e0_gruen bzw. e0_all ALL_BUILD, derselbe Baum wie die Themen-Commits).
+
+### 21.7 Handbuch, Bilder, gemeinsame Dateien
+
+- **Handbuch:** Die Seite `cmd-set-var` (set - eine Variable ändern) hat einen Tipp: Bei einer FLOAT-Variable zählt ein Wert mit `+` oder `-`, anderer Text wird zur Zahl, die Mission-Vorschau zählt wie das Spiel (`tools/handbuch/inhalt_befehlseiten.py`, `uebersetzung/de|zh|ja/befehlseiten.json`, `inhalt_es.py`, `inhalt_cs.py`). Keine neuen Texte im Programm.
+- **Handbuchbilder:** keines betroffen (die Bilder der Befehlsseiten zeigen den Editor, keinen Wert).
+- **Bilder:** `Y:/werkzeuge/kampf/bilder_e0/e0_vorschau_beacon1_5.png` und `_30.png` (2538 breit): t2_wedge/beacon1 in der Vorschau ohne Kamera.
+- **Gemeinsame Dateien:** `src/ablauf.cpp`, `tests/ablauftest.cpp`, die Handbuchtexte oben.
+
+### 21.8 Changelog (KAMPF12)
+
+- en: Mission preview: a script variable declared as FLOAT now counts as in the game. `set ( "count", "+1" )` adds 1 and `"-1"` takes 1 away (before: the preview kept the text "+1", so a second "+1" still gave 1 and an `if` on 2 never held); any other text becomes a number, a second `declare` no longer resets the variable, and a declared STRING starts as "NULL".
+- de: Mission-Vorschau: Eine als FLOAT angelegte Skriptvariable zählt jetzt wie im Spiel. `set ( "count", "+1" )` zählt 1 dazu, `"-1"` zieht 1 ab (vorher behielt die Vorschau den Text "+1", ein zweites "+1" ergab weiter 1 und ein `if` auf 2 griff nie); jeder andere Text wird zur Zahl, ein zweites `declare` setzt die Variable nicht mehr zurück, und eine angelegte STRING-Variable beginnt mit "NULL".
+- zh: 任务预览:声明为 FLOAT 的脚本变量现在像游戏中一样计数。`set ( "count", "+1" )` 加 1,`"-1"` 减 1(之前:预览保留文本 "+1",第二次 "+1" 仍得到 1,判断等于 2 的 `if` 永远不成立);其他文本会变成数字,第二次 `declare` 不再重置变量,已声明的 STRING 变量初始为 "NULL"。
+- ja: ミッションプレビュー:FLOAT として宣言したスクリプト変数が、ゲームと同じようにカウントされるようになりました。`set ( "count", "+1" )` は 1 を足し、`"-1"` は 1 を引きます(以前はプレビューが "+1" という文字列のまま保持していたため、2 回目の "+1" でも 1 のままで、2 を判定する `if` は成立しませんでした)。それ以外のテキストは数値になり、2 回目の `declare` で変数がリセットされなくなり、宣言した STRING 変数は "NULL" から始まります。
+- es: Vista previa de misión: una variable de script declarada como FLOAT cuenta ahora como en el juego. `set ( "count", "+1" )` suma 1 y `"-1"` resta 1 (antes la vista previa guardaba el texto "+1", así que un segundo "+1" seguía dando 1 y un `if` sobre 2 nunca se cumplía); cualquier otro texto se convierte en número, un segundo `declare` ya no reinicia la variable y una variable STRING declarada empieza como "NULL".
+- cs: Náhled mise: proměnná skriptu deklarovaná jako FLOAT teď počítá jako ve hře. `set ( "count", "+1" )` přičte 1 a `"-1"` odečte 1 (dříve náhled ponechal text "+1", takže druhé "+1" dalo stále 1 a `if` na hodnotu 2 nikdy neplatil); jakýkoli jiný text se změní na číslo, druhý `declare` už proměnnou nevynuluje a deklarovaná proměnná STRING začíná hodnotou "NULL".
