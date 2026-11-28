@@ -31,6 +31,7 @@
 
 #include "app_internal.h"
 #include "karte_tempo6.h"   // TEMPO6: Schalter und Zaehler (Bildlager)
+#include "karte_tempo7.h"   // TEMPO7: Schalter und Zaehler (Bildlager: Zeitbudget beim Anlegen)
 #include "bhed/efxvorrat.h"   // EFXGRENZE Teil 4 (app_karte_echtfx.inc)
 #include "bhed/grasflaechen.h"
 #include "bhed/himmelbox.h"
@@ -164,6 +165,7 @@ struct Ergebnis {
     TextureSet::Tex editorStufen;
     Auftrag auftrag;                       // zum neu Anfordern, wenn sich Gamma oder mipsWieSpiel geaendert haben
     std::vector<unsigned char> probeRoh;   // BHED_TEMPO5_PROBE=1: das Bild vor dem Gamma (Vergleich mit dem Weg im Hauptfaden)
+    bool verschoben = false;               // TEMPO7: wartete schon auf ein spaeteres Bild (Zeitbudget; Zaehler aufgeschoben)
 };
 
 // MR7 P40: das Echtzeit-Licht zeichnet die Karte wie das Spiel - unter Jedi Academy / Jedi Outcast geht jedes Bild einer Stufe
@@ -407,7 +409,72 @@ public:
             for (std::size_t i = 0; i < n; ++i) { fertig.push_back(std::move(m_verzug[i].second)); }
             m_verzug.erase(m_verzug.begin(), m_verzug.begin() + static_cast<std::ptrdiff_t>(n));
         }
-        for (Ergebnis& r : fertig) {
+        // TEMPO7: fertige Bilder warten in m_bereit in der Folge, in der sie fertig wurden; angelegt wird je Bild (Frame) ueber alle
+        // Aufrufe hoechstens ein Zeitbudget lang und mindestens eines - der Rest kommt im naechsten Bild dran, fertig() bleibt bis dahin
+        // falsch (die Hauptschleife bleibt wach; jeder Aufrufer ruft je Bild). Das Budget: ein halbes Bild des Bildschirms, zwischen 4 und
+        // 8 ms (60 Hz: 8 ms, ab 120 Hz: 4 ms) - als Abstand des Bildschirms gilt das kuerzeste der letzten 120 Bilder (ImGuiIO::DeltaTime),
+        // damit lange Bilder (auch die des Anlegens selbst) das Budget nicht heben. BHED_TEMPO7_ANLEGEN_MS setzt es fest. Bis TEMPO7 alle im
+        // selben Bild (BHED_TEMPO7_VORHER=a). BHED_TEMPO7_ANLEGEN_LOG=1: eine Zeile je angelegtem Bild (Messung).
+        for (Ergebnis& r : fertig) { m_bereit.push_back(std::move(r)); }
+        fertig.clear();
+        static const bool aVorher = tempo7::vorher('a');
+        static const double festMs = [] {
+            const char* v = std::getenv("BHED_TEMPO7_ANLEGEN_MS");
+            return v != nullptr && std::atof(v) > 0.0 ? std::atof(v) : 0.0;
+        }();
+        tempo7::Zahlen& z7 = tempo7::zahlen();
+        if (const int bildNr = ImGui::GetFrameCount(); bildNr != m_anlegenBild) {
+            m_anlegenBild = bildNr;
+            m_anlegenMs = 0.0;
+            m_anlegenZahl = 0;
+            m_abstaende[m_abstandNr++ % m_abstaende.size()] = 1000.0F * ImGui::GetIO().DeltaTime;
+            const float kuerzest = *std::min_element(m_abstaende.begin(), m_abstaende.end());
+            m_budgetMs = festMs > 0.0 ? festMs : std::clamp(0.5 * static_cast<double>(kuerzest), 4.0, 8.0);
+        }
+        const double budgetMs = m_budgetMs;
+        z7.budgetMs = budgetMs;
+        ++z7.abholenAufrufe;
+        while (!m_bereit.empty()) {
+            if (!aVorher && m_anlegenZahl > 0 && m_anlegenMs >= budgetMs) {
+                for (Ergebnis& w : m_bereit) {
+                    if (!w.verschoben) {
+                        w.verschoben = true;
+                        ++z7.aufgeschoben;
+                    }
+                }
+                break;
+            }
+            Ergebnis r = std::move(m_bereit.front());
+            m_bereit.pop_front();
+            struct Uhr {   // die Zeit dieses Ergebnisses, auch bei continue
+                Bildlager& l;
+                tempo7::Zahlen& z;
+                std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+                const Ergebnis& r;
+                ~Uhr() {
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    const double vorher = l.m_anlegenMs;
+                    static const bool log = [] {
+                        const char* v = std::getenv("BHED_TEMPO7_ANLEGEN_LOG");
+                        return v != nullptr && v[0] == '1';
+                    }();
+                    if (log) {
+                        char t[240];
+                        std::snprintf(t, sizeof(t), "TEMPO7 anlegen: Bild %d Nr %zu, %d x %d, %.2f ms, im Bild %.2f ms, warten %zu: %s", l.m_anlegenBild, l.m_anlegenZahl,
+                                      r.bild.width > 0 ? r.bild.width : r.editorStufen.width > 0 ? r.editorStufen.width : r.stufen.width,
+                                      r.bild.height > 0 ? r.bild.height : r.editorStufen.height > 0 ? r.editorStufen.height : r.stufen.height, ms, vorher + ms,
+                                      l.m_bereit.size(), r.schluessel.c_str());
+                        diag::detail(t);
+                    }
+                    l.m_anlegenMs += ms;
+                    z.anlegenMsSumme += ms;
+                    z.anlegenMsMeistJeBild = std::max(z.anlegenMsMeistJeBild, l.m_anlegenMs);
+                    for (std::size_t i = 0; i < z.bilderUeber.size(); ++i) {   // das Bild ueberschreitet gerade 4, 8, 16 ms Anlegen
+                        const double grenze = 4.0 * static_cast<double>(1U << i);
+                        if (vorher < grenze && l.m_anlegenMs >= grenze) { ++z.bilderUeber[i]; }
+                    }
+                }
+            } uhr{*this, z7, std::chrono::steady_clock::now(), r};
             if (r.generation != m_generation) { continue; }
             const auto it = m_bilder.find(r.schluessel);
             if (it == m_bilder.end()) { continue; }
@@ -476,6 +543,9 @@ public:
             }
             b.fertig = true;
             ++m_ankuenfte;   // 3b-Fix
+            if (m_anlegenZahl++ == 0) { ++z7.bilderMitAnlegen; }
+            ++z7.angelegt;
+            z7.meistJeBild = std::max(z7.meistJeBild, m_anlegenZahl);
             std::lock_guard<std::mutex> l(m_sperre);
             if (m_offen > 0) { --m_offen; }
         }
@@ -560,6 +630,7 @@ private:
             kartegpu::bildFreigeben(b.himmel);
         }
         m_bilder.clear();
+        m_bereit.clear();
         std::lock_guard<std::mutex> l(m_sperre);
         ++m_generation;
         m_auftraege.clear();
@@ -681,6 +752,18 @@ private:
     }
 
     std::map<std::string, Bild> m_bilder;
+    std::deque<Ergebnis> m_bereit;   // TEMPO7: fertig, noch nicht angelegt (Zeitbudget je Bild)
+    int m_anlegenBild = -1;          // TEMPO7: das Bild (ImGui::GetFrameCount), dem m_anlegenMs/m_anlegenZahl gelten
+    double m_anlegenMs = 0.0;
+    std::size_t m_anlegenZahl = 0;
+    double m_budgetMs = 4.0;         // TEMPO7: das Budget dieses Bilds (ms)
+    // TEMPO7: die Abstaende der letzten 120 Bilder (ms), ihr kleinster gilt als Abstand des Bildschirms
+    std::array<float, 120> m_abstaende = [] {
+        std::array<float, 120> a{};
+        a.fill(1.0e9F);
+        return a;
+    }();
+    std::size_t m_abstandNr = 0;
     std::shared_ptr<Spielkontext> m_spiel;
     unsigned m_geraet = ~0U;
     std::string m_ersatzOrdner;
