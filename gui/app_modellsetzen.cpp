@@ -15,6 +15,7 @@
 //   Live                je Sekunde der Stand (Zeit, Groesse) der Modelldateien der Karte, dort wo das Spiel sie
 //                       findet; eine neuere Fassung laedt die Vorschau neu, alle Exemplare behalten ihre Schluessel.
 #include "app_internal.h"
+#include "karte_tempo7.h"   // TEMPO7: Schalter und Zaehler (Fenster "Modelle")
 #include "textumbruch.h"
 
 #include "bhed/kollision.h"
@@ -100,15 +101,33 @@ int modellFassungVon(const std::string& pfadKlein) {
     return it == g_app->modellFassung.end() ? 0 : it->second;
 }
 
+namespace {
+// TEMPO7: zaehlt jeden Neubau der Liste (modellBrowserListe); die Treffer des Fensters "Modelle" gelten, solange Stand und Suche
+// dieselben sind
+std::size_t g_modellListeStand = 0;
+struct FensterTreffer {
+    std::size_t stand = static_cast<std::size_t>(-1);
+    std::string suche;
+    std::vector<std::size_t> treffer;
+};
+FensterTreffer& fensterTreffer() {
+    static FensterTreffer f;
+    return f;
+}
+}  // namespace
+
 const std::vector<modellsetzen::ModellDatei>& modellBrowserListe() {
     if (g_app->modellListeNeu || g_app->modellListeOrdner != g_app->gamePaths.size()) {
         // misc_model_static nimmt nur .md3 (CG_CreateMiscEntFromGent, cg_main.cpp:1977-1982)
         g_app->modellListe = modellsetzen::modellDateien(g_app->gamePaths, {".md3"}, g_app->settings.fsDirBeforePak);
         g_app->modellListeOrdner = g_app->gamePaths.size();
         g_app->modellListeNeu = false;
+        ++g_modellListeStand;
     }
     return g_app->modellListe;
 }
+
+const std::vector<std::size_t>& modellFensterTreffer() { return fensterTreffer().treffer; }
 
 std::vector<std::size_t> modellBrowserTreffer(const std::string& suche) { return modellsetzen::modellSuche(modellBrowserListe(), suche); }
 
@@ -279,8 +298,19 @@ void drawModellFenster() {
         ImGui::InputTextWithHint("##m0suche", tr(Str::M0SucheHint), g_app->modellSuche, sizeof(g_app->modellSuche));
         ImGui::SameLine();
         if (ImGui::Button((std::string(tr(Str::M0Neu)) + "##m0neu").c_str())) { g_app->modellListeNeu = true; }
-        const std::vector<std::size_t> treffer = modellBrowserTreffer(g_app->modellSuche);
+        // TEMPO7: die Treffer bleiben, bis sich die Liste (ein Neubau) oder die Suche aendern - bis TEMPO7 jedes Bild ueber alle Modelle
+        // gefiltert (BHED_TEMPO7_VORHER=m). Zuerst die Liste: ein Neubau in diesem Bild gilt schon fuer die Treffer (wie bisher).
         const auto& liste = modellBrowserListe();
+        FensterTreffer& ft = fensterTreffer();
+        if (tempo7::vorher('m') || ft.stand != g_modellListeStand || ft.suche != g_app->modellSuche) {
+            ft.treffer = modellsetzen::modellSuche(liste, g_app->modellSuche);
+            ft.stand = g_modellListeStand;
+            ft.suche = g_app->modellSuche;
+            ++tempo7::zahlen().missionFilter;
+        } else {
+            ++tempo7::zahlen().missionGemerkt;
+        }
+        const std::vector<std::size_t>& treffer = ft.treffer;
         ImGui::TextDisabled(trN(Str::M0Anzahl, treffer.size()), static_cast<int>(treffer.size()));
         cjkTextWrapped("%s", tr(Str::M0Hinweis));
         if (ImGui::BeginChild("##m0liste", ImVec2{0.0F, 0.0F}, ImGuiChildFlags_Borders)) {
