@@ -85,6 +85,10 @@ struct EchtLicht {
     // TESTER2111: light.skyIndex (CreateSunLight light.cpp:113, CreateSkyLights :248) - die Nummer des Himmelsshaders, aus dem die
     // Sonne kommt (EchtSonne::himmelNr); sie leuchtet nur durch die Flaechen dieses Himmels. -1: durch jeden (Sonnen aus Entities, _sun)
     int himmelNr = -1;
+    // AUTOSPRITE (28.11.): ein Punktlicht aus einer Flaeche mit deformVertexes autosprite/autosprite2 und q3map_surfacelight
+    // (CreateSurfaceLights light.cpp:645-664: "autosprite shaders become point lights") - es kommt wie das Flaechenlicht aus der
+    // Geometrie, nicht aus einer Entity; quelle ist die Entity der Flaeche
+    bool autosprite = false;
 };
 
 // Was eine Flaeche mit q3map_surfacelight ausstrahlt (Shader-Skript), fuer
@@ -285,6 +289,11 @@ void echtPrimitivLichter(const Primitiv& prim, const Entitaet* quelle, const std
 // stellt ihn wie ein voller Bau weiter, die Probe stellt ihn danach zurueck
 [[nodiscard]] int echtSonnenGruppen();
 void echtSonnenGruppenSetzen(int stand);
+// AUTOSPRITE (28.11.): kommt ein Licht aus echtLichterSammeln mit den Shadern aus der Geometrie (Flaechen und ihre Shader) statt aus einer
+// Entity - Flaechenlicht, die Sonnen und Himmelslichter der Shader (ohne Quelle) und die Punktlichter der autosprite-Flaechen
+// (EchtLicht::autosprite). Das Echtzeit-Licht sammelt diese mit den Shadern, die der Entities fuer sich (ohne Rueckrufe), und legt beide
+// zusammen; bis AUTOSPRITE fielen dabei die Punktlichter der autosprite-Flaechen weg.
+[[nodiscard]] bool echtLichtAusGeometrie(const EchtLicht& l);
 
 // Der Beitrag (light.color * add) an punkt mit normale, ohne Schatten -
 // dieselben Formeln wie der Shader der Grafikkarte (und LightContributionToSample).

@@ -429,6 +429,116 @@ void modelle() {
     pruefe(vorn[0] > 0, "misc_model-Flaechenlicht: ueber dem Dreieck hell");
 }
 
+// AUTOSPRITE (28.11.): q3map_surfacelight auf einem Shader mit deformVertexes autosprite[2] - CreateSurfaceLights (q3map2 light.cpp:645-664)
+// macht je Zeichenflaeche ein Punktlicht: photons = value * pointScale (7500), fade 1, mit Winkel und nicht linear (LightFlags::DefaultQ3A),
+// Ort = Mitte des Kastens der Ecken (Pinsel: die ganze Seite, surface.cpp:1415-1416; Patch: die Kontrollpunkte; misc_model: die Ecken der
+// Flaeche), Farbe si.color (normiert), Huelle wie ein Punktlicht (SetupEnvelopes mit -fast: sqrt(photons / falloffTolerance)). Es kommt aus
+// der Geometrie (echtLichtAusGeometrie), ein "light" nicht - und es leuchtet wie ein "light" mit denselben Werten an derselben Stelle.
+void autosprite() {
+    TestModelle quellModelle;
+    Karte k;
+    k.kontext.modelle = &quellModelle;
+    auto welt = k.weltHolenOderAnlegen();
+    TexturProjektion proj;
+    texdefStandard(TexdefArt::Quake, proj);
+    auto p = std::make_shared<Pinsel>();
+    p->quaderBauen(Kasten(Vektor3f(100, 50, 200), Vektor3f(8, 16, 4)), "textures/test/flare", proj, k.kontext);
+    p->bRep(k.kontext);
+    welt->kindEinfuegen(p);
+    auto patch = std::make_shared<Patch>();   // 3 x 3, die Mitte 64 hoch: der Kasten der Kontrollpunkte reicht bis z 64
+    patch->setzeGroesse(3, 3);
+    std::vector<PatchPunkt> pk(9);
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            pk[r * 3 + c].vertex = Vektor3f(500.0F + static_cast<float>(c) * 32.0F, static_cast<float>(r) * 16.0F, r == 1 && c == 1 ? 64.0F : 0.0F);
+        }
+    }
+    patch->punkteSetzen(pk);
+    patch->setzeShader("textures/test/flare");
+    welt->kindEinfuegen(patch);
+    auto e = licht(k, "0 0 128", "300");
+    auto mm = k.neueEntitaet("misc_model", false);   // das Dreieck (0 0 0) (64 0 0) (0 64 0) von TestModelle an 1000 0 0
+    mm->setzen("origin", "1000 0 0");
+    mm->setzen("model", "models/test.md3");
+    k.entitaetEinfuegen(mm);
+    EchtFlaechenShader s;
+    s.flaechenlicht = 120;
+    s.farbe = Vektor3f(2, 1, 0.5F);   // ungleich normiert: si.color ist normiert (ColorNormalize)
+    s.autosprite = true;
+    const auto shader = [&s](const std::string& sh) { return sh == "textures/test/flare" || sh == "textures/test/leuchte" ? s : EchtFlaechenShader{}; };
+    const EchtLichtWelt w = echtLichterSammeln(k, shader, nullptr);
+    std::vector<const EchtLicht*> as;
+    const EchtLicht* ent = nullptr;
+    for (const EchtLicht& l : w.lichter) {
+        if (l.autosprite) {
+            as.push_back(&l);
+        } else if (l.quelle == e.get()) {
+            ent = &l;
+        }
+    }
+    pruefe(w.lichter.size() == 9 && as.size() == 8 && ent != nullptr,
+           "autosprite: je Seite des Pinsels, je Patch und je Flaeche des misc_model ein Punktlicht, dazu das light (" + std::to_string(w.lichter.size()) + ")");
+    const std::vector<Vektor3f> soll = {Vektor3f(92, 50, 200),  Vektor3f(108, 50, 200), Vektor3f(100, 34, 200), Vektor3f(100, 66, 200),
+                                        Vektor3f(100, 50, 196), Vektor3f(100, 50, 204), Vektor3f(532, 16, 32),  Vektor3f(1032, 32, 0)};
+    bool orte = as.size() == soll.size();
+    bool werte = orte;
+    for (std::size_t i = 0; i < as.size() && orte; ++i) {
+        const EchtLicht& l = *as[i];
+        bool da = false;
+        for (const Vektor3f& o : soll) { da = da || (l.ursprung[0] == o[0] && l.ursprung[1] == o[1] && l.ursprung[2] == o[2]); }
+        orte = orte && da;
+        werte = werte && l.art == EchtLicht::Art::Punkt && l.photonen == 120.0F * 7500.0F && l.fade == 1.0F && l.winkel && !l.linear && !l.negativ &&
+                l.farbe[0] == 1.0F && l.farbe[1] == 0.5F && l.farbe[2] == 0.25F && nah(l.huelle, std::sqrt(900000.0F), 1e-3F) && l.winkelSkala == 0 &&
+                l.extraAbstand == 0 && l.wicklung.empty() && l.sonnenGruppe == 0 && l.quelle == (i < 7 ? welt.get() : mm.get());
+    }
+    pruefe(orte, "autosprite: Ort = Mitte des Kastens der Ecken - je Seite des Pinsels, beim Patch die Kontrollpunkte, beim misc_model die Ecken");
+    pruefe(werte, "autosprite: photons 120 * 7500, fade 1, mit Winkel, nicht linear, Farbe normiert (1 0.5 0.25), Huelle sqrt(photons), Quelle die Entity der Flaeche");
+    bool geometrie = ent != nullptr && !echtLichtAusGeometrie(*ent);
+    for (const EchtLicht* l : as) { geometrie = geometrie && echtLichtAusGeometrie(*l); }
+    pruefe(geometrie, "autosprite: die Punktlichter kommen aus der Geometrie (echtLichtAusGeometrie), das light nicht");
+    // der Teil-Neubau rechnet dieselben Lichter je Primitiv (echtPrimitivLichter)
+    std::vector<EchtLicht> teil;
+    echtPrimitivLichter(*p, welt.get(), shader, teil);
+    echtPrimitivLichter(*patch, welt.get(), shader, teil);
+    bool gleich = teil.size() == 7 && as.size() == 8;
+    for (std::size_t i = 0; i < teil.size() && gleich; ++i) {
+        gleich = teil[i].autosprite && teil[i].ursprung[0] == as[i]->ursprung[0] && teil[i].ursprung[1] == as[i]->ursprung[1] &&
+                 teil[i].ursprung[2] == as[i]->ursprung[2] && teil[i].photonen == as[i]->photonen && teil[i].huelle == as[i]->huelle;
+    }
+    pruefe(gleich, "autosprite: echtPrimitivLichter (Teil-Neubau) gibt dieselben Lichter wie echtLichterSammeln");
+    // es leuchtet wie ein light 120 mit _color 1 0.5 0.25 an derselben Stelle (CreateEntityLights: dieselben Formeln)
+    Karte k2;
+    k2.weltHolenOderAnlegen();
+    auto e2 = licht(k2, "92 50 200", "120");
+    e2->setzen("_color", "1 0.5 0.25");
+    const EchtLichtWelt w2 = sammeln(k2);
+    bool wieLicht = !w2.lichter.empty() && !as.empty();
+    for (const Vektor3f& punkt : {Vektor3f(0, 50, 0), Vektor3f(92, 50, 0), Vektor3f(300, -200, 100)}) {
+        if (!wieLicht) { break; }
+        const EchtLicht* a0 = nullptr;
+        for (const EchtLicht* l : as) {
+            if (l->ursprung[0] == 92.0F) { a0 = l; }
+        }
+        const Vektor3f x = a0 == nullptr ? Vektor3f(-1, -1, -1) : echtLichtBeitrag(*a0, punkt, Vektor3f(0, 0, 1));
+        const Vektor3f y = echtLichtBeitrag(w2.lichter[0], punkt, Vektor3f(0, 0, 1));
+        wieLicht = x[0] == y[0] && x[1] == y[1] && x[2] == y[2] && y[0] > 0;
+    }
+    pruefe(wieLicht, "autosprite: der Beitrag ist der eines light 120 mit _color 1 0.5 0.25 an derselben Stelle");
+    // ohne Flaechenlicht kein Licht, ohne autosprite Flaechenlichter
+    s.flaechenlicht = 0;
+    pruefe(echtLichterSammeln(k, shader, nullptr).lichter.size() == 1, "autosprite ohne q3map_surfacelight: kein Licht");
+    s.flaechenlicht = 120;
+    s.autosprite = false;
+    bool flaechen = true;
+    for (const EchtLicht& l : echtLichterSammeln(k, shader, nullptr).lichter) { flaechen = flaechen && !l.autosprite && (l.quelle == e.get() || l.art == EchtLicht::Art::Flaeche); }
+    pruefe(flaechen, "q3map_surfacelight ohne autosprite: Flaechenlichter, kein Punktlicht");
+    // Shader-Skript: deformVertexes autosprite und autosprite2 (q3map2 ParseShaderFile, shaders.cpp:929-941)
+    const ShaderSkript a1 = shaderSkriptLesen("textures/a/a\n{\n deformVertexes autosprite\n q3map_surfacelight 50\n}\n", "textures/a/a");
+    const ShaderSkript a2 = shaderSkriptLesen("textures/a/b\n{\n deformVertexes autoSprite2\n q3map_surfacelight 50\n}\n", "textures/a/b");
+    const ShaderSkript a3 = shaderSkriptLesen("textures/a/c\n{\n deformVertexes wave 100 sin 0 1 0 1\n q3map_surfacelight 50\n}\n", "textures/a/c");
+    pruefe(a1.autosprite && a2.autosprite && !a3.autosprite && a1.flaechenlicht == 50, "Shader: deformVertexes autosprite / autoSprite2 (q3map2 si.autosprite)");
+}
+
 }  // namespace
 
 // Nebel: R_LoadFogs, EmitFogs (sichtbare Seite), RB_CalcFogTexCoords + R_FogFactor. Sollwert von Hand:
@@ -512,6 +622,7 @@ int main() {
     patches();
     streifen();
     modelle();
+    autosprite();
     flaeche();
     himmel();
     punkt();

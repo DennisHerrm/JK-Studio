@@ -953,7 +953,14 @@ Vektor3f grenzenMitte(const std::vector<Vektor3f>& p) {
     return (mn + mx) * 0.5F;
 }
 
-// CreateSurfaceLights: "autosprite shaders become point lights"
+// CreateSurfaceLights: "autosprite shaders become point lights" (third_party/q3map2/tools/quake3/q3map2/light.cpp:645-664, im Original von
+// NetRadiant-Custom 20260114 :635-654). Je Zeichenflaeche ein Licht: flags LightFlags::DefaultQ3A (AttenAngle | AttenDistance | Grid |
+// Surfaces | Fast, q3map2.h:1180 - mit Winkel, nicht linear, wie ein "light" ohne spawnflags), type Point, photons = si.value * pointScale,
+// fade 1, origin = info.minmax.origin() (der Kasten der Ecken der Zeichenflaeche, lightmaps_ydnar.cpp:1022-1027: bei autosprite die ganze
+// Wicklung der Seite, surface.cpp:1415-1416 - FixAutosprite2Surface :2148 ordnet sie nur um; beim Patch die Kontrollpunkte; beim
+// misc_model die Ecken der Flaeche), color = si.color (normiert, shaders.cpp:720-722 bzw. :1243-1252), falloffTolerance; die Huelle wie
+// jedes Punktlicht (SetupEnvelopes). AUTOSPRITE (28.11.): das Licht traegt seine Herkunft (EchtLicht::autosprite) - so erreicht es das
+// Echtzeit-Licht (echtLichtAusGeometrie).
 void autospriteLicht(const EchtFlaechenShader& s, const std::vector<Vektor3f>& punkte, const Entitaet* quelle, std::vector<EchtLicht>& aus) {
     if (punkte.empty()) { return; }
     EchtLicht l;
@@ -964,6 +971,7 @@ void autospriteLicht(const EchtFlaechenShader& s, const std::vector<Vektor3f>& p
     l.farbe = normiert(s.farbe);
     l.winkel = true;
     l.quelle = quelle;
+    l.autosprite = true;
     huelleSetzen(l);
     aus.push_back(l);
 }
@@ -1414,6 +1422,10 @@ void echtPrimitivLichter(const Primitiv& prim, const Entitaet* quelle, const std
 
 int echtSonnenGruppen() { return g_sonnenGruppen; }
 void echtSonnenGruppenSetzen(int stand) { g_sonnenGruppen = stand; }
+
+bool echtLichtAusGeometrie(const EchtLicht& l) {
+    return l.art == EchtLicht::Art::Flaeche || (l.art == EchtLicht::Art::Sonne && l.quelle == nullptr) || (l.art == EchtLicht::Art::Punkt && l.autosprite);
+}
 
 EchtLichtWelt echtLichterSammeln(const Karte& k, const std::function<EchtFlaechenShader(const std::string&)>& flaechenShader,
                                  const std::function<EchtSonne(const std::string&)>& sonne,

@@ -249,7 +249,7 @@ void laufRechnen(AenderungsLauf& l, bool zaehlen) {
 struct LichtWelt {
     std::size_t geoStand = static_cast<std::size_t>(-1);
     std::size_t entStand = static_cast<std::size_t>(-1);
-    std::vector<EchtLicht> flaechen;   // Flaechenlicht und Sonnen der Himmel (haengen an der Geometrie)
+    std::vector<EchtLicht> flaechen;   // Flaechenlicht, Sonnen der Himmel, Punktlichter der autosprite-Flaechen (haengen an der Geometrie)
     karte::EchtLichtWelt welt;         // alles zusammen
     karte::Kasten grenzen{Vektor3f(0, 0, 0), Vektor3f(0, 0, 0)};
     std::size_t nummer = 0;            // rc610 LICHT1: je neu gesammelter Lichterliste eins mehr
@@ -320,6 +320,10 @@ std::uint64_t lichtDazu(std::uint64_t h, const EchtLicht& l) {
                       l.sonnenGruppe * 1000 + l.sonnenProbe};
     h = summeDazu(summeDazu(h, f, sizeof(f)), i, sizeof(i));
     for (const Vektor3f& v : l.wicklung) { h = summeDazu(h, &v[0], 3 * sizeof(float)); }
+    if (l.autosprite) {   // AUTOSPRITE: nur dann - die Summen der Karten ohne autosprite-Flaechenlicht bleiben, wie sie waren
+        const int a = 1;
+        h = summeDazu(h, &a, sizeof(a));
+    }
     return h;
 }
 // die Werte der Lichter ohne den Zeiger auf die Entitaet (zwischen zwei Programmen vergleichbar)
@@ -410,8 +414,18 @@ karte::EchtSonne sonnenAntwort(const std::string& sh) {
     r.himmelNr = himmelsNummer(sh);   // TESTER2111
     return r;
 }
-// die Lichter aus der Geometrie, die das Echtzeit-Licht nimmt (Flaechenlicht; Sonnen und Himmelslicht der Shader)
-bool lichtAusGeometrie(const EchtLicht& l) { return l.art == EchtLicht::Art::Flaeche || (l.art == EchtLicht::Art::Sonne && l.quelle == nullptr); }
+// AUTOSPRITE (nur Selbsttest, BHED_AUTOSPRITE_VORHER=1): fuer den Rot-Lauf im selben Programm wie vor AUTOSPRITE - die Punktlichter der
+// autosprite-Flaechen fehlen im Echtzeit-Licht
+bool autospriteVorher() {
+    static const bool an = [] {
+        const char* v = std::getenv("BHED_AUTOSPRITE_VORHER");
+        return v != nullptr && v[0] == '1';
+    }();
+    return an;
+}
+// die Lichter aus der Geometrie, die das Echtzeit-Licht nimmt (Flaechenlicht; Sonnen und Himmelslicht der Shader; AUTOSPRITE: die
+// Punktlichter der autosprite-Flaechen, die q3map2 in CreateSurfaceLights macht - bis dahin fielen sie hier weg)
+bool lichtAusGeometrie(const EchtLicht& l) { return karte::echtLichtAusGeometrie(l) && !(l.autosprite && autospriteVorher()); }
 
 // TEMPO2 (21.11.): der Plan des letzten vollen Sammelns der Lichter aus der Geometrie (weltAktualisieren) - je Entity ihr Stand, je Primitiv
 // sein Stand und seine Lichter in LichtWelt::flaechen [von, bis); je Shader mit Sonne oder Himmelslicht das Primitiv seines ersten Auftretens
@@ -3751,6 +3765,13 @@ std::size_t echtLichtProbeAbweichungen(std::size_t* proben) {
     return g_probeAbweichungen;
 }
 void echtLichtVeraltetZeigen(bool an) { g_veraltetZeigen = an; }
+std::vector<karte::Vektor3f> echtLichtAutospriteOrte() {
+    std::vector<karte::Vektor3f> r;
+    for (const EchtLicht& l : g_welt.welt.lichter) {
+        if (l.autosprite) { r.push_back(l.ursprung); }
+    }
+    return r;
+}
 
 std::string echtLichtZustandText() {
     std::size_t mitPlatz = 0;
