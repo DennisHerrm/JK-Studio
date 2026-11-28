@@ -15,6 +15,8 @@
 //                      Entfernungen in die Datei; --gegen <datei> vergleicht mit einer frueheren Messung (spaeter = Loch, frueher)
 //   --map <datei>      die Karte mit den Brushes, einem strukturellen caulk-Raum darum und info_player_start (fuer q3map2)
 //   --raum <rand>      OBJBRUSH3: Abstand des caulk-Raums zum Netz (Vorgabe 64; groesser fuer Kameras, die das ganze Modell sehen)
+//   --roh <datei>      OBJBRUSH6: das Ergebnis jedes Teils Bit fuer Bit (Zaehler, je Brush jede Seite: Punkte und st als %a, Shader) - fuer
+//                      den Beleg, dass ein schnellerer Weg genau dasselbe rechnet (die .map rundet auf 10 Stellen)
 // Gemessen: Brushes, Innenbrushes (kein Strahl von aussen trifft sie zuerst), duenne (schmalste Breite unter 1) und winzige (Volumen
 // unter 1) Brushes, die Netzflaeche ohne Brush dahinter (Loch) bzw. mit Brush davor (vergraben), Strahlen von aussen: trifft das
 // Netz, aber den Brush erst spaeter (Loch der Kollision) bzw. den Brush deutlich vorher (Brush ragt heraus); Netzflaeche, die kein
@@ -872,7 +874,7 @@ Einfuegen einfuegenPruefen(const std::vector<ImportPinsel>& alle) {
 }
 
 int messen(int argc, char** argv) {
-    std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei;
+    std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei, rohDatei;
     double skala = 1.0;
     double raumRand = 64.0;
     double naeherung = 0.0;
@@ -913,6 +915,8 @@ int messen(int argc, char** argv) {
             wo = static_cast<std::size_t>(std::max(0, std::atoi(argv[++i])));
         } else if (a == "--raum" && i + 1 < argc) {
             raumRand = std::max(16.0, std::atof(argv[++i]));
+        } else if (a == "--roh" && i + 1 < argc) {
+            rohDatei = argv[++i];
         }
     }
     ImportNetz netz;
@@ -958,6 +962,32 @@ int messen(int argc, char** argv) {
     std::vector<TeilErgebnis> erg;
     for (const ImportTeil& t : netz.teile) { erg.push_back(teilUmwandeln(t, wahl, opt)); }
     summe.ms = msSeit(t0);
+    if (!rohDatei.empty()) {
+        // OBJBRUSH6: alles, was teilUmwandeln liefert, ohne Rundung
+        if (FILE* f = std::fopen(rohDatei.c_str(), "wb")) {
+            for (std::size_t i = 0; i < erg.size(); ++i) {
+                const TeilErgebnis& r = erg[i];
+                const TeilErgebnis::Zellen& z = r.zellen;
+                std::fprintf(f, "TEIL %zu art %d geschlossen %d detail %d dreiecke %zu ebenen %zu brushes %zu | fest %zu ausgelaufen %zu inAnderen %zu verworfen %zu "
+                                "splitter %zu prismen %d raender %zu ebenKonvex %zu deckel %zu deckelNicht %d naeherung %zu unbaubar %zu verdickt %zu q3detail %zu\n",
+                             i, static_cast<int>(r.art), r.geschlossen ? 1 : 0, r.detail ? 1 : 0, r.dreiecke, r.ebenen, r.pinsel.size(), z.fest, z.ausgelaufen, z.inAnderen,
+                             z.verworfen, z.splitter, z.prismenGewaehlt ? 1 : 0, z.raender, z.ebenKonvex, z.deckel, z.deckelNicht, z.naeherungDreiecke, z.unbaubar,
+                             z.verdickt, z.q3detail);
+                for (const ImportPinsel& p : r.pinsel) {
+                    std::fprintf(f, "B %d %zu\n", p.detail ? 1 : 0, p.seiten.size());
+                    for (const ImportSeite& s : p.seiten) {
+                        std::fprintf(f, " %s %d", s.shader.c_str(), s.uvGesetzt ? 1 : 0);
+                        for (const ImportPunkt& q : s.p) { std::fprintf(f, " %a %a %a", q.x, q.y, q.z); }
+                        if (s.uvGesetzt) {
+                            for (const ImportPunkt& q : s.st) { std::fprintf(f, " %a %a %a", q.x, q.y, q.z); }
+                        }
+                        std::fprintf(f, "\n");
+                    }
+                }
+            }
+            std::fclose(f);
+        }
+    }
     for (std::size_t i = 0; i < netz.teile.size(); ++i) {
         const ImportTeil& t = netz.teile[i];
         const TeilErgebnis& r = erg[i];
