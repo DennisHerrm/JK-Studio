@@ -156,7 +156,11 @@ const char* formatName(Format format) {
 //     aber mit *pOut++ - die Zeile bleibt also ungespiegelt, wie hier
 //   - ein RLE-Paket ueber das letzte Bild hinaus wird abgeschnitten (goto breakOut)
 // Abweichend nur, wo die Engine ueber das Dateiende hinaus liest: hier Fehler.
-Image decodeTga(const unsigned char* data, size_t size) {
+// TEMPO8 nurMass: alle Pruefungen und der Weg ueber die RLE-Pakete wie sonst,
+// ohne Bildpunkte (kein Puffer, kein Schreiben, kein Zeilentausch).
+Image decodeTga(const unsigned char* data, size_t size) { return decodeTga(data, size, false); }
+
+Image decodeTga(const unsigned char* data, size_t size, bool nurMass) {
     Image out;
     auto fail = [&](const char* why) {
         out.error = why;
@@ -215,10 +219,11 @@ Image decodeTga(const unsigned char* data, size_t size) {
 
     const size_t bytesPerPixel = planes / 8;
     const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
-    out.rgba.assign(pixelCount * 4, 0);
+    if (!nurMass) { out.rgba.assign(pixelCount * 4, 0); }
 
     // Ein Bildpunkt wie in LoadTGA: BGR(A); 8 Bit ist Grau, Alpha 255.
     auto writePixel = [&](size_t index, const unsigned char* pixel) {
+        if (nurMass) { return; }
         unsigned char* o = out.rgba.data() + index * 4;
         if (planes == 8) {
             o[0] = o[1] = o[2] = pixel[0];
@@ -249,11 +254,15 @@ Image decodeTga(const unsigned char* data, size_t size) {
 }
                 std::memcpy(pixel.data(), data + offset, bytesPerPixel);
                 offset += bytesPerPixel;
-                for (size_t i = 0; i < count; ++i) { writePixel(written + i, pixel.data()); }
+                if (!nurMass) {
+                    for (size_t i = 0; i < count; ++i) { writePixel(written + i, pixel.data()); }
+                }
             } else {
                 if (offset + count * bytesPerPixel > size) { return fail("truncated RLE literals");
 }
-                for (size_t i = 0; i < count; ++i) { writePixel(written + i, data + offset + i * bytesPerPixel); }
+                if (!nurMass) {
+                    for (size_t i = 0; i < count; ++i) { writePixel(written + i, data + offset + i * bytesPerPixel); }
+                }
                 offset += count * bytesPerPixel;
             }
             written += count;
@@ -261,11 +270,13 @@ Image decodeTga(const unsigned char* data, size_t size) {
     } else {
         if (pixelCount * bytesPerPixel > size - offset) { return fail("truncated pixel data");
 }
-        for (size_t i = 0; i < pixelCount; ++i) { writePixel(i, data + offset + i * bytesPerPixel); }
+        if (!nurMass) {
+            for (size_t i = 0; i < pixelCount; ++i) { writePixel(i, data + offset + i * bytesPerPixel); }
+        }
     }
 
     // Von unten nach oben gelesen: Zeilen tauschen (iYStart wHeight-1, iYStep -1).
-    if (!topDown && height > 1) {
+    if (!nurMass && !topDown && height > 1) {
         const size_t rowBytes = static_cast<size_t>(width) * 4;
         std::vector<unsigned char> row(rowBytes);
         for (int y = 0; y < height / 2; ++y) {
@@ -298,6 +309,29 @@ Image decode(const unsigned char* data, size_t size) {
             out.error = "unrecognised image format";
             return out;
     }
+}
+
+// TEMPO8: wie decode, dieselbe Erkennung und dieselben Leser mit nurMass
+Mass mass(const unsigned char* data, size_t size) {
+    Image im;
+    switch (sniff(data, size)) {
+        case Format::Tga:
+            im = decodeTga(data, size, true);
+            break;
+        case Format::Png:
+            im = decodePng(data, size, true);
+            break;
+        case Format::Jpeg:
+            im = decodeJpeg(data, size, true);
+            break;
+        default:
+            break;
+    }
+    Mass m;
+    m.ok = im.ok;
+    m.width = im.width;
+    m.height = im.height;
+    return m;
 }
 
 }  // namespace bhed::image

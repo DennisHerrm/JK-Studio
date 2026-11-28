@@ -237,7 +237,13 @@ unsigned char clampByte(int v) {
 
 }  // namespace
 
-Image decodeJpeg(const unsigned char* data, size_t size) {
+// TEMPO8 nurMass: Kennungen, Tabellen und alle Huffman-Daten (auch progressiv, mit
+// den Koeffizienten, an denen die Verfeinerung haengt) wie sonst; weg bleiben die
+// Puffer der Bildpunkte, die IDCT, das Ablegen und das Zusammensetzen - daran kann
+// das Lesen nicht scheitern.
+Image decodeJpeg(const unsigned char* data, size_t size) { return decodeJpeg(data, size, false); }
+
+Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass) {
     Image out;
     auto fail = [&](const char* why) {
         out.error = why;
@@ -402,7 +408,7 @@ Image decodeJpeg(const unsigned char* data, size_t size) {
                 for (auto& c : components) {
                     c.rawWidth = mcusPerLine * c.hSampling * 8;
                     c.rawHeight = mcusPerColumn * c.vSampling * 8;
-                    c.raw.assign(static_cast<size_t>(c.rawWidth) * c.rawHeight, 128);
+                    if (!nurMass) { c.raw.assign(static_cast<size_t>(c.rawWidth) * c.rawHeight, 128); }
                     c.previousDc = 0;
                 }
 
@@ -449,9 +455,11 @@ Image decodeJpeg(const unsigned char* data, size_t size) {
                                 0);
                             c.rawWidth = c.blocksWide * 8;
                             c.rawHeight = c.blocksHigh * 8;
-                            c.raw.assign(
-                                static_cast<size_t>(c.rawWidth) * c.rawHeight,
-                                128);
+                            if (!nurMass) {
+                                c.raw.assign(
+                                    static_cast<size_t>(c.rawWidth) * c.rawHeight,
+                                    128);
+                            }
                         }
                     }
 
@@ -770,6 +778,7 @@ Image decodeJpeg(const unsigned char* data, size_t size) {
                                         ++k;
                                     }
 
+                                    if (nurMass) { continue; }
                                     inverseDct(block, samples, 8);
 
                                     const int originX =
@@ -803,7 +812,7 @@ Image decodeJpeg(const unsigned char* data, size_t size) {
                 // Erst hier stehen alle Koeffizienten fest. Der Ablauf ist
                 // derselbe wie bei baseline, nur eben nachgelagert:
                 // entquantisieren, Zickzack aufloesen, IDCT, ablegen.
-                if (progressive) {
+                if (progressive && !nurMass) {
                     int blk[64];
                     unsigned char smp[64];
                     for (auto& c : components) {
@@ -839,6 +848,12 @@ Image decodeJpeg(const unsigned char* data, size_t size) {
                 // Zusammensetzen. Farbkanaele liegen oft in halber Aufloesung
                 // und werden hochgerechnet - schlicht durch Wiederholen, wie
                 // es die meisten Decoder tun.
+                if (nurMass) {
+                    out.width = width;
+                    out.height = height;
+                    out.ok = true;
+                    return out;
+                }
                 out.rgba.assign(static_cast<size_t>(width) * height * 4, 255);
                 for (int y = 0; y < height; ++y) {
                     for (int x = 0; x < width; ++x) {

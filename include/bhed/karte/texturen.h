@@ -38,7 +38,9 @@
 #include "bhed/pk3.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -195,6 +197,8 @@ public:
         bool gefunden = false;
     };
     [[nodiscard]] BildMass bildMass(const std::string& shader) const;
+    // TEMPO8: ist das Mass dieses Shaders schon gemerkt (bildMass kehrt dann ohne Lesen zurueck)?
+    [[nodiscard]] bool bildMassBekannt(const std::string& shader) const;
 
 private:
     std::size_t m_importSkripte = 0;
@@ -211,6 +215,15 @@ private:
     mutable std::mutex m_sperre;
     mutable std::map<std::string, BildMass, OhneFall> m_groessen;
 };
+
+// TEMPO8 (Selbsttest ke_tempo5, Notizen tempo8_2811): wie oft Texturinventar::bildMass ein Bild las (nicht gemerkt) und
+// wie lange - alle Faeden zusammen, nur wachsend. BHED_TEMPO8_VORHER mit 'c': bildMass entpackt das ganze Bild (image::decode)
+// wie bis TEMPO8 statt image::mass (rot im selben Programm).
+struct BildMassZahlen {
+    std::atomic<std::size_t> gelesen{0};
+    std::atomic<std::uint64_t> nanosekunden{0};
+};
+[[nodiscard]] BildMassZahlen& bildMassZahlen();
 
 // texture_name_ignore (texwindow.cpp:589-607)
 bool texturNameIgnorieren(const std::string& name);

@@ -69,6 +69,26 @@ Image decodePng(const unsigned char* data, size_t size);
 std::vector<unsigned char> encodeTga(const unsigned char* rgba, int width,
                                      int height);
 
+// TEMPO8: nur Breite, Hoehe und ob decode() das Bild lesen koennte - ohne
+// Bildpunkte. Dieselben Leser laufen mit einem Schalter: alles, woran das
+// Lesen scheitern kann (Kopf, Kennungen, Huffman-Daten auch progressiv,
+// inflate, Filterbytes, RLE-Pakete), laeuft unveraendert; weg bleibt nur, was
+// nicht scheitern kann (IDCT, Hochrechnen, Farbumrechnung, Filter rechnen,
+// Bildpunkte schreiben, die grossen Puffer). Damit gilt fuer jede Eingabe:
+// mass(d).ok == decode(d).ok, und mit ok dieselbe Breite und Hoehe.
+// Fuer den Texturbrowser (Texturinventar::bildMass), der die Groesse jedes
+// Editorbilds braucht, aber keine Bildpunkte.
+struct Mass {
+    int width = 0;
+    int height = 0;
+    bool ok = false;
+};
+Mass mass(const unsigned char* data, size_t size);
+// Die Leser mit dem Schalter (nurMass: ein Image ohne rgba, sonst wie oben).
+Image decodeTga(const unsigned char* data, size_t size, bool nurMass);
+Image decodeJpeg(const unsigned char* data, size_t size, bool nurMass);
+Image decodePng(const unsigned char* data, size_t size, bool nurMass);
+
 // Welches Format steckt drin? Fuer Meldungen.
 enum class Format { Unknown, Tga, Png, Jpeg };
 Format sniff(const unsigned char* data, size_t size);

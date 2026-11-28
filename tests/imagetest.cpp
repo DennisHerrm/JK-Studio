@@ -466,6 +466,87 @@ int main() {
         expect("Muell wird abgewiesen", !j.ok);
     }
 
+    // --- TEMPO8: image::mass sagt genau, was decode sagt ---------------------
+    //
+    // Fuer jede Probe jede Laenge (abgeschnitten an jedem Byte) und jedes
+    // einzelne Byte gekippt (xor 0xFF, xor 0x01): ok, Breite und Hoehe von
+    // mass muessen die von decode sein - auch wo decode erst mitten in den
+    // Daten scheitert (Huffman, inflate, Filterbyte, RLE).
+    {
+        // PNG mit gespeichertem (nicht gepacktem) Deflate-Block: je Zeile ein
+        // anderes Filterbyte 0..4; Pruefsummen liest der Leser nicht.
+        auto png = [](int w, int h, int farbart, const std::vector<unsigned char>& plte) {
+            const int kanaele = farbart == 6 ? 4 : farbart == 2 ? 3 : 1;
+            std::vector<unsigned char> roh;
+            for (int y = 0; y < h; ++y) {
+                roh.push_back(static_cast<unsigned char>(y % 5));
+                for (int x = 0; x < w * kanaele; ++x) { roh.push_back(static_cast<unsigned char>((x * 7 + y * 13) & (farbart == 3 ? 1 : 0xFF))); }
+            }
+            std::vector<unsigned char> b = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+            auto block = [&b](const char* art, const std::vector<unsigned char>& d) {
+                const auto n = static_cast<std::uint32_t>(d.size());
+                for (int i = 3; i >= 0; --i) { b.push_back(static_cast<unsigned char>(n >> (8 * i))); }
+                b.insert(b.end(), art, art + 4);
+                b.insert(b.end(), d.begin(), d.end());
+                for (int i = 0; i < 4; ++i) { b.push_back(0); }
+            };
+            block("IHDR", {0, 0, 0, static_cast<unsigned char>(w), 0, 0, 0, static_cast<unsigned char>(h), 8, static_cast<unsigned char>(farbart), 0, 0, 0});
+            if (!plte.empty()) { block("PLTE", plte); }
+            const std::size_t n = roh.size();
+            std::vector<unsigned char> z = {0x78, 0x01, 0x01, static_cast<unsigned char>(n & 0xFF), static_cast<unsigned char>(n >> 8),
+                                            static_cast<unsigned char>(~n & 0xFF), static_cast<unsigned char>((~n >> 8) & 0xFF)};
+            z.insert(z.end(), roh.begin(), roh.end());
+            for (int i = 0; i < 4; ++i) { z.push_back(0); }
+            block("IDAT", z);
+            block("IEND", {});
+            return b;
+        };
+        // TGA Typ 10 (RLE), 32 Bit: Lauf und Einzelpunkte gemischt
+        std::vector<unsigned char> rle(18, 0);
+        rle[2] = 10;
+        rle[12] = 6;
+        rle[14] = 2;
+        rle[16] = 32;
+        for (const int v : {0x82, 1, 2, 3, 4, 0x01, 5, 6, 7, 8, 9, 10, 11, 12, 0x86, 13, 14, 15, 16}) { rle.push_back(static_cast<unsigned char>(v)); }
+        const std::vector<std::pair<const char*, std::vector<unsigned char>>> proben = {
+            {"TGA 24 Bit", makeTga(5, 3)},
+            {"TGA RLE 32 Bit", rle},
+            {"JPEG baseline", std::vector<unsigned char>(kBaselineJpeg, kBaselineJpeg + sizeof(kBaselineJpeg))},
+            {"JPEG progressiv", std::vector<unsigned char>(kProgressiveJpeg, kProgressiveJpeg + sizeof(kProgressiveJpeg))},
+            {"PNG RGBA", png(4, 6, 6, {})},
+            {"PNG Farbtabelle", png(3, 5, 3, {10, 20, 30, 40, 50, 60})},
+        };
+        for (const auto& [name, d] : proben) {
+            const bhed::image::Image voll = bhed::image::decode(d.data(), d.size());
+            const bhed::image::Mass m = bhed::image::mass(d.data(), d.size());
+            std::printf("  TEMPO8 %s: %zu Bytes, decode ok %d %dx%d, mass ok %d %dx%d\n", name, d.size(), voll.ok ? 1 : 0, voll.width, voll.height, m.ok ? 1 : 0,
+                        m.width, m.height);
+            expect((std::string("TEMPO8 ") + name + ": decode liest die Probe").c_str(), voll.ok);
+            std::size_t faelle = 0;
+            std::size_t gleich = 0;
+            std::size_t okFaelle = 0;
+            const auto vergleich = [&](const unsigned char* p, std::size_t n) {
+                const bhed::image::Image a = bhed::image::decode(p, n);
+                const bhed::image::Mass b = bhed::image::mass(p, n);
+                ++faelle;
+                okFaelle += a.ok ? 1U : 0U;
+                if (a.ok == b.ok && (!a.ok || (a.width == b.width && a.height == b.height))) { ++gleich; }
+            };
+            for (std::size_t n = 0; n <= d.size(); ++n) { vergleich(d.data(), n); }
+            std::vector<unsigned char> v = d;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                for (const unsigned char x : {static_cast<unsigned char>(0xFF), static_cast<unsigned char>(0x01)}) {
+                    v[i] ^= x;
+                    vergleich(v.data(), v.size());
+                    v[i] ^= x;
+                }
+            }
+            std::printf("  TEMPO8 %s: %zu Fassungen (decode ok %zu), mass gleich %zu\n", name, faelle, okFaelle, gleich);
+            expect((std::string("TEMPO8 ") + name + ": mass = decode fuer jede abgeschnittene und gekippte Fassung").c_str(), gleich == faelle);
+            expect((std::string("TEMPO8 ") + name + ": darunter lesbare und unlesbare").c_str(), okFaelle > 0 && okFaelle < faelle);
+        }
+    }
+
     // --- Shaderskripte -----------------------------------------------------
     {
         const char* text =

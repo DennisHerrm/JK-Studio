@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -274,8 +275,14 @@ int main(int argc, char** argv) {
     leser.push_back({"efx", von({".efx"}), [](const std::string& s) { (void)bhed::efx::read(std::string_view(s)); }});
     leser.push_back({"bild", von({".tga", ".jpg", ".png"}), [](const std::string& s) {
         const auto* p = reinterpret_cast<const unsigned char*>(s.data());
-        (void)bhed::image::decode(p, s.size());
+        const bhed::image::Image a = bhed::image::decode(p, s.size());
         (void)bhed::image::decodeTga(p, s.size());
+        // TEMPO8: mass sagt fuer jede Eingabe, was decode sagt (ok, und dann Breite und Hoehe)
+        const bhed::image::Mass m = bhed::image::mass(p, s.size());
+        if (a.ok != m.ok || (a.ok && (a.width != m.width || a.height != m.height))) {
+            std::fprintf(stderr, "image::mass weicht ab: decode %d %dx%d, mass %d %dx%d\n", a.ok ? 1 : 0, a.width, a.height, m.ok ? 1 : 0, m.width, m.height);
+            std::abort();
+        }
     }});
     leser.push_back({"ton", von({".wav", ".mp3"}), [](const std::string& s) {
         (void)bhed::sound::decode(reinterpret_cast<const unsigned char*>(s.data()), s.size());

@@ -38,7 +38,11 @@ int paeth(int a, int b, int c) {
 
 }  // namespace
 
-Image decodePng(const unsigned char* data, size_t size) {
+// TEMPO8 nurMass: Kopf, Bloecke, inflate und die Pruefung der Filterbytes wie
+// sonst; die Filter selbst und die Farben werden nicht gerechnet.
+Image decodePng(const unsigned char* data, size_t size) { return decodePng(data, size, false); }
+
+Image decodePng(const unsigned char* data, size_t size, bool nurMass) {
     Image out;
     auto fail = [&](const char* why) {
         out.error = why;
@@ -129,6 +133,17 @@ Image decodePng(const unsigned char* data, size_t size) {
 }
     if (unpacked.data.size() < expected) { return fail("PNG data is incomplete");
 }
+    if (nurMass) {
+        // Unten scheitert eine Zeile genau dann, wenn ihr Filterbyte keines der
+        // fuenf ist (jede Zeile hat stride >= 1 Bytes); sonst nichts mehr.
+        for (int y = 0; y < height; ++y) {
+            if (unpacked.data[static_cast<size_t>(y) * (stride + 1)] > 4) { return fail("unknown PNG row filter"); }
+        }
+        out.width = width;
+        out.height = height;
+        out.ok = true;
+        return out;
+    }
 
     // Die Zeilenfilter rueckgaengig machen. Jede Zeile beginnt mit einem
     // Filterbyte; die Vorhersage nutzt den linken Nachbarn, die Zeile darueber

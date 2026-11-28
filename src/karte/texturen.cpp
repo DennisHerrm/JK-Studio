@@ -25,9 +25,11 @@
 #include "tokenizer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -775,16 +777,37 @@ std::vector<ShaderEintrag> Texturinventar::verzeichnis(const std::string& dirRoh
     return v;
 }
 
+BildMassZahlen& bildMassZahlen() {
+    static BildMassZahlen z;
+    return z;
+}
+
 // QERApp_LoadImage (image.cpp:36-60): Module alphabetisch, erstes Archiv gewinnt
+// TEMPO8: nur das Mass - image::mass liest mit denselben Lesern und scheitert genau dort, wo image::decode scheitert (dieselben
+// Pruefungen, ohne Bildpunkte). Bis TEMPO8 entpackte das jedes Bild ganz, im Texturbrowser je neuem Shader im Hauptfaden
+// (Show All nach 12 Verzeichnissen: ~1300 Bilder, 35-47 s). BHED_TEMPO8_VORHER=c: wie bisher image::decode.
 bool Texturinventar::bildGroesse(const std::string& texturName, std::size_t& w, std::size_t& h) const {
     if (!m_fs) { return false; }
+    static const bool vorher = [] {
+        const char* v = std::getenv("BHED_TEMPO8_VORHER");
+        return v != nullptr && std::strchr(v, 'c') != nullptr;
+    }();
     for (const char* typ : {"jpg", "png", "tga"}) {
         std::string daten;
         if (m_fs->dateiLesen(texturName + '.' + typ, daten)) {
-            const image::Image bild = image::decode(reinterpret_cast<const unsigned char*>(daten.data()), daten.size());
-            if (!bild.ok || bild.width <= 0 || bild.height <= 0) { return false; }   // Laden scheitert -> notex
-            w = static_cast<std::size_t>(bild.width);
-            h = static_cast<std::size_t>(bild.height);
+            const auto* d = reinterpret_cast<const unsigned char*>(daten.data());
+            image::Mass m;
+            if (vorher) {
+                const image::Image bild = image::decode(d, daten.size());
+                m.ok = bild.ok;
+                m.width = bild.width;
+                m.height = bild.height;
+            } else {
+                m = image::mass(d, daten.size());
+            }
+            if (!m.ok || m.width <= 0 || m.height <= 0) { return false; }   // Laden scheitert -> notex
+            w = static_cast<std::size_t>(m.width);
+            h = static_cast<std::size_t>(m.height);
             return true;
         }
     }
@@ -803,6 +826,7 @@ Texturinventar::BildMass Texturinventar::bildMass(const std::string& shader) con
         if (it != m_groessen.end()) { return it->second; }
     }
     // Shader -> Editorbild; ohne Definition ist der Name selbst das Bild
+    const auto t0 = std::chrono::steady_clock::now();
     const ShaderEintrag* s = shaderFinden(shader);
     const std::string bild = s ? s->texturName : shader;
     BildMass m;   // notex.png / shadernotex.png: 64 x 64
@@ -813,9 +837,17 @@ Texturinventar::BildMass Texturinventar::bildMass(const std::string& shader) con
         m.hoehe = h;
         m.gefunden = true;
     }
+    BildMassZahlen& z = bildMassZahlen();
+    ++z.gelesen;
+    z.nanosekunden += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
     std::lock_guard<std::mutex> l(m_sperre);
     m_groessen[shader] = m;
     return m;
+}
+
+bool Texturinventar::bildMassBekannt(const std::string& shader) const {
+    std::lock_guard<std::mutex> l(m_sperre);
+    return m_groessen.count(shader) != 0U;
 }
 
 std::array<unsigned char, 256> gammaTabelle(float gamma) {
