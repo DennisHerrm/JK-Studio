@@ -17,6 +17,10 @@
 //   --raum <rand>      OBJBRUSH3: Abstand des caulk-Raums zum Netz (Vorgabe 64; groesser fuer Kameras, die das ganze Modell sehen)
 //   --roh <datei>      OBJBRUSH6: das Ergebnis jedes Teils Bit fuer Bit (Zaehler, je Brush jede Seite: Punkte und st als %a, Shader) - fuer
 //                      den Beleg, dass ein schnellerer Weg genau dasselbe rechnet (die .map rundet auf 10 Stellen)
+//   --wieder           OBJBRUSH7: dieselbe Messung an der geschriebenen und wieder gelesenen .map (so sieht q3map2 die Brushes; WIEDER_*)
+//   --bild             OBJBRUSH7: BILDSTRAHLEN (und mit --wieder WIEDER_BILDSTRAHLEN) ohne die Abweichung (--abweichung kostet viel mehr)
+//   --editorgrund      OBJBRUSH7: welche Seiten der Editor ohne Wicklung laesst (dann fehlen sie in der .map), warum, und ob der Brush sie
+//                      braucht (EDITORGRUND; mit O7_GRUND=1 je Seite eine Zeile GRUND)
 // Gemessen: Brushes, Innenbrushes (kein Strahl von aussen trifft sie zuerst), duenne (schmalste Breite unter 1) und winzige (Volumen
 // unter 1) Brushes, die Netzflaeche ohne Brush dahinter (Loch) bzw. mit Brush davor (vergraben), Strahlen von aussen: trifft das
 // Netz, aber den Brush erst spaeter (Loch der Kollision) bzw. den Brush deutlich vorher (Brush ragt heraus); Netzflaeche, die kein
@@ -873,8 +877,152 @@ Einfuegen einfuegenPruefen(const std::vector<ImportPinsel>& alle) {
     return r;
 }
 
+// OBJBRUSH7: die Seiten eines Brushs, wie die .map sie schreibt - nur die mit Wicklung im Editor (kartenformat.cpp pinselSchreiben,
+// BrushTokenExporter); fehlt dem Editor der Brush (unter 4 Seiten, entartet), bleibt die Liste leer.
+ImportPinsel geschrieben(const ImportPinsel& ip, const Kontext& kx) {
+    ImportPinsel r;
+    r.detail = ip.detail;
+    auto p = std::make_shared<Pinsel>();
+    for (const ImportSeite& s : ip.seiten) {
+        (void)p->ebeneHinzufuegen(Vektor3d(s.p[0].x, s.p[0].y, s.p[0].z), Vektor3d(s.p[1].x, s.p[1].y, s.p[1].z), Vektor3d(s.p[2].x, s.p[2].y, s.p[2].z),
+                                  s.shader, TexturProjektion(), kx);
+    }
+    if (p->anzahl() < 4 || p->entartet(kx)) { return r; }
+    for (const auto& f : p->flaechen()) {
+        if (!f->traegtBei()) { continue; }
+        ImportSeite s;
+        for (std::size_t m = 0; m < 3; ++m) { s.p[m] = {f->ebenenPunkte()[m].x(), f->ebenenPunkte()[m].y(), f->ebenenPunkte()[m].z()}; }
+        s.shader = f->shader();
+        r.seiten.push_back(std::move(s));
+    }
+    return r;
+}
+
+// OBJBRUSH7: wie weit liegen die Ecken von b ausserhalb von a (groesste Ueberschreitung einer Ebene von a); offen: 1e30
+double ragtUeber(const Koerper& b, const Koerper& a) {
+    if (b.offen) { return 1e30; }
+    double m = 0;
+    for (const auto& w : b.fl) {
+        for (const P& q : w) {
+            for (std::size_t j = 0; j < a.n.size(); ++j) { m = std::max(m, dot(a.n[j], q) - a.d[j]); }
+        }
+    }
+    return m;
+}
+
+// OBJBRUSH7: warum bekommt eine Seite im Editor keine Wicklung (dann fehlt sie in der .map), und braucht der Brush sie? Gruende wie
+// Pinsel::wicklungenBauen/bRepBauen (NRC brush.h buildWindings/buildBRep): 0 Ebene ungueltig (plane3_valid), 1 eine andere Seite hat
+// fast dieselbe Normale (plane_unique: plane3_inside, Normale bis 0,001 gleich - die mit dem groesseren Abstand faellt weg, auch als
+// Schnittebene), 2 die Schnitte lassen weniger als drei Punkte (windingForClipPlane), 3 die Aufraeumschritte (Kanten unter 1/256,
+// Flaechen mit zwei Punkten), 4 der ganze Pinsel ohne Wicklungen (weniger als 4 beitragende Seiten). Noetig: ohne genau diese Seite
+// waere der Brush um mehr als 0,01 groesser.
+struct EditorGrund {
+    std::size_t pinsel = 0, mitLeeren = 0, leer = 0;
+    std::array<std::size_t, 5> grund{}, noetig{};
+    std::size_t groesser[4] = {0, 0, 0, 0};   // geschriebener Brush groesser als gerechnet: > 0,01, > 0,1, > 0,5, > 4
+    double groesste = 0;
+};
+
+EditorGrund editorGrund(const std::vector<ImportPinsel>& alle, bool zeigen) {
+    EditorGrund r;
+    const Kontext kx;
+    for (std::size_t n = 0; n < alle.size(); ++n) {
+        const ImportPinsel& ip = alle[n];
+        auto p = std::make_shared<Pinsel>();
+        for (const ImportSeite& s : ip.seiten) {
+            (void)p->ebeneHinzufuegen(Vektor3d(s.p[0].x, s.p[0].y, s.p[0].z), Vektor3d(s.p[1].x, s.p[1].y, s.p[1].z), Vektor3d(s.p[2].x, s.p[2].y, s.p[2].z),
+                                      s.shader, TexturProjektion(), kx);
+        }
+        if (p->anzahl() < 4 || p->entartet(kx)) { continue; }
+        ++r.pinsel;
+        const auto& fl = p->flaechen();
+        bool alleLeer = true;
+        std::size_t leer = 0;
+        for (const auto& f : fl) {
+            alleLeer = alleLeer && !f->traegtBei();
+            leer += f->traegtBei() ? 0 : 1;
+        }
+        if (leer == 0) { continue; }
+        ++r.mitLeeren;
+        r.leer += leer;
+        const Koerper ko = koerperAus(ip);
+        const double ragt = ragtUeber(koerperAus(geschrieben(ip, kx)), ko);
+        const double schwellen[4] = {0.01, 0.1, 0.5, 4.0};
+        for (int s = 0; s < 4; ++s) { r.groesser[s] += ragt > schwellen[s] ? 1 : 0; }
+        r.groesste = std::max(r.groesste, ragt);
+        for (std::size_t i = 0; i < fl.size(); ++i) {
+            const Flaeche& f = *fl[i];
+            if (f.traegtBei()) { continue; }
+            int g = 3;
+            if (alleLeer) {
+                g = 4;
+            } else if (!ebeneGueltig(f.ebene())) {
+                g = 0;
+            } else {
+                bool einzig = true;
+                for (std::size_t j = 0; j < fl.size(); ++j) {
+                    if (j != i && !ebeneInnen(f.ebene(), fl[j]->ebene(), i < j)) { einzig = false; }
+                }
+                if (!einzig) {
+                    g = 1;
+                } else {
+                    Wicklung w;
+                    p->wicklungFuerEbene(w, f.ebene());
+                    g = w.numpoints < 3 ? 2 : 3;
+                }
+            }
+            ++r.grund[static_cast<std::size_t>(g)];
+            // ohne genau diese Seite
+            ImportPinsel ohne;
+            for (std::size_t j = 0; j < fl.size(); ++j) {
+                if (j == i) { continue; }
+                ImportSeite s;
+                for (std::size_t m = 0; m < 3; ++m) { s.p[m] = {fl[j]->ebenenPunkte()[m].x(), fl[j]->ebenenPunkte()[m].y(), fl[j]->ebenenPunkte()[m].z()}; }
+                ohne.seiten.push_back(std::move(s));
+            }
+            const double ri = ragtUeber(koerperAus(ohne), ko);
+            r.noetig[static_cast<std::size_t>(g)] += ri > 0.01 ? 1 : 0;
+            if (zeigen && ri > 0.01) {
+                std::printf("GRUND Brush %zu Seite %zu (%s): Grund %d, ohne sie %.4g groesser | Normale %.7f %.7f %.7f Abstand %.5f\n", n, i, f.shader().c_str(), g,
+                            ri, f.ebene().normal().x(), f.ebene().normal().y(), f.ebene().normal().z(), f.ebene().dist());
+            }
+        }
+        if (zeigen && ragt > 0.01) { std::printf("GRUND Brush %zu: geschrieben %.4g groesser als gerechnet\n", n, ragt); }
+    }
+    return r;
+}
+
+// OBJBRUSH7: die Brushes, wie q3map2 sie liest - eingefuegt wie Insert, die .map geschrieben (karteSchreiben) und wieder gelesen
+// (karteLesen), je Pinsel die Seiten der Datei
+std::vector<ImportPinsel> wiederGelesen(const std::vector<TeilErgebnis>& erg) {
+    Karte kw;
+    (void)karteLesen("{\n\"classname\" \"worldspawn\"\n}\n", kw);
+    kw.anmelden();
+    (void)importEinfuegen(kw, erg, "", {}, -1, nullptr);
+    Karte k2;
+    (void)karteLesen(karteSchreiben(kw), k2);
+    std::vector<ImportPinsel> wl;
+    if (const auto welt = k2.welt()) {
+        for (const auto& kind : welt->kinder()) {
+            if (kind->art() != Primitiv::Art::Pinsel) { continue; }
+            const auto pinsel = std::static_pointer_cast<Pinsel>(kind);
+            ImportPinsel ip;
+            ip.detail = pinsel->istDetail();
+            for (const auto& f : pinsel->flaechen()) {
+                ImportSeite s;
+                for (std::size_t m = 0; m < 3; ++m) { s.p[m] = {f->ebenenPunkte()[m].x(), f->ebenenPunkte()[m].y(), f->ebenenPunkte()[m].z()}; }
+                s.shader = f->shader();
+                ip.seiten.push_back(std::move(s));
+            }
+            wl.push_back(std::move(ip));
+        }
+    }
+    return wl;
+}
+
 int messen(int argc, char** argv) {
     std::string datei = argv[2], basis, kollDatei, gegenDatei, mapDatei, rohDatei;
+    bool wieder = false, grundAn = false, bild = false;   // OBJBRUSH7
     double skala = 1.0;
     double raumRand = 64.0;
     double naeherung = 0.0;
@@ -917,6 +1065,12 @@ int messen(int argc, char** argv) {
             raumRand = std::max(16.0, std::atof(argv[++i]));
         } else if (a == "--roh" && i + 1 < argc) {
             rohDatei = argv[++i];
+        } else if (a == "--wieder") {
+            wieder = true;
+        } else if (a == "--editorgrund") {
+            grundAn = true;
+        } else if (a == "--bild") {
+            bild = true;
         }
     }
     ImportNetz netz;
@@ -1032,15 +1186,18 @@ int messen(int argc, char** argv) {
                 e.strahlNetz > 0 ? 100.0 * static_cast<double>(e.strahlAussen) / static_cast<double>(e.strahlNetz) : 0.0, e.strahlDaneben, e.strahlRueck, summe.ms, msMess);
     {
         const Einfuegen ein = einfuegenPruefen(alle);
-        std::size_t unbaubar = 0, q3detail = 0, verdickt = 0;
+        std::size_t unbaubar = 0, q3detail = 0, verdickt = 0, geteilt = 0;
         for (const TeilErgebnis& t : erg) {
             unbaubar += t.zellen.unbaubar;
             q3detail += t.zellen.q3detail;
             verdickt += t.zellen.verdickt;
+            geteilt += t.zellen.geteilt;   // OBJBRUSH7
         }
         std::printf("EINFUEGEN %s | erzeugt %zu, in der Karte %zu (fehlen: unter 4 Seiten %zu, entartet %zu) | Seiten ohne Wicklung im Editor %zu in %zu Brushes | "
-                    "q3map2: strukturell unter 4 Seiten %zu, strukturell duenner als 0,1 %zu, Seiten verschweisst %zu | Ebenenpunkte weiter als 65536: %zu | Import: weggelassen %zu, detail fuer q3map2 %zu, verdickt %zu\n",
+                    "q3map2: strukturell unter 4 Seiten %zu, strukturell duenner als 0,1 %zu, Seiten verschweisst %zu | Ebenenpunkte weiter als 65536: %zu | Import: weggelassen %zu, detail fuer q3map2 %zu, verdickt %zu",
                     name.c_str(), ein.erzeugt, ein.editor, ein.unter4, ein.entartet, ein.leereSeiten, ein.mitLeeren, ein.q3unter4, ein.q3duenn, ein.q3weg, ein.fern, unbaubar, q3detail, verdickt);
+        if (geteilt > 0) { std::printf(", geteilt %zu", geteilt); }   // OBJBRUSH7: nur dann - sonst bleibt die Zeile wie vorher
+        std::printf("\n");
         const auto nennen = [&](const char* was, const std::vector<std::size_t>& liste) {
             for (std::size_t n = 0; n < wo && n < liste.size(); ++n) {
                 std::size_t teil = 0, rest = liste[n];
@@ -1070,6 +1227,12 @@ int messen(int argc, char** argv) {
         };
         nennen("FEHLT", ein.fehlt);
         nennen("Q3UNTER4", ein.q3fehlt);
+    }
+    if (bild && !abweichungAn) {   // OBJBRUSH7: nur die Strahlen (auswerten), ohne die Abweichung
+        std::printf("BILDSTRAHLEN %s | %zu Strahlen sehen etwas, beide %zu: Brush spaeter %zu, frueher %zu (mehr als 0,5; groesste %.3f) | nur Netz %zu, "
+                    "nur Brushes %zu | hinter einem Brush (durch caulk): frueher %zu, nur Brushes %zu\n",
+                    name.c_str(), e.bildStrahlen, e.bildBeide, e.bildSpaeter, e.bildFrueher, e.bildGroesste, e.bildNurNetz, e.bildNurPinsel,
+                    e.bildFrueherHinter, e.bildNurPinselHinter);
     }
     if (abweichungAn) {
         const Abweichung a = abweichung(dreiecke, alle, 0.25, &e.netzVorn);
@@ -1119,6 +1282,41 @@ int messen(int argc, char** argv) {
                         r != nullptr && r->zellen.prismenGewaehlt ? 1 : 0, r != nullptr ? r->zellen.deckel : 0, b.seiten.size(), st.seite, s.shader.c_str(), st.q.x, st.q.y,
                         st.q.z, s.p[0].x, s.p[0].y, s.p[0].z, s.p[1].x, s.p[1].y, s.p[1].z, s.p[2].x, s.p[2].y, s.p[2].z);
             std::printf("WO   Stuecke:%s\n", st.stuecke.c_str());
+        }
+    }
+    if (grundAn) {
+        const EditorGrund g = editorGrund(alle, std::getenv("O7_GRUND") != nullptr);
+        std::printf("EDITORGRUND %s | Brushes im Editor %zu, mit Seiten ohne Wicklung %zu, Seiten ohne Wicklung %zu: ungueltig %zu (noetig %zu), fast gleiche "
+                    "Normale %zu (%zu), Schnitt leer %zu (%zu), Aufraeumen %zu (%zu), Pinsel leer %zu (%zu) | geschrieben groesser als gerechnet: ueber 0,01 %zu, "
+                    "0,1 %zu, 0,5 %zu, 4 %zu, groesste %.4g\n",
+                    name.c_str(), g.pinsel, g.mitLeeren, g.leer, g.grund[0], g.noetig[0], g.grund[1], g.noetig[1], g.grund[2], g.noetig[2], g.grund[3], g.noetig[3],
+                    g.grund[4], g.noetig[4], g.groesser[0], g.groesser[1], g.groesser[2], g.groesser[3], g.groesste);
+    }
+    if (wieder) {
+        // OBJBRUSH7: dieselbe Messung an der geschriebenen und wieder gelesenen .map (so sieht q3map2 die Brushes): Einfuegen wie Insert,
+        // karteSchreiben, karteLesen, je Pinsel die Seiten der Datei
+        const std::vector<ImportPinsel> wl = wiederGelesen(erg);
+        std::size_t offen = 0;
+        for (const ImportPinsel& ip : wl) { offen += koerperAus(ip).offen ? 1 : 0; }
+        Ergebnis ew = auswerten(dreiecke, wl, raster);
+        std::printf("WIEDER_MESSUNG %s | Brushes %zu (berechnet %zu), offen (bis an den Weltrand) %zu | Loch %.2f %% | Strahlen auf die Vorderseite %zu: Loch %.2f %%, "
+                    "heraus %.2f %%\n",
+                    name.c_str(), wl.size(), alle.size(), offen, ew.flaeche > 0 ? 100 * ew.loch / ew.flaeche : 0.0, ew.strahlNetz,
+                    ew.strahlNetz > 0 ? 100.0 * static_cast<double>(ew.strahlLoch) / static_cast<double>(ew.strahlNetz) : 0.0,
+                    ew.strahlNetz > 0 ? 100.0 * static_cast<double>(ew.strahlAussen) / static_cast<double>(ew.strahlNetz) : 0.0);
+        if (abweichungAn || bild) {
+            std::printf("WIEDER_BILDSTRAHLEN %s | %zu Strahlen sehen etwas, beide %zu: Brush spaeter %zu, frueher %zu (mehr als 0,5; groesste %.3f) | nur Netz %zu, "
+                        "nur Brushes %zu | hinter einem Brush (durch caulk): frueher %zu, nur Brushes %zu\n",
+                        name.c_str(), ew.bildStrahlen, ew.bildBeide, ew.bildSpaeter, ew.bildFrueher, ew.bildGroesste, ew.bildNurNetz, ew.bildNurPinsel,
+                        ew.bildFrueherHinter, ew.bildNurPinselHinter);
+        }
+        if (abweichungAn) {
+            const Abweichung aw = abweichung(dreiecke, wl, 0.25, &ew.netzVorn);
+            std::size_t ueber = 0;
+            for (const Abweichung::Stelle& st : aw.stellen) { ueber += st.ab > 0.5 ? 1 : 0; }
+            std::printf("WIEDER_ABWEICHUNG_SICHTBAR %s | Seiten -> Netz ohne Stuecke schmaler als 0,05: groesste %.3f | Proben weiter als 0,1: %zu von %zu | "
+                        "Seiten ueber 0,5: %zu\n",
+                        name.c_str(), aw.seiteMaxBreit, aw.seiteUeber, aw.seiteProben, ueber);
         }
     }
     if (kollDatei.empty() && mapDatei.empty()) { return 0; }
