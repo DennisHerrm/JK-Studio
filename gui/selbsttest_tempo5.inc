@@ -51,6 +51,9 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
         std::chrono::steady_clock::time_point vorher{};
         std::chrono::steady_clock::time_point anfang{};
         tempo7::Zahlen z7;   // TEMPO7: Stand der Zaehler bei der Handlung
+        std::size_t m8gelesen = 0;      // TEMPO8: Texturinventar::bildMass bei der Handlung
+        int ladenBild = 0;              // TEMPO8: das letzte Bild der Handlung, in dem der Texturbrowser noch Verzeichnisse las
+        std::uint64_t m8ns = 0;
     };
     auto st = std::make_shared<Stand>();
     return {"TEMPO5 " + name, [=](int b) {
@@ -75,6 +78,12 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                     tempo7::zahlen().meistJeBild = 0;
                     tempo7::zahlen().anlegenMsMeistJeBild = 0.0;
                     st->z7 = tempo7::zahlen();
+                    st->m8gelesen = karte::bildMassZahlen().gelesen.load();
+                    tempo8::zahlen().zeigenMsMeist = 0.0;
+                    tempo8::zahlen().teileMsMeist = 0.0;
+                    tempo8::zahlen().baumMsMeist = 0.0;
+                    tempo8::zahlen().browserMsMeist = 0.0;
+                    st->m8ns = karte::bildMassZahlen().nanosekunden.load();
                     if (tun) { tun(); }
                     return false;
                 }
@@ -90,7 +99,9 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                 // TEMPO6: bis ruhig - keine Bilder und Vorschauen mehr unterwegs (kameraBrauchtBilder; die Kamera steht hier); die Reihe
                 // laeuft dafuer ueber die "bilder" hinaus (hoechstens 400 Bilder)
                 if (st->ruhigMs < 0.0 && !ke::kameraBrauchtBilder()) { st->ruhigMs = std::chrono::duration<double, std::milli>(jetzt - st->anfang).count(); }
-                if (b < bilder + 1 || (st->ruhigMs < 0.0 && b < 400)) { return false; }
+                // TEMPO8: solange der Texturbrowser Verzeichnisse liest, und danach noch einmal 400 Bilder fuer die Vorschaubilder
+                if (ke::texturenLaden()) { st->ladenBild = b; }
+                if (b < bilder + 1 || (st->ruhigMs < 0.0 && b < std::min(40000, std::max(400, st->ladenBild + 400)))) { return false; }
                 diag::detail("TEMPO-PROFIL aus");
                 render::bildMessung(false);
                 g_m1Messen = false;
@@ -116,6 +127,18 @@ Schritt handeln(const std::string& name, std::function<void()> tun, int bilder =
                               z7.anlegenMsMeistJeBild, z7.aufgeschoben - st->z7.aufgeschoben, z7.anlegenMsSumme - st->z7.anlegenMsSumme, z7.budgetMs, z7.bilderUeber[0] - st->z7.bilderUeber[0], z7.bilderUeber[1] - st->z7.bilderUeber[1], z7.bilderUeber[2] - st->z7.bilderUeber[2],
                               z7.abholenAufrufe - st->z7.abholenAufrufe);
                 diag::detail(t7);
+                // TEMPO8: das Bild der Handlung selbst und was bildMass darin gelesen hat (alle Faeden zusammen)
+                char t8[420];
+                const tempo8::Zahlen& z8 = tempo8::zahlen();
+                std::snprintf(t8, sizeof(t8),
+                              "TEMPO8 %s: Bild der Handlung %.1f ms, laengstes danach %.1f ms, bildMass gelesen %zu in %.1f ms, ruhig nach %.0f ms | laengstes: "
+                              "Verzeichnis zeigen %.1f, Teile %.1f, Baum %.1f, Browser %.1f ms",
+                              name.c_str(), st->cpu.empty() ? 0.0 : st->cpu[0],
+                              st->cpu.size() > 1 ? *std::max_element(st->cpu.begin() + 1, st->cpu.end()) : 0.0,
+                              karte::bildMassZahlen().gelesen.load() - st->m8gelesen,
+                              static_cast<double>(karte::bildMassZahlen().nanosekunden.load() - st->m8ns) / 1.0e6, st->ruhigMs, z8.zeigenMsMeist,
+                              z8.teileMsMeist, z8.baumMsMeist, z8.browserMsMeist);
+                diag::detail(t8);
                 return true;
             }};
 }
@@ -310,6 +333,123 @@ void assetMelden(std::vector<Schritt>& s, const std::string& wann) {
     }));
 }
 
+// TEMPO8: jedes Bild der Spieldaten (jpg, png, tga; je Pfad das erste Archiv wie dateiLesen) und je Bild 16 verfaelschte Fassungen
+// (abgeschnitten auf 1/8, 1/4, 1/2, 3/4, ein Byte weniger, 40 Bytes; 10 einzelne Bytes gekippt, 4 davon im Kopf) mit zwei Lesern
+// vergleichen - in 8 Arbeitsfaeden (Lastgrenze), der Hauptfaden wartet. vergleich liefert leer bei Gleichheit, sonst was abweicht,
+// und zaehlt die Zeit beider Leser (nur Originale); nurJpeg: nur Dateien mit JPEG-Inhalt.
+using BildVergleich = std::function<std::string(const unsigned char*, std::size_t, bool, double&, double&, bool&)>;
+void bilderVergleichen(std::vector<Schritt>& s, const std::string& name, const std::string& wasA, const std::string& wasB, bool nurJpeg,
+                       BildVergleich vergleich) {
+    struct Probe {
+        std::atomic<bool> fertig{false};
+        std::atomic<std::size_t> naechste{0};
+        std::vector<std::string> pfade;
+        std::mutex sperre;
+        std::vector<std::string> abweichungen;
+        std::size_t bilder = 0;
+        std::size_t fassungen = 0;
+        std::size_t gleich = 0;
+        std::size_t okA = 0;
+        std::size_t okVerfaelscht = 0;
+        std::array<std::size_t, 4> jeArt{};   // Unbekannt, Tga, Png, Jpeg (Originale)
+        double msA = 0.0;                     // nur die Originale, Summe der Faeden
+        double msB = 0.0;
+        std::vector<std::thread> faeden;
+    };
+    auto pr = std::make_shared<Probe>();
+    s.push_back(tu("TEMPO8: " + name + " pruefen (Start)", [pr, name, nurJpeg, vergleich] {
+        const std::shared_ptr<ke::Spielkontext> spiel = ke::editor().karteSpiel;
+        if (!spiel) {
+            diag::detail("TEMPO8 " + name + ": kein Spiel");
+            pr->fertig = true;
+            return;
+        }
+        std::set<std::string> gesehen;
+        for (const char* typ : {"jpg", "png", "tga"}) {
+            for (const std::string& d : spiel->fs.dateien("", typ, 64)) {
+                if (gesehen.insert(d).second) { pr->pfade.push_back(d); }
+            }
+        }
+        diag::detail("TEMPO8 " + name + ": " + std::to_string(pr->pfade.size()) + " Bilder in " + std::to_string(spiel->fs.anzahl()) + " Archiven");
+        if (pr->pfade.empty()) {
+            pr->fertig = true;
+            return;
+        }
+        auto fertigeFaeden = std::make_shared<std::atomic<int>>(0);
+        constexpr int kFaeden = 8;
+        for (int f = 0; f < kFaeden; ++f) {
+            pr->faeden.emplace_back([pr, spiel, fertigeFaeden, nurJpeg, vergleich] {
+                for (;;) {
+                    const std::size_t i = pr->naechste++;
+                    if (i >= pr->pfade.size()) { break; }
+                    std::string daten;
+                    if (!spiel->fs.dateiLesen(pr->pfade[i], daten)) { continue; }
+                    const auto* d0 = reinterpret_cast<const unsigned char*>(daten.data());
+                    const std::size_t n = daten.size();
+                    if (nurJpeg && image::sniff(d0, n) != image::Format::Jpeg) { continue; }
+                    const std::string& pfad = pr->pfade[i];
+                    std::size_t fassungen = 0;
+                    std::size_t gleich = 0;
+                    std::size_t okA = 0;
+                    std::size_t okVerf = 0;
+                    double msA = 0.0;
+                    double msB = 0.0;
+                    std::vector<std::string> ab;
+                    const auto pruefen = [&](const unsigned char* d, std::size_t len, const std::string& wie, bool original) {
+                        bool ok = false;
+                        const std::string anders = vergleich(d, len, original, msA, msB, ok);
+                        (original ? okA : okVerf) += ok ? 1U : 0U;
+                        ++fassungen;
+                        if (anders.empty()) {
+                            ++gleich;
+                        } else {
+                            ab.push_back(wie + ": " + anders);
+                        }
+                    };
+                    pruefen(d0, n, pfad, true);
+                    for (const std::size_t len : {n / 8, n / 4, n / 2, (n * 3) / 4, n > 0 ? n - 1 : 0, std::min<std::size_t>(n, 40)}) {
+                        pruefen(d0, len, pfad + " auf " + std::to_string(len) + " Bytes", false);
+                    }
+                    std::vector<unsigned char> v(d0, d0 + n);
+                    for (std::size_t k = 1; k <= 10 && n > 0; ++k) {
+                        const std::size_t at = k <= 6 ? static_cast<std::size_t>((k * 2654435761ULL) % n) : (k * 37U) % std::min<std::size_t>(n, 200);
+                        v[at] ^= 0xA5;
+                        pruefen(v.data(), n, pfad + " Byte " + std::to_string(at) + " gekippt", false);
+                        v[at] ^= 0xA5;
+                    }
+                    std::lock_guard<std::mutex> l(pr->sperre);
+                    ++pr->bilder;
+                    ++pr->jeArt[static_cast<std::size_t>(image::sniff(d0, n))];
+                    pr->fassungen += fassungen;
+                    pr->gleich += gleich;
+                    pr->okA += okA;
+                    pr->okVerfaelscht += okVerf;
+                    pr->msA += msA;
+                    pr->msB += msB;
+                    for (std::string& x : ab) { pr->abweichungen.push_back(std::move(x)); }
+                }
+                if (++*fertigeFaeden == kFaeden) { pr->fertig = true; }
+            });
+        }
+    }));
+    s.push_back(stufe9c::langeWarten("TEMPO8: " + name + " geprueft", [pr] { return pr->fertig.load(); }, 3600000));
+    s.push_back(tu("TEMPO8: " + name + " pruefen (Ergebnis)", [pr, name, wasA, wasB] {
+        for (std::thread& t : pr->faeden) { t.join(); }
+        pr->faeden.clear();
+        char t[520];
+        std::snprintf(t, sizeof(t),
+                      "TEMPO8 %s: %zu Bilder (TGA %zu, PNG %zu, JPEG %zu, unbekannt %zu), davon %s ok %zu; %zu Fassungen, gleich %zu, Abweichungen %zu; "
+                      "verfaelschte %s ok %zu; Originale %s %.0f ms, %s %.0f ms (Summe der Faeden)",
+                      name.c_str(), pr->bilder, pr->jeArt[1], pr->jeArt[2], pr->jeArt[3], pr->jeArt[0], wasA.c_str(), pr->okA, pr->fassungen, pr->gleich,
+                      pr->abweichungen.size(), wasA.c_str(), pr->okVerfaelscht, wasA.c_str(), pr->msA, wasB.c_str(), pr->msB);
+        diag::detail(t);
+        for (std::size_t i = 0; i < std::min<std::size_t>(40, pr->abweichungen.size()); ++i) {
+            diag::detail("TEMPO8 " + name + " Abweichung: " + pr->abweichungen[i]);
+        }
+    }));
+    s.push_back(pruefe("TEMPO8: " + name + " - " + wasB + " = " + wasA + " fuer alle Bilder und Fassungen", [pr] { return pr->bilder > 0 && pr->abweichungen.empty(); }));
+}
+
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s;
     auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
@@ -459,7 +599,9 @@ std::vector<Schritt> schritte() {
             }
             for (const std::string& d : dirs) { ke::texturVerzeichnisZeigen(d); }
             ke::texturBefehl("ShowAllTextures");
-            if (ed.texBro.unbenutzteVerstecken) { ke::texturBefehl("ShowAllTextures"); }
+            // TEMPO8: nach Verzeichnissen immer ein zweites Mal (sie schalten Hide Unused aus, das erste Show All ein) - der Zustand
+            // steht erst nach dem Laden fest, die Befehle warten dahinter
+            if (!dirs.empty() || ed.texBro.unbenutzteVerstecken) { ke::texturBefehl("ShowAllTextures"); }
             diag::detail("TEMPO5: Texturbrowser nach " + std::to_string(dirs.size()) + " Verzeichnissen: " + std::to_string(ed.aktiveShader.alle().size()) +
                          " aktive Shader");
         }));
@@ -496,6 +638,117 @@ std::vector<Schritt> schritte() {
                           namen.size(), kRunden, aufrufe > 0.0 ? ms * 1000.0 / aufrufe : 0.0, ms * 1000.0 / kRunden, da / kRunden);
             diag::detail(t);
         }));
+    }
+    // TEMPO8 (nur mit BHED_TEMPO5=...,klicks): wie ein Nutzer - Show All gleich nach dem Oeffnen (zweimal: die benutzten, dann alle),
+    // dann je Klick ein Verzeichnis des Baums (die Verzeichnisse der Shader der Karte wie texbrowser_showall, je eines je Handlung wie
+    // baumAktivieren), dann Show All (zweimal); danach Lage, Bilder und die Liste der aktiven Shader (Pruefsummen gegen rot)
+    if (teilAusdruecklich("klicks")) {
+        auto dirs = std::make_shared<std::vector<std::string>>();
+        add(tu("TEMPO8: Verzeichnisse der Karte", [dirs] {
+            ke::Editor& ed = ke::editor();
+            std::set<std::string> d;
+            for (const auto& [n, sh] : ed.aktiveShader.alle()) {
+                (void)sh;
+                const std::size_t a = n.find('/');
+                const std::size_t z = n.rfind('/');
+                if (a != std::string::npos && z != a) { d.insert(n.substr(a + 1, z - a)); }
+            }
+            dirs->assign(d.begin(), d.end());
+            std::string t;
+            for (const std::string& x : *dirs) { t += " " + x; }
+            diag::detail("TEMPO8: " + std::to_string(dirs->size()) + " Verzeichnisse der Karte:" + t + " | " + std::to_string(ed.aktiveShader.alle().size()) +
+                         " aktive Shader");
+        }));
+        add(handeln("texklick_showall_vorher1", [] { ke::texturBefehl("ShowAllTextures"); }));
+        add(handeln("texklick_showall_vorher2", [] { ke::texturBefehl("ShowAllTextures"); }));
+        constexpr std::size_t kPlaetze = 16;   // so viele Klicks hoechstens (die Ersatzkarte hat 12 Verzeichnisse)
+        for (std::size_t i = 0; i < kPlaetze; ++i) {
+            add(handeln("texklick_" + std::to_string(i + 1), [dirs, i] {
+                if (i >= dirs->size()) { return; }
+                ke::texturVerzeichnisZeigen((*dirs)[i]);
+                diag::detail("TEMPO8: Klick " + std::to_string(i + 1) + " '" + (*dirs)[i] + "' angefordert");
+            }, 6));
+            add(warteBis("TEMPO8: Klick " + std::to_string(i + 1) + " gezeigt", [] { return !ke::texturenLaden(); }, 60000));
+            add(tu("TEMPO8: Klick " + std::to_string(i + 1) + " Stand", [dirs, i] {
+                if (i >= dirs->size()) { return; }
+                diag::detail("TEMPO8: Klick " + std::to_string(i + 1) + " '" + (*dirs)[i] + "': " + std::to_string(ke::editor().aktiveShader.alle().size()) +
+                             " aktive Shader");
+            }));
+        }
+        add(handeln("texklick_showall1", [] { ke::texturBefehl("ShowAllTextures"); }));
+        add(handeln("texklick_showall2", [] {
+            if (ke::editor().texBro.unbenutzteVerstecken) { ke::texturBefehl("ShowAllTextures"); }
+        }));
+        add(warteBis("TEMPO8: Bilder des Texturbrowsers", [] { return ke::kameraBilderFertig(); }, 20000));
+        add(pause(1.0));
+        add(texturBrowserMelden("klicks"));
+        add(texturBrowserBilderMelden("klicks"));
+        add(tu("TEMPO8: Liste der aktiven Shader", [] {
+            // die Trefferliste in ihrer Reihenfolge mit Mass, notex (bildFehlt) und Art: die Pruefsumme gegen rot
+            const ke::Editor& ed = ke::editor();
+            std::uint64_t h = 1469598103934665603ULL;
+            const auto dazu = [&h](std::uint64_t x) { h = (h ^ x) * 1099511628211ULL; };
+            std::size_t fehlt = 0;
+            for (const auto& [n, sh] : ed.aktiveShader.alle()) {
+                for (const char c : n) { dazu(static_cast<unsigned char>(c)); }
+                dazu(sh.breite);
+                dazu(sh.hoehe);
+                dazu(sh.bildFehlt ? 1U : 0U);
+                dazu(sh.standard ? 1U : 0U);
+                fehlt += sh.bildFehlt ? 1U : 0U;
+            }
+            char t[260];
+            std::snprintf(t, sizeof(t), "TEMPO8 aktive Shader: %zu, ohne Bild %zu, Pruefsumme %016llx, Verzeichnis '%s', unbenutzte versteckt %d",
+                          ed.aktiveShader.alle().size(), fehlt, static_cast<unsigned long long>(h), ed.texBro.verzeichnis.c_str(),
+                          ed.texBro.unbenutzteVerstecken ? 1 : 0);
+            diag::detail(t);
+        }));
+    }
+    // TEMPO8 (nur mit BHED_TEMPO5=...,mass): image::mass gegen image::decode - ok, Breite und Hoehe muessen gleich sein
+    if (teilAusdruecklich("mass")) {
+        bilderVergleichen(s, "Bildmasse", "decode", "mass", false,
+                          [](const unsigned char* d, std::size_t n, bool original, double& msA, double& msB, bool& okA) -> std::string {
+                              const auto t0 = std::chrono::steady_clock::now();
+                              const image::Image a = image::decode(d, n);
+                              const auto t1 = std::chrono::steady_clock::now();
+                              const image::Mass b = image::mass(d, n);
+                              const auto t2 = std::chrono::steady_clock::now();
+                              if (original) {
+                                  msA += std::chrono::duration<double, std::milli>(t1 - t0).count();
+                                  msB += std::chrono::duration<double, std::milli>(t2 - t1).count();
+                              }
+                              okA = a.ok;
+                              if (a.ok == b.ok && (!a.ok || (a.width == b.width && a.height == b.height))) { return {}; }
+                              return "decode ok " + std::to_string(a.ok ? 1 : 0) + " " + std::to_string(a.width) + "x" + std::to_string(a.height) + ", mass ok " +
+                                     std::to_string(b.ok ? 1 : 0) + " " + std::to_string(b.width) + "x" + std::to_string(b.height);
+                          });
+    }
+    // TEMPO8 (nur mit BHED_TEMPO5=...,jpeg): der JPEG-Leser wie vorher (image::tempo8JpegVorher, je Faden) gegen neu - ok, Fehlertext,
+    // Breite, Hoehe, Alpha und jedes Byte der Bildpunkte muessen gleich sein (nur Dateien mit JPEG-Inhalt)
+    if (teilAusdruecklich("jpeg")) {
+        bilderVergleichen(s, "JPEG", "vorher", "neu", true,
+                          [](const unsigned char* d, std::size_t n, bool original, double& msA, double& msB, bool& okA) -> std::string {
+                              image::tempo8JpegVorher(true);
+                              const auto t0 = std::chrono::steady_clock::now();
+                              const image::Image a = image::decode(d, n);
+                              const auto t1 = std::chrono::steady_clock::now();
+                              image::tempo8JpegVorher(false);
+                              const image::Image b = image::decode(d, n);
+                              const auto t2 = std::chrono::steady_clock::now();
+                              if (original) {
+                                  msA += std::chrono::duration<double, std::milli>(t1 - t0).count();
+                                  msB += std::chrono::duration<double, std::milli>(t2 - t1).count();
+                              }
+                              okA = a.ok;
+                              if (a.ok == b.ok && a.error == b.error && a.width == b.width && a.height == b.height && a.hasAlpha == b.hasAlpha && a.rgba == b.rgba) {
+                                  return {};
+                              }
+                              std::size_t erste = 0;
+                              while (erste < std::min(a.rgba.size(), b.rgba.size()) && a.rgba[erste] == b.rgba[erste]) { ++erste; }
+                              return "vorher ok " + std::to_string(a.ok ? 1 : 0) + " " + std::to_string(a.width) + "x" + std::to_string(a.height) + " (" + a.error +
+                                     "), neu ok " + std::to_string(b.ok ? 1 : 0) + " " + std::to_string(b.width) + "x" + std::to_string(b.height) + " (" + b.error +
+                                     "), erstes anderes Byte " + std::to_string(erste);
+                          });
     }
     if (teilGewaehlt("asset")) {
         add(tu("TEMPO5: Asset-Browser auf (Modelle)", [] {

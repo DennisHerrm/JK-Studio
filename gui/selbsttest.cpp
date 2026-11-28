@@ -79,6 +79,7 @@
 #include "karte_tempo5.h"                // TEMPO5: Schalter und Zaehler (ke_tempo5)
 #include "karte_tempo6.h"                // TEMPO6: Schalter und Zaehler (ke_tempo5)
 #include "karte_tempo7.h"                // TEMPO7: Schalter und Zaehler (ke_tempo5, modellsetzen)
+#include "karte_tempo8.h"                // TEMPO8: Schalter (ke_tempo5)
 #include "fenster_dock.h"           // dock1: Panels herausnehmen, Anordnungen
 #include "dockvorgabe.h"            // dock4: Map Editor und Menu Editor im DockSpace
 #include "tabfenster.h"             // rc609 T1: ganze Tabs in eigenen Fenstern
@@ -132,6 +133,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <fstream>
