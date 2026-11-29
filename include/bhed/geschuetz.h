@@ -99,7 +99,9 @@ inline constexpr int kSchadenRadius = 0x00000001;          // DAMAGE_RADIUS
 inline constexpr int kSchadenOhneRuestung = 0x00000002;    // DAMAGE_NO_ARMOR
 inline constexpr int kSchadenOhneRueckstoss = 0x00000008;  // DAMAGE_NO_KNOCKBACK (g_local.h:471 OJ, :509 MD; KAMPF c2: war 0x4 - innen gleich gesetzt und gelesen, die Flags der Scheibe brauchen den echten Wert)
 inline constexpr int kSchadenTodesRueckstoss = 0x00000080; // DAMAGE_DEATH_KNOCKBACK
-inline constexpr int kSchadenSchwereWaffe = 0x00000800;    // DAMAGE_HEAVY_WEAP_CLASS
+// DAMAGE_HEAVY_WEAP_CLASS (g_local.h:480 OJ, :510 MD9, codeJK2 :426, codemp :1178). REL614: war 0x800 - das ist DAMAGE_NO_KILL (:479 OJ):
+// seit KAMPF c2 (G_Damage liest DAMAGE_NO_KILL) toetete der Bolzen eines misc_turretG2 keine Figur mehr, sie blieb bei 1 Lebenspunkt
+inline constexpr int kSchadenSchwereWaffe = 0x00001000;
 
 // Entity-Nummern der Spuren und Auftraege: Index in MapData::entities (Brushes,
 // Geschuetze, Fallen, misc_model_breakable), Figuren ab kSchussFigur + Index in
