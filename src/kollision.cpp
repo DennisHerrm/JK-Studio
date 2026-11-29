@@ -798,7 +798,6 @@ void facettenKanten(PatchBau& pb, KollisionsKarte::Facette& f) {   // CM_AddFace
 }
 void patchAusGitter(Gitter& g, KollisionsKarte::Patch& pf) {   // CM_PatchCollideFromGrid
     PatchBau pb;
-    enum { kOben = 0, kRechts = 1, kUnten = 2, kLinks = 3 };
     for (int i = 0; i < g.breite - 1; ++i) {
         for (int j = 0; j < g.hoehe - 1; ++j) {
             pb.ge(i, j, 0) = findeEbene(pb, g.at(i, j), g.at(i + 1, j), g.at(i + 1, j + 1));
@@ -807,50 +806,60 @@ void patchAusGitter(Gitter& g, KollisionsKarte::Patch& pf) {   // CM_PatchCollid
     }
     for (int i = 0; i < g.breite - 1; ++i) {
         for (int j = 0; j < g.hoehe - 1; ++j) {
-            int r[4] = {-1, -1, -1, -1};
-            bool na[4] = {false, false, false, false};
+            // borders[EN_TOP..EN_LEFT] und noAdjust[] von CM_PatchCollideFromGrid als einzelne Variablen: MSVC 19.52.37029
+            // (GitHub-Runner seit 23.11.2026) liess mit int r[4]/bool na[4] im Viereck-Zweig die vier Kopien nach
+            // f.raender/f.nichtAnpassen ganz weg - jede flache Patch-Zelle bekam Raender 0 und damit keine Facette
+            // (ctest bewegung Pa1, karte_spielen Patch-Bogen); 19.50 und 19.51 uebersetzten es richtig.
+            int rOben = -1;
+            int rRechts = -1;
+            int rUnten = -1;
+            int rLinks = -1;
+            bool naOben = false;
+            bool naRechts = false;
+            bool naUnten = false;
+            bool naLinks = false;
             if (j > 0) {
-                r[kOben] = pb.ge(i, j - 1, 1);
+                rOben = pb.ge(i, j - 1, 1);
             } else if (g.rundHoehe) {
-                r[kOben] = pb.ge(i, g.hoehe - 2, 1);
+                rOben = pb.ge(i, g.hoehe - 2, 1);
             }
-            na[kOben] = r[kOben] == pb.ge(i, j, 0);
-            if (r[kOben] == -1 || na[kOben]) { r[kOben] = kantenEbene(pb, g, i, j, 0); }
+            naOben = rOben == pb.ge(i, j, 0);
+            if (rOben == -1 || naOben) { rOben = kantenEbene(pb, g, i, j, 0); }
             if (j < g.hoehe - 2) {
-                r[kUnten] = pb.ge(i, j + 1, 0);
+                rUnten = pb.ge(i, j + 1, 0);
             } else if (g.rundHoehe) {
-                r[kUnten] = pb.ge(i, 0, 0);
+                rUnten = pb.ge(i, 0, 0);
             }
-            na[kUnten] = r[kUnten] == pb.ge(i, j, 1);
-            if (r[kUnten] == -1 || na[kUnten]) { r[kUnten] = kantenEbene(pb, g, i, j, 2); }
+            naUnten = rUnten == pb.ge(i, j, 1);
+            if (rUnten == -1 || naUnten) { rUnten = kantenEbene(pb, g, i, j, 2); }
             if (i > 0) {
-                r[kLinks] = pb.ge(i - 1, j, 0);
+                rLinks = pb.ge(i - 1, j, 0);
             } else if (g.rundBreite) {
-                r[kLinks] = pb.ge(g.breite - 2, j, 0);
+                rLinks = pb.ge(g.breite - 2, j, 0);
             }
-            na[kLinks] = r[kLinks] == pb.ge(i, j, 1);
-            if (r[kLinks] == -1 || na[kLinks]) { r[kLinks] = kantenEbene(pb, g, i, j, 3); }
+            naLinks = rLinks == pb.ge(i, j, 1);
+            if (rLinks == -1 || naLinks) { rLinks = kantenEbene(pb, g, i, j, 3); }
             if (i < g.breite - 2) {
-                r[kRechts] = pb.ge(i + 1, j, 1);
+                rRechts = pb.ge(i + 1, j, 1);
             } else if (g.rundBreite) {
-                r[kRechts] = pb.ge(0, j, 1);
+                rRechts = pb.ge(0, j, 1);
             }
-            na[kRechts] = r[kRechts] == pb.ge(i, j, 0);
-            if (r[kRechts] == -1 || na[kRechts]) { r[kRechts] = kantenEbene(pb, g, i, j, 1); }
+            naRechts = rRechts == pb.ge(i, j, 0);
+            if (rRechts == -1 || naRechts) { rRechts = kantenEbene(pb, g, i, j, 1); }
             if (static_cast<int>(pb.facetten.size()) >= kMaxFacets) { break; }   // Com_Error MAX_FACETS
             KollisionsKarte::Facette f;
             if (pb.ge(i, j, 0) == pb.ge(i, j, 1)) {
                 if (pb.ge(i, j, 0) == -1) { continue; }
                 f.flaeche = pb.ge(i, j, 0);
                 f.zahl = 4;
-                f.raender[0] = r[kOben];
-                f.nichtAnpassen[0] = na[kOben];
-                f.raender[1] = r[kRechts];
-                f.nichtAnpassen[1] = na[kRechts];
-                f.raender[2] = r[kUnten];
-                f.nichtAnpassen[2] = na[kUnten];
-                f.raender[3] = r[kLinks];
-                f.nichtAnpassen[3] = na[kLinks];
+                f.raender[0] = rOben;
+                f.nichtAnpassen[0] = naOben;
+                f.raender[1] = rRechts;
+                f.nichtAnpassen[1] = naRechts;
+                f.raender[2] = rUnten;
+                f.nichtAnpassen[2] = naUnten;
+                f.raender[3] = rLinks;
+                f.nichtAnpassen[3] = naLinks;
                 randInnen(pb, f, g, i, j, -1);
                 if (facetteGueltig(pb, f)) {
                     facettenKanten(pb, f);
@@ -859,13 +868,13 @@ void patchAusGitter(Gitter& g, KollisionsKarte::Patch& pf) {   // CM_PatchCollid
             } else {
                 f.flaeche = pb.ge(i, j, 0);
                 f.zahl = 3;
-                f.raender[0] = r[kOben];
-                f.nichtAnpassen[0] = na[kOben];
-                f.raender[1] = r[kRechts];
-                f.nichtAnpassen[1] = na[kRechts];
+                f.raender[0] = rOben;
+                f.nichtAnpassen[0] = naOben;
+                f.raender[1] = rRechts;
+                f.nichtAnpassen[1] = naRechts;
                 f.raender[2] = pb.ge(i, j, 1);
                 if (f.raender[2] == -1) {
-                    f.raender[2] = r[kUnten];
+                    f.raender[2] = rUnten;
                     if (f.raender[2] == -1) { f.raender[2] = kantenEbene(pb, g, i, j, 4); }
                 }
                 randInnen(pb, f, g, i, j, 0);
@@ -877,13 +886,13 @@ void patchAusGitter(Gitter& g, KollisionsKarte::Patch& pf) {   // CM_PatchCollid
                 KollisionsKarte::Facette f2;
                 f2.flaeche = pb.ge(i, j, 1);
                 f2.zahl = 3;
-                f2.raender[0] = r[kUnten];
-                f2.nichtAnpassen[0] = na[kUnten];
-                f2.raender[1] = r[kLinks];
-                f2.nichtAnpassen[1] = na[kLinks];
+                f2.raender[0] = rUnten;
+                f2.nichtAnpassen[0] = naUnten;
+                f2.raender[1] = rLinks;
+                f2.nichtAnpassen[1] = naLinks;
                 f2.raender[2] = pb.ge(i, j, 0);
                 if (f2.raender[2] == -1) {
-                    f2.raender[2] = r[kOben];
+                    f2.raender[2] = rOben;
                     if (f2.raender[2] == -1) { f2.raender[2] = kantenEbene(pb, g, i, j, 5); }
                 }
                 randInnen(pb, f2, g, i, j, 1);
