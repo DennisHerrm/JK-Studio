@@ -689,7 +689,7 @@
       "ueberspringen": ""
      },
      {
-      "text": "**詳細。** ビュー上のツールバーの **{{ModelBones}}** で骨格を表示し、**{{ModelTextures}}** でテクスチャをオフにします。スキンはコマンドパネルのグループ **{{MbRLod}}** にあります。",
+      "text": "**詳細。** ビュー上のツールバーの **{{ModelBones}}** で骨格を表示し、**{{ModelTextures}}** でテクスチャをオフにします。スキンはコマンドパネルのグループ **{{MbRSkin}}** にあります。",
       "bild": "m_details",
       "unter": "ツールバーのボーンとテクスチャ。",
       "ziel": "knopf:ModelSkin;knopf:ModelBones;knopf:ModelTextures",
@@ -982,7 +982,7 @@
    "ansichten": {
     "classic": [
      {
-      "text": "**スキンを切り替えます。** **{{ViewModel}}** タブで、コマンドパネルのグループ **{{MbRLod}}** にモデル付属のスキンが並びます。ツールバーの **{{OpenSkin}}** で別のスキンを読み込みます。",
+      "text": "**スキンを切り替えます。** **{{ViewModel}}** タブで、コマンドパネルのグループ **{{MbRSkin}}** にモデル付属のスキンが並びます。ツールバーの **{{OpenSkin}}** で別のスキンを読み込みます。",
       "bild": "k_modell_leiste",
       "unter": "コマンドパネルのスキン一覧。",
       "ziel": "knopf:ModelSkin;knopf:OpenSkin",

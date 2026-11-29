@@ -7,9 +7,10 @@ ein Release nachbilden: das volle Paket so gross wie das von rc612 (470.475.290 
 rc611 -> rc612 (DELTA_BYTES). Die Bytes sind Fuellung - bei 40 % macht der Starter das Foto und bricht ab, er installiert und
 startet nichts. Kein Pfad im Bild: waehrend des Ladens zeigt der Starter nur die Megabyte.
 
-  h_starter_laden  erster Start in einem leeren Ordner: das volle Paket von rc613 (dem ersten Release mit Starter)
+  h_starter_laden  erster Start in einem leeren Ordner: das volle Paket von rc614
   h_starter_delta  installiert ist rc613 (version.txt): das Delta auf rc614. REL613: rc612 und aelter haben kein Manifest
-                   (und keine version.txt) - ein Delta rc612 -> rc613 gibt es nicht, das erste Delta kommt mit rc614.
+                   (und keine version.txt) - ein Delta rc612 -> rc613 gibt es nicht, das erste Delta kommt mit rc614 (REL614:
+                   beide Bilder zeigen jetzt das Release rc614 mit seinem Delta von rc613).
 
   python tools/handbuch/starter_bilder.py <JK-Studio-Starter.exe> [<handbuch/bilder>] [--sprachen en,de]
 """
@@ -106,8 +107,8 @@ def main():
         return 2
     starter = os.path.abspath(args[0])
     ziel = args[1] if len(args) > 1 else os.path.join(WURZEL, "handbuch", "bilder")
-    # erster Start: rc613 voll; Update: installiert rc613, das Release rc614 bringt das Delta von rc613
-    server = {"h_starter_laden": server_starten("rc613", "rc612"), "h_starter_delta": server_starten("rc614", "rc613")}
+    # erster Start: rc614 voll; Update: installiert rc613, das Release rc614 bringt das Delta von rc613
+    server = {"h_starter_laden": server_starten("rc614", "rc613"), "h_starter_delta": server_starten("rc614", "rc613")}
     installiert = {"h_starter_laden": None, "h_starter_delta": "rc613"}
     fehler = 0
     try:

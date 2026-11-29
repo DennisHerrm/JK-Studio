@@ -689,7 +689,7 @@
       "ueberspringen": ""
      },
      {
-      "text": "**Details.** **{{ModelBones}}** in der Werkzeugleiste über der Ansicht zeigt das Skelett, **{{ModelTextures}}** schaltet die Texturen ab; die Skins stehen in der Gruppe **{{MbRLod}}** des Befehlsfelds.",
+      "text": "**Details.** **{{ModelBones}}** in der Werkzeugleiste über der Ansicht zeigt das Skelett, **{{ModelTextures}}** schaltet die Texturen ab; die Skins stehen in der Gruppe **{{MbRSkin}}** des Befehlsfelds.",
       "bild": "m_details",
       "unter": "Knochen und Texturen in der Werkzeugleiste.",
       "ziel": "knopf:ModelSkin;knopf:ModelBones;knopf:ModelTextures",
@@ -982,7 +982,7 @@
    "ansichten": {
     "classic": [
      {
-      "text": "**Wechsle den Skin.** Im Tab **{{ViewModel}}** listet die Gruppe **{{MbRLod}}** des Befehlsfelds die Skins, die zum Modell gehören; **{{OpenSkin}}** in der Werkzeugleiste lädt einen anderen.",
+      "text": "**Wechsle den Skin.** Im Tab **{{ViewModel}}** listet die Gruppe **{{MbRSkin}}** des Befehlsfelds die Skins, die zum Modell gehören; **{{OpenSkin}}** in der Werkzeugleiste lädt einen anderen.",
       "bild": "k_modell_leiste",
       "unter": "Die Skin-Liste im Befehlsfeld.",
       "ziel": "knopf:ModelSkin;knopf:OpenSkin",

@@ -689,7 +689,7 @@
       "ueberspringen": ""
      },
      {
-      "text": "**Detalles.** **{{ModelBones}}** en la barra de herramientas sobre la vista muestra el esqueleto, **{{ModelTextures}}** desactiva las texturas; las skins están en el grupo **{{MbRLod}}** del panel de comandos.",
+      "text": "**Detalles.** **{{ModelBones}}** en la barra de herramientas sobre la vista muestra el esqueleto, **{{ModelTextures}}** desactiva las texturas; las skins están en el grupo **{{MbRSkin}}** del panel de comandos.",
       "bild": "m_details",
       "unter": "Huesos y Texturas en la barra de herramientas.",
       "ziel": "knopf:ModelSkin;knopf:ModelBones;knopf:ModelTextures",
@@ -982,7 +982,7 @@
    "ansichten": {
     "classic": [
      {
-      "text": "**Cambia de skin.** En la pestaña **{{ViewModel}}**, el grupo **{{MbRLod}}** del panel de comandos muestra las skins que trae el modelo; **{{OpenSkin}}** en la barra de herramientas carga otra.",
+      "text": "**Cambia de skin.** En la pestaña **{{ViewModel}}**, el grupo **{{MbRSkin}}** del panel de comandos muestra las skins que trae el modelo; **{{OpenSkin}}** en la barra de herramientas carga otra.",
       "bild": "k_modell_leiste",
       "unter": "La lista de skins en el panel de comandos.",
       "ziel": "knopf:ModelSkin;knopf:OpenSkin",

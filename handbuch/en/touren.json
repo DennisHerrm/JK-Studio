@@ -689,7 +689,7 @@
       "ueberspringen": ""
      },
      {
-      "text": "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRLod}}** of the command panel.",
+      "text": "**Details.** **{{ModelBones}}** in the toolbar above the view shows the skeleton, **{{ModelTextures}}** switches textures off; the skins are in the group **{{MbRSkin}}** of the command panel.",
       "bild": "m_details",
       "unter": "Bones and Textures in the toolbar.",
       "ziel": "knopf:ModelSkin;knopf:ModelBones;knopf:ModelTextures",
@@ -982,7 +982,7 @@
    "ansichten": {
     "classic": [
      {
-      "text": "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRLod}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.",
+      "text": "**Switch skins.** In the **{{ViewModel}}** tab the group **{{MbRSkin}}** of the command panel lists the skins that come with the model; **{{OpenSkin}}** in the toolbar loads another one.",
       "bild": "k_modell_leiste",
       "unter": "The skin list in the command panel.",
       "ziel": "knopf:ModelSkin;knopf:OpenSkin",
