@@ -4117,14 +4117,36 @@ bool neueMissionAnlegen(const std::string& karte, const std::string& name, const
 void missionAusGeladener(const Mission& m) {
     g_app->mission = App::MissionsProjekt{};
     g_app->mission.name = m.name;
-    for (const Mission::Script& s : m.scripts) {
-        const auto strich = s.ref.find('/');
-        if (strich != std::string::npos) {
-            g_app->mission.ordner = s.ref.substr(0, strich);
+    // REL614: eine eigene Mission auf einer Karte mit eigenen Skripten (academy1, jede Karte der Geschichte von Jedi Academy) hat deren
+    // Verweise (academy1/intro) vorn in der Liste. Bis REL614 galt der Ordner des ersten Verweises - die Mission md_academy1_jedi
+    // bekam so den Ordner "academy1": neue Script-Runner zeigten dorthin, und geaenderte Skripte der Mission galten nicht als
+    // ungespeichert (missionUngespeichert). Jetzt der Reihe nach: (1) ein Verweis in den Ordner, den New mission fuer diesen Namen
+    // anlegt (ordnerAusName), (2) einer in einen Ordner, unter dem das Archiv der Mission Skripte hat (scripts/<ordner>/, .txt oder
+    // .IBI), (3) wie bisher der erste Verweis. Missionen aus den Archiven des Spiels behalten damit ihren bisherigen Ordner.
+    std::set<std::string> ordnerImArchiv;
+    const std::string& archivDerMission = !m.archivPfad.empty() ? m.archivPfad : g_app->missionArchive;   // sonst das gewaehlte
+    if (Pk3 eigenesArchiv; !archivDerMission.empty() && readPk3Directory(archivDerMission, eigenesArchiv)) {
+        for (const Pk3Entry& e : eigenesArchiv.entries) {
+            const std::string n = klein(e.name);
+            const auto zweiter = n.rfind("scripts/", 0) == 0 ? n.find('/', 8) : std::string::npos;
+            if (zweiter != std::string::npos) { ordnerImArchiv.insert(n.substr(8, zweiter - 8)); }
+        }
+    }
+    const std::string eigenerName = klein(ordnerAusName(m.name));
+    for (int durchgang = 0; durchgang < 3 && g_app->mission.ordner.empty(); ++durchgang) {
+        for (const Mission::Script& s : m.scripts) {
+            const auto strich = s.ref.find('/');
+            if (strich == std::string::npos) { continue; }
+            const std::string ordner = s.ref.substr(0, strich);
+            if (durchgang == 0 && klein(ordner) != eigenerName) { continue; }
+            if (durchgang == 1 && ordnerImArchiv.count(klein(ordner)) == 0U) { continue; }
+            g_app->mission.ordner = ordner;
             break;
         }
     }
     if (g_app->mission.ordner.empty()) { g_app->mission.ordner = ordnerAusName(m.name); }
+    diag::detail("Mission geladen: Ordner der Skripte \"" + g_app->mission.ordner + "\" (" + std::to_string(m.scripts.size()) + " Verweise, " +
+                 std::to_string(ordnerImArchiv.size()) + " Skriptordner im Archiv der Mission)");
     g_app->mission.karte = m.mapFile;
     g_app->mission.archiv = g_app->missionArchive;
     g_app->mission.projektOrdner = missionStandardOrdner(m.name);
