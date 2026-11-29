@@ -1498,7 +1498,9 @@ if(BEHAVED_TESTS)
                  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/karte/q3map2_teilbau.py
                          $<TARGET_FILE_DIR:behaved>/bhed_q3map2.exe ${CMAKE_CURRENT_SOURCE_DIR}/tests/karte/q3map2
                          ${CMAKE_CURRENT_BINARY_DIR}/q3map2_teilbau_geometrie_${reihe})
-        set_tests_properties(q3map2_teilbau_geometrie_${reihe} PROPERTIES TIMEOUT 3600
+        # rc614: 5400 s - Reihe 3 ([Final] Fast mit GPU-Backen) laeuft im Runner ohne Grafikkarte in Software und brauchte
+        # 3550 s (rc613), im CI-Lauf von rc614 knapp ueber 3600 s (Zeitgrenze statt Fehler); der Job darf 300 min.
+        set_tests_properties(q3map2_teilbau_geometrie_${reihe} PROPERTIES TIMEOUT 5400
                              ENVIRONMENT "BHED_TEILBAU_NUR=geometrie;BHED_TEILBAU_REIHE=${reihe}")
       endforeach()
       # Stufe 8a Punkt 5c: Zur fertigen Karte hinzufuegen (-mergebsp -world -fixnames, Pruefungen, Kollision)
@@ -2519,9 +2521,10 @@ endif()
 # Liste als letzte, und der Lauf dauerte am Ende so lange wie sie allein. Nur die Reihenfolge, kein Test faellt weg.
 if(BEHAVED_TESTS)
   # q3map2_teilbau_geometrie (2237 s) ist seit REL-TEMPO in vier Reihen geteilt - je Reihe ein Viertel als Schaetzung.
+  # rc614: gemessen im Runner (rc613/rc614) 31, 108, 140 und 3550 s - die Reihe 3 (GPU-Backen in Software) zuerst.
   # updater_uebergang hat seit REL-TEMPO den Updater von rc612 dazu (lokal allein 75 s statt 44 s): 72 x 75 / 44.
-  foreach(bhed_kosten q3map2_teilbau_geometrie_0=560 q3map2_teilbau_geometrie_1=560 q3map2_teilbau_geometrie_2=560
-                      q3map2_teilbau_geometrie_3=560 q3map2_teilbau_bounce=724 q3map2_gpubake=571 q3map2_teilbau_offen=430
+  foreach(bhed_kosten q3map2_teilbau_geometrie_0=31 q3map2_teilbau_geometrie_1=108 q3map2_teilbau_geometrie_2=140
+                      q3map2_teilbau_geometrie_3=3550 q3map2_teilbau_bounce=724 q3map2_gpubake=571 q3map2_teilbau_offen=430
                       defgpu=77 defgpu_grafikkarte=74 updater_uebergang=123 hlsl=68 q3map2_baupause=56 q3map2_determinismus=31
                       turbgpu=24 bewegung=22 hilfe_orte=21)
     string(REPLACE "=" ";" bhed_kosten "${bhed_kosten}")

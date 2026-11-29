@@ -43,12 +43,21 @@ runs:
       id: llvm
       shell: pwsh
       run: |
+        # rc614: LLVM liefert 23.1.4 nicht mehr als LLVM-...-win64.exe (404 seit rc613 - bhed_q3map2.exe kam seitdem von MSVC),
+        # sondern als Archiv; die .tar.zst kann bsdtar nicht lesen ("Frame requires too much memory"), die .tar.xz schon.
+        # Fest mit SHA-256 geprueft; clang-cl.exe daraus ist Byte fuer Byte die des Installers.
         $ver = '23.1.4'
-        $setup = "$env:RUNNER_TEMP\LLVM-$ver-win64.exe"
+        $archiv = "$env:RUNNER_TEMP\clang+llvm-$ver-x86_64-pc-windows-msvc.tar.xz"
+        $sha = '854bffcfc84528e0ee92490ff5c178920abd358a79c3e98f053e41e3e8e4c6d2'
         $ziel = "$env:RUNNER_TEMP\llvm"
         try {
-          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/LLVM-$ver-win64.exe" -OutFile $setup
-          Start-Process -Wait -FilePath $setup -ArgumentList '/S', "/D=$ziel"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/clang+llvm-$ver-x86_64-pc-windows-msvc.tar.xz" -OutFile $archiv
+          $ist = (Get-FileHash $archiv -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($ist -ne $sha) { throw "SHA-256 $ist, expected $sha" }
+          New-Item -ItemType Directory -Force $ziel | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $archiv -C $ziel --strip-components=1
+          if ($LASTEXITCODE -ne 0) { throw "tar exit $LASTEXITCODE" }
+          Remove-Item $archiv
           $v = & "$ziel\bin\clang-cl.exe" --version
           if (-not "$v".Contains("clang version $ver")) { throw "clang-cl: '$v'" }
           Write-Host $v

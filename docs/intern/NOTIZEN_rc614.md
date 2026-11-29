@@ -218,6 +218,27 @@ Wechsel vorher/nachher, neben den Laeufen anderer Agenten bzw. mit shank am Rech
   weniger frische Bloecke (BILDSPEICHER) und das Zeitbudget fuer neue Vorschaubilder (TEMPO7).
 - Ruhige Messungen (Fremdlast 0) gab es in diesem Abschnitt keine; die Zahlen sind Richtwerte unter der Messsperre.
 
+## CI nach dem Push (Hauptchat, 29.11.)
+CI-Lauf 46282394334 auf 0cb04e4b5 rot: 283 von 286 Unit-Tests gruen, Bau und Lint gruen.
+- **bewegung (Pa1) und karte_spielen (Patch-Bogen): Fehler im Compiler.** Der Runner hat seit rc613 MSVC 19.52.37029 (rc613: 19.51.36260,
+  hier lokal 19.50.35728). 19.52 laesst in `patchAusGitter` (src/kollision.cpp, CM_PatchCollideFromGrid) im Viereck-Zweig die vier Kopien
+  `f.raender[k] = r[...]` / `f.nichtAnpassen[k] = na[...]` ganz weg (im Listing /FAs folgt auf `f.zahl = 4` direkt der Aufruf von
+  randInnen; der Dreiecks-Zweig hat seine Kopien). Jede flache Patch-Zelle bekam Raender 0 (= die eigene Ebene), randInnen setzte sie
+  auf -1, facetteGueltig verwarf sie: 0 Facetten, die Spur fiel durch den Patch. Der Release-Bau laeuft auf demselben Runner - das
+  Paket haette es gehabt.
+  - Nachgestellt mit demselben Compiler ohne Installation: MSVC 14.52.37029 aus dem VS-Manifest (Kanal 18 stable, Pakete mit SHA-256
+    geprueft) nach `Y:\werkzeuge\msvc1452`, Ninja-Bau der beiden Tests (`bau1452.py`), dazu `diag.py`/`bisekt.py` (kollision.cpp in
+    Varianten): /O2 rot, -Od gruen, -Ob0/-d2SSAOptimizer-/-fp:strict rot; `#pragma optimize("", off)` nur um patchAusGitter gruen, um
+    randInnen/facetteGueltig/facettenKanten rot; Ausgabe vor randInnen: raender 0 0 0 0 bei r = 1 4 2 3.
+  - Behebung: `r[4]`/`na[4]` als acht einzelne Variablen (gleiche Logik). Mit 14.52: bewegung 0 Fehlschlaege, karte_spielen 31/0
+    (vorher je 1 FEHL); mit 14.50 der volle ctest.
+- **q3map2_teilbau_geometrie_3: Zeitgrenze 3600 s.** Reihe 3 ([Final] Fast mit GPU-Backen) laeuft im Runner ohne Grafikkarte in
+  Software: rc613 3550 s, jetzt knapp darueber. Grenze 5400 s, gemessene Kosten (31/108/140/3550 s), damit sie zuerst startet.
+- **Nebenbefund LLVM:** `LLVM-23.1.4-win64.exe` gibt es nicht mehr (404) - seit mindestens rc613 baute die CI (und release.yml)
+  bhed_q3map2.exe mit MSVC ("LLVM 23.1.4 not available"). Jetzt `clang+llvm-23.1.4-x86_64-pc-windows-msvc.tar.xz` (SHA-256 fest;
+  die .tar.zst kann bsdtar nicht lesen: "Frame requires too much memory"), entpackt mit tar; clang-cl.exe daraus ist Byte fuer Byte die
+  lokale. Scheitert es, baut MSVC wie bisher.
+
 ## Dem Nutzer nennen
 - Updates: rc613 aktualisiert auf rc614 mit einem Delta (nur Geaendertes, lokal 92 MB); rc612 und aelter laden einmal das ganze Paket
   (rund 490 MB).
