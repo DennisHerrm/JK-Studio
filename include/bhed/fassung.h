@@ -17,7 +17,7 @@
 
 namespace bhed {
 
-inline constexpr const char* kFassung = "rc613";
+inline constexpr const char* kFassung = "rc614";
 
 }  // namespace bhed
 

@@ -6,6 +6,266 @@
 #   [en] ... [de] ... [zh] ... [ja] ...   (je Sprache Zeilen mit "- ", gegliedert mit "### Bereich", in jeder Sprache gleich viele)
 # Zeilen mit # am Anfang sind Kommentare. Jede Fassung braucht alle vier Sprachen.
 
+## rc614 2026-11-29
+[en]
+- Cutscenes in the Mission preview now fight as in the game: Force powers, blaster bolts that fly, hit walls and figures and do damage, and lightsaber blades that hit bodies. Fog, effects, grass and skies look closer to the game.
+- Map editor: the real-time light shows effects, glow, weather, moving entities, cloud layers and several suns like the built map and stays fast on large maps; Convert model to brushes is exact and much faster; the texture browser no longer freezes. Many fixes from code reviews: a failed save keeps the old file, settings survive a crash, and the starter and updater check more.
+### Mission preview: fights in cutscenes
+- Force powers as in the game, with the engine's animations, sounds and effects: lightning (SET_FORCE_LIGHTNING) strikes the figures in front, push (SET_FORCE_PUSH, SET_FORCE_PUSH_FAKE) throws its target or is resisted and shows the shimmer of OpenJK or the blue streaks of Movie Duels, grip (SET_FORCE_GRIP) chokes and carries the victim, and rage, pull and heal work as in the game - under OpenJK and Movie Duels.
+- Lightsaber fights: figures that the script lets attack strike with the engine's own move selection, rolled from a seed in the view settings ("Another variant" rolls a new one), and a fight goes on for as long as the cutscene runs.
+- Shots follow the game: the weapon's rhythm with SET_SHOT_SPACING, SET_ALT_FIRE and the Movie Duels reload, the firing animation, muzzle flash and sound; bolts fly with the game's speed and spread (the E5 bolts of battle droids are visible now), hit walls in the game's server frame with impact, sound and a scorch mark that stays, glance off force fields and stop at the figure they hit (SET_SOLID and SET_INVISIBLE as in the game, also for turrets and laser traps).
+- Damage as in the game: bolts and lightsaber blades run the game's damage - a figure on the shooter's team only flinches, an opponent loses health, flinches or dies with the death animation for where it was hit, corpse and death script, an invincible figure takes none, and dead figures stop fighting. Lightsabers blocking bolts and cutting off limbs come later.
+- Script variables declared as FLOAT count as in the game: set "+1" adds 1 and "-1" takes 1 away, and a second declare no longer resets the variable.
+### Mission preview and built map
+- Effects as in the game (switch in the view settings, on by default): at most 1200 living particles, an fx_runner plays only in the PVS of the camera and cullrange drops distant parts - dense smoke and battles look as thin as in the game, and effects behind walls stay off; the same in "Built map as in the game".
+- Fog as in the game: r_drawfog of the target game (hardware fog under OpenJK, r_drawfog 1 under Movie Duels and Jedi Outcast), translucent surfaces fade out, effects take the fog they stand in, figures get the fog stage by stage, linFogStart gives the linear fog, and shaders without an image stage show their fog or lightmap instead of the checkered image.
+- Skies and weather: cloud layers have the size they have in the game (they were tiled about 3.8 times too small), weather particles use their image without mipmaps, and a func_pendulum swings.
+- Grass moves like in the game: the weather's wind builds up and gusts; under Movie Duels it also sways in its own breeze, bends away from figures and is flattened by a Force push.
+- Scenes with many figures need far less memory (md_ga_jedi with intro_jedi: about 3.4 GB instead of 6.8 GB), with the same picture.
+### Map editor: real-time light
+- It shows what the built map shows: the weather straight from its entities (View > Real-time view > Show weather), entities that the game moves by itself (func_bobbing, func_rotating, func_pendulum, func_train; Show motion - saving never writes a moved position), skies with cloud layers, models that glow as in the game (also from your own .shader files, following r_DynamicGlow) and the surface lights of autosprite flares.
+- Light as q3map2 lights the map: with several sky shaders each sun shines only through its own sky, the sun reaches the upper parts of tall buildings, liquids and glass with a blended first stage are no longer several times too bright, under Movie Duels the picture goes through the game's colour table like the built map, and fog has the game's density, keeps q3map_noFog surfaces clear and covers patches and models at their corners.
+- Effects no longer slow the view down after a while on maps with many effects and take about 20 % less time in dense fire and smoke; Effects as in game is in View > Real-time view, and the real-time light says when the game would keep fewer particles than it draws.
+- Faster: dragging with the mouse takes about half the time per step on large maps and the light stays on while you drag; after an edit only the changed brushes and patches are rebuilt (on duel_mos_espa a click settles in about half the time with real-time light and in about a third without); one slow frame no longer makes the next one slow; the arrows of the translate handle no longer jump.
+### Map editor: textures, large maps, menus
+- Texture browser: opening a folder no longer freezes the editor - the image sizes are read in the background and "Loading Textures" shows the progress (skies/ appears after 0.8 s instead of a 4.7 s freeze); thumbnails go to the graphics card a few per frame; JPEG images load twice as fast everywhere, byte for byte the same.
+- Large maps stay responsive: the model, texture and asset browsers and the Entity List no longer redo their work in every frame, a click to select skips everything outside the click, and selecting no longer rebuilds the wireframes of all models in the 2D views.
+- A texture from the browser goes onto all brushes of a selected brush entity (for example picked in the Entity List) in one undo step; Texture Lock, Texture Vertex Lock and the View > Show switches stay as you left them after a restart.
+- The View menu fits on a 1920 x 1080 screen again: Real-time view, Program settings and Map tools are submenus; menus taller than the screen scroll, and in the NetRadiant style they break into columns.
+### Map editor: Convert model to brushes
+- Import geometry as brushes works for whole levels: seconds instead of minutes, the file's textures come along, texture alignment is right in every map format, reversed winding is detected, and the window has "All parts as", "Longest side" and a top view.
+- Parts are filled with brushes ("Fill volumes", on by default): models without a bottom become solid, inner faces get none, open ends get an invisible lid, and far fewer brushes are needed (an AT-ST 469 -> 341); "Simplify curved surfaces" trades a few units of shape for fewer brushes.
+- Exact mode: the brushes follow the model exactly without holes, flaps or wedges, the saved map holds every brush as computed, and q3map2 builds them without "malformed brush" messages; it is also much faster (a vault with an atlas field on every quad: 35 s before, 0.2 s now).
+### Model tab
+- Timeline like 3ds Max right after loading a model: the active time segment is the whole file, the baked frames show as keys, Ctrl+Alt+drag and Start/End/Length change the segment, and Delete Key, Go To Time and Create Key are in the right-click menus.
+- Skin and LODs are two groups, LODs only when the model has more than one; the Blender toolbar snaps like Blender 5.0 to one column, two columns or the tool names ("Show Tool Names").
+- Fixes: Paste weights into a model with another skeleton uses the bones of the same name, commands that change nothing no longer add an empty undo step, a paint stroke across two textures no longer writes into the memory of a closed tab (crash), and Remove bolt, LODs after saving, motion paths and photos behave right.
+### Menu editor
+- Movie Duels multiplayer: the force menus draw the twelve powers ported from single player with Movie Duels' rules and texts, and the character selection, weapon wheel, saber and admin menus show what the game shows; list boxes react to the pointer in Use mode, Jedi Academy menus start from Jedi Academy's own settings, and narrow columns wrap the problem filters.
+### Reliability, starter and updater
+- Settings, keyboard shortcuts, window layouts and the build menu are no longer lost when Windows shuts down or the program crashes; an unreadable build_menu.xml is kept as build_menu.xml.bak and reported.
+- When saving fails (for example on a full drive) - map, menu, model scene, shaders, texture tags, API key, ROFF files and more - the file on disk stays as it was and the program says so.
+- Load mission: a mission of your own on a map with scripts of its own (every story map of Jedi Academy) keeps its own script folder - before, new script runners pointed into the map's script folder and changed mission scripts did not count as unsaved.
+- Starter and updater: file names from the release are checked before they are used (such a release is rejected), a download that cannot be saved is reported, the starter no longer closes without a message and shows the real Windows error number, and a SHA256SUMS.txt that cannot be loaded names its reason.
+- JK Studio directly in the root of a drive finds its data folder and complete paths; a paused build or a file name that is not valid UTF-8 no longer crashes the program; Clone Wars tools (off by default): fixes for own skeletons and bolts.
+### Guide
+- Pictures retaken where the program changed, where the light was shown too bright or where a folder of the test run was visible; the release page and "Install and update" describe the download as checked against SHA256SUMS.txt; meshoptimizer (MIT) and G2C (GPL v2) are named in the third-party list.
+[de]
+- Zwischensequenzen in der Mission-Vorschau kämpfen jetzt wie im Spiel: Machtkräfte, Blasterschüsse, die fliegen, Wände und Figuren treffen und Schaden machen, und Lichtschwertklingen, die Körper treffen. Nebel, Effekte, Gras und Himmel sind näher am Spiel.
+- Karten-Editor: Das Echtzeit-Licht zeigt Effekte, Glow, Wetter, bewegte Entities, Wolkenschichten und mehrere Sonnen wie die gebaute Karte und bleibt auf großen Karten schnell; Modell in Brushes umwandeln ist exakt und viel schneller; der Texturbrowser hängt nicht mehr. Viele Behebungen aus den Codeprüfungen: ein gescheitertes Speichern lässt die alte Datei stehen, Einstellungen überstehen einen Absturz, und Starter und Updater prüfen mehr.
+### Mission-Vorschau: Kämpfe in Zwischensequenzen
+- Machtkräfte wie im Spiel, mit Animationen, Klängen und Effekten der Engine: Blitze (SET_FORCE_LIGHTNING) treffen die Figuren davor, Stoß (SET_FORCE_PUSH, SET_FORCE_PUSH_FAKE) wirft sein Ziel oder wird abgewehrt und zeigt das Flimmern von OpenJK bzw. die blauen Schlieren von Movie Duels, Griff (SET_FORCE_GRIP) würgt und trägt das Opfer, und Wut, Ziehen und Heilen wirken wie im Spiel - unter OpenJK und Movie Duels.
+- Lichtschwertkämpfe: Figuren, die das Skript angreifen lässt, schlagen mit der Zugwahl der Engine zu, gewürfelt aus einem Startwert in den Ansichtseinstellungen („Andere Variante“ würfelt neu), und ein Kampf geht so lange weiter, wie die Zwischensequenz läuft.
+- Schüsse folgen dem Spiel: der Takt der Waffe mit SET_SHOT_SPACING, SET_ALT_FIRE und dem Nachladen von Movie Duels, Schussanimation, Mündungsfeuer und Klang; Bolzen fliegen mit Geschwindigkeit und Streuung des Spiels (die E5-Bolzen der Kampfdroiden sind jetzt sichtbar), treffen Wände im Serverbild des Spiels mit Einschlag, Klang und bleibender Brandspur, prallen an Kraftfeldern ab und enden an der getroffenen Figur (SET_SOLID und SET_INVISIBLE wie im Spiel, auch für Geschütze und Laserfallen).
+- Schaden wie im Spiel: Bolzen und Lichtschwertklingen laufen durch den Schaden des Spiels - eine Figur im Team des Schützen zuckt nur, ein Gegner verliert Lebenspunkte, zuckt oder stirbt mit der Todesanimation zur Trefferstelle, Leiche und Todesskript, eine unverwundbare Figur nimmt keinen, und tote Figuren hören auf zu kämpfen. Abwehr von Bolzen mit dem Lichtschwert und Abtrennen von Gliedmaßen kommen später.
+- Als FLOAT deklarierte Skriptvariablen zählen wie im Spiel: set „+1“ zählt 1 dazu und „-1“ zieht 1 ab, und ein zweites declare setzt die Variable nicht mehr zurück.
+### Mission-Vorschau und gebaute Karte
+- Effekte wie im Spiel (Schalter in den Ansichtseinstellungen, ab Werk an): höchstens 1200 lebende Teilchen, ein fx_runner spielt nur im PVS der Kamera, und cullrange lässt ferne Teile weg - dichter Rauch und Schlachten sehen so dünn aus wie im Spiel, und Effekte hinter Wänden bleiben aus; ebenso in „Gebaute Karte wie im Spiel“.
+- Nebel wie im Spiel: r_drawfog des Zielspiels (Hardware-Nebel unter OpenJK, r_drawfog 1 unter Movie Duels und Jedi Outcast), durchscheinende Flächen blenden aus, Effekte nehmen den Nebel, in dem sie stehen, Figuren bekommen den Nebel Stufe für Stufe, linFogStart gibt den linearen Nebel, und Shader ohne Bildstufe zeigen ihren Nebel bzw. ihre Lightmap statt des Schachbretts.
+- Himmel und Wetter: Wolkenschichten haben die Größe wie im Spiel (sie waren etwa 3,8-mal zu klein gekachelt), Wetterteilchen nutzen ihr Bild ohne Mipmaps, und ein func_pendulum schwingt.
+- Gras bewegt sich wie im Spiel: Der Wind des Wetters baut sich auf und kommt in Böen; unter Movie Duels wiegt es sich zudem im eigenen Lufthauch, weicht Figuren aus und wird von einem Machtstoß niedergedrückt.
+- Szenen mit vielen Figuren brauchen viel weniger Speicher (md_ga_jedi mit intro_jedi: etwa 3,4 GB statt 6,8 GB), bei gleichem Bild.
+### Karten-Editor: Echtzeit-Licht
+- Es zeigt, was die gebaute Karte zeigt: das Wetter direkt aus seinen Entities (View > Echtzeit-Ansicht > Wetter zeigen), Entities, die das Spiel von selbst bewegt (func_bobbing, func_rotating, func_pendulum, func_train; Bewegung zeigen - Speichern schreibt nie eine bewegte Lage), Himmel mit Wolkenschichten, Modelle, die wie im Spiel leuchten (auch aus eigenen .shader-Dateien, nach r_DynamicGlow), und die Flächenlichter von autosprite-Flares.
+- Licht, wie q3map2 die Karte beleuchtet: Bei mehreren Himmels-Shadern scheint jede Sonne nur durch ihren eigenen Himmel, die Sonne erreicht die oberen Teile hoher Gebäude, Flüssigkeiten und Glas mit überblendeter erster Stufe sind nicht mehr mehrfach zu hell, unter Movie Duels geht das Bild wie die gebaute Karte durch die Farbtabelle des Spiels, und Nebel hat die Dichte des Spiels, lässt q3map_noFog-Flächen klar und legt sich an den Ecken über Patches und Modelle.
+- Effekte machen die Ansicht auf Karten mit vielen Effekten nicht mehr nach einer Weile langsam und brauchen bei dichtem Feuer und Rauch etwa 20 % weniger Zeit; Effekte wie im Spiel steht in View > Echtzeit-Ansicht, und das Echtzeit-Licht sagt, wenn das Spiel weniger Teilchen behielte, als es zeichnet.
+- Schneller: Ziehen mit der Maus braucht auf großen Karten etwa die halbe Zeit je Schritt, und das Licht bleibt beim Ziehen an; nach einer Änderung werden nur die geänderten Brushes und Patches neu gebaut (auf duel_mos_espa ist ein Klick mit Echtzeit-Licht in etwa der halben Zeit fertig, ohne in etwa einem Drittel); ein langsames Bild macht das nächste nicht mehr langsam; die Pfeile des Verschiebe-Griffs springen nicht mehr.
+### Karten-Editor: Texturen, große Karten, Menüs
+- Texturbrowser: Einen Ordner öffnen friert den Editor nicht mehr ein - die Bildgrößen werden im Hintergrund gelesen, und „Lade Texturen“ zeigt den Fortschritt (skies/ erscheint nach 0,8 s statt 4,7 s Stillstand); Vorschaubilder gehen zu wenigen je Bild auf die Grafikkarte; JPEG-Bilder laden überall doppelt so schnell, Byte für Byte gleich.
+- Große Karten bleiben flüssig: Modell-, Textur- und Asset-Browser und die Entity-Liste machen ihre Arbeit nicht mehr in jedem Bild neu, ein Klick zum Auswählen überspringt alles außerhalb des Klicks, und eine Auswahl baut die Drahtgitter aller Modelle in den 2D-Ansichten nicht mehr neu.
+- Eine Textur aus dem Browser geht auf alle Brushes einer gewählten Brush-Entity (zum Beispiel in der Entity-Liste gewählt), in einem Rückgängig-Schritt; Texture Lock, Texture Vertex Lock und die Schalter unter View > Show bleiben nach einem Neustart so, wie du sie verlassen hast.
+- Das View-Menü passt wieder auf einen 1920 x 1080-Bildschirm: Echtzeit-Ansicht, Programm-Einstellungen und Karten-Werkzeuge sind Untermenüs; Menüs, die höher als der Bildschirm sind, rollen, und im NetRadiant-Stil brechen sie in Spalten um.
+### Karten-Editor: Modell in Brushes umwandeln
+- Geometrie als Brushes importieren taugt für ganze Level: Sekunden statt Minuten, die Texturen der Datei kommen mit, die Texturausrichtung stimmt in jedem Kartenformat, umgekehrte Wicklung wird erkannt, und das Fenster hat „Alle Teile als“, „Längste Seite“ und eine Draufsicht.
+- Die Teile werden mit Brushes gefüllt („Volumen füllen“, ab Werk an): Modelle ohne Boden werden voll, innere Flächen bekommen keine, offene Enden einen unsichtbaren Deckel, und es braucht viel weniger Brushes (ein AT-ST 469 -> 341); „Gekrümmte Flächen vereinfachen“ tauscht ein paar Einheiten Form gegen weniger Brushes.
+- Exakter Modus: Die Brushes folgen dem Modell genau, ohne Löcher, Lappen oder Keile, die gespeicherte Karte enthält jeden Brush wie gerechnet, und q3map2 baut sie ohne „malformed brush“-Meldungen; dazu viel schneller (ein Gewölbe mit Atlasfeld auf jedem Viereck: vorher 35 s, jetzt 0,2 s).
+### Model-Tab
+- Zeitleiste wie 3ds Max gleich nach dem Laden eines Modells: Das aktive Zeitsegment ist die ganze Datei, die gebackenen Bilder erscheinen als Schlüssel, Strg+Alt+Ziehen und Start/End/Length ändern das Segment, und Schlüssel löschen, Gehe zu Zeit und Schlüssel erstellen stehen in den Rechtsklick-Menüs.
+- Skin und LODs sind zwei Gruppen, LODs nur, wenn das Modell mehr als eine hat; die Blender-Werkzeugleiste rastet wie Blender 5.0 auf eine Spalte, zwei Spalten oder die Werkzeugnamen ein („Werkzeugnamen zeigen“).
+- Behebungen: Gewichte in ein Modell mit anderem Skelett einfügen nimmt die gleichnamigen Knochen, Befehle, die nichts ändern, legen keinen leeren Rückgängig-Schritt mehr an, ein Malstrich über zwei Texturen schreibt nicht mehr in den Speicher eines geschlossenen Tabs (Absturz), und Remove bolt, LODs nach dem Speichern, Bewegungspfade und Fotos verhalten sich richtig.
+### Menü-Editor
+- Movie Duels Mehrspieler: Die Macht-Menüs zeichnen die zwölf aus dem Einzelspieler übernommenen Kräfte mit den Regeln und Texten von Movie Duels, und Figurenwahl, Waffenrad, Schwert- und Admin-Menü zeigen, was das Spiel zeigt; Listenfelder reagieren im Use-Modus auf den Zeiger, Jedi-Academy-Menüs starten mit den eigenen Einstellungen von Jedi Academy, und schmale Spalten brechen die Problemfilter um.
+### Zuverlässigkeit, Starter und Updater
+- Einstellungen, Tastenkürzel, Fensteranordnungen und das Baumenü gehen nicht mehr verloren, wenn Windows herunterfährt oder das Programm abstürzt; eine unlesbare build_menu.xml bleibt als build_menu.xml.bak und wird gemeldet.
+- Scheitert das Speichern (zum Beispiel auf einem vollen Laufwerk) - Karte, Menü, Modellszene, Shader, Textur-Tags, API-Schlüssel, ROFF-Dateien und mehr -, bleibt die Datei auf der Platte, wie sie war, und das Programm sagt es.
+- Mission laden: Eine eigene Mission auf einer Karte mit eigenen Skripten (jede Karte der Geschichte von Jedi Academy) behält ihren Skriptordner - vorher zeigten neue Script-Runner in den Skriptordner der Karte, und geänderte Missionsskripte galten nicht als ungespeichert.
+- Starter und Updater: Dateinamen aus dem Release werden vor der Verwendung geprüft (ein solches Release wird abgewiesen), ein Download, der sich nicht speichern lässt, wird gemeldet, der Starter schließt nicht mehr ohne Meldung und zeigt die echte Windows-Fehlernummer, und eine SHA256SUMS.txt, die sich nicht laden lässt, nennt ihren Grund.
+- JK Studio direkt im Stamm eines Laufwerks findet seinen data-Ordner und vollständige Pfade; ein angehaltener Bau oder ein Dateiname, der kein gültiges UTF-8 ist, bringt das Programm nicht mehr zum Absturz; Clone-Wars-Werkzeuge (ab Werk aus): Behebungen für eigene Skelette und Bolts.
+### Handbuch
+- Bilder neu aufgenommen, wo sich das Programm geändert hat, das Licht zu hell gezeigt war oder ein Ordner des Testlaufs zu sehen war; die Release-Seite und „Installieren und aktualisieren“ beschreiben den Download als gegen SHA256SUMS.txt geprüft; meshoptimizer (MIT) und G2C (GPL v2) stehen in der Liste der Fremdsoftware.
+[zh]
+- 任务预览中的过场动画现在像游戏中一样战斗:原力能力、会飞行并击中墙壁和角色并造成伤害的爆能枪弹,以及会击中身体的光剑刀刃。雾、特效、草和天空更接近游戏。
+- 地图编辑器:实时光照像已构建的地图一样显示特效、辉光、天气、移动的实体、云层和多个太阳,在大地图上也保持流畅;"模型转换为笔刷"精确且快得多;纹理浏览器不再卡住。代码审查带来许多修复:保存失败时旧文件保持不变,设置在崩溃后不会丢失,启动器和更新程序检查得更多。
+### 任务预览:过场动画中的战斗
+- 原力能力像游戏中一样,带有引擎的动画、声音和特效:闪电(SET_FORCE_LIGHTNING)击中前方的角色,推(SET_FORCE_PUSH、SET_FORCE_PUSH_FAKE)把目标抛出或被抵挡,并显示 OpenJK 的折射闪烁或 Movie Duels 的蓝色条纹,扼喉(SET_FORCE_GRIP)使受害者窒息并带动其移动,狂怒、拉和治疗也像游戏中一样 - 在 OpenJK 和 Movie Duels 下均可。
+- 光剑战斗:脚本让其进攻的角色使用引擎自己的招式选择,由视图设置中的种子决定("换一种打法"重新掷骰),战斗会一直持续到过场动画结束。
+- 射击遵循游戏:武器的节奏(包括 SET_SHOT_SPACING、SET_ALT_FIRE 和 Movie Duels 的换弹)、射击动画、枪口火光和声音;弹体以游戏的速度和散布飞行(战斗机器人的 E5 弹体现在可见),在游戏的服务器帧中击中墙壁并带有冲击效果、声音和保留的焦痕,在力场上弹开,并停在被击中的角色身上(SET_SOLID 和 SET_INVISIBLE 与游戏一致,炮塔和激光陷阱也一样)。
+- 伤害与游戏一致:弹体和光剑刀刃执行游戏的伤害计算 - 射手同队的角色只会抽搐,对手会失去生命值、抽搐或以对应命中部位的死亡动画死去,留下尸体并执行死亡脚本,无敌的角色不受伤害,死去的角色停止战斗。光剑格挡弹体和斩断肢体将在以后加入。
+- 声明为 FLOAT 的脚本变量像游戏中一样计数:set "+1" 加 1,"-1" 减 1,第二次 declare 不再重置变量。
+### 任务预览和已构建的地图
+- 特效与游戏一致(视图设置中的开关,默认开启):最多 1200 个存活粒子,fx_runner 只在摄像机的 PVS 内播放,cullrange 去掉远处的部分 - 浓烟和战斗看起来和游戏中一样稀薄,墙后的特效保持关闭;"已构建的地图如游戏中显示"中也一样。
+- 雾与游戏一致:采用目标游戏的 r_drawfog(OpenJK 下为硬件雾,Movie Duels 和 Jedi Outcast 下为 r_drawfog 1),半透明表面逐渐淡出,特效采用其所在位置的雾,角色逐层获得雾,linFogStart 给出线性雾,没有图像层的着色器显示其雾或光照贴图,而不是棋盘格图像。
+- 天空和天气:云层的大小与游戏中一致(之前平铺得约小 3.8 倍),天气粒子使用不带 mipmap 的图像,func_pendulum 会摆动。
+- 草像游戏中一样运动:天气的风逐渐增强并形成阵风;在 Movie Duels 下,草还会随自身的微风摆动,避让角色,并被原力推压平。
+- 有许多角色的场景需要的内存少得多(md_ga_jedi 配合 intro_jedi:约 3.4 GB,而不是 6.8 GB),画面相同。
+### 地图编辑器:实时光照
+- 它显示已构建地图所显示的内容:直接来自实体的天气(View > 实时视图 > 显示天气)、游戏自行移动的实体(func_bobbing、func_rotating、func_pendulum、func_train;显示运动 - 保存时绝不会写入移动后的位置)、带云层的天空、像游戏中一样发光的模型(也包括你自己的 .shader 文件,遵循 r_DynamicGlow)以及 autosprite 光斑的表面光。
+- 光照与 q3map2 照亮地图的方式一致:有多个天空着色器时,每个太阳只透过自己的天空照射,太阳能照到高楼的上部,第一层为混合的液体和玻璃不再亮好几倍,在 Movie Duels 下画面像已构建的地图一样经过游戏的颜色表,雾具有游戏的浓度,q3map_noFog 表面保持清晰,并在顶点处覆盖面片和模型。
+- 在有许多特效的地图上,特效不再在一段时间后拖慢视图,在浓密的火和烟中耗时减少约 20%;"特效与游戏一致"位于 View > 实时视图,当游戏保留的粒子少于实时光照绘制的粒子时,实时光照会提示。
+- 更快:在大地图上用鼠标拖动每一步大约只需一半时间,拖动时光照保持开启;编辑后只重建更改过的笔刷和面片(在 duel_mos_espa 上,一次点击在实时光照下约用一半时间完成,不开实时光照约用三分之一);一个慢帧不再让下一帧也变慢;移动手柄的箭头不再跳动。
+### 地图编辑器:纹理、大地图、菜单
+- 纹理浏览器:打开文件夹不再冻结编辑器 - 图像尺寸在后台读取,"正在加载纹理"显示进度(skies/ 在 0.8 秒后出现,而不是冻结 4.7 秒);缩略图每帧少量上传到显卡;JPEG 图像在各处加载速度快一倍,逐字节相同。
+- 大地图保持流畅:模型、纹理和资源浏览器以及实体列表不再每帧重做工作,点击选择会跳过点击范围外的一切,选择时不再重建 2D 视图中所有模型的线框。
+- 浏览器中的纹理可以一步撤销地应用到所选笔刷实体的所有笔刷上(例如在实体列表中选择的实体);Texture Lock、Texture Vertex Lock 和 View > Show 下的开关在重启后保持原样。
+- View 菜单重新适合 1920 x 1080 屏幕:实时视图、程序设置和地图工具是子菜单;比屏幕高的菜单可以滚动,在 NetRadiant 风格下分成多列。
+### 地图编辑器:模型转换为笔刷
+- "将几何体导入为笔刷"可用于整个关卡:几秒而不是几分钟,文件中的纹理一同导入,纹理对齐在每种地图格式中都正确,能识别反向绕序,窗口新增"所有部件作为"、"最长边"和顶视图。
+- 部件用笔刷填充("填充体积",默认开启):没有底面的模型变为实心,内部的面不生成笔刷,开口处加上不可见的盖子,所需笔刷少得多(一台 AT-ST 从 469 减到 341);"简化曲面"用几个单位的形状变化换取更少的笔刷。
+- 精确模式:笔刷精确贴合模型,没有孔洞、翻片或楔形,保存的地图包含计算出的每个笔刷,q3map2 构建时不再出现 "malformed brush" 消息;速度也快得多(每个四边形都有自己图集区域的拱顶:之前 35 秒,现在 0.2 秒)。
+### 模型选项卡
+- 加载模型后立即可用的 3ds Max 式时间线:活动时间段为整个文件,烘焙的帧显示为关键帧,Ctrl+Alt+拖动和 Start/End/Length 可更改时间段,右键菜单中有删除关键帧、转到时间和创建关键帧。
+- Skin 和 LODs 是两个组,LODs 只在模型有多个 LOD 时显示;Blender 工具栏像 Blender 5.0 一样吸附为一列、两列或工具名称("显示工具名称")。
+- 修复:把权重粘贴到骨架不同的模型时使用同名骨骼,不改变任何内容的命令不再添加空的撤销步骤,跨两个纹理的绘制笔画不再写入已关闭选项卡的内存(崩溃),Remove bolt、保存后的 LODs、运动路径和照片行为正确。
+### 菜单编辑器
+- Movie Duels 多人模式:原力菜单按 Movie Duels 的规则和文本绘制从单人模式移植的十二种能力,角色选择、武器轮、光剑和管理员菜单显示游戏所显示的内容;列表框在 Use 模式下响应指针,Jedi Academy 菜单以 Jedi Academy 自己的设置启动,窄列中的问题筛选器会换行。
+### 可靠性、启动器和更新程序
+- 设置、快捷键、窗口布局和构建菜单在 Windows 关机或程序崩溃时不再丢失;无法读取的 build_menu.xml 会保留为 build_menu.xml.bak 并报告。
+- 保存失败时(例如驱动器已满) - 地图、菜单、模型场景、着色器、纹理标签、API 密钥、ROFF 文件等 - 磁盘上的文件保持原样,程序会给出提示。
+- 加载任务:基于自带脚本的地图(Jedi Academy 剧情中的每张地图)制作的自定义任务会保留自己的脚本文件夹——之前新的脚本运行器会指向地图的脚本文件夹,修改过的任务脚本也不会被视为未保存。
+- 启动器和更新程序:发布中的文件名在使用前会被检查(这样的发布会被拒绝),无法保存的下载会被报告,启动器不再无提示地关闭,并显示真实的 Windows 错误号,无法加载的 SHA256SUMS.txt 会说明原因。
+- 直接放在驱动器根目录的 JK Studio 能找到其 data 文件夹和完整路径;暂停的构建或不是有效 UTF-8 的文件名不再使程序崩溃;Clone Wars 工具(默认关闭):修复了自定义骨架和挂点的问题。
+### 手册
+- 在程序有变化、光照显示过亮或能看到测试运行文件夹的地方重新拍摄了图片;发布页面和“安装与更新”说明下载会根据 SHA256SUMS.txt 校验;meshoptimizer (MIT) 和 G2C (GPL v2) 列入第三方软件列表。
+[ja]
+- ミッションプレビューのカットシーンがゲームと同じように戦うようになりました。フォースの力、飛んで壁やキャラクターに当たりダメージを与えるブラスターの弾、体に当たるライトセーバーの刃。霧、エフェクト、草、空もよりゲームに近くなりました。
+- マップエディター: リアルタイムライトはビルドしたマップと同じようにエフェクト、グロー、天候、動くエンティティ、雲の層、複数の太陽を表示し、大きなマップでも速いままです。モデルをブラシに変換は正確になり、ずっと速くなりました。テクスチャブラウザーは固まらなくなりました。コードレビューからの多くの修正: 保存に失敗しても古いファイルが残り、設定はクラッシュ後も失われず、スターターとアップデーターはより多くを確認します。
+### ミッションプレビュー: カットシーンの戦い
+- フォースの力がエンジンのアニメーション、音、エフェクトとともにゲームと同じように働きます。ライトニング(SET_FORCE_LIGHTNING)は前にいるキャラクターに当たり、プッシュ(SET_FORCE_PUSH、SET_FORCE_PUSH_FAKE)は相手を吹き飛ばすか抵抗され、OpenJK の揺らぎや Movie Duels の青い筋を表示し、グリップ(SET_FORCE_GRIP)は相手の首を絞めて運び、レイジ、プル、ヒールもゲームどおりです。OpenJK と Movie Duels の両方で動作します。
+- ライトセーバーの戦い: スクリプトが攻撃させるキャラクターはエンジン自身の技選択で斬りかかり、ビュー設定のシードから決まります(「別のバリエーション」で振り直し)。戦いはカットシーンが続く限り続きます。
+- 射撃はゲームに従います: SET_SHOT_SPACING、SET_ALT_FIRE、Movie Duels のリロードを含む武器のリズム、射撃アニメーション、マズルフラッシュと音。弾はゲームの速度とばらつきで飛び(バトルドロイドの E5 の弾が見えるようになりました)、ゲームのサーバーフレームで壁に当たって着弾エフェクト、音、残る焦げ跡を残し、フォースフィールドで跳ね返り、当たったキャラクターで止まります(SET_SOLID と SET_INVISIBLE はゲームと同じ、タレットとレーザートラップも同様)。
+- ダメージはゲームと同じ: 弾とライトセーバーの刃はゲームのダメージ処理を行います。射手と同じチームのキャラクターはひるむだけ、敵は体力を失い、ひるむか、当たった部位に応じた死亡アニメーション、死体、死亡スクリプトとともに死に、無敵のキャラクターはダメージを受けず、死んだキャラクターは戦うのをやめます。ライトセーバーで弾を防ぐことと手足の切断は後で加わります。
+- FLOAT として宣言したスクリプト変数がゲームと同じように数えます: set "+1" は 1 を足し、"-1" は 1 を引き、二度目の declare で変数がリセットされなくなりました。
+### ミッションプレビューとビルドしたマップ
+- エフェクトをゲーム通りに(ビュー設定のスイッチ、既定オン): 生きているパーティクルは最大 1200 個、fx_runner はカメラの PVS 内でだけ再生され、cullrange が遠くの部分を省きます。濃い煙や戦闘はゲームと同じように薄く見え、壁の向こうのエフェクトはオフのままです。「ビルドしたマップをゲームと同じ表示に」でも同じです。
+- 霧はゲームと同じ: 対象ゲームの r_drawfog(OpenJK ではハードウェアフォグ、Movie Duels と Jedi Outcast では r_drawfog 1)、半透明の面はフェードアウトし、エフェクトはその場所の霧を受け、キャラクターはステージごとに霧を受け、linFogStart で線形フォグになり、画像ステージのないシェーダーはチェッカー画像の代わりに霧やライトマップを表示します。
+- 空と天候: 雲の層はゲームと同じ大きさになり(約 3.8 倍小さくタイルされていました)、天候のパーティクルはミップマップなしで画像を使い、func_pendulum が揺れます。
+- 草がゲームと同じように動きます: 天候の風が強まり突風になります。Movie Duels ではさらに自身のそよ風で揺れ、キャラクターを避けてしなり、フォースプッシュで押し倒されます。
+- キャラクターの多いシーンが使うメモリがずっと少なくなりました(md_ga_jedi と intro_jedi: 6.8 GB ではなく約 3.4 GB)。画像は同じです。
+### マップエディター: リアルタイムライト
+- ビルドしたマップが表示するものを表示します: エンティティから直接の天候(View > リアルタイムビュー > 天候を表示)、ゲームが自分で動かすエンティティ(func_bobbing、func_rotating、func_pendulum、func_train。動きを表示 - 保存時に動いた位置は決して書き込まれません)、雲の層のある空、ゲームと同じように光るモデル(自分の .shader ファイルからも、r_DynamicGlow に従う)、autosprite フレアの面光源。
+- q3map2 がマップを照らすのと同じ光: 空のシェーダーが複数あると各太陽は自分の空からだけ差し込み、太陽は高い建物の上部まで届き、最初のステージがブレンドされた液体やガラスは何倍も明るすぎることがなくなり、Movie Duels ではビルドしたマップと同じく画像がゲームのカラーテーブルを通り、霧はゲームの濃さになり、q3map_noFog の面は澄んだままで、パッチとモデルには頂点で霧がかかります。
+- エフェクトの多いマップでもエフェクトがしばらくしてビューを遅くすることはなくなり、濃い炎と煙で約 20 % 時間が減りました。「エフェクトをゲーム通りに」は View > リアルタイムビュー にあり、ゲームが描画より少ないパーティクルしか保持しない場合はリアルタイムライトが知らせます。
+- より速く: 大きなマップでマウスによるドラッグは 1 ステップあたり約半分の時間になり、ドラッグ中もライトはオンのままです。編集後は変更されたブラシとパッチだけを作り直します(duel_mos_espa ではクリックが落ち着くまでの時間がリアルタイムライトありで約半分、なしで約 3 分の 1 になります)。遅いフレームが次のフレームを遅くすることはなくなり、移動ハンドルの矢印が跳ねなくなりました。
+### マップエディター: テクスチャ、大きなマップ、メニュー
+- テクスチャブラウザー: フォルダーを開いてもエディターが固まらなくなりました。画像サイズはバックグラウンドで読み込まれ、「テクスチャを読み込み中」が進捗を表示します(skies/ は 4.7 秒固まる代わりに 0.8 秒で表示)。サムネイルは 1 フレームに少しずつグラフィックカードへ送られ、JPEG 画像はどこでも 2 倍速く読み込まれ、バイト単位で同じです。
+- 大きなマップでも滑らかなまま: モデル、テクスチャ、アセットの各ブラウザーとエンティティ一覧は毎フレーム作業をやり直さなくなり、選択のクリックはクリック範囲外をすべて飛ばし、選択しても 2D ビューの全モデルのワイヤーフレームを作り直さなくなりました。
+- ブラウザーのテクスチャは、選択したブラシエンティティ(たとえばエンティティ一覧で選んだもの)のすべてのブラシに 1 回の元に戻す操作で付きます。Texture Lock、Texture Vertex Lock と View > Show のスイッチは再起動後もそのままです。
+- View メニューが再び 1920 x 1080 の画面に収まります: リアルタイムビュー、プログラム設定、マップツールはサブメニューになり、画面より高いメニューはスクロールし、NetRadiant スタイルでは列に分かれます。
+### マップエディター: モデルをブラシに変換
+- 「ジオメトリをブラシとしてインポート」がレベル全体に使えます: 数分ではなく数秒、ファイルのテクスチャも一緒に読み込まれ、テクスチャの合わせはどのマップ形式でも正しく、逆向きの巻きを検出し、ウィンドウに「すべての部品を」「最長辺」と上面図が加わりました。
+- 部品はブラシで埋められます(「体積を埋める」、既定オン): 底のないモデルは中身の詰まったものになり、内側の面にはブラシが作られず、開いた端には見えないふたが付き、必要なブラシがずっと減ります(AT-ST で 469 -> 341)。「曲面を簡略化」は数ユニットの形の変化と引き換えにブラシを減らします。
+- 正確モード: ブラシは穴、はみ出し、くさびなしでモデルに正確に沿い、保存したマップには計算どおりのすべてのブラシが入り、q3map2 は "malformed brush" のメッセージなしでビルドします。さらにずっと速くなりました(四角形ごとにアトラス領域を持つヴォールト: 以前 35 秒、現在 0.2 秒)。
+### モデルタブ
+- モデルを読み込んだ直後から 3ds Max のようなタイムライン: アクティブなタイムセグメントはファイル全体で、ベイクされたフレームはキーとして表示され、Ctrl+Alt+ドラッグと Start/End/Length でセグメントを変更でき、右クリックメニューに「キーを削除」「時間へ移動」「キーを作成」があります。
+- Skin と LODs は 2 つのグループになり、LODs はモデルに LOD が複数あるときだけ表示されます。Blender のツールバーは Blender 5.0 のように 1 列、2 列、ツール名の幅にスナップします(「ツール名を表示」)。
+- 修正: 別のスケルトンのモデルにウェイトを貼り付けると同じ名前のボーンが使われ、何も変えないコマンドは空の元に戻すステップを追加しなくなり、2 つのテクスチャにまたがるペイントのストロークが閉じたタブのメモリに書き込むことはなくなり(クラッシュ)、Remove bolt、保存後の LODs、モーションパス、写真が正しく動作します。
+### メニューエディター
+- Movie Duels マルチプレイヤー: フォースのメニューはシングルプレイヤーから移植された 12 の力を Movie Duels のルールとテキストで描き、キャラクター選択、武器ホイール、セーバー、管理者のメニューはゲームが表示するものを表示します。リストボックスは Use モードでポインターに反応し、Jedi Academy のメニューは Jedi Academy 自身の設定で始まり、狭い列では問題フィルターが折り返されます。
+### 信頼性、スターター、アップデーター
+- 設定、キーボードショートカット、ウィンドウレイアウト、ビルドメニューは Windows のシャットダウンやプログラムのクラッシュで失われなくなりました。読めない build_menu.xml は build_menu.xml.bak として残され、報告されます。
+- 保存に失敗したとき(たとえばドライブがいっぱい)、マップ、メニュー、モデルシーン、シェーダー、テクスチャタグ、API キー、ROFF ファイルなどのディスク上のファイルは元のままで、プログラムがそれを伝えます。
+- ミッションの読み込み: 独自のスクリプトを持つマップ(Jedi Academy のストーリーの各マップ)で作った自作ミッションが自分のスクリプトフォルダーを保つようになりました。以前は新しいスクリプトランナーがマップのスクリプトフォルダーを指し、変更したミッションスクリプトが未保存として扱われませんでした。
+- スターターとアップデーター: リリースのファイル名は使う前に確認され(そのようなリリースは拒否されます)、保存できないダウンロードは報告され、スターターはメッセージなしで閉じなくなり、本当の Windows のエラー番号を表示し、読み込めない SHA256SUMS.txt はその理由を示します。
+- ドライブのルートに直接置いた JK Studio は data フォルダーと完全なパスを見つけます。一時停止したビルドや有効な UTF-8 でないファイル名でプログラムがクラッシュしなくなりました。Clone Wars ツール(既定オフ): 独自スケルトンとボルトの修正。
+### ガイド
+- プログラムが変わった場所、ライトが明るすぎて表示されていた場所、テスト実行のフォルダーが見えていた場所の画像を撮り直しました。リリースページと「インストールと更新」は、ダウンロードが SHA256SUMS.txt で確認されると説明します。meshoptimizer (MIT) と G2C (GPL v2) がサードパーティの一覧に記載されています。
+[es]
+- Las escenas de la vista previa de misión ahora luchan como en el juego: poderes de la Fuerza, disparos de bláster que vuelan, alcanzan paredes y figuras y causan daño, y hojas de sable de luz que alcanzan los cuerpos. La niebla, los efectos, la hierba y el cielo se acercan más al juego.
+- Editor de mapas: la luz en tiempo real muestra efectos, resplandor, clima, entidades en movimiento, capas de nubes y varios soles como el mapa compilado y sigue siendo rápida en mapas grandes; Convertir modelo en brushes es exacto y mucho más rápido; el navegador de texturas ya no se congela. Muchas correcciones de las revisiones de código: un guardado fallido conserva el archivo anterior, los ajustes sobreviven a un cierre inesperado y el iniciador y el actualizador comprueban más.
+### Vista previa de misión: combates en escenas
+- Poderes de la Fuerza como en el juego, con las animaciones, sonidos y efectos del motor: el rayo (SET_FORCE_LIGHTNING) alcanza a las figuras de delante, el empuje (SET_FORCE_PUSH, SET_FORCE_PUSH_FAKE) lanza a su objetivo o encuentra resistencia y muestra el destello de OpenJK o las estelas azules de Movie Duels, el agarre (SET_FORCE_GRIP) estrangula y arrastra a la víctima, y la ira, la atracción y la curación funcionan como en el juego - con OpenJK y Movie Duels.
+- Combates con sable de luz: las figuras a las que el script deja atacar golpean con la selección de movimientos del propio motor, sorteada a partir de una semilla en los ajustes de vista ("Otra variante" sortea una nueva), y un combate sigue mientras dure la escena.
+- Los disparos siguen al juego: el ritmo del arma con SET_SHOT_SPACING, SET_ALT_FIRE y la recarga de Movie Duels, la animación de disparo, el fogonazo y el sonido; los proyectiles vuelan con la velocidad y la dispersión del juego (los proyectiles E5 de los droides de combate ahora se ven), alcanzan las paredes en el fotograma de servidor del juego con impacto, sonido y una marca de quemadura que permanece, rebotan en los campos de fuerza y se detienen en la figura alcanzada (SET_SOLID y SET_INVISIBLE como en el juego, también para torretas y trampas láser).
+- Daño como en el juego: los proyectiles y las hojas de sable aplican el daño del juego - una figura del equipo del tirador solo se estremece, un adversario pierde salud, se estremece o muere con la animación de muerte según dónde fue alcanzado, cadáver y script de muerte, una figura invencible no recibe daño y las figuras muertas dejan de luchar. Bloquear proyectiles con el sable y cortar extremidades llegarán más adelante.
+- Las variables de script declaradas como FLOAT cuentan como en el juego: set "+1" suma 1 y "-1" resta 1, y un segundo declare ya no reinicia la variable.
+### Vista previa de misión y mapa compilado
+- Efectos como en el juego (interruptor en los ajustes de vista, activado por defecto): como máximo 1200 partículas vivas, un fx_runner solo se reproduce en el PVS de la cámara y cullrange quita las partes lejanas - el humo denso y las batallas se ven tan finos como en el juego, y los efectos tras las paredes quedan apagados; lo mismo en "Mapa compilado como en el juego".
+- Niebla como en el juego: r_drawfog del juego de destino (niebla por hardware con OpenJK, r_drawfog 1 con Movie Duels y Jedi Outcast), las superficies translúcidas se desvanecen, los efectos toman la niebla en la que están, las figuras reciben la niebla etapa por etapa, linFogStart da la niebla lineal y los shaders sin etapa de imagen muestran su niebla o su lightmap en lugar del tablero de ajedrez.
+- Cielo y clima: las capas de nubes tienen el tamaño del juego (estaban repetidas unas 3,8 veces demasiado pequeñas), las partículas del clima usan su imagen sin mipmaps y un func_pendulum oscila.
+- La hierba se mueve como en el juego: el viento del clima crece y sopla en ráfagas; con Movie Duels además se mece con su propia brisa, se aparta de las figuras y un empuje de la Fuerza la aplasta.
+- Las escenas con muchas figuras necesitan mucha menos memoria (md_ga_jedi con intro_jedi: unos 3,4 GB en lugar de 6,8 GB), con la misma imagen.
+### Editor de mapas: luz en tiempo real
+- Muestra lo que muestra el mapa compilado: el clima directamente desde sus entidades (View > Vista en tiempo real > Mostrar el tiempo), las entidades que el juego mueve por sí mismo (func_bobbing, func_rotating, func_pendulum, func_train; Mostrar movimiento - guardar nunca escribe una posición movida), cielos con capas de nubes, modelos que brillan como en el juego (también desde tus propios archivos .shader, según r_DynamicGlow) y las luces de superficie de los destellos autosprite.
+- Luz como la calcula q3map2: con varios shaders de cielo cada sol brilla solo a través de su propio cielo, el sol llega a las partes altas de los edificios altos, los líquidos y el vidrio con una primera etapa mezclada ya no son varias veces demasiado brillantes, con Movie Duels la imagen pasa por la tabla de colores del juego como el mapa compilado, y la niebla tiene la densidad del juego, deja claras las superficies q3map_noFog y cubre parches y modelos en sus vértices.
+- Los efectos ya no ralentizan la vista al cabo de un rato en mapas con muchos efectos y tardan un 20 % menos con fuego y humo densos; Efectos como en el juego está en View > Vista en tiempo real, y la luz en tiempo real avisa cuando el juego conservaría menos partículas de las que dibuja.
+- Más rápido: arrastrar con el ratón tarda la mitad por paso en mapas grandes y la luz sigue encendida mientras arrastras; tras una edición solo se reconstruyen los brushes y parches cambiados (en duel_mos_espa un clic se asienta en la mitad de tiempo con luz en tiempo real y en un tercio sin ella); un fotograma lento ya no hace lento el siguiente; las flechas del manipulador de traslación ya no saltan.
+### Editor de mapas: texturas, mapas grandes, menús
+- Navegador de texturas: abrir una carpeta ya no congela el editor - los tamaños de las imágenes se leen en segundo plano y "Cargando texturas" muestra el progreso (skies/ aparece tras 0,8 s en lugar de 4,7 s congelado); las miniaturas van a la tarjeta gráfica unas pocas por fotograma; las imágenes JPEG cargan el doble de rápido en todas partes, byte a byte iguales.
+- Los mapas grandes siguen fluidos: los navegadores de modelos, texturas y recursos y la lista de entidades ya no rehacen su trabajo en cada fotograma, un clic de selección omite todo lo que queda fuera del clic y seleccionar ya no reconstruye las mallas de alambre de todos los modelos en las vistas 2D.
+- Una textura del navegador se aplica a todos los brushes de una entidad de brushes seleccionada (por ejemplo, elegida en la lista de entidades) en un solo paso de deshacer; Texture Lock, Texture Vertex Lock y los interruptores de View > Show se quedan como los dejaste tras reiniciar.
+- El menú View vuelve a caber en una pantalla de 1920 x 1080: Vista en tiempo real, Ajustes del programa y Map tools son submenús; los menús más altos que la pantalla se desplazan y en el estilo NetRadiant se reparten en columnas.
+### Editor de mapas: Convertir modelo en brushes
+- Importar geometría como brushes sirve para niveles enteros: segundos en lugar de minutos, las texturas del archivo vienen con él, la alineación de texturas es correcta en todos los formatos de mapa, se detecta el sentido de giro invertido y la ventana tiene "Todas las partes como", "Lado más largo" y una vista superior.
+- Las partes se rellenan con brushes ("Rellenar volúmenes", activado por defecto): los modelos sin base quedan macizos, las caras interiores no reciben brushes, los extremos abiertos reciben una tapa invisible y hacen falta muchos menos brushes (un AT-ST 469 -> 341); "Simplificar superficies curvas" cambia unas pocas unidades de forma por menos brushes.
+- Modo exacto: los brushes siguen al modelo con exactitud, sin agujeros, solapas ni cuñas, el mapa guardado contiene cada brush tal como se calculó y q3map2 los compila sin mensajes "malformed brush"; además es mucho más rápido (una bóveda con un campo de atlas en cada cuadrilátero: antes 35 s, ahora 0,2 s).
+### Pestaña Model
+- Línea de tiempo como en 3ds Max justo después de cargar un modelo: el segmento de tiempo activo es todo el archivo, los fotogramas horneados aparecen como claves, Ctrl+Alt+arrastrar y Start/End/Length cambian el segmento, y Borrar clave, Ir a tiempo y Crear clave están en los menús contextuales.
+- Skin y LODs son dos grupos, LODs solo cuando el modelo tiene más de uno; la barra de herramientas de Blender se ajusta como Blender 5.0 a una columna, dos columnas o los nombres de las herramientas ("Mostrar nombres de herramientas").
+- Correcciones: pegar pesos en un modelo con otro esqueleto usa los huesos del mismo nombre, los comandos que no cambian nada ya no añaden un paso de deshacer vacío, un trazo de pintura sobre dos texturas ya no escribe en la memoria de una pestaña cerrada (cierre inesperado), y Remove bolt, los LODs tras guardar, las trayectorias de movimiento y las fotos funcionan bien.
+### Editor de menús
+- Movie Duels multijugador: los menús de la Fuerza dibujan los doce poderes portados del modo de un jugador con las reglas y los textos de Movie Duels, y la selección de personaje, la rueda de armas y los menús de sables y de administrador muestran lo que muestra el juego; las listas reaccionan al puntero en el modo Use, los menús de Jedi Academy parten de los ajustes propios de Jedi Academy y las columnas estrechas reparten los filtros de problemas en varias líneas.
+### Fiabilidad, iniciador y actualizador
+- Los ajustes, los atajos de teclado, las disposiciones de ventanas y el menú de compilación ya no se pierden cuando Windows se apaga o el programa se cierra de forma inesperada; un build_menu.xml ilegible se conserva como build_menu.xml.bak y se informa.
+- Cuando falla un guardado (por ejemplo, en una unidad llena) - mapa, menú, escena del modelo, shaders, etiquetas de texturas, clave de API, archivos ROFF y más -, el archivo en disco queda como estaba y el programa lo dice.
+- Cargar misión: una misión propia sobre un mapa con scripts propios (cada mapa de la historia de Jedi Academy) conserva su carpeta de scripts; antes, los nuevos script runners apuntaban a la carpeta de scripts del mapa y los scripts de la misión modificados no contaban como sin guardar.
+- Iniciador y actualizador: los nombres de archivo de la versión se comprueban antes de usarlos (una versión así se rechaza), se informa de una descarga que no se puede guardar, el iniciador ya no se cierra sin mensaje y muestra el número de error real de Windows, y un SHA256SUMS.txt que no se puede cargar indica el motivo.
+- JK Studio directamente en la raíz de una unidad encuentra su carpeta data y rutas completas; una compilación en pausa o un nombre de archivo que no es UTF-8 válido ya no bloquean el programa; herramientas Clone Wars (desactivadas por defecto): correcciones para esqueletos propios y bolts.
+### Guía
+- Imágenes tomadas de nuevo donde el programa cambió, donde la luz se mostraba demasiado brillante o donde se veía una carpeta de la ejecución de pruebas; la página de la versión e "Instalar y actualizar" describen la descarga como comprobada con SHA256SUMS.txt; meshoptimizer (MIT) y G2C (GPL v2) figuran en la lista de software de terceros.
+[cs]
+- Filmové scény v náhledu mise teď bojují jako ve hře: síly Síly, výstřely z blasteru, které letí, zasahují zdi a postavy a způsobují zranění, a čepele světelných mečů, které zasahují těla. Mlha, efekty, tráva a obloha jsou blíž hře.
+- Editor map: světlo v reálném čase ukazuje efekty, záři, počasí, pohybující se entity, vrstvy mraků a více sluncí jako sestavená mapa a zůstává rychlé i na velkých mapách; převod modelu na brushe je přesný a mnohem rychlejší; prohlížeč textur už nezamrzá. Mnoho oprav z revizí kódu: nepovedené uložení ponechá starý soubor, nastavení přežije pád a spouštěč i aktualizace kontrolují víc.
+### Náhled mise: boje ve filmových scénách
+- Síly Síly jako ve hře, s animacemi, zvuky a efekty enginu: blesk (SET_FORCE_LIGHTNING) zasáhne postavy před sebou, odstrčení (SET_FORCE_PUSH, SET_FORCE_PUSH_FAKE) odhodí cíl nebo narazí na odpor a ukáže chvění z OpenJK nebo modré pruhy z Movie Duels, sevření (SET_FORCE_GRIP) škrtí a nese oběť a vztek, přitažení a léčení fungují jako ve hře - pod OpenJK i Movie Duels.
+- Souboje se světelnými meči: postavy, které skript nechá útočit, sekají podle výběru úderů samotného enginu, vylosovaného ze semínka v nastavení zobrazení („Jiná varianta“ losuje znovu), a souboj pokračuje, dokud běží filmová scéna.
+- Střelba se řídí hrou: rytmus zbraně včetně SET_SHOT_SPACING, SET_ALT_FIRE a přebíjení v Movie Duels, animace výstřelu, záblesk u hlavně a zvuk; střely letí rychlostí a s rozptylem hry (střely E5 bitevních droidů jsou teď vidět), zasahují zdi ve snímku serveru hry s dopadem, zvukem a trvalou spáleninou, odrážejí se od silových polí a zastaví se na zasažené postavě (SET_SOLID a SET_INVISIBLE jako ve hře, i pro věže a laserové pasti).
+- Zranění jako ve hře: střely i čepele světelných mečů počítají zranění hry - postava z týmu střelce se jen trhne, protivník ztratí zdraví, trhne sebou nebo zemře s animací smrti podle místa zásahu, mrtvolou a skriptem smrti, nezranitelná postava nedostane nic a mrtvé postavy přestanou bojovat. Krytí střel světelným mečem a usekávání končetin přijdou později.
+- Proměnné skriptu deklarované jako FLOAT počítají jako ve hře: set „+1“ přičte 1 a „-1“ odečte 1 a druhé declare už proměnnou nevynuluje.
+### Náhled mise a sestavená mapa
+- Efekty jako ve hře (přepínač v nastavení zobrazení, ve výchozím stavu zapnutý): nejvýš 1200 živých částic, fx_runner hraje jen v PVS kamery a cullrange vynechá vzdálené části - hustý kouř a bitvy vypadají tak řídce jako ve hře a efekty za zdmi zůstanou vypnuté; totéž v „Sestavená mapa jako ve hře“.
+- Mlha jako ve hře: r_drawfog cílové hry (hardwarová mlha pod OpenJK, r_drawfog 1 pod Movie Duels a Jedi Outcast), průsvitné plochy se vytrácejí, efekty přebírají mlhu, ve které stojí, postavy dostávají mlhu vrstvu po vrstvě, linFogStart dává lineární mlhu a shadery bez obrazové vrstvy ukazují svou mlhu nebo lightmapu místo šachovnice.
+- Obloha a počasí: vrstvy mraků mají velikost jako ve hře (byly opakované asi 3,8krát menší), částice počasí používají svůj obrázek bez mipmap a func_pendulum se houpe.
+- Tráva se hýbe jako ve hře: vítr počasí sílí a přichází v nárazech; pod Movie Duels se navíc kývá ve vlastním vánku, uhýbá postavám a odstrčení Silou ji přimáčkne.
+- Scény s mnoha postavami potřebují mnohem méně paměti (md_ga_jedi s intro_jedi: asi 3,4 GB místo 6,8 GB), se stejným obrazem.
+### Editor map: světlo v reálném čase
+- Ukazuje, co ukazuje sestavená mapa: počasí přímo z jeho entit (View > Pohled v reálném čase > Zobrazit počasí), entity, které hra hýbe sama (func_bobbing, func_rotating, func_pendulum, func_train; Zobrazit pohyb - uložení nikdy nezapíše posunutou polohu), oblohu s vrstvami mraků, modely, které září jako ve hře (i z vlastních souborů .shader, podle r_DynamicGlow), a plošná světla autosprite záblesků.
+- Světlo, jak mapu osvětluje q3map2: při více shaderech oblohy svítí každé slunce jen svou vlastní oblohou, slunce dosáhne horních částí vysokých budov, kapaliny a sklo s prolínanou první vrstvou už nejsou několikrát příliš světlé, pod Movie Duels prochází obraz jako u sestavené mapy tabulkou barev hry a mlha má hustotu hry, nechává plochy s q3map_noFog čisté a pokrývá patche a modely v jejich vrcholech.
+- Efekty na mapách s mnoha efekty už po chvíli nezpomalují pohled a v hustém ohni a kouři trvají asi o 20 % kratší dobu; Efekty jako ve hře jsou ve View > Pohled v reálném čase a světlo v reálném čase řekne, když by hra ponechala méně částic, než kreslí.
+- Rychlejší: tažení myší trvá na velkých mapách asi polovinu času na krok a světlo při tažení zůstává zapnuté; po úpravě se znovu sestaví jen změněné brushe a patche (na duel_mos_espa se klik se světlem v reálném čase ustálí asi za polovinu času, bez něj asi za třetinu); jeden pomalý snímek už nezpomalí další; šipky manipulátoru posunu už neskáčou.
+### Editor map: textury, velké mapy, nabídky
+- Prohlížeč textur: otevření složky už editor nezmrazí - velikosti obrázků se čtou na pozadí a „Načítání textur“ ukazuje průběh (skies/ se objeví za 0,8 s místo 4,7 s zamrznutí); náhledy jdou na grafickou kartu po několika za snímek; obrázky JPEG se všude načítají dvakrát rychleji, bajt po bajtu stejné.
+- Velké mapy zůstávají plynulé: prohlížeče modelů, textur a assetů a seznam entit už neopakují svou práci v každém snímku, klik pro výběr přeskočí vše mimo klik a výběr už neobnovuje drátové modely všech modelů ve 2D pohledech.
+- Textura z prohlížeče se jedním krokem zpět nanese na všechny brushe vybrané brush entity (například vybrané v seznamu entit); Texture Lock, Texture Vertex Lock a přepínače ve View > Show zůstanou po restartu tak, jak jste je nechali.
+- Nabídka View se zase vejde na obrazovku 1920 x 1080: Pohled v reálném čase, Nastavení programu a Map tools jsou podnabídky; nabídky vyšší než obrazovka se posouvají a ve stylu NetRadiant se lámou do sloupců.
+### Editor map: převod modelu na brushe
+- Import geometrie jako brushe funguje pro celé úrovně: sekundy místo minut, textury souboru se načtou s ním, zarovnání textur sedí v každém formátu mapy, obrácené pořadí vrcholů se rozpozná a okno má „Všechny části jako“, „Nejdelší strana“ a pohled shora.
+- Části se vyplní brushi („Vyplnit objemy“, ve výchozím stavu zapnuto): modely bez dna jsou plné, vnitřní plochy žádné brushe nedostanou, otevřené konce dostanou neviditelné víko a brushů je potřeba mnohem méně (AT-ST 469 -> 341); „Zjednodušit zakřivené plochy“ vymění pár jednotek tvaru za méně brushů.
+- Přesný režim: brushe přesně sledují model bez děr, chlopní a klínů, uložená mapa obsahuje každý brush tak, jak byl spočítán, a q3map2 je sestaví bez hlášení „malformed brush“; navíc je mnohem rychlejší (klenba s polem atlasu na každém čtyřúhelníku: dříve 35 s, nyní 0,2 s).
+### Karta Model
+- Časová osa jako v 3ds Max hned po načtení modelu: aktivní časový úsek je celý soubor, zapečené snímky se ukazují jako klíče, Ctrl+Alt+tažení a Start/End/Length mění úsek a Smazat klíč, Přejít na čas a Vytvořit klíč jsou v nabídkách pravého tlačítka.
+- Skin a LODs jsou dvě skupiny, LODs jen tehdy, když má model víc než jeden; panel nástrojů Blenderu se jako v Blenderu 5.0 přichytí na jeden sloupec, dva sloupce nebo názvy nástrojů („Zobrazit názvy nástrojů“).
+- Opravy: vložení vah do modelu s jinou kostrou použije stejnojmenné kosti, příkazy, které nic nemění, už nepřidávají prázdný krok zpět, tah štětce přes dvě textury už nezapisuje do paměti zavřené karty (pád) a Remove bolt, LODs po uložení, dráhy pohybu a fotky fungují správně.
+### Editor menu
+- Movie Duels pro více hráčů: nabídky Síly kreslí dvanáct sil převzatých z hry pro jednoho hráče s pravidly a texty Movie Duels a výběr postavy, kolo zbraní, nabídky mečů a správce ukazují to, co ukazuje hra; seznamy v režimu Use reagují na ukazatel, nabídky Jedi Academy začínají s vlastním nastavením Jedi Academy a v úzkých sloupcích se filtry problémů zalomí.
+### Spolehlivost, spouštěč a aktualizace
+- Nastavení, klávesové zkratky, rozložení oken a nabídka sestavení se už neztratí, když se Windows vypne nebo program spadne; nečitelný build_menu.xml zůstane jako build_menu.xml.bak a program to ohlásí.
+- Když uložení selže (například na plném disku) - mapa, menu, scéna modelu, shadery, štítky textur, klíč API, soubory ROFF a další -, soubor na disku zůstane, jak byl, a program to řekne.
+- Načíst misi: vlastní mise na mapě s vlastními skripty (každá mapa příběhu Jedi Academy) si ponechá svou složku skriptů - dříve nové script runnery ukazovaly do složky skriptů mapy a změněné skripty mise se nepočítaly jako neuložené.
+- Spouštěč a aktualizace: názvy souborů z vydání se před použitím kontrolují (takové vydání se odmítne), stažení, které nejde uložit, se ohlásí, spouštěč se už nezavře bez zprávy a ukazuje skutečné číslo chyby Windows a SHA256SUMS.txt, který nejde načíst, uvede důvod.
+- JK Studio přímo v kořeni disku najde svou složku data a úplné cesty; pozastavené sestavení ani název souboru, který není platné UTF-8, už program neshodí; nástroje Clone Wars (ve výchozím stavu vypnuté): opravy vlastních koster a boltů.
+### Příručka
+- Obrázky znovu pořízené tam, kde se program změnil, kde bylo světlo ukázané příliš jasně nebo kde byla vidět složka testovacího běhu; stránka vydání a „Instalace a aktualizace“ popisují stažení jako ověřené podle SHA256SUMS.txt; meshoptimizer (MIT) a G2C (GPL v2) jsou uvedeny v seznamu softwaru třetích stran.
+
 ## rc613 2026-11-17
 [en]
 - One download: JK-Studio-Starter.exe fetches, checks, updates and starts JK Studio; updates load only what has changed, and the zip stays as the complete package. Many fixes and improvements from testing the Model tab and Load mission, and Direct3D 12 needs far less memory.
