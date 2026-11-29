@@ -68,7 +68,7 @@ S6 = os.environ.get("TR_S6", r"Y:\werkzeuge\sp_654neu")            # Daten des M
 TESTDATEN = os.environ.get("TR_TESTDATEN", r"Y:\werkzeuge\testdaten")
 GROSS_ORT = os.environ.get("TR_GROSS", r"Y:\werkzeuge\testdaten_gross")
 STEAM = os.environ.get("TR_STEAM", r"C:\Program Files (x86)\Steam\steamapps\common")
-BELEGE = os.environ.get("TR_BELEGE", r"C:\Users\shank\Downloads\behaved-1_0_0-rc567\JKStudio_Uebergabe\plaene\modellblock_stufe0\belege")
+BELEGE = os.environ.get("TR_BELEGE", os.path.join(os.path.expanduser("~"), r"Downloads\behaved-1_0_0-rc567\JKStudio_Uebergabe\plaene\modellblock_stufe0\belege"))
 CFG = os.environ.get("TR_CFG", os.path.join(SP, "behaved.cfg.sicher"))
 MD =os.path.join(STEAM, "Jedi Academy", "GameData Movie Duels")
 # JKA-Original: seit 11.11. wieder "GameData" (vorher "GameData original") - der Ordner, den es gibt

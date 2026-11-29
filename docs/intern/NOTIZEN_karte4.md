@@ -5,7 +5,7 @@ NetRadiant-Custom 20260114 (NRC, Git-Tag `20260114` in
 `SP\nrc_src\netradiant-custom`, ausgepackt nach `SP\s4\tag`; Binaries in
 `SP\nrc_dl\nrc`). Quellangaben in den Kommentaren: `Funktion (datei:zeile)`.
 
-`SP` = `C:\Users\shank\AppData\Local\Temp\claude\c--Users-shank-Downloads-behaved-1-0-0-rc567-behaved\af9c6614-e078-4efa-a574-1fa901786464\scratchpad`
+`SP` = `%TEMP%\claude\<Sitzung>\scratchpad`
 
 Regeln wie in Stufe 3: je Punkt ein gezielter Rot/Gruen-Test, ctest, ein
 Commit je Punkt; radiant.exe nie gestartet; ein Testprozess zur Zeit mit

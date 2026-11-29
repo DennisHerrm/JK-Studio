@@ -7,7 +7,7 @@ in `SP\nrc_src\netradiant-custom`), Vergleichs-Compiler q3map2 aus NRC
 haben die Form `Funktion (datei:zeile)` bzw. `(:zeile)`, wenn die Datei im
 Dateikopf genannt ist.
 
-`SP` = `C:\Users\shank\AppData\Local\Temp\claude\c--Users-shank-Downloads-behaved-1-0-0-rc567-behaved\af9c6614-e078-4efa-a574-1fa901786464\scratchpad`
+`SP` = `%TEMP%\claude\<Sitzung>\scratchpad`
 
 ## Commits
 

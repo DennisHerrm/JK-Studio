@@ -7,7 +7,7 @@ Quellangaben in den Kommentaren: `Funktion (datei:zeile)`. Das Projekt steht
 unter GPL v2 (Herkunftskoepfe in allen portierten Dateien, ctest
 `karte_lizenz`).
 
-`SP` = `C:\Users\shank\AppData\Local\Temp\claude\c--Users-shank-Downloads-behaved-1-0-0-rc567-behaved\af9c6614-e078-4efa-a574-1fa901786464\scratchpad`
+`SP` = `%TEMP%\claude\<Sitzung>\scratchpad`
 
 Regeln dieser Stufe: jeder Punkt mit einem gezielten Rot/Gruen-Wirkungstest
 (absichtliche `// MUTATION` mit eindeutiger Marke, danach zurueckgesetzt,

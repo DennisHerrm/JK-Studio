@@ -5,7 +5,7 @@ NetRadiant-Custom 20260114 (NRC, `SP\nrc_dl\nrc`, Quelltext = Tag `20260114`
 in `SP\nrc_src\netradiant-custom`, ausgepackt nach `SP\nrc_20260114`).
 Quellangaben in den Kommentaren: `Funktion (datei:zeile)`.
 
-`SP` = `C:\Users\shank\AppData\Local\Temp\claude\c--Users-shank-Downloads-behaved-1-0-0-rc567-behaved\af9c6614-e078-4efa-a574-1fa901786464\scratchpad`
+`SP` = `%TEMP%\claude\<Sitzung>\scratchpad`
 
 ## Commits
 
