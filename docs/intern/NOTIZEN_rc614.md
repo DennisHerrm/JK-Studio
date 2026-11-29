@@ -238,10 +238,20 @@ CI-Lauf 46282394334 auf 0cb04e4b5 rot: 283 von 286 Unit-Tests gruen, Bau und Lin
   bhed_q3map2.exe mit MSVC ("LLVM 23.1.4 not available"). Jetzt `clang+llvm-23.1.4-x86_64-pc-windows-msvc.tar.xz` (SHA-256 fest;
   die .tar.zst kann bsdtar nicht lesen: "Frame requires too much memory"), entpackt mit tar; clang-cl.exe daraus ist Byte fuer Byte die
   lokale. Scheitert es, baut MSVC wie bisher.
+- Zweiter CI-Lauf auf 737a868d3 gruen: 286/286, bhed_q3map2 mit clang-cl 23.1.4.
+
+## Veroeffentlicht (Hauptchat, 29.11.)
+- Tag v1.0.0-rc614 auf 737a868d3, release.yml 39 min (MSVC 19.52.37029, bhed_q3map2 clang-cl 23.1.4, ohne zweiten Bauversuch,
+  Unit-Tests 286/286); Assets per `sha256sum -c` geprueft; veroeffentlicht 21:01 als Latest.
+- Abnahme mit dem Paket (also dem Runner-Bau): Modus 1 2639/0, allekarten 288/0 (Speicher: nichts liegen geblieben, Spitze 2980 MB).
+- Starter gegen das echte GitHub: frisch (volles Zip, 6072 Dateien) und von rc613 (Delta, 1560 Dateien neu, 6 weg) - beide
+  Datei fuer Datei gleich dem Zip. Updater im Programm aus einer ganzen rc613-Kopie: Delta, 6/0, danach gleich dem Zip.
+- Das Delta rc613 -> rc614 ist im Release 101,5 MB (lokal 92 MB: dort baute bhed_q3map2 noch MSVC wie in rc613, und der Runner
+  uebersetzt mit 19.52) - in den Known limits "about 100 MB".
 
 ## Dem Nutzer nennen
-- Updates: rc613 aktualisiert auf rc614 mit einem Delta (nur Geaendertes, lokal 92 MB); rc612 und aelter laden einmal das ganze Paket
-  (rund 490 MB).
+- Updates: rc613 aktualisiert auf rc614 mit einem Delta (nur Geaendertes, im Release 101,5 MB); rc612 und aelter laden einmal das ganze
+  Paket (rund 490 MB).
 - Windows SmartScreen kann beim ersten Start von JK-Studio-Starter.exe warnen (nicht codesigniert).
 - Kaempfe in Zwischensequenzen: Saber-Sperre, Kampf ueber die KI (Feindwahl), Abwehr von Bolzen mit dem Lichtschwert und Abtrennen
   kommen spaeter. Unter Movie Duels sind Schwerttreffer und Schaden in Zwischensequenzen seit dem 23.11. nur im Unit-Test geprueft (die
