@@ -1692,8 +1692,7 @@ std::vector<Schritt> mission1GesichtSchritte(std::shared_ptr<mission1::Zustand> 
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     const std::string k = md ? "MD" : "JKA";
     add(tu("Mission1 " + k + ": Load mission (" + k + ")", [=] { missionenAusArchiv(md ? z->mdArchiv : z->jka + "\\assets1.pk3"); }));
-    add(warteBis("Mission1 " + k + ": academy1 in der Auswahl", [] { return missionsliste::hat("academy1", true); }, 3500));
-    add(waehleInListe("academy1", false, 0, "##missionpick"));
+    missionsliste::waehle(s, "Mission1 " + k, "academy1");   // REL614: wie zeitleiste0 (Suche fertig und geordnet, dann klicken)
     add(warteBis("Mission1 " + k + ": academy1 geladen", [] {
         return g_app->map.path == "maps/academy1.bsp" && g_app->camTrackValid && g_app->missionAktiv;
     }, 3000));
@@ -2186,6 +2185,11 @@ std::vector<Schritt> mission1Schritte() {
     }
     if (jka && mit("kino")) {
         for (Schritt& x : mission1KinoSchritte(z)) { s.push_back(std::move(x)); }
+    }
+    // REL614: drehen, undo am Schiff und mini spielen auf md_am_sith (Movie Duels) - ohne sie "uebersprungen" statt FEHLER und
+    // statt des Absturzes im Testcode (Actor::at an einem Schiff, das es ohne die Karte nicht gibt)
+    if (mit("drehen") || mit("undo") || mit("mini")) {
+        add(datenNoetig("Mission1 drehen, undo am Schiff, mini (md_am_sith, Movie Duels)", {"maps/md_am_sith.bsp"}));
     }
     if (mit("drehen") || mit("undo")) {
         for (Schritt& x : mission1DrehSchritte(z)) { s.push_back(std::move(x)); }

@@ -84,6 +84,7 @@ std::vector<Schritt> teil6Schritte() {
         regelwerkAnwendenJetzt();
         return !g_app->showGlow;
     }));
+    add(datenNoetig("Teil 6 ab duel_mustafar (Movie Duels)", {"maps/duel_mustafar.bsp"}));   // REL614: ohne Movie Duels "uebersprungen"
     add(tu("Teil 6: zurueck zu Movie Duels, Karte duel_mustafar", [=] {
         g_app->settings.regelwerk = kRegelwerkMovieDuels;
         regelwerkAnwendenJetzt();

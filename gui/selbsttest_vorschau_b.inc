@@ -382,10 +382,14 @@ std::vector<Schritt> regelwerkSchritte() {
         g_app->settings.fovAspectAdjust = -1;
     }));
     add(pause(0.2));
-    add(pruefe("Regelwerk: automatisch mit Movie-Duels-Ordner = Movie Duels (saber, bewegung, cg_fovAspectAdjust 1)", [] {
-        diag::detail(std::string("Knopftest: Regelwerk - saber ") + (saberMovieDuelsRegeln() ? "MD" : "OpenJK") + ", nav " +
-                     (navMovieDuelsRegeln() ? "MD" : "OpenJK") + ", fovAspectAdjust " + (spielFovAspectAdjust() ? "1" : "0"));
-        return saberMovieDuelsRegeln() && navMovieDuelsRegeln() && spielFovAspectAdjust();
+    // REL614: mit dem reinen JKA (kein Movie-Duels-Ordner) ist "automatisch" OpenJK - die Pruefung haengt an den Spielordnern
+    // (Regelwerk-Hinweis: "Automatisch: Movie Duels, wenn ein Movie-Duels-Ordner unter den Spielordnern ist, sonst OpenJK")
+    add(pruefe("Regelwerk: automatisch = Movie Duels mit Movie-Duels-Ordner, sonst OpenJK (saber, bewegung, cg_fovAspectAdjust)", [] {
+        const bool md = mdOrdnerFehlt().empty();
+        diag::detail(std::string("Knopftest: Regelwerk - Movie-Duels-Ordner ") + (md ? "ja" : "nein") + ", saber " +
+                     (saberMovieDuelsRegeln() ? "MD" : "OpenJK") + ", nav " + (navMovieDuelsRegeln() ? "MD" : "OpenJK") +
+                     ", fovAspectAdjust " + (spielFovAspectAdjust() ? "1" : "0"));
+        return saberMovieDuelsRegeln() == md && navMovieDuelsRegeln() == md && spielFovAspectAdjust() == md;
     }));
     add(tu("Regelwerk: OpenJK waehlen", [=] {
         v->bauten = g_app->szeneBauten;
@@ -402,6 +406,11 @@ std::vector<Schritt> regelwerkSchritte() {
                std::fabs(seiten - 4.0F / 3.0F) < 1e-3F && saberSpielstufe() == 0;
     }));
     add(pruefe("Regelwerk: der Wechsel baut die Szene neu", [=] {
+        if (const std::string md = mdOrdnerFehlt(); !md.empty()) {
+            // REL614: ohne Movie-Duels-Ordner war "automatisch" schon OpenJK - es gibt keinen Wechsel
+            meldeUebersprungen("Regelwerk: der Wechsel von automatisch (Movie Duels) zu OpenJK baut die Szene neu", md);
+            return true;
+        }
         return g_app->szeneBauten > v->bauten || !g_app->camTrackValid;
     }));
     // Drehrate je Regelwerk und Schwierigkeit (NPC_Begin).
@@ -1303,6 +1312,7 @@ std::vector<Schritt> figurTexModSchritte() {
 std::vector<Schritt> hurtUnsterblichSchritte() {
     std::vector<Schritt> v;
     const auto add = [&v](Schritt x) { v.push_back(std::move(x)); };
+    add(datenNoetig("trigger_hurt SET_UNDYING auf md_gd_jedi (Movie Duels)", {"maps/md_gd_jedi.bsp"}));   // REL614
     add(tu("trigger_hurt: md_gd_jedi laden", [] {
         g_app->leftMode = 1;
         (void)loadMapFromArchive("maps/md_gd_jedi.bsp");
@@ -2239,10 +2249,12 @@ std::vector<Schritt> geschuetzAnimSchritte() {
 // ComputeColors (tr_shade.cpp) gilt auch fuer die erste Stufe: ohne rgbGen
 // identity/identityLighting (ParseStage, tr_shader.cpp:1713-1722 MD), ohne
 // alphaGen AGEN_IDENTITY, rgbGen vertex ohne alphaGen AGEN_VERTEX (:1471-1481).
-// Echte Effekte: blaster/wall_impact (gfx/effects/fire_radial: additiv, rgbGen
+// Echte Effekte: ships/jet (gfx/effects/fire_radial: additiv, rgbGen
 // identity - das Teilchen faerbt und blendet die Stufe NICHT), env/ion_cannon
 // (gfx/effects/blaster_blob: alphaGen vertex ohne rgbGen - weiss, Alpha vom
-// Teilchen).
+// Teilchen). REL614: bis dahin brachte blaster/wall_impact den Shader fire_radial -
+// das tut nur die Fassung aus MD_Weapons.pk3 von Movie Duels, die von Jedi Academy
+// (assets1.pk3) nennt nur gfx/damage/burnmark4; ships/jet nennt ihn in beiden.
 std::vector<Schritt> effektGrundstufeSchritte() {
     std::vector<Schritt> s;
     s.push_back(tu("Effekt-Grundstufe: vjun2 laden", [] {
@@ -2253,7 +2265,7 @@ std::vector<Schritt> effektGrundstufeSchritte() {
     s.push_back(warteBis("Karte bereit", [] { return g_app->mapBereit; }, 900));
     s.push_back(warteBis("Szene aufgebaut", [] { return g_app->camTrackValid; }, 900));
     s.push_back(pruefe("Effekt-Grundstufe: rgbGen/alphaGen der ersten Stufe wie im Spiel", [] {
-        (void)ladeEffektDatei("effects/blaster/wall_impact.efx", "selbsttest");
+        (void)ladeEffektDatei("effects/ships/jet.efx", "selbsttest");
         (void)ladeEffektDatei("effects/env/ion_cannon.efx", "selbsttest");
         const auto platz = [](const char* name) -> const TextureSet::Tex* {
             const auto it = g_app->effectShaders.find(name);
@@ -6274,6 +6286,14 @@ std::vector<Schritt> karteSchritte() {
             }
         }
         diag::detail("Knopftest: Archiv \"" + *archiv + "\"");
+        // REL614: md_am_sith ist eine Mission von Movie Duels - ohne sie entfaellt der Rest dieser Gruppen (karte, lava, holo, ort,
+        // umriss, roff, gras, spulen, tuerlauf ...) mit einer Zeile "uebersprungen" statt FEHLER und Abstuerzen im Testcode. Im
+        // Schritt selbst, nicht als eigener: die Gruppen nehmen die ersten 8 Schritte dieser Liste (a.schritte.resize).
+        if (archiv->empty()) {
+            const std::string md = mdOrdnerFehlt();
+            meldeUebersprungen("Karte md_am_sith (Movie Duels)", "maps/md_am_sith.bsp in keinem Spielordner" + (md.empty() ? std::string() : " (" + md + ")"));
+            restAuslassen();
+        }
     }));
     add(pruefe("Archiv mit md_am_sith gefunden", [=] { return !archiv->empty(); }));
     add(tu("Missionen des Archivs (wie nach dem Dateidialog von Load mission...)",

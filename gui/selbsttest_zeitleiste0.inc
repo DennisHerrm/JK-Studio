@@ -765,8 +765,9 @@ std::vector<Schritt> zeitleiste0Schritte() {
     // academy1 / intro (reines JKA): Luke erklaert.
     const std::size_t jkaAb = s.size();
     add(tu("zeitleiste0: Load mission (JKA)", [=] { missionenAusArchiv(st->jka + "\\assets1.pk3"); }));
-    add(warteBis("zeitleiste0: academy1 in der Auswahl", [] { return missionsliste::hat("academy1", true); }, 3500));
-    add(waehleInListe("academy1", false, 0, "##missionpick"));
+    // REL614: wie md_am_sith (OFFEN613 Punkt 3) - mit dem reinen JKA ist academy1 sofort in der Liste, die Suche ordnet sie aber
+    // noch um: der Klick kam nicht an ("unter der Maus: -", Runde rel614j_). Erst Suche fertig und geordnet, Filter, dann klicken.
+    missionsliste::waehle(s, "zeitleiste0", "academy1");
     add(warteBis("zeitleiste0: academy1 geladen", [] {
         return g_app->map.path == "maps/academy1.bsp" && g_app->camTrackValid && g_app->missionAktiv;
     }, 3000));
@@ -783,6 +784,7 @@ std::vector<Schritt> zeitleiste0Schritte() {
         add(ohneSpieldaten("zeitleiste0 academy1/intro (reines JKA)", fehlt));
     }
     // md_am_sith (Movie Duels): das Schiff.
+    add(datenNoetig("zeitleiste0 md_am_sith (Movie Duels)", {"maps/md_am_sith.bsp"}));   // REL614: ohne Movie Duels "uebersprungen"
     add(tu("zeitleiste0: Load mission (Movie Duels)", [=] {
         mission1::ungespeicherteEntitiesVergessen();
         missionenAusArchiv(st->md);

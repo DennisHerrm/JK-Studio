@@ -3831,6 +3831,8 @@ std::vector<Schritt> ablaufSchritte() {
         }));
     };
 
+    // REL614: A und C sind Karten von Movie Duels - ohne sie entfaellt die Gruppe (eine Zeile "uebersprungen" statt FEHLER)
+    add(datenNoetig("Ablauf (Karten von Movie Duels)", {kA, kB, kC}));
     // --- 0. Frisch: A laden, Ort bestimmen, fotografieren -------------------
     laden(kA);
     add(tu("Ablauf: Ort am Startpunkt", [=] {
@@ -5098,6 +5100,18 @@ std::vector<Schritt> bewegungSchritte() {
     std::vector<Schritt> s;
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto m = std::make_shared<bwg::Merk>();
+    // REL614: die Sollwerte unten sind die von Movie Duels (Steuertakt 50 ms: "50*(20+1) = 1050 ms", Watchtarget 0 -> 90 in 273 ms);
+    // bis REL614 galt das Regelwerk "automatisch" der Einstellungen - mit dem reinen JKA OpenJK (Steuertakt 100 ms: 2050 statt
+    // 1050 ms, 28 statt 45 Grad bei 136 ms). Die Karte und die .npc sind erfunden, Daten von Movie Duels braucht der Teil nicht:
+    // er waehlt das Regelwerk Movie Duels selbst und stellt danach die Einstellung wieder her. OpenJK pruefen die Drehraten je
+    // Regelwerk und Schwierigkeit in regelwerkSchritte.
+    auto regel = std::make_shared<std::array<int, 2>>(std::array<int, 2>{0, -1});
+    add(tu("Bewegung: Regelwerk Movie Duels, Schwierigkeit des Spiels", [=] {
+        (*regel)[0] = g_app->settings.regelwerk;
+        (*regel)[1] = g_app->settings.schwierigkeit;
+        g_app->settings.regelwerk = kRegelwerkMovieDuels;
+        g_app->settings.schwierigkeit = -1;
+    }));
     // --- 1) Laufen: Ablauf und Szene gehen zusammen ------------------------
     add(tu("Bewegung: Lauf-Skript mit erfundener Karte und .npc (55/200)", [=] { bwg::laden(m, bwg::kSkriptLauf); }));
     add(pause(0.2));
@@ -5338,6 +5352,10 @@ std::vector<Schritt> bewegungSchritte() {
     }));
     add(tu("Bewegung: Karte, Skript und .npc zurueck", [=] { bwg::zurueck(m); }));
     add(pause(0.2));
+    add(tu("Bewegung: Regelwerk und Schwierigkeit wie vorher", [=] {
+        g_app->settings.regelwerk = (*regel)[0];
+        g_app->settings.schwierigkeit = (*regel)[1];
+    }));
     return s;
 }
 

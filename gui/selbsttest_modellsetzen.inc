@@ -827,6 +827,13 @@ std::vector<Schritt> modellsetzenSchritte() {
         return s;
     }
     if (nur != nullptr && std::strcmp(nur, "editor") == 0) { s.clear(); }
+    if (nur == nullptr) {
+        // REL614: M0 im Mission-Tab spielt auf md_am_sith (Movie Duels) - nur mit der Karte (nurMitDaten), sonst "uebersprungen";
+        // TEMPO7 und der Teil im Karten-Editor laufen weiter
+        std::vector<Schritt> m = std::move(s);
+        s.clear();
+        s.push_back(nurMitDaten("M0 im Mission-Tab (md_am_sith, Movie Duels)", {"maps/md_am_sith.bsp"}, std::move(m)));
+    }
     if (nur == nullptr || std::strcmp(nur, "editor") != 0) {
         for (Schritt& x : m0::tempo7Schritte()) { s.push_back(std::move(x)); }
     }

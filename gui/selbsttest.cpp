@@ -755,6 +755,109 @@ Schritt ohneSpieldaten(const std::string& teil, const std::string& grund) {
     return tu(teil + ": ohne die Spieldaten uebersprungen", [=] { meldeUebersprungen(teil, grund); });
 }
 
+// REL614 (shank 29.11.: "Nur JKA pruefen"): viele Gruppen der Vorschau spielen auf Karten, Missionen und Effekten von Movie Duels
+// (md_am_sith, duel_*, md_gd_jedi ...). Mit Einstellungen ohne Movie-Duels-Ordner (die Runde mit TR_CFG = reines JKA) fehlen diese
+// Dateien: bis REL614 schrieben die Gruppen dann FEHLER-Zeilen, warteten jede Zeitgrenze ab, und zwei stuerzten im Testcode ab
+// (umriss, mission1: Zugriff auf ein Objekt, das es ohne die Karte nicht gibt). datenNoetig steht vor dem ersten Schritt, der die
+// Dateien braucht: fehlt eine in den Spielordnern, steht EINE Zeile "uebersprungen (Daten fehlen)" da und der Rest der Gruppe bis
+// zu den Schlussschritten entfaellt (restAuslassen) - die Teile davor (etwa mit dem reinen JKA) laufen wie bisher.
+// Gesucht wird in den gerade geltenden Spielordnern UND in den eingerichteten (settings.gamePaths): viele Gruppen schalten vor dem
+// Teil auf das reine JKA oder Jedi Outcast (Spielordner der Sitzung) und laden die Mission danach aus den eingerichteten Ordnern.
+bool spielHatDatei(const std::string& pfad) {
+    for (const GamePath& gp : g_app->gamePaths) {
+        for (const Pk3& arc : gp.archives) {
+            if (arc.find(pfad) != nullptr) { return true; }
+        }
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(::bhed::utf8Pfad(gp.directory + "/" + pfad), ec)) { return true; }
+    }
+    for (const std::string& o : g_app->settings.gamePaths) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(::bhed::utf8Pfad(o + "/" + pfad), ec)) { return true; }
+        for (std::filesystem::directory_iterator it(::bhed::utf8Pfad(o), ec), ende; !ec && it != ende; it.increment(ec)) {
+            std::string ext = it->path().extension().string();
+            for (char& c : ext) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            Pk3 arc;
+            if (ext == ".pk3" && readPk3Directory(it->path().string(), arc) && arc.find(pfad) != nullptr) { return true; }
+        }
+    }
+    return false;
+}
+
+// Wie das Regelwerk "automatisch" (app_regelwerk.cpp): ist ein Movie-Duels-Ordner unter den Spielordnern? "" = ja, sonst der Grund.
+std::string mdOrdnerFehlt() {
+    for (const std::string& o : g_app->settings.gamePaths) {
+        if (movieDuelsOrdner(o)) { return {}; }
+    }
+    return "kein Movie-Duels-Ordner unter den Spielordnern";
+}
+
+Schritt datenNoetig(const std::string& teil, std::vector<std::string> pfade) {
+    return tu(teil + ": Daten in den Spielordnern?", [teil, pfade] {
+        for (const std::string& p : pfade) {
+            if (spielHatDatei(p)) { continue; }
+            const std::string md = mdOrdnerFehlt();
+            meldeUebersprungen(teil, p + " in keinem Spielordner" + (md.empty() ? std::string() : " (" + md + ")"));
+            restAuslassen();
+            return;
+        }
+    });
+}
+
+// Fuer einen Teil MITTEN in einer Gruppe: seine Schritte laufen nur, wenn die Dateien da sind; sonst eine Zeile "uebersprungen",
+// und die Gruppe geht hinter dem Teil weiter.
+Schritt nurMitDaten(const std::string& teil, std::vector<std::string> pfade, std::vector<Schritt> schritte) {
+    auto liste = std::make_shared<std::vector<Schritt>>(std::move(schritte));
+    return tu(teil + ": Daten in den Spielordnern?", [teil, pfade, liste] {
+        for (const std::string& p : pfade) {
+            if (spielHatDatei(p)) { continue; }
+            const std::string md = mdOrdnerFehlt();
+            meldeUebersprungen(teil, p + " in keinem Spielordner" + (md.empty() ? std::string() : " (" + md + ")"));
+            return;
+        }
+        schritteEinfuegen(*liste);
+    });
+}
+
+// Fuer Teile, deren Sollwerte aus dem laufenden Movie Duels stammen oder die das Regelwerk Movie Duels verlangen.
+Schritt mdNoetig(const std::string& teil) {
+    return tu(teil + ": Movie Duels unter den Spielordnern?", [teil] {
+        if (const std::string md = mdOrdnerFehlt(); !md.empty()) {
+            meldeUebersprungen(teil, md);
+            restAuslassen();
+        }
+    });
+}
+
+// REL614: Modi, die von ihrem ersten Schritt an auf Karten von Movie Duels spielen (Runde rel614j_ mit dem reinen JKA: jede
+// dieser Gruppen wartete zuerst auf eine dieser Karten). Vor ihren ersten Schritt setzt der Lauf datenNoetig mit diesen Dateien.
+// Gruppen mit einem Teil fuer das reine JKA davor pruefen selbst an der Stelle (karteSchritte, zeitleiste0/1, laserfalle ...).
+const std::vector<std::string>* mdGruppenDaten(const char* modus) {
+    static const std::map<std::string, std::vector<std::string>> kDaten = {
+        {"dateiort", {"maps/md_am_sith.bsp"}},
+        {"enttext", {"maps/md_am_sith.bsp"}},
+        {"figurleistung", {"maps/md_am_sith.bsp"}},
+        {"gegenstaende", {"maps/md_am_sith.bsp", "maps/md_gb_sith.bsp"}},
+        {"kartenfunde", {"maps/md_am_sith.bsp", "maps/md_gb_sith.bsp"}},
+        {"geschuetze", {"maps/md_am_sith.bsp"}},
+        {"pruefung3", {"maps/md_am_sith.bsp"}},
+        {"rest605", {"maps/duel_jedi_battleground.bsp", "maps/duel_tower.bsp", "maps/duel_kamino.bsp", "maps/duel_exegol.bsp"}},
+        {"teil10", {"maps/duel_jeditemple.bsp"}},
+        {"teil10b", {"maps/duel_jeditemple.bsp"}},
+        {"teil11", {"maps/duel_jeditemple.bsp"}},
+        {"teil13", {"maps/duel_jeditemple.bsp"}},
+        {"teil13b", {"maps/duel_deathstar.bsp", "maps/duel_jeditemple.bsp", "maps/duel_kamino_lp.bsp", "maps/duel_hoth.bsp",
+                     "maps/duel_executor_bridge.bsp"}},
+        {"teil13c", {"maps/duel_deathstar.bsp", "maps/duel_invisible_hand.bsp", "maps/duel_jeditemple.bsp", "maps/duel_mustafar.bsp",
+                     "maps/duel_yavin.bsp", "maps/md_am_sith.bsp"}},   // auch efxvorrat und tempospeicher (BHED_TEIL13C_NUR)
+        {"teil13d", {"maps/duel_tatooine_outpost.bsp"}},
+        {"teil9", {"maps/duel_mustafar.bsp"}},
+    };
+    if (modus == nullptr) { return nullptr; }
+    const auto it = kDaten.find(modus);
+    return it == kDaten.end() ? nullptr : &it->second;
+}
+
 // --- Zwischenablage (Abschluss 2) --------------------------------------------
 //
 // Die Windows-Zwischenablage gehoert dem Nutzer: ein Selbsttest ueberschreibt sie nicht, und was
@@ -7293,6 +7396,15 @@ void selbsttest() {
             a.teil = 2;
         }
     } else if (a.teil == 2) {
+        // REL614: Modi ganz auf Daten von Movie Duels pruefen vor ihrem ersten Schritt, ob sie da sind (mdGruppenDaten)
+        static bool mdDatenEingesetzt = false;
+        if (!mdDatenEingesetzt) {
+            mdDatenEingesetzt = true;
+            if (const std::vector<std::string>* d = mdGruppenDaten(modus); d != nullptr && a.schritt <= a.schritte.size()) {
+                a.schritte.insert(a.schritte.begin() + static_cast<std::ptrdiff_t>(a.schritt),
+                                  datenNoetig(std::string(modus) + " (Karten von Movie Duels)", *d));
+            }
+        }
         if (a.schritt < a.schritte.size()) {
             // Kopien, keine Verweise: ein Schritt darf weitere hinter sich
             // einfuegen (fuelleAb), und dabei zieht der Vektor um.

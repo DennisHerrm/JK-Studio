@@ -32,6 +32,9 @@ std::vector<Schritt> figurLichtSchritte() {
     std::vector<Schritt> s;
     auto add = [&](Schritt x) { s.push_back(std::move(x)); };
     auto archiv = std::make_shared<std::string>();
+    // REL614: die Sollwerte sind aus dem laufenden Movie Duels gemessen (Mindestzuschlag 8 - OpenJK nimmt 32, sampleLightGrid),
+    // fuenf der sieben Karten gibt es nur dort: ohne Movie-Duels-Ordner eine Zeile "uebersprungen" statt FEHLER
+    add(mdNoetig("Figurenlicht (Sollwerte und Karten aus Movie Duels)"));
     add(tu("Figurenlicht: Ausgangslage (Movie Duels)", [=] {
         for (const std::string& o : g_app->settings.gamePaths) {
             std::error_code ec;

@@ -2865,7 +2865,10 @@ std::vector<Schritt> modellSchritte() {
     add(pruefe("Anhalten", [] { return !g_app->animPlaying; }));
     auto bild = std::make_shared<int>(0);
     add(tu("Auf das dritte Bild, merken", [=] {
-        const AnimEntry& e = g_app->animList[static_cast<std::size_t>(std::max(g_app->animIndex, 0))];
+        // REL614: ohne Animationen (der NPC kam ohne Skelett - die Movie-Duels-Daten des Pruefrechners seit dem 23.11.) las der Schritt
+        // animList[0] einer leeren Liste und beendete den Lauf mit 0xC0000005; die FEHLER-Zeile oben nennt den Grund
+        if (g_app->animList.empty()) { return; }
+        const AnimEntry& e = g_app->animList[std::min(static_cast<std::size_t>(std::max(g_app->animIndex, 0)), g_app->animList.size() - 1)];
         g_app->animFrame = e.firstFrame + 2;
         *bild = g_app->animFrame;
     }));

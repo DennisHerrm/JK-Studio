@@ -2928,6 +2928,8 @@ std::vector<Schritt> jk2Schritte() {
     // in einem zweiten Reiter eine Mission von Jedi Academy, zeigte der
     // JK2-Reiter danach Dateien und Regeln von Jedi Academy. Jeder Reiter mit
     // Karte behaelt jetzt die Spielordner seines Spiels.
+    // REL614: die Mission von Jedi Academy in diesem Teil ist md_am_sith (Movie Duels) - ohne sie entfaellt der Rest
+    add(datenNoetig("Reiter Jedi Academy neben JK2 mit md_am_sith (Movie Duels)", {"maps/md_am_sith.bsp"}));
     add(tu("Reiter: neuer leerer Reiter, Load mission (Jedi Academy)", [=] {
         z->jk2Reiter = g_app->activeTab;
         neuerReiter();
@@ -3081,23 +3083,28 @@ std::vector<Schritt> missionsListeSchritte() {
     add(tu("Missionsliste: Auswahl zu", [] { g_app->missionPickOpen = false; }));
     add(pause(0.3));
     // --- 2. Eine pk3 aus einem EINGERICHTETEN Spielordner -------------------
-    add(tu("Missionsliste: Load mission mit assets1.pk3 aus dem eingerichteten Spielordner (Movie Duels base)",
+    // REL614: erwartet die Missionen von Movie Duels (md_am_sith, md_ga_jedi) - nur mit Movie Duels (nurMitDaten), sonst
+    // "uebersprungen"; Teil 3 und 4 (reines JKA) laufen weiter
+    std::vector<Schritt> md2;
+    const auto add2 = [&md2](Schritt x) { md2.push_back(std::move(x)); };
+    add2(tu("Missionsliste: Load mission mit assets1.pk3 aus dem eingerichteten Spielordner (Movie Duels base)",
            [=] { missionenAusArchiv(z->mdBasis + "\\assets1.pk3"); }));
-    add(missionsliste::mausWeg());
-    add(warteBis("Missionsliste: md_am_sith in der Auswahl, fertig gelesen", [] { return missionsliste::hat("md_am_sith", true) && missionsliste::fertigGeordnet(); },
+    add2(missionsliste::mausWeg());
+    add2(warteBis("Missionsliste: md_am_sith in der Auswahl, fertig gelesen", [] { return missionsliste::hat("md_am_sith", true) && missionsliste::fertigGeordnet(); },
                  3500));
-    add(pruefe("Missionsliste: Missionen von Movie Duels (md_am_sith, md_ga_jedi) UND des Grundspiels (t1_sour, kor1)", [] {
+    add2(pruefe("Missionsliste: Missionen von Movie Duels (md_am_sith, md_ga_jedi) UND des Grundspiels (t1_sour, kor1)", [] {
         diag::detail("Knopftest: Missionsliste - eingerichtet: " + missionsliste::liste());
         return missionsliste::hat("md_am_sith", true) && missionsliste::hat("md_ga_jedi", true) &&
                missionsliste::hat("t1_sour", true) && missionsliste::hat("kor1", true);
     }));
-    add(pruefe("Missionsliste: es gelten wieder genau die eingerichteten Spielordner", [=] {
+    add2(pruefe("Missionsliste: es gelten wieder genau die eingerichteten Spielordner", [=] {
         const std::vector<std::string> aktiv = missionsliste::aktiveOrdner();
         diag::detail("Knopftest: Missionsliste - aktiv" + missionsliste::ordnerListe(aktiv));
         return aktiv == z->vorher && g_app->settings.gamePaths == z->vorher;
     }));
-    add(tu("Missionsliste: Auswahl zu", [] { g_app->missionPickOpen = false; }));
-    add(pause(0.3));
+    add2(tu("Missionsliste: Auswahl zu", [] { g_app->missionPickOpen = false; }));
+    add2(pause(0.3));
+    add(nurMitDaten("Missionsliste mit den Missionen von Movie Duels", {"maps/md_am_sith.bsp", "maps/md_ga_jedi.bsp"}, std::move(md2)));
     // --- 3. t1_sour aus dem reinen JKA laden -------------------------------
     add(tu("Missionsliste: noch einmal assets1.pk3 des reinen JKA", [=] { missionenAusArchiv(z->jka + "\\assets1.pk3"); }));
     add(warteBis("Missionsliste: t1_sour wieder in der Auswahl", [] { return missionsliste::hat("t1_sour", true); }, 3500));
@@ -3145,7 +3152,8 @@ std::vector<Schritt> missionsListeSchritte() {
     }));
     // --- Aufraeumen: zurueck zu den eingerichteten Spielordnern ------------
     add(tu("Missionsliste: zurueck - eine pk3 des eingerichteten Spielordners", [=] { missionenAusArchiv(z->mdBasis + "\\assets1.pk3"); }));
-    add(warteBis("Missionsliste: eingerichtete Auswahl", [] { return missionsliste::hat("md_am_sith", true); }, 3500));
+    // REL614: "die Auswahl ist da" an t1_sour (Grundspiel, mit und ohne Movie Duels) statt md_am_sith
+    add(warteBis("Missionsliste: eingerichtete Auswahl", [] { return missionsliste::hat("t1_sour", true); }, 3500));
     add(tu("Missionsliste: Auswahl zu", [] { g_app->missionPickOpen = false; }));
     add(pruefe("Missionsliste: danach gelten die eingerichteten Spielordner", [=] {
         return missionsliste::aktiveOrdner() == z->vorher && g_app->settings.gamePaths == z->vorher;
@@ -3168,7 +3176,7 @@ std::vector<Schritt> missionsListeSchritte() {
         refreshPk3List();
     }));
     add(tu("Ordner ohne pk3: Load mission (eingerichteter Ordner)", [=] { missionenAusArchiv(z->mdBasis + "\\assets1.pk3"); }));
-    add(warteBis("Ordner ohne pk3: Auswahl", [] { return missionsliste::hat("md_am_sith", true); }, 3500));
+    add(warteBis("Ordner ohne pk3: Auswahl", [] { return missionsliste::hat("t1_sour", true); }, 3500));   // REL614: wie oben
     add(tu("Ordner ohne pk3: Auswahl zu, Einlesestand merken", [=] {
         g_app->missionPickOpen = false;
         *stand = g_app->texCacheStand;
@@ -3335,6 +3343,38 @@ std::string verbinde(const std::string& a, const std::string& b) {
     std::string r = a;
     if (!r.empty() && r.back() != '\\' && r.back() != '/') { r += '\\'; }
     return r + b;
+}
+
+// REL614: wie oft ist ein Skript DIESER Mission offen - nach dem Pfad im Missionsordner, nicht nach dem Namen: liegt die Mission auf
+// einer Karte mit eigenen Skripten (academy1 hat academy1/intro.txt), steht deren intro.txt als eigener Reiter daneben (bis REL614
+// zaehlte die Pruefung zwei "intro.txt" - mit dem reinen JKA, wo die Grundkarte academy1 statt duel_mandalore ist).
+// Ein Reiter mit diesem Dateinamen zaehlt, wenn er im Ordner der Mission liegt: nach dem Pfad (.../scripts/<ordner>/<datei>) oder,
+// fuer ein Skript aus einem Archiv (Pfad leer), nach seinem ICARUS-Pfad (<ordner>/<name>); die Pfade stehen im Protokoll.
+int skriptOffen(const std::string& datei) {
+    const auto norm = [](std::string t) {
+        for (char& c : t) { c = c == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+        return t;
+    };
+    const std::string ordner = norm(g_app->mission.ordner);
+    int n = 0;
+    std::string pfade;
+    for (std::size_t i = 0; i < g_app->tabs.size(); ++i) {
+        if (reiterName(i) != datei) { continue; }
+        const bool aktiv = static_cast<int>(i) == g_app->activeTab;
+        const std::string p = norm(aktiv ? g_app->path : g_app->tabs[i].path);
+        const std::string ic = norm(aktiv ? g_app->skriptPfad : g_app->tabs[i].skriptPfad);
+        pfade += " \"" + p + "\"/\"" + ic + "\"";
+        // der Ordner direkt ueber der Datei: aus dem Pfad, sonst aus dem ICARUS-Pfad
+        const std::string q = !p.empty() ? p : ic;
+        const std::size_t ende = q.rfind('/');
+        const std::size_t anfang = ende == std::string::npos || ende == 0 ? std::string::npos : q.rfind('/', ende - 1);
+        const std::string dort = ende == std::string::npos ? std::string() : q.substr(anfang == std::string::npos ? 0 : anfang + 1,
+                                                                                     ende - (anfang == std::string::npos ? 0 : anfang + 1));
+        if (dort != ordner) { continue; }
+        ++n;
+    }
+    diag::detail("Knopftest: Missionsbau - Reiter " + datei + " (Ordner der Mission \"" + g_app->mission.ordner + "\"):" + pfade);
+    return n;
 }
 
 ImVec2 ansichtMitte() {
@@ -4421,10 +4461,20 @@ std::vector<Schritt> missionsbauSchritte() {
     add(pause(0.5));
     add(tu("Maus ueber eine andere Entity", [=] {
         *andere = -1;
+        // REL614: nur eine Marke innerhalb der Ansicht (mit Rand), damit die Maus ueber der Ansicht steht (mit dem reinen JKA,
+        // Grundkarte academy1, war die Entity unter der Maus -1); Ort und Ansicht stehen im Protokoll
+        const float rand = ImGui::GetFontSize() * 2.0F;
         for (const App::PickedMarker& mk : g_app->markers) {
-            if (static_cast<int>(mk.entity) != g_app->pickedEntity) {
+            const ImVec2 p = bildZuSchirm(mk.sx, mk.sy);
+            const bool drin = p.x > g_app->kartenAnsicht[0] + rand && p.x < g_app->kartenAnsicht[2] - rand &&
+                              p.y > g_app->kartenAnsicht[1] + rand && p.y < g_app->kartenAnsicht[3] - rand;
+            if (static_cast<int>(mk.entity) != g_app->pickedEntity && drin) {
                 *andere = static_cast<int>(mk.entity);
-                setzeMaus(bildZuSchirm(mk.sx, mk.sy));
+                setzeMaus(p);
+                diag::detail("Knopftest: Missionsbau - Marke von Entity " + std::to_string(*andere) + " bei " + std::to_string(p.x) + "/" +
+                             std::to_string(p.y) + ", Ansicht " + std::to_string(g_app->kartenAnsicht[0]) + "/" +
+                             std::to_string(g_app->kartenAnsicht[1]) + " - " + std::to_string(g_app->kartenAnsicht[2]) + "/" +
+                             std::to_string(g_app->kartenAnsicht[3]));
                 break;
             }
         }
@@ -4521,7 +4571,13 @@ std::vector<Schritt> missionsbauSchritte() {
         z->gespeichert = g_app->map.entities;
         z->vorher = g_app->activeTab;
         neuerReiter();
-        (void)loadMapFromArchive(z->karte == "maps/duel_mandalore.bsp" ? std::string("maps/academy1.bsp") : std::string("maps/duel_mandalore.bsp"));
+        // REL614: eine andere Karte, die es in den Spielordnern gibt - bis REL614 fest duel_mandalore (Movie Duels); mit dem reinen
+        // JKA lag dann keine Karte vorn und die Leiste zeigte "" (Grundkarte dort academy1)
+        std::string andere;
+        for (const char* k : {"maps/duel_mandalore.bsp", "maps/academy1.bsp", "maps/t1_sour.bsp"}) {
+            if (andere.empty() && k != z->karte && spielHatDatei(k)) { andere = k; }
+        }
+        (void)loadMapFromArchive(andere);
     }));
     add(pause(0.5));
     // rc592: die Leiste zeigte weiter den Namen der Mission, obwohl vorn eine
@@ -4530,7 +4586,11 @@ std::vector<Schritt> missionsbauSchritte() {
         const std::string n = leistenTitel();
         diag::detail("Knopftest: Missionsbau - Leiste zeigt \"" + n + "\" (Karte " + g_app->map.path + ", Mission " +
                      g_app->mission.name + ")");
-        return n != g_app->mission.name && (n == "academy1" || n == "duel_mandalore");
+        // REL614: der Name der Karte, die vorn liegt (die andere Karte waehlt der Schritt davor aus dem, was es gibt)
+        std::string karte = g_app->map.path;
+        if (karte.rfind("maps/", 0) == 0) { karte = karte.substr(5); }
+        if (karte.size() > 4 && karte.compare(karte.size() - 4, 4, ".bsp") == 0) { karte.resize(karte.size() - 4); }
+        return n != g_app->mission.name && !karte.empty() && n == karte;
     }));
     add(tu("zurueck", [=] { activateTab(z->vorher); }));
     add(pause(0.5));
@@ -4605,6 +4665,24 @@ std::vector<Schritt> missionsbauSchritte() {
         // Verbinden mit der Maus: vom Ausgang des Starters runner1 auf die Figur npc1.
         auto vonP = std::make_shared<ImVec2>();
         auto nachP = std::make_shared<ImVec2>();
+        // REL614: liegt ein Knoten ausserhalb der Flaeche (eine Grundkarte mit eigenen Entities - mit dem reinen JKA academy1, 39
+        // Knoten - passt beim Einpassen nicht ganz hinein, kleiner als 0,55 zoomt der Graph nicht), erst den Graphen verschieben,
+        // bis beide in der Mitte der Flaeche liegen - wie ein Anwender, der hinschiebt. Bis REL614 zog der Test dann ueber der
+        // Zeitleiste ("unter der Maus: -, Fenster Timeline").
+        add(tu("Graph: beide Knoten in die Flaeche schieben", [=] {
+            App::GraphZustand& gz = g_app->graph();
+            const ImVec2 a = knotenPunkt((*schl)["runner1"], true);
+            const ImVec2 b = knotenPunkt((*schl)["npc1"], false);
+            const ImRect fl{gz.ursprung, ImVec2{gz.ursprung.x + gz.groesse.x, gz.ursprung.y + gz.groesse.y}};
+            const float r = ImGui::GetFontSize() * 2.0F;
+            const ImRect innen{ImVec2{fl.Min.x + r, fl.Min.y + r}, ImVec2{fl.Max.x - r, fl.Max.y - r}};
+            if (a.x >= 0.0F && b.x >= 0.0F && (!innen.Contains(a) || !innen.Contains(b))) {
+                gz.panX += fl.GetCenter().x - (a.x + b.x) * 0.5F;
+                gz.panY += fl.GetCenter().y - (a.y + b.y) * 0.5F;
+                diag::detail("Knopftest: Ansichten - Graph verschoben, Knoten lagen ausserhalb der Flaeche");
+            }
+        }));
+        add(pause(0.3));
         add(tu("Graph: Punkte fuer die Verbindung", [=] {
             *vonP = knotenPunkt((*schl)["runner1"], true);
             *nachP = knotenPunkt((*schl)["npc1"], false);
@@ -5212,12 +5290,8 @@ std::vector<Schritt> missionsbauSchritte() {
     // Die Skripte der Mission waren schon offen (aus dem Missionsordner) -
     // das Laden darf sie nicht ein zweites Mal oeffnen (11.10.).
     add(pruefe("Geladen: kein Skript doppelt offen", [=] {
-        int intro = 0;
-        int runner = 0;
-        for (std::size_t i = 0; i < g_app->tabs.size(); ++i) {
-            intro += mb::reiterName(i) == "intro.txt" ? 1 : 0;
-            runner += mb::reiterName(i) == "runner1.txt" ? 1 : 0;
-        }
+        const int intro = mb::skriptOffen("intro.txt");
+        const int runner = mb::skriptOffen("runner1.txt");
         diag::detail("Knopftest: Missionsbau - nach dem Laden intro.txt " + std::to_string(intro) + " mal, runner1.txt " +
                      std::to_string(runner) + " mal offen");
         return intro == 1 && runner == 1;
@@ -5233,8 +5307,7 @@ std::vector<Schritt> missionsbauSchritte() {
     add(pruefe("Aus dem Ordner: dieselben Entities, kein Skript doppelt", [=] {
         bool gleich = g_app->map.entities.size() == z->gespeichert.size();
         for (std::size_t i = 0; gleich && i < z->gespeichert.size(); ++i) { gleich = g_app->map.entities[i].keys == z->gespeichert[i].keys; }
-        int intro = 0;
-        for (std::size_t i = 0; i < g_app->tabs.size(); ++i) { intro += mb::reiterName(i) == "intro.txt" ? 1 : 0; }
+        const int intro = mb::skriptOffen("intro.txt");
         diag::detail("Knopftest: Missionsbau - Ordner: " + std::to_string(g_app->map.entities.size()) + " Entities (" +
                      std::to_string(z->gespeichert.size()) + "), intro.txt " + std::to_string(intro) + " mal");
         return z->vorher == 1 && gleich && intro == 1 && g_app->missionAktiv;
@@ -5405,6 +5478,8 @@ std::vector<Schritt> missionReiterSchritte() {
                      std::string(g_app->path.empty() && g_app->doc.script().nodes.empty() ? "ja" : "nein") +
                      ", Archiv \"" + *archiv + "\"");
     }));
+    // REL614: md_am_sith ist eine Mission von Movie Duels - ohne sie entfaellt der Rest (eine Zeile "uebersprungen" statt FEHLER)
+    add(datenNoetig("Mission md_am_sith (Movie Duels)", {"maps/md_am_sith.bsp"}));
     add(pruefe("Mission: Archiv gefunden", [=] { return !archiv->empty(); }));
     add(tu("Mission: Missionen des Archivs", [=] { if (!archiv->empty()) { missionenAusArchiv(*archiv); } }));
     add(pruefe("Mission: Auswahl offen", [] { return g_app->missionPickOpen; }));

@@ -1839,8 +1839,7 @@ std::vector<Schritt> zeitleiste1Schritte() {
     }));
     const std::size_t jkaAb = s.size();
     add(tu("zeitleiste1: Load mission (JKA)", [=] { missionenAusArchiv(st->jka + "\\assets1.pk3"); }));
-    add(warteBis("zeitleiste1: academy1 in der Auswahl", [] { return missionsliste::hat("academy1", true); }, 3500));
-    add(waehleInListe("academy1", false, 0, "##missionpick"));
+    missionsliste::waehle(s, "zeitleiste1", "academy1");   // REL614: wie zeitleiste0 (Suche fertig und geordnet, dann klicken)
     add(warteBis("zeitleiste1: academy1 geladen", [] {
         return g_app->map.path == "maps/academy1.bsp" && g_app->camTrackValid && g_app->missionAktiv;
     }, 3000));
@@ -1859,6 +1858,7 @@ std::vector<Schritt> zeitleiste1Schritte() {
         s.erase(s.begin() + static_cast<std::ptrdiff_t>(jkaAb), s.end());
         add(ohneSpieldaten("zeitleiste1 academy1/intro (reines JKA)", fehlt));
     }
+    add(datenNoetig("zeitleiste1 md_am_sith (Movie Duels)", {"maps/md_am_sith.bsp"}));   // REL614: ohne Movie Duels "uebersprungen"
     add(tu("zeitleiste1: Load mission (Movie Duels)", [=] {
         mission1::ungespeicherteEntitiesVergessen();
         missionenAusArchiv(st->md);
