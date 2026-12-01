@@ -99,12 +99,63 @@ Nach Auftrag nur die betroffenen Gruppen und ctest-Ziele, keine volle Runde.
 - Handbuch: kein Bild aendert sich (Kamerabilder ohne Wetter und frisch geoeffnet mit Wetter bitgleich); der Text in
   tools/handbuch/inhalt_karte7.py ("change an entity and the picture follows", "the Weather file of the map") bleibt richtig.
 
-## Nicht Teil des Auftrags (gefunden)
+## Teil 2: Effekte, Halme im Wind, bewegte Entities ohne Eingabe (Nachauftrag 01.12., shank: "Mit beheben")
 
-Die Effekte (fx_runner, ZeichenAnlass 32), die Halme mit Wind (512) und die bewegten Entities (1024) der Echtzeit-Ansicht halten die
-Hauptschleife ebenso wenig wach wie bis rc614 das Wetter: ohne Eingabe laufen sie nach einer Sekunde mit vier Bildern je Sekunde.
-Fuer 512 und 1024 waere es dieselbe eine Zeile in `kameraBrauchtBilder`; 32 ist auch ohne fx_runner gesetzt und braucht erst die Zahl
-der laufenden Effekte. Nicht geprueft, nicht geaendert.
+Basis karte1 80d84d420 (Teil 1 eingespielt). Beim Wetter gefunden: auch die anderen Inhalte, die die Echtzeit-Ansicht aus der Zeit
+rechnet, hielten die Hauptschleife nicht wach.
+
+### Befund und Ursache
+- `kameraBrauchtBilder` (gui/app_karte_cam.cpp) kannte nur Kamerafahrt, Freelook und ladende Bilder. ZeichenAnlass 32 (Effekte),
+  512 (Halme mit ssWind/ssWindIdle oder Effekt-Halme) und 1024 (func_rotating START_ON, func_bobbing, func_pendulum, func_train ohne
+  targetname) liessen die Kamera in jedem Bild der Schleife zeichnen - nach einer Sekunde ohne Eingabe waren das vier je Sekunde.
+- ZeichenAnlass 32 galt mit eingeschalteten Effekten immer, auch ohne fx_runner oder mit allen ausserhalb des Bilds: die Kamera zeichnete
+  dann in jedem Bild der Schleife neu, ohne dass sich etwas aenderte (echtEffekteZeichnen kehrt ohne Laeufer sofort zurueck).
+- ZeichenAnlass 512 hing an `echtLicht.grasZeit` des zuletzt gezeichneten Halm-Durchgangs; zeichnete ein Bild keine Halme (gebackene
+  Ansicht), blieb der alte Wert stehen.
+
+### Behebung
+- `kameraBrauchtBilder` haelt die Hauptschleife wach bei ZeichenAnlass 32, 512, 1024 oder 2048 im letzten Bild - nur, wenn die Kamera im
+  letzten Programmbild an der Reihe war.
+- ZeichenAnlass 32 nur, wenn das letzte Bild Effekte zeigte: fx_runner, die nicht weggeschnitten sind (`effektInstanzen > 0`,
+  `g_effekteImBild`). ZeichenAnlass 512 aus dem letzten Bild (`g_grasImBild`); ohne Echtzeit-Ansicht in einem Bild beide false.
+- Ohne solche Inhalte ruht das Programm wie bisher; die Kamera zeichnet dann gar nicht mehr neu statt viermal je Sekunde (die Bilder
+  aendern sich dabei nicht).
+
+### Rot/Gruen
+Selbsttest `ke_tester1811`, neuer Teil `leerlauf` (`BHED_T1811=leerlauf`): je Inhalt eine Karte (Hof ohne Punktlicht, das Teil vor der
+Kamera; die Halme mit dem neuen Shader `textures/t1811/gras_wind` im Archiv des Tests: surfaceSprites vertical, ssWind 1, ssWindIdle 1),
+Uhren frei, alle Schalter an, Ruhe erlaubt, Zeichnen nach Bedarf, 2 s Bilder zaehlen. Rot = Programm auf karte1 80d84d420 mit dem Test
+(`Y:\werkzeuge\wetter615\exe_rot2`, Lauf lr1: 7 OK, 8 FEHLER), Gruen = Endstand (`exe_gruen2`, Lauf lg1: 15 OK, 0 FEHLER).
+
+| Inhalt | Rot: Bilder/s, Kamera/s | Gruen: Bilder/s, Kamera/s |
+|---|---|---|
+| fx_runner env/fire im Bild | 3,8 / 3,8 (ruht) | 238,0 / 238,0, Grund "Kamera der Karte" |
+| Halme im Wind (ssWindIdle) | 3,8 / 3,8 | 230,5 / 230,5 |
+| func_rotating START_ON | 3,8 / 3,8 | 239,5 / 239,5 |
+| func_bobbing | 3,8 / 3,8 | 239,6 / 239,6 |
+| func_pendulum | 3,8 / 3,8 | 240,0 / 240,0 |
+| func_train (zwei path_corner) | 3,8 / 3,8 | 240,0 / 240,0 |
+| je Schalter aus (Effekte, Gras, Show motion) | 3,8 / 0,0 bzw. 3,8 (ruht) | 3,8-3,9 / 0,0 (ruht) |
+| ohne solche Inhalte, alle Schalter an | 3,8 / **3,8** (Kamera zeichnet ohne Grund) | 3,8 / 0,0 |
+| fx_runner hinter der Kamera | 3,8 / **3,8** | 3,8 / 0,0 |
+
+Die Bildrate mit Inhalt ist die der wachen Hauptschleife im Testlauf; im Programm begrenzt Present(1, 0) sie auf die
+Bildwiederholrate des Bildschirms (wie bei einer Kamerafahrt).
+
+### Gegenprobe Teil 2 (Programm `exe_gruen2` auf karte1 80d84d420, Jedi Academy, `behaved_jaorig.cfg`)
+
+| Lauf | Direct3D 12 | Direct3D 11 |
+|---|---|---|
+| ke_tester1811 (ganze Gruppe, mit leerlauf) | 133 OK, 0 FEHLER | 132 OK, 0 FEHLER |
+| ke_licht (stufe7, stufe8b, gross) | 165 OK, 0 FEHLER | 164 OK, 0 FEHLER |
+| ke_karte (stufe9c/9d Effekte, r2a Halme, reste1 ...) | 349 OK, 55 FEHLER | 340 OK, 45 FEHLER |
+
+ke_karte ist Umgebung: dasselbe Programm ohne Teil 2 (`exe_rot2`, karte1) hat mit diesen Einstellungen dieselben 55 FEHLER-Zeilen
+(Vergleich Zeile fuer Zeile gleich: RD DXT, KR stuhl, DXR, Nebel 9d/3 ...); die 45 unter Direct3D 11 stehen alle darunter.
+Bitgleich: ke_tester1811 mit `exe_rot2` und `exe_gruen2` (Direct3D 12) - 161 von 167 Fotos Byte fuer Byte gleich; anders sind die fuenf
+Fensterfotos `t1811_nutzer_*` (Oberflaeche mit Zeitanzeige) und `t1811_pendel_pendel_echt` (55 Bildpunkte am Pendel: es schwingt in
+diesem Teil mit laufender Uhr, die Aufnahme haengt am Zeitpunkt). ctest `-R "^(lint_|hilfe_orte)"` 7/7, Lints 0 von 33 rot.
+Handbuch: kein Bild, kein Text betroffen.
 
 ## Changelog (6 Sprachen)
 
@@ -114,3 +165,12 @@ der laufenden Effekte. Nicht geprueft, nicht geaendert.
 - ja: マップエディター、リアルタイムライト: 天候が開いているマップに従うようになりました。別のマップを開くと(Open、最近使ったマップ、New map、Open .bsp)そのマップの天候が表示され、前のマップのものは残りません。追加・削除したブラシはすぐに反映され、マウスやキーボードを操作しなくても天候は動き続け、マップを開いた後は操作なしでリアルタイムビューが表示されます。Movie Duels では開いているマップの Weather ファイルが使われます(これまでは前回終了時に開いていたマップのもの)。
 - es: Editor de mapas, luz en tiempo real: el tiempo sigue al mapa abierto - al abrir otro mapa (Open, mapas recientes, New map, Open .bsp) muestra su tiempo y nada del anterior, los brushes nuevos o borrados cuentan al instante, el tiempo sigue moviéndose sin ratón ni teclado y, tras abrir un mapa, la vista en tiempo real aparece sin ninguna entrada; con Movie Duels se usa el archivo Weather del mapa abierto (antes, el del mapa abierto al cerrar el programa por última vez).
 - cs: Editor map, světlo v reálném čase: počasí sleduje otevřenou mapu - po otevření jiné mapy (Open, naposledy otevřené mapy, New map, Open .bsp) ukazuje její počasí a nic z předchozí, nové nebo smazané brushe platí hned, počasí se pohybuje i bez myši a klávesnice a po otevření mapy se pohled v reálném čase objeví bez jakéhokoli vstupu; v Movie Duels platí soubor Weather otevřené mapy (dosud ten mapy otevřené při posledním ukončení).
+
+Teil 2:
+
+- en: Map editor, real-time light: effects (fx_runner), grass in the wind and moving entities (func_rotating, func_bobbing, func_pendulum, func_train) keep moving smoothly without mouse or keyboard instead of four times a second; without them the camera no longer redraws, even with real-time effects switched on.
+- de: Karten-Editor, Echtzeit-Licht: Effekte (fx_runner), Halme im Wind und bewegte Entities (func_rotating, func_bobbing, func_pendulum, func_train) bewegen sich ohne Maus und Tastatur flüssig weiter statt viermal je Sekunde; ohne sie zeichnet die Kamera nicht mehr neu, auch mit eingeschalteten Echtzeit-Effekten.
+- zh: 地图编辑器，实时光照：特效（fx_runner）、风中的草叶和自行运动的实体（func_rotating、func_bobbing、func_pendulum、func_train）在没有鼠标和键盘输入时也会流畅运动，而不再是每秒四次；没有这些内容时，即使开启了实时特效，摄像机也不再重绘。
+- ja: マップエディター、リアルタイムライト: エフェクト(fx_runner)、風に揺れる草、ひとりでに動くエンティティ(func_rotating、func_bobbing、func_pendulum、func_train)は、マウスやキーボードを操作しなくても毎秒4回ではなく滑らかに動き続けます。これらがないときは、リアルタイムエフェクトがオンでもカメラは再描画しません。
+- es: Editor de mapas, luz en tiempo real: los efectos (fx_runner), la hierba al viento y las entidades que se mueven solas (func_rotating, func_bobbing, func_pendulum, func_train) siguen moviéndose con fluidez sin ratón ni teclado, en lugar de cuatro veces por segundo; sin ellos la cámara ya no se redibuja, aunque los efectos en tiempo real estén activados.
+- cs: Editor map, světlo v reálném čase: efekty (fx_runner), stébla ve větru a samy se pohybující entity (func_rotating, func_bobbing, func_pendulum, func_train) se i bez myši a klávesnice pohybují plynule místo čtyřikrát za sekundu; bez nich už kamera nepřekresluje, ani se zapnutými efekty v reálném čase.
