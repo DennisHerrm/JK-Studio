@@ -89,17 +89,81 @@ Weitere Prüfungen: ctest `handbuch_sprachen` grün (es/cs: 0 Texte noch englisc
 - Bilder: keins betroffen. `h_karte8_modelle` (Testkarte mit pillar.md3) bleibt gleich (Selbsttest stufe8/modelle: derselbe
   misc_model). Die Fotos `karteneditor_s8b_modellindex` und neu `karteneditor_s8b_bsprueck_*` sind keine Handbuchbilder.
 
+## Teil 2: ein Modell, ein misc_model (shank: "fix das auch noch")
+
+Auftrag: der offene Punkt unten - findet der erste Durchgang einen Teil eines Modells und der zweite (forcemeta) die übrigen,
+entstehen zwei misc_model an derselben Stelle. Ziel: genau ein misc_model je echtem Modell, kein Netz doppelt, keine echten Treffer
+verloren.
+
+### Nachgestellt
+
+- Prüfkriterium 4 (`deckungPruefen` im Test, `rueckDeckung` im Selbsttest): zwei misc_model desselben Modells, deren Ecken (alle
+  Netze, auch versteckte) sich gegenseitig decken - dieselbe Lage oder eine Symmetrie des Modells. Auf den 57 Karten von Jedi
+  Academy mit dem Kern von karte1 (97f690bd1): **44 Paare** auf 7 Karten - mp/ffa3 cache.md3 1, mp/duel4 vjun/window.md3 4, mp/ffa1
+  3, vjun3 20 (das Glas als Dreiecksfläche im ersten Durchgang, der Rahmen verschmolzen im zweiten), kor1 beam_statue 1, mp/duel8
+  weapons_cache_new 2, mp/ffa4 13 (rift/statue 4; crystal_blue 9 - zwei Gruppen aus dem ersten Durchgang, die zweite in der um 180
+  Grad gedrehten Lage, in der das symmetrische Modell dieselben Ecken hat).
+- Prüfkriterium 5: kein nicht erkanntes Dreieck (wird ein dünner Pinsel) ist ein Dreieck eines sichtbaren Netzes eines Treffers -
+  sonst steht es zweimal da. Mit dem Kern von karte1: **435** solche Dreiecke (mp/ffa4 274: crystal_blue, 5 der 18 Vierecke mit
+  gedrehter Eckenfolge - die Signatur des ersten Durchgangs passt nicht, die Netze teilen ihren Shader und lassen sich nicht
+  verstecken; yavin1 111: cinematics/table; t3_hevil 48: rocky_ruins/switch mit `switch_broken` in der .bsp).
+
+### Ursache
+
+1. Der zweite Durchgang (forcemeta) sucht ein Modell in den Dreiecken, die der erste nicht genommen hat, und setzt dafür einen
+   eigenen misc_model mit spawnflags 4 - auch wenn der erste Durchgang dasselbe Modell an derselben Stelle schon gesetzt hat
+   (mit `_remap` auf nodraw für die Netze, die er nicht fand). Im neuen Bau stehen die Netze des ersten Teils doppelt.
+2. Im ersten Durchgang zerfiel crystal_blue (18 Netze aus je einem Dreieck oder Viereck) in Gruppen; eine davon fand zwei Netze in
+   einer gedrehten Lage, in der das symmetrische Modell dieselben Ecken hat - zwei misc_model an einer Stelle.
+3. Steht ein Netz mit denselben Ecken und Dreiecken, aber anderer Eckenfolge in der .bsp, findet es keiner der beiden Durchgänge.
+   Teilt es seinen Shader mit einem gefundenen Netz, zeigt der misc_model es trotzdem, und die Fläche kommt als nicht erkannte Fläche
+   ein zweites Mal; sonst blieb das Netz mit `_remap` auf nodraw versteckt.
+
+### Behebung (`src/karte/modellrueck.cpp`)
+
+- **Zusammenlegen** nach beiden Durchgängen: zwei Treffer desselben Modells im selben BSP-Modell, deren Ecken an ihren Lagen sich
+  decken (Toleranz wie die Schlüssel), werden einer - die einfachere Lage (wie der zweite Durchgang wählt), die Flächen beider,
+  gefunden die Netze auf den Ecken dieser Flächen (90 %), spawnflags 4, wenn ein Teil verschmolzen war (q3map2 setzt dann alle Netze
+  als Meta-Dreiecke: dieselben Dreiecke, kein Netz doppelt), `_remap` auf nodraw nur für Netze, die keiner fand, die übrigen
+  `_remap` beider bleiben; Untermodelle bekommen den Ursprung der Brush-Entity wie im ersten Durchgang.
+- **Nachlese** (vor dem zweiten Durchgang und nach dem Zusammenlegen): eine freie Dreiecksfläche, die genau ein Netz eines Treffers
+  ist (dieselben Ecken an denselben Stellen und dieselben Dreiecke, verglichen über die Lage der Ecken - md3-Netze haben an Nähten
+  mehrere Ecken an einer Stelle), gehört zu ihm; ein `_remap` auf nodraw für sein Netz fällt weg, wenn das Netz seinen Shader allein
+  hat (sonst kämen andere, nicht gefundene Netze zum Vorschein: tree_sidehill_b); ein anderer Shader in der .bsp wird ein `_remap`
+  wie im ersten Durchgang, nur für ein Netz mit eigenem Shader (switch -> switch_broken).
+
+### Rot/Grün
+
+Rot mit dem Kern von karte1 97f690bd1 (Teil 1) und den neuen Tests, Grün mit Teil 2 (auf karte1 80d84d420 umgesetzt).
+
+| Test | Rot | Grün |
+|---|---|---|
+| ctest `karte_modellrueck` (neu `einModellEinTreffer`: fenster.md3 - Glas als Dreiecksfläche, Rahmen mit einem fremden Dreieck verschmolzen; kristall2.md3 - Viereck mit gedrehter Eckenfolge, teilt den Shader der Spitze) | 31 Prüfungen, 3 Fehlschläge: zwei fenster.md3 an einer Stelle (einer mit `_remap fenster_rahmen;nodraw`, einer mit spawnflags 4), DOPPELT; kristall2 1/2 Netze, 2 nicht erkannte Dreiecke auf seinem sichtbaren Netz | 31 / 0 (ein fenster.md3 mit spawnflags 4 und 2/2 Netzen; kristall2 2/2, keine nicht erkannten Dreiecke) |
+| Selbsttest `BHED_KARTE_NUR=stufe8b BHED_STUFE8B_NUR=bsprueck` (neu mp/ffa3, mp/duel4, mp/ffa1, Prüfung "keiner doppelt") | 16 OK, 4 FEHLER: ffa4 67 misc_model / 13 doppelt, ffa3 42 / 1, duel4 8 / 4, ffa1 23 / 3 | 20 OK, 0 FEHLER: ffa4 54 / 0 doppelt (crystal_blue 9), duel9 2, hoth2 5, ffa3 41 (cache.md3 einmal), duel4 4 (vjun/window.md3, ohne spawnflags 4), ffa1 20 |
+| Selbsttest `BHED_STUFE8B_NUR=modellindex` | - | 18 OK, 0 FEHLER |
+| Selbsttest `BHED_KARTE_NUR=stufe8 BHED_STUFE8_NUR=modelle` (pillar.md3) | - | 19 OK, 0 FEHLER |
+| Messung 57 Karten von Jedi Academy | 782 misc_model, 0 verletzt, 44 doppelt, 435 nicht erkannte Dreiecke auf sichtbaren Netzen, 79979 nicht erkannte Dreiecke | 738 misc_model, 0 verletzt, 0 doppelt, 5 (mp/ffa3 pipe_corner 2, yavin1 ship_item04 3), 77799 nicht erkannte Dreiecke; kein Ort verloren, keiner neu; die 44 Paare je ein misc_model (42 ohne spawnflags 4 - die Nachlese fand das zweite Netz als Dreiecksfläche mit gedrehter Eckenfolge -, mp/duel8 weapons_cache_new zweimal mit spawnflags 4); 56 weitere vollständiger, ohne `_remap` auf nodraw (crystal_pilar 20/21 -> 21/21, crystal_pilar_b 61/62 -> 62/62, crystal_wall 5/6 -> 6/6, crystal_wall_lamp 11/12 -> 12/12, t1_fatal vjun/window 1/2 -> 2/2, yavin1 cinematics/table 1/8 -> 8/8, t3_hevil rocky_ruins/switch 1/2 -> 2/2 mit `_remap switch;switch_broken`) |
+| Movie-Duels-Modelle, jeditemple_garden | 265 / 0 verletzt / 0 doppelt, 1 nicht erkanntes Dreieck auf einem sichtbaren Netz | unverändert |
+
+Weitere Prüfungen: ctest `handbuch_sprachen` grün, alle 33 `tools/lint_*.py` 0. Die Selbsttest-Gruppe bsprueck erwartet auf
+mp/ffa4 jetzt mindestens 50 statt 60 misc_model (54 nach dem Zusammenlegen; in den 67 steckten 13 Doppel).
+
+### Offen
+
+- 6 nicht erkannte Dreiecke liegen noch auf sichtbaren Netzen (mp/ffa3 pipe_corner 2, yavin1 ship_item04 3, jeditemple_garden
+  TempleTower 1): einzelne Dreiecke verschmolzener Flächen, die der zweite Durchgang nicht beansprucht (vor Teil 2 dieselben).
+- Der zweite Durchgang rechnet in Untermodellen den Ursprung der Brush-Entity nicht zur Lage und setzt kein `target` (seit 8a);
+  nur das Zusammenlegen tut es. Nicht untersucht.
+
 ## Changelog (6 Sprachen)
 
-- en: Map editor, Open .bsp: recovering misc_model no longer spawns huge, distorted or wrong models - a model now counts only if the meshes found fix its position, size and rotation and every other mesh of it is in the .bsp (a single triangle or a flat quad fits anywhere; a model that only shares one mesh with the real one is not set); the real models come back, also where a wrong one used to take their place (reported for rc614).
-- de: Karten-Editor, Open .bsp: die Rückgewinnung der misc_model setzt keine riesigen, verzerrten oder falschen Modelle mehr - ein Modell zählt nur, wenn die gefundenen Netze Lage, Größe und Drehung festlegen und jedes andere Netz von ihm in der .bsp steht (ein einzelnes Dreieck oder ein flaches Viereck passt überall; ein Modell, das mit dem echten nur ein Netz teilt, kommt nicht); die echten Modelle kommen zurück, auch dort, wo bisher ein falsches ihren Platz nahm (gemeldet zu rc614).
-- zh: 地图编辑器,Open .bsp:恢复 misc_model 时不再生成巨大、变形或错误的模型——只有当找到的网格能确定位置、大小和旋转,并且模型的其他每个网格都在 .bsp 中时,才算作该模型(单个三角形或平面四边形到处都能对上;只与真实模型共用一个网格的模型不会被放置);真实的模型会回来,包括以前被错误模型占据位置的地方(针对 rc614 的报告)。
-- ja: マップエディター、Open .bsp:misc_model の復元で、巨大な・ゆがんだ・間違ったモデルが置かれなくなりました。見つかったメッシュが位置・大きさ・回転を決め、モデルのほかのメッシュもすべて .bsp にある場合だけモデルとして数えます(三角形 1 つや平らな四角形はどこにでも合います。本物とメッシュを 1 つ共有するだけのモデルは置きません)。本物のモデルは、これまで間違ったモデルに場所を取られていた所でも戻ります(rc614 への報告)。
-- es: Editor de mapas, Open .bsp: al recuperar misc_model ya no aparecen modelos enormes, deformados o equivocados: un modelo solo cuenta si las mallas encontradas fijan su posición, tamaño y rotación y todas sus demás mallas están en el .bsp (un solo triángulo o un cuadrilátero plano encaja en cualquier sitio; no se coloca un modelo que solo comparte una malla con el verdadero); los modelos verdaderos vuelven, también donde antes uno equivocado ocupaba su lugar (informado sobre rc614).
-- cs: Editor map, Open .bsp: obnova misc_model už nevytváří obří, zkreslené ani chybné modely - model se počítá jen tehdy, když nalezené sítě určí jeho polohu, velikost i natočení a každá další jeho síť je v .bsp (jediný trojúhelník nebo plochý čtyřúhelník pasuje kamkoli; model, který se skutečným sdílí jen jednu síť, se nepostaví); skutečné modely se vracejí, i tam, kde dosud jejich místo zabral chybný (hlášeno k rc614).
+- en: Map editor, Open .bsp: recovering misc_model no longer spawns huge, distorted or wrong models - a model now counts only if the meshes found fix its position, size and rotation and every other mesh of it is in the .bsp (a single triangle or a flat quad fits anywhere; a model that only shares one mesh with the real one is not set); the real models come back, also where a wrong one used to take their place; and each model comes back once - when part of it stood as its own triangle surface and the rest merged into others, or with its corners in another order, it came as two misc_model in one place, or one of its meshes came a second time as an extra brush (reported for rc614).
+- de: Karten-Editor, Open .bsp: die Rückgewinnung der misc_model setzt keine riesigen, verzerrten oder falschen Modelle mehr - ein Modell zählt nur, wenn die gefundenen Netze Lage, Größe und Drehung festlegen und jedes andere Netz von ihm in der .bsp steht (ein einzelnes Dreieck oder ein flaches Viereck passt überall; ein Modell, das mit dem echten nur ein Netz teilt, kommt nicht); die echten Modelle kommen zurück, auch dort, wo bisher ein falsches ihren Platz nahm; und jedes Modell kommt einmal - stand ein Teil als eigene Dreiecksfläche und der Rest mit anderen verschmolzen, oder mit anders geordneten Ecken, kamen zwei misc_model an eine Stelle oder ein Netz ein zweites Mal als zusätzlicher Brush (gemeldet zu rc614).
+- zh: 地图编辑器,Open .bsp:恢复 misc_model 时不再生成巨大、变形或错误的模型——只有当找到的网格能确定位置、大小和旋转,并且模型的其他每个网格都在 .bsp 中时,才算作该模型(单个三角形或平面四边形到处都能对上;只与真实模型共用一个网格的模型不会被放置);真实的模型会回来,包括以前被错误模型占据位置的地方;并且每个模型只回来一次——如果模型的一部分是单独的三角形表面而其余部分与其他表面合并,或者顶点顺序不同,以前会在同一位置出现两个 misc_model,或者某个网格作为额外的画刷再出现一次(针对 rc614 的报告)。
+- ja: マップエディター、Open .bsp:misc_model の復元で、巨大な・ゆがんだ・間違ったモデルが置かれなくなりました。見つかったメッシュが位置・大きさ・回転を決め、モデルのほかのメッシュもすべて .bsp にある場合だけモデルとして数えます(三角形 1 つや平らな四角形はどこにでも合います。本物とメッシュを 1 つ共有するだけのモデルは置きません)。本物のモデルは、これまで間違ったモデルに場所を取られていた所でも戻ります。また、各モデルは 1 回だけ戻ります。一部が独立した三角形面で残りがほかの面と統合されていたり、頂点の順序が違ったりすると、同じ場所に misc_model が 2 つ置かれたり、メッシュが追加のブラシとしてもう一度現れたりしていました(rc614 への報告)。
+- es: Editor de mapas, Open .bsp: al recuperar misc_model ya no aparecen modelos enormes, deformados o equivocados: un modelo solo cuenta si las mallas encontradas fijan su posición, tamaño y rotación y todas sus demás mallas están en el .bsp (un solo triángulo o un cuadrilátero plano encaja en cualquier sitio; no se coloca un modelo que solo comparte una malla con el verdadero); los modelos verdaderos vuelven, también donde antes uno equivocado ocupaba su lugar; y cada modelo vuelve una sola vez: si una parte estaba como superficie de triángulos propia y el resto fusionado con otras, o con los vértices en otro orden, aparecían dos misc_model en el mismo sitio o una malla una segunda vez como brush adicional (informado sobre rc614).
+- cs: Editor map, Open .bsp: obnova misc_model už nevytváří obří, zkreslené ani chybné modely - model se počítá jen tehdy, když nalezené sítě určí jeho polohu, velikost i natočení a každá další jeho síť je v .bsp (jediný trojúhelník nebo plochý čtyřúhelník pasuje kamkoli; model, který se skutečným sdílí jen jednu síť, se nepostaví); skutečné modely se vracejí, i tam, kde dosud jejich místo zabral chybný; a každý model se vrací jen jednou - když část stála jako samostatná trojúhelníková plocha a zbytek byl sloučen s jinými, nebo s vrcholy v jiném pořadí, objevily se na jednom místě dva misc_model nebo se síť objevila podruhé jako další brush (hlášeno k rc614).
 
-## Offen (nicht Teil dieses Auftrags)
+## Offen (Teil 1)
 
-- Doppelte Entitäten für ein Modell: findet der erste Durchgang ein Netz und der zweite (forcemeta) die übrigen, entstehen zwei
-  misc_model an derselben Stelle (mp/ffa3 `cache.md3`, mp/duel4 und mp/ffa1 `vjun/window.md3`); die Geometrie deckt sich, im
-  neuen Bau doppelt sich ein Netz. Unverändert seit 8a.
+- Doppelte Entitäten für ein Modell (der erste Durchgang ein Netz, der zweite die übrigen): in Teil 2 behoben.
