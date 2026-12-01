@@ -94,6 +94,8 @@ void quelleSchreiben() {
     // unter Jedi Academy lesen Editor (ShaderList_addFromArchive) und bhed_q3map2 nur die Dateien der shaderlist.txt - jedes Archiv
     // traegt seine eigene bei
     pk3.push_back({"shaders/shaderlist.txt", "t1811\n"});
+    // WETTER615: unter Movie Duels das Wetter der Karte t1811_wm aus ihrer Weather-Datei (IT_LoadWeatherParms: r_weather 2 = rain)
+    pk3.push_back({"Weather/t1811_wm.cfg", "r_weather 2\n"});
     const auto einfarbig = [](int r, int g, int b, int a) {
         return editorportal::tga32(64, 64, [=](int, int) {
             return std::array<unsigned char, 4>{static_cast<unsigned char>(r), static_cast<unsigned char>(g), static_cast<unsigned char>(b),
@@ -138,7 +140,7 @@ struct Hof {
 const karte::Vektor3f kPortalOrt(12288, 0, 512);
 const karte::Vektor3f kBeckenMitte(-256, 700, 0);
 
-void hofSchreiben(const Hof& h) {
+void hofSchreiben(const Hof& h, const std::string& pfad = {}) {   // WETTER615: pfad leer = karte()
     karte::Karte k;
     k.klassen = &ke::editor().spiel->klassen;
     auto welt = k.weltHolenOderAnlegen();
@@ -193,7 +195,7 @@ void hofSchreiben(const Hof& h) {
     }
     punkt("info_player_start", karte::Vektor3f(-1024, 0, 24));
     if (h.zusatz) { h.zusatz(k, proj); }
-    (void)karte::karteSpeichern(karte(), k, false);
+    (void)karte::karteSpeichern(pfad.empty() ? karte() : pfad, k, false);
 }
 
 // --- Messen -----------------------------------------------------------------------------------------------------------------------
@@ -1104,6 +1106,593 @@ std::vector<Schritt> wetter() {
     return s;
 }
 
+// --- WETTER615: das Wetter folgt der offenen Karte (Testermeldung zu rc614) --------------------------------------------------------
+// "when a map opens a weather in the next update the program do not update the weather" - geprueft werden alle Lesarten:
+//   1. ohne Maus und Tastatur laeuft das Wetter weiter (die Hauptschleife ruht nicht, solange Teilchen im Bild sind; ohne Wetter
+//      ruht sie wie bisher)
+//   2. Kartenwechsel (Open, zuletzt geoeffnete Karten, New map): das Wetter der neuen Karte, nichts von der alten - weder ihr
+//      Draussen-Speicher noch ihre Kollision; auch ohne Eingabe, wenn die alte Kollision keine Teilchen liess
+//   3. Wetter-Entity anlegen, Schluessel aendern, loeschen, Rueckgaengig/Wiederholen, Geometrie, worldspawn: das Bild folgt
+//   4. Schalter Show weather und Echtzeit-Licht aus und ein
+//   5. Movie Duels: Weather/<karte>.cfg der OFFENEN Karte (Teil wettermd)
+// Gezaehlt wird zur festen Zeit 5 s (echtWetterZeitFest). Dazwischen laeuft die Uhr wie im Programm: mit fester Zeit baut die
+// Kollision sofort neu, die 400 ms Ruhe nach einer Aenderung gibt es nur mit laufender Uhr. Die Karten: B der Hof mit fx_snow
+// (MEDIUM: nur "snow"), A dazu ein Steinklotz im Bild, C der Hof ohne Wetter, I der Hof mit fx_snow und einer Huelle aus Stein um
+// den ganzen Bereich der Teilchen (keine Teilchen).
+namespace wf {
+const karte::Vektor3f kZiel = kAuge + richtung(-30.0F, 12.0F, 1000.0F);   // wie der Teil wetter
+const karte::Kasten kKlotz(karte::Vektor3f(-1024, -288, 304), karte::Vektor3f(480, 192, 272));   // x -1504..-544, y -480..-96, z 32..576
+const karte::Kasten kHuelle(karte::Vektor3f(-1024, 0, 32), karte::Vektor3f(576, 576, 608));      // um Kamera +-500 und -625..+500
+std::string pfad(const char* name) { return karteTestPfad((std::string("t1811_w") + name + ".map").c_str()); }
+void schnee(karte::Karte& k) {
+    auto e = k.neueEntitaet("fx_snow", false);
+    e->setzen("origin", "0 -600 64");
+    e->setzen("spawnflags", "2");   // MEDIUM: "snow" ohne "fog"
+    k.entitaetEinfuegen(e);
+}
+void stein(karte::Karte& k, const karte::TexturProjektion& proj, const karte::Kasten& b) {
+    auto p = std::make_shared<karte::Pinsel>();
+    p->quaderBauen(b, kStein, proj, k.kontext);
+    k.weltHolenOderAnlegen()->kindEinfuegen(p);
+}
+void kartenSchreiben() {
+    // ohne Punktlicht (nur _ambient): keine Schattenwuerfel, die nach einer Aenderung weiterzeichnen liessen - ob die Kamera fuers
+    // Wetter von selbst weiterzeichnet, zeigt sich so allein
+    Hof b;
+    b.umgebung = "60";
+    b.beckenLicht = false;
+    b.zusatz = [](karte::Karte& k, const karte::TexturProjektion&) { schnee(k); };
+    hofSchreiben(b, pfad("b"));
+    Hof a = b;
+    a.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        schnee(k);
+        stein(k, proj, kKlotz);
+    };
+    hofSchreiben(a, pfad("a"));
+    Hof i = b;
+    i.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        schnee(k);
+        stein(k, proj, kHuelle);
+    };
+    hofSchreiben(i, pfad("i"));
+    Hof c;
+    c.umgebung = "60";
+    c.beckenLicht = false;
+    hofSchreiben(c, pfad("c"));
+    hofSchreiben(c, pfad("m"));   // Movie Duels: dasselbe ohne Entity - das Wetter kommt aus Weather/t1811_wm.cfg
+}
+void kameraSetzen() {
+    ke::Editor& e = ke::editor();
+    e.kamFenster.messBreite = 1920;
+    e.kamFenster.messHoehe = 1080;
+    e.kameraE.sichtfeld = 90.0F;
+    e.kameraE.modus = karte::KameraModus::Textur;
+    e.filterMaske = karte::EXCLUDE_LIGHTS | karte::EXCLUDE_POINT_ENT;
+    e.echtLicht.an = true;
+    e.kamera.ursprung = kAuge;
+    e.kamera.winkel = blick(kAuge, kZiel);
+}
+// Wanduhr (nicht Bilder): mit laufender Uhr wartet die Kollision 400 ms Ruhe ab
+Schritt wanduhr(const std::string& was, double sekunden) {
+    auto ab = std::make_shared<std::chrono::steady_clock::time_point>();
+    Schritt w{"T1811 Wetter folgt: " + was + " (" + std::to_string(sekunden).substr(0, 3) + " s Wanduhr)", [ab, sekunden](int b) {
+                  const auto jetzt = std::chrono::steady_clock::now();
+                  if (b == 0) { *ab = jetzt; }
+                  return std::chrono::duration<double>(jetzt - *ab).count() >= sekunden;
+              }};
+    w.eigeneZeitgrenze = true;
+    return w;
+}
+// Ohne Eingabe (Zeichnen nach Bedarf) hoechstens 4 s warten, bis `bedingung` gilt; *bild: nach wie vielen Programmbildern (-1: nie).
+// Im Protokoll die Bilder der Kamera, ihr letzter Grund und was sie weiterzeichnen liess.
+Schritt ohneEingabe(const std::string& was, std::function<bool()> bedingung, const std::shared_ptr<int>& bild) {
+    struct Stand {
+        std::chrono::steady_clock::time_point ab{};
+        std::size_t kamera0 = 0;
+    };
+    auto st = std::make_shared<Stand>();
+    Schritt w{"T1811 Wetter folgt: " + was + " ohne Eingabe (hoechstens 4 s)", [st, bedingung, bild, was](int b) {
+                  const auto jetzt = std::chrono::steady_clock::now();
+                  const ke::Editor& e = ke::editor();
+                  if (b == 0) {
+                      st->ab = jetzt;
+                      st->kamera0 = e.kamFenster.anlass.bilder;
+                      *bild = -1;
+                  }
+                  const bool da = bedingung();
+                  const bool aus = std::chrono::duration<double>(jetzt - st->ab).count() >= 4.0;
+                  if (da || aus) {
+                      if (da) { *bild = b; }
+                      diag::detail("Knopftest: T1811 Wetter folgt " + was + " ohne Eingabe - " + (da ? "nach " + std::to_string(b) + " Bildern" : std::string("nicht in 4 s")) +
+                                   ", Bilder der Kamera " + std::to_string(e.kamFenster.anlass.bilder - st->kamera0) + ", letzter Grund \"" + e.kamFenster.anlass.grund +
+                                   "\", laeuft " + std::to_string(e.kamFenster.anlass.laeuft) + ", Echtzeit-Licht im Bild " + std::to_string(e.kamFenster.echtGezeigt ? 1 : 0) +
+                                   ", Teilchen " + std::to_string(e.echtLicht.wetterTeilchen));
+                  }
+                  return da || aus;
+              }};
+    w.eigeneZeitgrenze = true;
+    return w;
+}
+// Eine Karte oeffnen (wie File > Open: karteOeffnen; mit mru ueber die Liste der zuletzt geoeffneten Karten), die Kamera setzen,
+// mit laufender Uhr oder zur festen Zeit 5 s
+Schritt oeffnen(const std::string& was, const std::string& p, bool laufend, bool mru = false) {
+    return tu("T1811 Wetter folgt: " + was + (laufend ? " (Uhr laeuft)" : " (feste Zeit)"), [p, laufend, mru] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        ke::echtWetterZeitFest(laufend ? -1.0 : 5000.0);
+        if (mru) {
+            ke::zuletztEintragen(p);
+            ke::zuletztOeffnen(0);
+        } else {
+            (void)ke::karteOeffnen(p);
+        }
+        kameraSetzen();
+        ke::neuZeichnen();
+    });
+}
+// Die Karten haben kein Punktlicht (echtLicht.gezeichnet bleibt 0): das letzte Bild zeigte das Echtzeit-Licht, nichts steht aus
+Schritt lichtFertig(const std::string& was) {
+    return stufe9c::langeWarten("T1811 Wetter folgt: " + was + " - Echtzeit-Licht und Bilder", [] {
+        const ke::Editor& e = ke::editor();
+        return e.kamFenster.echtGezeigt && e.echtLicht.wuerfelAusstehend == 0 && ke::kameraBilderFertig();
+    }, 20000);
+}
+// Zur festen Zeit 5 s zaehlen: Teilchen im letzten Bild, dazu das Bild (Foto t1811_wf_<name>)
+struct Zaehlung {
+    std::size_t teilchen = 0;
+    Maske bild;
+};
+std::vector<Schritt> zaehlen(const std::string& name, const std::shared_ptr<Zaehlung>& z) {
+    std::vector<Schritt> s;
+    s.push_back(tu("T1811 Wetter folgt: feste Zeit 5 s (" + name + ")", [] {
+        ke::echtWetterZeitFest(5000.0);
+        ke::neuZeichnen();
+    }));
+    s.push_back(warteBis("T1811 Wetter folgt: Bilder (" + name + ")", [] { return ke::kameraBilderFertig(); }, 2000));
+    s.push_back(bilder("Wetter folgt " + name, 12));
+    s.push_back(tu("T1811 Wetter folgt: zaehlen (" + name + ")", [name, z] {
+        z->teilchen = ke::editor().echtLicht.wetterTeilchen;
+        (void)maskeHolen(z->bild, "t1811_wf_" + name);
+        diag::detail("Knopftest: T1811 Wetter folgt " + name + " - Teilchen " + std::to_string(z->teilchen) + ", laeuft " +
+                     std::to_string(ke::editor().kamFenster.anlass.laeuft));
+    }));
+    return s;
+}
+// Bildpunkte, die sich zwischen zwei Bildern unterscheiden (groesste Komponente um mehr als 2)
+std::size_t anders(const Maske& a, const Maske& b) {
+    if (a.w != b.w || a.h != b.h || a.px.size() != b.px.size() || a.px.empty()) { return static_cast<std::size_t>(-1); }
+    std::size_t n = 0;
+    for (std::size_t i = 0; i + 3 < a.px.size(); i += 4) {
+        int d = 0;
+        for (std::size_t c = 0; c < 3; ++c) { d = std::max(d, std::abs(static_cast<int>(a.px[i + c]) - static_cast<int>(b.px[i + c]))); }
+        n += d > 2 ? 1U : 0U;
+    }
+    return n;
+}
+// Eine Aenderung an der offenen Karte mit Rueckgaengig (karte::Befehl wie der Editor)
+std::shared_ptr<karte::Entitaet> schneeEntity() {
+    for (const auto& en : ke::editor().karte.entitaeten()) {
+        if (en->klassenname() == "fx_snow") { return en; }
+    }
+    return nullptr;
+}
+// Leerlauf wie im Programm: Ruhe erlaubt (darfRuhen), 1,5 s bis die Schleife ruhen koennte, dann 2 s Bilder zaehlen. Weckten nur
+// Fensternachrichten von aussen, bis zu dreimal neu messen (wie Reste1/5).
+struct Leerlauf {
+    double bilderJeSekunde = 0.0;
+    double kameraJeSekunde = 0.0;
+    int sperreKamera = 0;
+    std::string gruende;
+};
+std::vector<Schritt> leerlauf(const std::string& name, const std::shared_ptr<Leerlauf>& l) {
+    std::vector<Schritt> s;
+    s.push_back(tu("T1811 Wetter folgt: Leerlauf " + name + " - Ruhe erlaubt, Zeichnen nach Bedarf, Zeiger aus dem Bild", [] {
+        zeigerAusDemBild();
+        ke::zeichnenNachBedarfImTest(true);
+        g_app->ruheImTest = true;
+        g_app->ruheSperre.fill(0);
+    }));
+    s.push_back(wanduhr("Leerlauf " + name + ", bis die Schleife ruhen koennte", 1.5));
+    struct Stand {
+        int bild0 = 0;
+        std::size_t kamera0 = 0;
+        int versuch = 0;
+        std::chrono::steady_clock::time_point t0{};
+    };
+    auto st = std::make_shared<Stand>();
+    Schritt m{"T1811 Wetter folgt: Leerlauf " + name + " - 2 s Bilder zaehlen", [st, l, name](int b) {
+                  const auto jetzt = std::chrono::steady_clock::now();
+                  if (b == 0) {
+                      st->bild0 = ImGui::GetFrameCount();
+                      st->kamera0 = ke::editor().kamFenster.anlass.bilder;
+                      st->t0 = jetzt;
+                      g_app->ruheSperre.fill(0);
+                      return false;
+                  }
+                  const double sek = std::chrono::duration<double>(jetzt - st->t0).count();
+                  if (sek < 2.0) { return false; }
+                  l->bilderJeSekunde = static_cast<double>(ImGui::GetFrameCount() - st->bild0) / sek;
+                  l->kameraJeSekunde = static_cast<double>(ke::editor().kamFenster.anlass.bilder - st->kamera0) / sek;
+                  l->sperreKamera = g_app->ruheSperre[8];
+                  l->gruende.clear();
+                  bool nurNachricht = true;
+                  for (std::size_t i = 0; i < g_app->ruheSperre.size(); ++i) {
+                      if (g_app->ruheSperre[i] <= 0) { continue; }
+                      l->gruende += std::string(l->gruende.empty() ? "" : ", ") + ruheSperreName(i) + " " + std::to_string(g_app->ruheSperre[i]);
+                      nurNachricht = nurNachricht && i == 0;
+                  }
+                  char z[200];
+                  std::snprintf(z, sizeof(z), "Knopftest: T1811 Wetter folgt Leerlauf %s - %.1f Bilder/s, Kamera %.1f Bilder/s, Teilchen %zu; nicht geruht wegen: ",
+                                name.c_str(), l->bilderJeSekunde, l->kameraJeSekunde, ke::editor().echtLicht.wetterTeilchen);
+                  diag::detail(z + (l->gruende.empty() ? std::string("-") : l->gruende));
+                  if (l->sperreKamera == 0 && l->bilderJeSekunde > 8.0 && nurNachricht && ++st->versuch < 3) {
+                      diag::detail("Knopftest: T1811 Wetter folgt Leerlauf " + name + " - nur Fensternachrichten, Messung " + std::to_string(st->versuch + 1) + " von 3");
+                      st->bild0 = ImGui::GetFrameCount();
+                      st->kamera0 = ke::editor().kamFenster.anlass.bilder;
+                      st->t0 = jetzt;
+                      g_app->ruheSperre.fill(0);
+                      return false;
+                  }
+                  return true;
+              }};
+    m.eigeneZeitgrenze = true;
+    s.push_back(std::move(m));
+    s.push_back(tu("T1811 Wetter folgt: Leerlauf " + name + " - Ruhe im Test wieder aus", [] {
+        g_app->ruheImTest = false;
+        ke::zeichnenNachBedarfImTest(false);
+    }));
+    return s;
+}
+}  // namespace wf
+
+std::vector<Schritt> wetterFolgt() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto add2 = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    using wf::Zaehlung;
+    const auto neu = [] { return std::make_shared<Zaehlung>(); };
+    auto bRef = neu();   // B frisch (Bezug)
+    auto aRef = neu();   // A frisch
+    auto cRef = neu();   // C (ohne Wetter)
+    add(tu("T1811 Wetter folgt: Karten B, A, C, I, M schreiben; Effekte und Bewegung aus, Wetter an", [] {
+        karteDialogeZu();
+        wf::kartenSchreiben();
+        ke::Editor& e = ke::editor();
+        e.echtLicht.backen = false;
+        e.echtLicht.spielbild = false;
+        e.echtLicht.effekte = false;
+        e.echtLicht.bewegung = false;
+        e.echtLicht.wetter = true;
+        ke::spielbildZeitFest(5.0);
+    }));
+    // --- Bezug: jede Karte frisch zur festen Zeit (die Kollision baut dann im selben Bild wie das Wetter) ---
+    add(wf::oeffnen("A frisch", wf::pfad("a"), false));
+    add(wf::lichtFertig("A frisch"));
+    add(warteBis("T1811 Wetter folgt: Teilchen in A", [] { return ke::editor().echtLicht.wetterTeilchen > 0U; }, 600));
+    add2(wf::zaehlen("a_frisch", aRef));
+    add(wf::oeffnen("B frisch", wf::pfad("b"), false));
+    add(wf::lichtFertig("B frisch"));
+    add2(wf::zaehlen("b_frisch", bRef));
+    add(pruefe("T1811 Wetter folgt: Bezug - B schneit, der Klotz in A nimmt sichtbar Teilchen weg", [bRef, aRef] {
+        return bRef->teilchen > 500U && aRef->teilchen > 100U && aRef->teilchen + 50U < bRef->teilchen;
+    }));
+    // --- 2. Kartenwechsel mit laufender Uhr wie im Programm ---
+    auto aW = neu();
+    add(wf::oeffnen("B -> A", wf::pfad("a"), true));
+    add(wf::lichtFertig("B -> A"));
+    add(wf::wanduhr("B -> A", 1.5));
+    add2(wf::zaehlen("a_nach_b", aW));
+    add(pruefe("T1811 Wetter folgt: nach B die Karte A - ihr Wetter, nichts aus B (gleich viele Teilchen wie A frisch, gleiches Bild)", [aW, aRef] {
+        const std::size_t d = wf::anders(aW->bild, aRef->bild);
+        diag::detail("Knopftest: T1811 Wetter folgt B -> A - Teilchen " + std::to_string(aW->teilchen) + " (frisch " + std::to_string(aRef->teilchen) +
+                     "), andere Bildpunkte " + std::to_string(d));
+        return aW->teilchen == aRef->teilchen && d == 0U;
+    }));
+    auto bW = neu();
+    add(wf::oeffnen("A -> B (zuletzt geoeffnete Karten)", wf::pfad("b"), true, true));
+    add(wf::lichtFertig("A -> B"));
+    add(wf::wanduhr("A -> B", 1.5));
+    add2(wf::zaehlen("b_nach_a", bW));
+    add(pruefe("T1811 Wetter folgt: zurueck zu B - ihr Wetter, nichts aus A (gleich viele Teilchen wie B frisch, gleiches Bild)", [bW, bRef] {
+        const std::size_t d = wf::anders(bW->bild, bRef->bild);
+        diag::detail("Knopftest: T1811 Wetter folgt A -> B - Teilchen " + std::to_string(bW->teilchen) + " (frisch " + std::to_string(bRef->teilchen) +
+                     "), andere Bildpunkte " + std::to_string(d));
+        return bW->teilchen == bRef->teilchen && d == 0U;
+    }));
+    add(wf::oeffnen("B -> C (ohne Wetter)", wf::pfad("c"), true));
+    add(wf::lichtFertig("B -> C"));
+    add(wf::wanduhr("B -> C", 1.0));
+    add2(wf::zaehlen("c", cRef));
+    add(pruefe("T1811 Wetter folgt: Karte ohne Wetter nach B - keine Teilchen, die Kamera zeichnet nicht fuers Wetter weiter",
+               [cRef] { return cRef->teilchen == 0U && (ke::editor().kamFenster.anlass.laeuft & 2048U) == 0U; }));
+    add(tu("T1811 Wetter folgt: New map", [] {
+        karteDialogeZu();
+        ke::editor().karte.undo.alsGespeichertMarkieren();
+        ke::echtWetterZeitFest(-1.0);
+        ke::neueKarte();
+        wf::kameraSetzen();
+        ke::neuZeichnen();
+    }));
+    add(bilder("Wetter folgt New map", 20));
+    add(pruefe("T1811 Wetter folgt: New map - kein Wetter", [] {
+        return ke::editor().echtLicht.wetterTeilchen == 0U && (ke::editor().kamFenster.anlass.laeuft & 2048U) == 0U;
+    }));
+    // Nach dem Oeffnen zeigt die Kamera das Echtzeit-Licht (und damit das Wetter) ohne Eingabe - das erste Bild einer neu geladenen
+    // Karte zeichnet ohne (ihre Geometrie geht darin erst auf die Grafikkarte); die Bilder sind schon geladen, sonst zeichnete die
+    // Kamera ihretwegen weiter
+    auto cEcht = std::make_shared<int>(-1);
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf wie im Programm (C ohne Eingabe)", [] {
+        ke::zeichnenNachBedarfImTest(true);
+        ke::echtWetterZeitFest(-1.0);
+    }));
+    add(wf::wanduhr("Kamera kommt zur Ruhe", 1.0));
+    add(wf::oeffnen("New map -> C ohne Eingabe", wf::pfad("c"), true));
+    add(wf::ohneEingabe("New map -> C - Echtzeit-Licht", [] { return ke::editor().kamFenster.echtGezeigt; }, cEcht));
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf aus (C)", [] { ke::zeichnenNachBedarfImTest(false); }));
+    add(pruefe("T1811 Wetter folgt: nach dem Oeffnen zeigt die Kamera das Echtzeit-Licht ohne Eingabe", [cEcht] { return *cEcht >= 0; }));
+    // Die alte Kollision liess keine Teilchen (I: die Kamera steckt in Stein) - B muss trotzdem ohne Eingabe schneien
+    auto iRef = neu();
+    add(wf::oeffnen("I (Kamera in der Steinhuelle)", wf::pfad("i"), false));
+    add(wf::lichtFertig("I"));
+    add2(wf::zaehlen("i", iRef));
+    add(pruefe("T1811 Wetter folgt: in der Steinhuelle keine Teilchen", [iRef] { return iRef->teilchen == 0U; }));
+    auto bI = neu();
+    auto erstesTeilchenBild = std::make_shared<int>(-1);
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf wie im Programm, Uhr laeuft", [] {
+        ke::zeichnenNachBedarfImTest(true);
+        ke::echtWetterZeitFest(-1.0);
+    }));
+    add(wf::wanduhr("Kamera kommt zur Ruhe", 1.0));
+    add(wf::oeffnen("I -> B ohne Eingabe", wf::pfad("b"), true));
+    add(wf::ohneEingabe("I -> B - schneit es", [] { return ke::editor().echtLicht.wetterTeilchen > 0U; }, erstesTeilchenBild));
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf aus", [] { ke::zeichnenNachBedarfImTest(false); }));
+    add(wf::lichtFertig("I -> B"));
+    add2(wf::zaehlen("b_nach_i", bI));
+    add(pruefe("T1811 Wetter folgt: nach einer Karte ohne Teilchen schneit B ohne Eingabe, mit allen Teilchen von B", [bI, bRef, erstesTeilchenBild] {
+        diag::detail("Knopftest: T1811 Wetter folgt I -> B - erste Teilchen nach " + std::to_string(*erstesTeilchenBild) + " Bildern, Teilchen " +
+                     std::to_string(bI->teilchen) + " (frisch " + std::to_string(bRef->teilchen) + ")");
+        return *erstesTeilchenBild >= 0 && bI->teilchen == bRef->teilchen;
+    }));
+    // --- 3. Geometrie mit laufender Uhr: der Klotz von A in B gesetzt, Rueckgaengig, Wiederholen ---
+    auto klotz = std::make_shared<std::shared_ptr<karte::Pinsel>>();
+    auto gK = neu();
+    add(tu("T1811 Wetter folgt: in B den Klotz setzen (Uhr laeuft)", [klotz] {
+        ke::Editor& e = ke::editor();
+        ke::echtWetterZeitFest(-1.0);
+        karte::Befehl b(e.karte.undo, "brushInsert");
+        karte::TexturProjektion proj;
+        karte::texdefStandard(karte::TexdefArt::Quake, proj);
+        *klotz = std::make_shared<karte::Pinsel>();
+        (*klotz)->quaderBauen(wf::kKlotz, kStein, proj, e.karte.kontext);
+        e.karte.welt()->kindEinfuegen(*klotz);
+    }));
+    add(wf::lichtFertig("Klotz gesetzt"));
+    add(wf::wanduhr("Klotz gesetzt", 1.5));
+    add2(wf::zaehlen("b_klotz", gK));
+    add(pruefe("T1811 Wetter folgt: Klotz in B gesetzt - die Teilchen wie in A (die neue Geometrie zaehlt)", [gK, aRef] {
+        diag::detail("Knopftest: T1811 Wetter folgt Klotz - Teilchen " + std::to_string(gK->teilchen) + " (A frisch " + std::to_string(aRef->teilchen) + ")");
+        return gK->teilchen == aRef->teilchen;
+    }));
+    auto gU = neu();
+    add(tu("T1811 Wetter folgt: Rueckgaengig (Uhr laeuft)", [] {
+        ke::echtWetterZeitFest(-1.0);
+        (void)ke::ausfuehren("Undo");
+    }));
+    add(wf::lichtFertig("Klotz rueckgaengig"));
+    add(wf::wanduhr("Klotz rueckgaengig", 1.5));
+    add2(wf::zaehlen("b_klotz_undo", gU));
+    add(pruefe("T1811 Wetter folgt: Rueckgaengig - wieder alle Teilchen von B", [gU, bRef] {
+        diag::detail("Knopftest: T1811 Wetter folgt Klotz rueckgaengig - Teilchen " + std::to_string(gU->teilchen) + " (B frisch " + std::to_string(bRef->teilchen) + ")");
+        return gU->teilchen == bRef->teilchen;
+    }));
+    auto gR = neu();
+    add(tu("T1811 Wetter folgt: Wiederholen (Uhr laeuft)", [] {
+        ke::echtWetterZeitFest(-1.0);
+        (void)ke::ausfuehren("Redo");
+    }));
+    add(wf::lichtFertig("Klotz wiederholt"));
+    add(wf::wanduhr("Klotz wiederholt", 1.5));
+    add2(wf::zaehlen("b_klotz_redo", gR));
+    add(pruefe("T1811 Wetter folgt: Wiederholen - wieder die Teilchen wie in A", [gR, aRef] {
+        diag::detail("Knopftest: T1811 Wetter folgt Klotz wiederholt - Teilchen " + std::to_string(gR->teilchen) + " (A frisch " + std::to_string(aRef->teilchen) + ")");
+        return gR->teilchen == aRef->teilchen;
+    }));
+    add(tu("T1811 Wetter folgt: Klotz wieder weg (Rueckgaengig)", [] { (void)ke::ausfuehren("Undo"); }));
+    add(wf::lichtFertig("Klotz weg"));
+    // Die Kamera steckt nach einer Aenderung in Stein (keine Teilchen), dann wird der Stein rueckgaengig gemacht: ohne Eingabe muss
+    // es nach den 400 ms Ruhe wieder schneien (Zeichnen nach Bedarf wie im Programm)
+    auto huelleZurueck = std::make_shared<int>(-1);
+    add(tu("T1811 Wetter folgt: in B die Steinhuelle um die Kamera setzen (Uhr laeuft)", [] {
+        ke::Editor& e = ke::editor();
+        ke::echtWetterZeitFest(-1.0);
+        karte::Befehl b(e.karte.undo, "brushInsert");
+        karte::TexturProjektion proj;
+        karte::texdefStandard(karte::TexdefArt::Quake, proj);
+        auto p = std::make_shared<karte::Pinsel>();
+        p->quaderBauen(wf::kHuelle, kStein, proj, e.karte.kontext);
+        e.karte.welt()->kindEinfuegen(p);
+    }));
+    add(wf::lichtFertig("Huelle gesetzt"));
+    add(wf::wanduhr("Huelle gesetzt", 1.5));
+    add(pruefe("T1811 Wetter folgt: in der gesetzten Steinhuelle keine Teilchen", [] { return ke::editor().echtLicht.wetterTeilchen == 0U; }));
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf wie im Programm", [] { ke::zeichnenNachBedarfImTest(true); }));
+    add(wf::wanduhr("Kamera kommt zur Ruhe", 1.0));
+    add(tu("T1811 Wetter folgt: Steinhuelle rueckgaengig", [] { (void)ke::ausfuehren("Undo"); }));
+    add(wf::ohneEingabe("Huelle rueckgaengig - schneit es", [] { return ke::editor().echtLicht.wetterTeilchen > 0U; }, huelleZurueck));
+    add(tu("T1811 Wetter folgt: Zeichnen nach Bedarf aus", [] { ke::zeichnenNachBedarfImTest(false); }));
+    add(wf::lichtFertig("Huelle weg"));
+    auto hZ = neu();
+    add2(wf::zaehlen("b_huelle_undo", hZ));
+    add(pruefe("T1811 Wetter folgt: Steinhuelle rueckgaengig - ohne Eingabe schneit es wieder, mit allen Teilchen von B", [hZ, bRef, huelleZurueck] {
+        diag::detail("Knopftest: T1811 Wetter folgt Huelle rueckgaengig - erste Teilchen nach " + std::to_string(*huelleZurueck) + " Bildern, Teilchen " +
+                     std::to_string(hZ->teilchen) + " (frisch " + std::to_string(bRef->teilchen) + ")");
+        return *huelleZurueck >= 0 && hZ->teilchen == bRef->teilchen;
+    }));
+    // --- 3. Entity: Schluessel, Rueckgaengig, Wiederholen, Loeschen, worldspawn (feste Zeit) ---
+    const auto stand = [&add, &add2](const std::string& name, std::function<void()> was, std::function<bool(std::size_t, std::size_t)> soll,
+                                     const std::shared_ptr<Zaehlung>& bezug) {
+        auto z = std::make_shared<Zaehlung>();
+        add(tu("T1811 Wetter folgt: " + name, [was] {
+            was();
+            ke::neuZeichnen();
+        }));
+        add2(wf::zaehlen(name, z));
+        add(pruefe("T1811 Wetter folgt: " + name + " - das Bild folgt", [z, soll, bezug, name] {
+            diag::detail("Knopftest: T1811 Wetter folgt " + name + " - Teilchen " + std::to_string(z->teilchen) + " (Bezug " + std::to_string(bezug->teilchen) + ")");
+            return soll(z->teilchen, bezug->teilchen);
+        }));
+    };
+    const auto gleich = [](std::size_t n, std::size_t b) { return n == b; };
+    const auto keine = [](std::size_t n, std::size_t) { return n == 0U; };
+    const auto schluessel = [](const char* k, const char* v) {
+        if (const auto en = wf::schneeEntity()) {
+            karte::Befehl b(ke::editor().karte.undo, std::string("entitySetKeyValue -key \"") + k + "\" -value \"" + v + "\"");
+            en->setzen(k, v);
+        }
+    };
+    const auto rueck = [] { (void)ke::ausfuehren("Undo"); };
+    const auto vor = [] { (void)ke::ausfuehren("Redo"); };
+    stand("fx_snow LIGHT (lightsnow kennt der Renderer nicht)", [schluessel] { schluessel("spawnflags", "1"); }, keine, bRef);
+    stand("Rueckgaengig: wieder MEDIUM", rueck, gleich, bRef);
+    stand("Wiederholen: wieder LIGHT", vor, keine, bRef);
+    stand("Rueckgaengig: wieder MEDIUM (2)", rueck, gleich, bRef);
+    stand("fx_snow loeschen", [] {
+        if (const auto en = wf::schneeEntity()) {
+            karte::Befehl b(ke::editor().karte.undo, "deleteSelected");
+            (void)ke::editor().karte.entitaetEntfernen(en.get());
+        }
+    }, keine, bRef);
+    stand("Rueckgaengig: fx_snow wieder da", rueck, gleich, bRef);
+    stand("Wiederholen: fx_snow wieder weg", vor, keine, bRef);
+    stand("Rueckgaengig: fx_snow wieder da (2)", rueck, gleich, bRef);
+    stand("worldspawn _ambient 90", [] {
+        ke::Editor& e = ke::editor();
+        karte::Befehl b(e.karte.undo, "entitySetKeyValue -key \"_ambient\" -value \"90\"");
+        e.karte.welt()->setzen("_ambient", "90");
+    }, gleich, bRef);
+    // Wetter-Entity in der Karte ohne Wetter anlegen (wie Rechtsklick > fx > fx_snow): spawnflags 0 ist "snow" und "fog"
+    auto schneeNebel = neu();
+    add(wf::oeffnen("C fuer eine neue Wetter-Entity", wf::pfad("c"), false));
+    add(wf::lichtFertig("C"));
+    add(tu("T1811 Wetter folgt: fx_snow anlegen (Create entity)", [] {
+        ke::entitaetErzeugenAusAuswahl("fx_snow", karte::Vektor3f(0, -600, 64));
+        ke::neuZeichnen();
+    }));
+    add2(wf::zaehlen("c_neu_snow_fog", schneeNebel));
+    add(pruefe("T1811 Wetter folgt: neue fx_snow (snow und fog) - es schneit mit Nebel, mehr Teilchen als nur snow", [schneeNebel, bRef] {
+        diag::detail("Knopftest: T1811 Wetter folgt neue fx_snow - Teilchen " + std::to_string(schneeNebel->teilchen) + " (nur snow " + std::to_string(bRef->teilchen) + ")");
+        return schneeNebel->teilchen > bRef->teilchen;
+    }));
+    stand("neue fx_snow auf MEDIUM", [schluessel] { schluessel("spawnflags", "2"); }, gleich, bRef);
+    stand("Rueckgaengig: spawnflags weg", rueck, [](std::size_t n, std::size_t b) { return n > b; }, bRef);
+    stand("Rueckgaengig: fx_snow nicht angelegt", rueck, keine, bRef);
+    // --- 4. Schalter ---
+    add(wf::oeffnen("B fuer die Schalter", wf::pfad("b"), false));
+    add(wf::lichtFertig("B Schalter"));
+    stand("Show weather aus", [] { ke::editor().echtLicht.wetter = false; }, keine, bRef);
+    add(pruefe("T1811 Wetter folgt: Show weather aus - die Kamera zeichnet nicht fuers Wetter weiter",
+               [] { return (ke::editor().kamFenster.anlass.laeuft & 2048U) == 0U; }));
+    stand("Show weather an", [] { ke::editor().echtLicht.wetter = true; }, gleich, bRef);
+    stand("Echtzeit-Licht aus", [] { ke::editor().echtLicht.an = false; }, keine, bRef);
+    add(tu("T1811 Wetter folgt: Echtzeit-Licht an", [] {
+        ke::editor().echtLicht.an = true;
+        ke::neuZeichnen();
+    }));
+    add(wf::lichtFertig("Echtzeit-Licht an"));
+    auto lichtAn = neu();
+    add2(wf::zaehlen("b_licht_an", lichtAn));
+    add(pruefe("T1811 Wetter folgt: Echtzeit-Licht wieder an - alle Teilchen von B, gleiches Bild", [lichtAn, bRef] {
+        const std::size_t d = wf::anders(lichtAn->bild, bRef->bild);
+        diag::detail("Knopftest: T1811 Wetter folgt Licht an - Teilchen " + std::to_string(lichtAn->teilchen) + ", andere Bildpunkte " + std::to_string(d));
+        return lichtAn->teilchen == bRef->teilchen && d == 0U;
+    }));
+    // --- 1. Leerlauf: mit Wetter laeuft es weiter, ohne ruht das Programm ---
+    auto lMit = std::make_shared<wf::Leerlauf>();
+    auto lAus = std::make_shared<wf::Leerlauf>();
+    auto lOhne = std::make_shared<wf::Leerlauf>();
+    add(tu("T1811 Wetter folgt: Uhr laeuft (Leerlauf mit Wetter)", [] {
+        ke::echtWetterZeitFest(-1.0);
+        ke::neuZeichnen();
+    }));
+    add(bilder("Wetter folgt Leerlauf", 10));
+    add2(wf::leerlauf("mit Wetter", lMit));
+    add(pruefe("T1811 Wetter folgt: ohne Maus und Tastatur laeuft das Wetter weiter (die Schleife ruht nicht, die Kamera zeichnet jedes Bild)", [lMit] {
+        return lMit->sperreKamera > 0 && lMit->bilderJeSekunde > 8.0 && lMit->kameraJeSekunde > 8.0;
+    }));
+    add(tu("T1811 Wetter folgt: Show weather aus (Leerlauf)", [] {
+        ke::editor().echtLicht.wetter = false;
+        ke::neuZeichnen();
+    }));
+    add(bilder("Wetter folgt Leerlauf aus", 10));
+    add2(wf::leerlauf("Show weather aus", lAus));
+    add(tu("T1811 Wetter folgt: Show weather an, Karte C ohne Wetter (Leerlauf)", [] { ke::editor().echtLicht.wetter = true; }));
+    add(wf::oeffnen("C fuer den Leerlauf", wf::pfad("c"), true));
+    add(wf::lichtFertig("C Leerlauf"));
+    add2(wf::leerlauf("ohne Wetter", lOhne));
+    add(pruefe("T1811 Wetter folgt: ohne Wetter ruht das Programm wie bisher (hoechstens 8 Bilder je Sekunde)", [lAus, lOhne] {
+        return lAus->sperreKamera == 0 && lAus->bilderJeSekunde <= 8.0 && lOhne->sperreKamera == 0 && lOhne->bilderJeSekunde <= 8.0;
+    }));
+    add(tu("T1811 Wetter folgt: zurueck (Uhren, Effekte, Bewegung)", [] {
+        ke::Editor& e = ke::editor();
+        e.echtLicht.effekte = true;
+        e.echtLicht.bewegung = true;
+        e.echtLicht.wetter = true;
+        ke::echtWetterZeitFest(-1.0);
+        ke::spielbildZeitFest(0.0);
+    }));
+    return s;
+}
+
+// --- WETTER615 Punkt 5: unter Movie Duels Weather/<karte>.cfg der OFFENEN Karte ----------------------------------------------------
+// IT_LoadWeatherParms (MD9 g_main.cpp:1119, cg_main.cpp:3436) liest Weather/<mapname>.cfg. Bis rc614 fragte die Echtzeit-Ansicht nach
+// der Karte aus "LastMap" (der beim letzten Beenden offenen), nicht nach der offenen - und ein Kartenwechsel aenderte nichts. Das
+// Archiv des Tests bringt Weather/t1811_wm.cfg mit "r_weather 2" (rain, 1000 Tropfen); die Karte M traegt keine Wetter-Entity.
+std::vector<Schritt> wetterMovieDuels() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto add2 = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    using wf::Zaehlung;
+    auto m1 = std::make_shared<Zaehlung>();
+    auto c = std::make_shared<Zaehlung>();
+    auto m2 = std::make_shared<Zaehlung>();
+    add(tu("T1811 Wetter MD: Karten schreiben; Effekte aus", [] {
+        karteDialogeZu();
+        wf::kartenSchreiben();
+        ke::Editor& e = ke::editor();
+        e.echtLicht.backen = false;
+        e.echtLicht.spielbild = false;
+        e.echtLicht.effekte = false;
+        e.echtLicht.wetter = true;
+        ke::spielbildZeitFest(5.0);
+    }));
+    add(wf::oeffnen("MD: M (Weather/t1811_wm.cfg)", wf::pfad("m"), false));
+    add(wf::lichtFertig("MD M"));
+    add(warteBis("T1811 Wetter MD: Teilchen in M", [] { return ke::editor().echtLicht.wetterTeilchen > 0U; }, 300));
+    add2(wf::zaehlen("md_m", m1));
+    add(pruefe("T1811 Wetter MD: die offene Karte M regnet aus ihrer Weather-Datei (r_weather 2)", [m1] { return m1->teilchen > 500U; }));
+    add(wf::oeffnen("MD: M -> C (keine Weather-Datei)", wf::pfad("c"), true));
+    add(wf::lichtFertig("MD C"));
+    add(wf::wanduhr("MD M -> C", 1.0));
+    add2(wf::zaehlen("md_c", c));
+    add(pruefe("T1811 Wetter MD: Karte C ohne Weather-Datei - kein Regen mehr", [c] { return c->teilchen == 0U; }));
+    add(wf::oeffnen("MD: C -> M", wf::pfad("m"), true));
+    add(wf::lichtFertig("MD M wieder"));
+    add(wf::wanduhr("MD C -> M", 1.0));
+    add2(wf::zaehlen("md_m2", m2));
+    add(pruefe("T1811 Wetter MD: zurueck zu M - wieder ihr Regen, gleich viele Teilchen", [m1, m2] { return m1->teilchen > 500U && m2->teilchen == m1->teilchen; }));
+    add(tu("T1811 Wetter MD: zurueck (Uhren, Effekte)", [] {
+        ke::editor().echtLicht.effekte = true;
+        ke::echtWetterZeitFest(-1.0);
+        ke::spielbildZeitFest(0.0);
+    }));
+    return s;
+}
+
 // --- func_pendulum in der Mission-Vorschau ----------------------------------------------------------------------------------------
 // Die Vorschau stellt die Brush-Modelle mit demselben Kern (bhed::MoverSim, brushModelleImSpiel); func_pendulum kam mit diesem
 // Auftrag in den Kern. SP_func_pendulum (g_mover.cpp:2477-2511): length = |mins[2]| (mindestens 8), freq = 1 / (2 pi) *
@@ -1396,16 +1985,17 @@ std::vector<Schritt> quelleEinrichten() {
 
 // Das Regelwerk fuer die folgenden Schritte (wie nebel2::regelwerk): unter OpenJK die Spieldaten von Jedi Academy (BHED_JKA_BASIS),
 // unter Movie Duels die des Laufs - jeweils mit dem Extra Resource Path des Tests; der Editor laedt sein Spiel dazu neu.
-std::vector<Schritt> regelwerk(int r, const std::shared_ptr<int>& vorher) {
+// WETTER615: jkaDaten - auch unter Movie Duels die Spieldaten von Jedi Academy (es zaehlen die Regeln, nicht die Daten des Rechners)
+std::vector<Schritt> regelwerk(int r, const std::shared_ptr<int>& vorher, bool jkaDaten = false) {
     std::vector<Schritt> s;
-    const std::string rn = r == kRegelwerkOpenJK ? "OpenJK" : "Movie Duels";
-    s.push_back(tu("T1811: Regelwerk " + rn + " mit seinen Spieldaten", [r, vorher] {
+    const std::string rn = std::string(r == kRegelwerkOpenJK ? "OpenJK" : "Movie Duels") + (jkaDaten && r != kRegelwerkOpenJK ? " (Daten von Jedi Academy)" : "");
+    s.push_back(tu("T1811: Regelwerk " + rn + " mit seinen Spieldaten", [r, vorher, jkaDaten] {
         if (*vorher < 0) { *vorher = g_app->settings.regelwerk; }
         karteDialogeZu();
         ke::editor().karte.undo.alsGespeichertMarkieren();
         std::vector<std::string> ordner = laufOrdner();
         std::string engine = laufEngine();
-        if (r == kRegelwerkOpenJK) {
+        if (r == kRegelwerkOpenJK || jkaDaten) {
             const char* ja = std::getenv("BHED_JKA_BASIS");
             if (ja == nullptr || ja[0] == '\0') {
                 meldeFehler("T1811: BHED_JKA_BASIS fehlt - ohne Jedi Academy kein OpenJK-Bild");
@@ -1484,7 +2074,13 @@ std::vector<Schritt> schritte() {
     if (teilGewaehlt("bewegung")) { dazu(bewegung()); }
     if (teilGewaehlt("pendel")) { dazu(pendel()); }
     if (teilGewaehlt("wetter")) { dazu(wetter()); }
+    if (teilGewaehlt("wetterfolgt")) { dazu(wetterFolgt()); }   // WETTER615
     if (teilGewaehlt("autosprite")) { dazu(autosprite()); }   // AUTOSPRITE (28.11.)
+    if (teilGewaehlt("wettermd")) {   // WETTER615: Regeln von Movie Duels mit den Daten von Jedi Academy und der Weather-Datei des Tests
+        dazu(regelwerk(kRegelwerkMovieDuels, regelVorher, true));
+        dazu(wetterMovieDuels());
+        dazu(regelwerk(kRegelwerkOpenJK, regelVorher));
+    }
     if (teilGewaehlt("md")) {
         dazu(regelwerk(kRegelwerkMovieDuels, regelVorher));
         dazu(himmelMovieDuels());
