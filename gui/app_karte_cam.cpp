@@ -871,6 +871,10 @@ std::size_t g_geoLadung = static_cast<std::size_t>(-1);
 // WETTER615: das letzte gezeichnete Bild sollte das Echtzeit-Licht zeigen, wartete aber auf die eben hochgeladene Geometrie einer neu
 // geladenen Karte - das naechste Bild kommt ohne Eingabe (ZeichenAnlass 4096)
 bool g_echtNachholen = false;
+// WETTER615 Teil 2: im letzten gezeichneten Bild liefen Effekte (fx_runner im Bild, nicht weggeschnitten) bzw. standen Halme, die an
+// der Zeit haengen (ssWind/ssWindIdle, Effekt-Halme); false, wenn das Bild sie nicht zeichnete (ZeichenAnlass 32 und 512)
+bool g_effekteImBild = false;
+bool g_grasImBild = false;
 // TEMPO Teil 3: der Plan des letzten vollen Neubaus der Geometrie (karte::kameraSzeneTeil) und was ausser den Primitiven an ihm haengt
 karte::KameraPlan g_geoPlan;
 std::uint64_t g_geoGlobal = 0;
@@ -1634,13 +1638,14 @@ bool kameraBrauchtBilder() {
     const Editor& ed = e();
     // TEMPO6: auch, solange der Asset-Browser Vorschauen im Arbeitsfaden liest (wie die Bilder: fertige kommen je Bild herein)
     // TEMPO8: und solange ein Verzeichnis des Texturbrowsers auf seine Bildmasse wartet
-    // WETTER615: und solange die Kamera Wetter zeigt (ZeichenAnlass 2048 im letzten Bild) - die Teilchen sind aus der Zeit gerechnet;
-    // ruhte die Hauptschleife (nach einer Sekunde ohne Eingabe vier Bilder je Sekunde), sprang das Wetter nur noch alle 250 ms weiter.
-    // Nur, wenn die Kamera im letzten Programmbild an der Reihe war (ein nicht gezeigtes Kamerafenster haelt nichts wach); ohne
-    // Wetter ruht das Programm wie bisher.
-    const bool wetter = (ed.kamFenster.anlass.laeuft & 2048U) != 0U && ed.kamFenster.programmBild + 1 >= ImGui::GetFrameCount();
+    // WETTER615: und solange die Kamera zeigt, was die Echtzeit-Ansicht aus der Zeit rechnet (ZeichenAnlass im letzten Bild): Effekte
+    // im Bild (32), Halme im Wind (512), bewegte Entities (1024), Wetter (2048). Ruhte die Hauptschleife (nach einer Sekunde ohne
+    // Eingabe vier Bilder je Sekunde), sprang all das nur noch alle 250 ms weiter. Nur, wenn die Kamera im letzten Programmbild an der
+    // Reihe war (ein nicht gezeigtes Kamerafenster haelt nichts wach); ohne solche Inhalte ruht das Programm wie bisher.
+    constexpr unsigned kZeit = 32U | 512U | 1024U | 2048U;
+    const bool zeit = (ed.kamFenster.anlass.laeuft & kZeit) != 0U && ed.kamFenster.programmBild + 1 >= ImGui::GetFrameCount();
     return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig() || assetVorschauLaeuft() || modellBrowserLaedt() ||
-           texturenLaden() || wetter;
+           texturenLaden() || zeit;
 }
 
 bool kameraBilderFertig() {
@@ -1994,10 +1999,13 @@ void kameraZeichnen() {
     // Kamerafahrt und der Freelook, ladende Texturen, das gezeigte Spielbild (Shader und Modelle nach der Zeit), die Effekte der
     // Echtzeit-Ansicht, "Im Editor spielen" und die ausstehenden Schattenwuerfel des Echtzeit-Lichts.
     const unsigned laeuft = (k.bewegung != 0U ? 2U : 0U) | (f.frei ? 4U : 0U) | (!lager().fertig() ? 8U : 0U) |
-                            ((texturModus && ed.echtLicht.spielbildGezeigt) ? 16U : 0U) | ((echtLichtAktiv() && ed.echtLicht.effekte) ? 32U : 0U) |
+                            ((texturModus && ed.echtLicht.spielbildGezeigt) ? 16U : 0U) |
+                            // WETTER615 Teil 2: nur, wenn das letzte Bild Effekte zeigte (bis rc614 mit eingeschalteten Effekten immer, auch
+                            // ohne fx_runner oder mit allen ausserhalb des Bilds - jedes Bild der Schleife zeichnete die Kamera neu)
+                            ((echtLichtAktiv() && ed.echtLicht.effekte && g_effekteImBild) ? 32U : 0U) |
                             (spielenAktiv() ? 64U : 0U) | (bauLaeuft() ? 128U : 0U) |
                             ((echtLichtAktiv() && ed.echtLicht.wuerfelAusstehend > 0) ? 256U : 0U) |   // rc610 LICHT1: Schattenwuerfel ausstehend
-                            ((echtLichtAktiv() && ed.echtLicht.grasZeit) ? 512U : 0U) |   // rc610 R2a: Halme mit ssWindIdle oder Effekt-Halme
+                            ((echtLichtAktiv() && g_grasImBild) ? 512U : 0U) |   // rc610 R2a: Halme mit ssWindIdle oder Effekt-Halme (im letzten Bild)
                             (ed.echtLicht.bewegteTeile > 0 ? 1024U : 0U) |                // TESTER1811: etwas bewegt sich
                             // TESTER1811: Wetter im Bild; WETTER615: auch, solange seine Kollision nach einer Aenderung aussteht
                             ((echtLichtAktiv() && ed.echtLicht.wetter && (ed.echtLicht.wetterTeilchen > 0 || g_wetterWartet)) ? 2048U : 0U) |
@@ -2802,7 +2810,12 @@ void kameraZeichnen() {
         punktdateiKameraZeichnen(&vp[0]);
         pluginKameraVoll(&vp[0], fuellen);   // Stufe 4 Punkt 3: DBobView (eSortFullbright)
         // rc610 R2a: die Halme (surfaceSprites) nach dem Deckenden, wie das Spielbild (deckend nach der Karte)
-        if (echtJetzt && texturen && fuellen) { echtGrasZeichnen(k, &vp[0], f.breite, f.hoehe, geoStand, basis); }
+        if (echtJetzt && texturen && fuellen) {
+            echtGrasZeichnen(k, &vp[0], f.breite, f.hoehe, geoStand, basis);
+            g_grasImBild = ed.echtLicht.grasZeit;   // WETTER615 Teil 2
+        } else {
+            g_grasImBild = false;
+        }
         // eSortTranslucent: zuerst ohne Textur (Additiv), dann qer_trans
         for (const Szene3* q : teile) {
             for (const Stapel3& st : q->stapel) {
@@ -2818,7 +2831,13 @@ void kameraZeichnen() {
         }
         bewegteZiehen(true);   // TESTER1811: die bewegten Entities (durchscheinend)
         // Stufe 9d: fx_runner (Effekte) in der Echtzeit-Ansicht, abschaltbar (Build > Real-time effects)
-        if (echtJetzt && texturen && fuellen && ed.echtLicht.effekte) { echtEffekteZeichnen(k, &vp[0], geoStand, basis); }
+        // WETTER615 Teil 2: liefen Effekte im Bild (fx_runner, die nicht weggeschnitten sind - sie haengen an der Zeit)
+        if (echtJetzt && texturen && fuellen && ed.echtLicht.effekte) {
+            echtEffekteZeichnen(k, &vp[0], geoStand, basis);
+            g_effekteImBild = ed.echtLicht.effektInstanzen > 0;
+        } else {
+            g_effekteImBild = false;
+        }
         // TESTER1811 Punkt 2: das Wetter der Karte (fx_snow, fx_rain ...) nach allem anderen, wie das Spielbild - abschaltbar
         // (Show weather); die Texturansicht ohne Echtzeit-Licht bleibt, wie sie ist
         if (echtJetzt && texturen && fuellen && ed.echtLicht.wetter && !ohneWetter) {
