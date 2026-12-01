@@ -149,15 +149,23 @@ std::string ohneEndung(const std::string& s) {
 //      zweiten Durchgang, forcemeta, wie dort mindestens 90 % der Ecken);
 //   3. das ganze Modell, auch die versteckten Netze (der Editor zeichnet sie), liegt in den Grenzen der gezeichneten Geometrie der
 //      .bsp (aller Zeichenecken - Modell 0 hat nur die Grenzen der Pinsel, eingebackene Modelle reichen darueber hinaus, auf
-//      jeditemple_garden die Tempel mit modelscale_vec -500 500 500 um 39000 Einheiten): Groesse plausibel.
+//      jeditemple_garden die Tempel mit modelscale_vec -500 500 500 um 39000 Einheiten): Groesse plausibel;
+//   4. BSPRUECK Teil 2: kein zweiter misc_model desselben Modells mit denselben Ecken (alle Netze, auch versteckte, deckungsgleich -
+//      dieselbe Lage oder eine Symmetrie des Modells): je echtem Modell genau einer, kein Netz doppelt (mp/ffa3 cache.md3, mp/duel4
+//      vjun/window.md3: der erste Durchgang fand ein Netz, der zweite, forcemeta, die uebrigen - zwei misc_model an einer Stelle);
+//   5. BSPRUECK Teil 2: kein nicht erkanntes Dreieck (wird ein duenner Pinsel) ist ein Dreieck eines sichtbaren Netzes eines Treffers -
+//      sonst stuende es zweimal da (crystal_blue auf mp/ffa4: 5 Vierecke mit gedrehter Eckenfolge blieben nicht erkannt).
 // Toleranz: 0,25 Einheiten und 2e-4 je Einheit Ausdehnung der Flaechen (die Schluessel sind auf 0,01 / 0,01 Grad / 1e-4 gerundet).
 struct DeckungsBefund {
     int geprueft = 0;
     int verletzt = 0;
+    int doppelt = 0;       // Paare (Kriterium 4)
+    int netzDoppelt = 0;   // nicht erkannte Dreiecke auf einem sichtbaren Netz (Kriterium 5)
     std::vector<std::string> texte;
 };
 
-DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<ModellDatei>& modelle, const std::vector<ModellTreffer>& treffer) {
+DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<ModellDatei>& modelle, const std::vector<ModellTreffer>& treffer,
+                              const std::vector<RueckErgebnisDreieck>* unerkannt = nullptr) {
     DeckungsBefund b;
     BspDatei bsp;
     if (!bspLesen(bspDaten, bsp) || bsp.ident != "RBSP" || bsp.lumps.size() < 18) {
@@ -229,7 +237,17 @@ DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<Mod
     };
     Raster alleEcken;
     for (const auto& p : xyz) { alleEcken.dazu(p); }
+    std::vector<std::vector<std::array<double, 3>>> punkteJe(treffer.size());   // Kriterium 4: alle Ecken jedes Treffers
+    std::vector<std::string> schluesselJe(treffer.size());
+    struct SichtEcke {
+        std::size_t treffer;
+        const ModellNetz* netz;
+        std::uint32_t ecke;
+        std::array<double, 3> p;
+    };
+    std::vector<SichtEcke> sichtEcken;   // Kriterium 5
     for (const ModellTreffer& t : treffer) {
+        const std::size_t ti = static_cast<std::size_t>(&t - treffer.data());
         ++b.geprueft;
         const auto it = nachPfad.find(klein(t.pfad));
         if (it == nachPfad.end()) {
@@ -291,7 +309,9 @@ DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<Mod
                     mlo[k] = std::min(mlo[k], q[static_cast<std::size_t>(k)]);
                     mhi[k] = std::max(mhi[k], q[static_cast<std::size_t>(k)]);
                 }
+                punkteJe[ti].push_back(q);
                 if (!sicht) { continue; }
+                sichtEcken.push_back({ti, &n, static_cast<std::uint32_t>(&p - n.punkte.data()), q});
                 ++sichtbar;
                 modellEcken.dazu(q);
                 const double d = alleEcken.abstand(q);
@@ -306,17 +326,98 @@ DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<Mod
         double draussen = 0;
         for (int k = 0; k < 3; ++k) { draussen = std::max({draussen, welt[k] - mlo[k], mhi[k] - welt[3 + k]}); }
         const bool deckt = t.forceMeta ? (sichtbar > 0 && static_cast<double>(daneben) <= 0.1 * static_cast<double>(sichtbar)) : (sichtbar > 0 && daneben == 0);
-        if (deckt && fehlend == 0 && draussen <= 1.0) { continue; }
-        ++b.verletzt;
         std::string s;
         for (const auto& [k, v] : kv) {
             if (k == "classname" || klein(k).compare(0, 6, "_remap") == 0) { continue; }
             s += k + " " + v + "  ";
         }
+        schluesselJe[ti] = s;
+        if (deckt && fehlend == 0 && draussen <= 1.0) { continue; }
+        ++b.verletzt;
         char z[512];
         std::snprintf(z, sizeof(z), "(%s, %d/%d Netze): %d Ecken der ersetzten Flaechen fehlen, %d von %d sichtbaren Ecken nicht in der .bsp (groesster Abstand %.3g, tol %.3g), %.1f Einheiten ausserhalb der Geometrie der .bsp",
                       t.forceMeta ? "Durchgang 2" : "Durchgang 1", t.netzeGefunden, t.netzeGesamt, fehlend, daneben, sichtbar, groessterAbstand, tol, std::max(0.0, draussen));
         b.texte.push_back(s + z);
+    }
+    // Kriterium 4: zwei Treffer desselben Modells, deren Ecken sich gegenseitig decken
+    for (std::size_t i = 0; i < treffer.size(); ++i) {
+        if (punkteJe[i].empty()) { continue; }
+        Raster ri;
+        double lo[3] = {1e30, 1e30, 1e30};
+        double hi[3] = {-1e30, -1e30, -1e30};
+        for (const auto& q : punkteJe[i]) {
+            ri.dazu(q);
+            for (int k = 0; k < 3; ++k) {
+                lo[k] = std::min(lo[k], q[static_cast<std::size_t>(k)]);
+                hi[k] = std::max(hi[k], q[static_cast<std::size_t>(k)]);
+            }
+        }
+        const double tol = std::min(0.9, 0.25 + 2e-4 * std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2])));
+        for (std::size_t j = i + 1; j < treffer.size(); ++j) {
+            if (punkteJe[j].empty() || klein(treffer[j].pfad) != klein(treffer[i].pfad) || punkteJe[j].size() != punkteJe[i].size()) { continue; }
+            bool gleich = true;
+            for (const auto& q : punkteJe[j]) {
+                if (ri.abstand(q) > tol) {
+                    gleich = false;
+                    break;
+                }
+            }
+            if (!gleich) { continue; }
+            ++b.doppelt;
+            b.texte.push_back("DOPPELT " + treffer[i].pfad + ": [" + schluesselJe[i] + (treffer[i].forceMeta ? "Durchgang 2" : "Durchgang 1") + "] und [" + schluesselJe[j] +
+                              (treffer[j].forceMeta ? "Durchgang 2" : "Durchgang 1") + "]");
+        }
+    }
+    // Kriterium 5: ein nicht erkanntes Dreieck, dessen drei Ecken Ecken eines Dreiecks eines sichtbaren Netzes sind
+    if (unerkannt != nullptr) {
+        std::map<std::array<long long, 3>, std::vector<std::size_t>> zellen;
+        for (std::size_t i = 0; i < sichtEcken.size(); ++i) {
+            const auto& q = sichtEcken[i].p;
+            zellen[{static_cast<long long>(std::floor(q[0])), static_cast<long long>(std::floor(q[1])), static_cast<long long>(std::floor(q[2]))}].push_back(i);
+        }
+        const auto nahe = [&](const double* p) {
+            std::vector<std::size_t> out;
+            for (long long dx = -1; dx <= 1; ++dx) {
+                for (long long dy = -1; dy <= 1; ++dy) {
+                    for (long long dz = -1; dz <= 1; ++dz) {
+                        const auto it = zellen.find({static_cast<long long>(std::floor(p[0])) + dx, static_cast<long long>(std::floor(p[1])) + dy,
+                                                     static_cast<long long>(std::floor(p[2])) + dz});
+                        if (it == zellen.end()) { continue; }
+                        for (const std::size_t i : it->second) {
+                            const auto& q = sichtEcken[i].p;
+                            if ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= 0.25 * 0.25) { out.push_back(i); }
+                        }
+                    }
+                }
+            }
+            return out;
+        };
+        std::map<std::string, int> jeModell;
+        for (const RueckErgebnisDreieck& d : *unerkannt) {
+            const std::vector<std::size_t> a = nahe(d.p[0]);
+            const std::vector<std::size_t> bb = nahe(d.p[1]);
+            const std::vector<std::size_t> c = nahe(d.p[2]);
+            bool drauf = false;
+            for (const std::size_t ia : a) {
+                for (const std::size_t ib : bb) {
+                    for (const std::size_t ic : c) {
+                        const SichtEcke& ea = sichtEcken[ia];
+                        const SichtEcke& eb = sichtEcken[ib];
+                        const SichtEcke& ec = sichtEcken[ic];
+                        if (drauf || ea.treffer != eb.treffer || ea.treffer != ec.treffer || ea.netz != eb.netz || ea.netz != ec.netz) { continue; }
+                        std::array<std::uint32_t, 3> s3{ea.ecke, eb.ecke, ec.ecke};
+                        std::sort(s3.begin(), s3.end());
+                        for (auto t3 : ea.netz->dreiecke) {
+                            std::sort(t3.begin(), t3.end());
+                            drauf = drauf || t3 == s3;
+                        }
+                        if (drauf) { ++jeModell[treffer[ea.treffer].pfad]; }
+                    }
+                }
+            }
+            b.netzDoppelt += drauf ? 1 : 0;
+        }
+        for (const auto& [modell, n] : jeModell) { b.texte.push_back("NETZDOPPELT " + modell + ": " + std::to_string(n) + " nicht erkannte Dreiecke auf seinen sichtbaren Netzen"); }
     }
     return b;
 }
@@ -662,9 +763,10 @@ void falscheTreffer() {
            "BSPRUECK: das Ysalamiri ist ysal.md3, nicht flagge.md3 (deren Stange steht nicht in der .bsp)");
     pruefe(schluessel["models/test/schild.md3"] == "origin=0 -400 64 angle=90 modelscale=2 ", "BSPRUECK: echtes flaches Modell schild.md3 bleibt (alle Netze, Shader wie in der .bsp)");
     pruefe(e.treffer.size() == 3, "BSPRUECK: genau die drei echten Treffer");
-    const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer);
+    const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer, &e.unerkannteDreiecke);
     for (const std::string& t : d.texte) { std::printf("      VERLETZT %s\n", t.c_str()); }
-    pruefe(d.geprueft == static_cast<int>(e.treffer.size()) && d.verletzt == 0, "BSPRUECK: jeder Treffer deckt seine Flaechen, zeigt nichts, was die .bsp nicht hat, bleibt in ihren Grenzen");
+    pruefe(d.geprueft == static_cast<int>(e.treffer.size()) && d.verletzt == 0 && d.doppelt == 0 && d.netzDoppelt == 0,
+           "BSPRUECK: jeder Treffer deckt seine Flaechen, zeigt nichts, was die .bsp nicht hat, bleibt in ihren Grenzen, keiner doppelt");
     // Ein Netz mit einem Shader, den q3map2 nicht setzt (surfaceparm nodraw), darf fehlen: kiste mit einer Kollisionshuelle
     std::vector<ModellDatei> mitHuelle = modelle;
     mitHuelle[2].netze.push_back(quader("models/test/kiste_huelle", 18, 26, 10));
@@ -675,6 +777,94 @@ void falscheTreffer() {
     bool kiste = false;
     for (const ModellTreffer& t : e2.treffer) { kiste = kiste || t.pfad == "models/test/kiste.md3"; }
     pruefe(kiste && e2.treffer.size() == 3, "BSPRUECK: dieselbe kiste, die Huelle mit nodraw-Shader (nichtGesetzt) - Treffer");
+}
+
+// BSPRUECK Teil 2: ein Modell, ein misc_model. Das Glas von fenster.md3 steht als Dreiecksflaeche in der .bsp, wie InsertModel sie
+// setzt (erster Durchgang), der Rahmen ist mit einem anderen Dreieck seines Shaders zu einer Flaeche verschmolzen (zweiter Durchgang,
+// forcemeta) - bis rc615 zwei misc_model an derselben Stelle: einer mit dem Glas und dem Rahmen auf nodraw, einer mit spawnflags 4
+// und beiden Netzen, im neuen Bau das Glas doppelt (mp/duel4, mp/ffa1, vjun3: vjun/window.md3; mp/ffa3 cache.md3).
+void einModellEinTreffer() {
+    const ModellNetz glas = testNetz("models/test/fenster_glas", {{-10, -10, 0}, {10, -10, 0}, {10, 10, 0}, {-10, 10, 0}, {0, 0, 14}},
+                                     {{0, 2, 1}, {0, 3, 2}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
+    ModellNetz rahmen = quader("models/test/fenster_rahmen", 12, 12, 12);
+    for (auto& p : rahmen.punkte) { p[2] += 30.0F; }
+    ModellDatei fenster;
+    fenster.pfad = "models/test/fenster.md3";
+    fenster.geladen = true;
+    fenster.netze = {rahmen, glas};
+    ModellLage l;
+    l.origin[0] = 40;
+    l.origin[1] = -60;
+    l.origin[2] = 16;
+    l.winkel[1] = 30;
+    std::vector<TestFlaeche> fl;
+    fl.push_back(eingebacken(glas, l, "models/test/fenster_glas"));
+    TestFlaeche verschmolzen = eingebacken(rahmen, l, "models/test/fenster_rahmen");
+    for (const auto& p : std::vector<std::array<float, 3>>{{300, 300, 0}, {340, 300, 0}, {300, 340, 8}}) {
+        verschmolzen.p.push_back(p);
+        verschmolzen.st.push_back({p[0] / 64.0F, p[1] / 64.0F});
+    }
+    for (const std::uint32_t x : {8U, 9U, 10U}) { verschmolzen.idx.push_back(x); }
+    fl.push_back(verschmolzen);
+    const float welt[6] = {-512, -512, -256, 512, 512, 512};
+    const std::string bsp = testBsp(fl, welt);
+    const std::vector<ModellDatei> modelle{fenster};
+    const RueckErgebnis e = modelleZurueckgewinnen(bsp, modelle, RueckOptionen{});
+    std::string alle;
+    for (const ModellTreffer& t : e.treffer) {
+        alle += "[";
+        for (const auto& [k, v] : trefferSchluessel(t)) {
+            if (k != "classname" && k != "model") { alle += k + "=" + v + " "; }
+        }
+        alle += "(" + std::to_string(t.netzeGefunden) + "/" + std::to_string(t.netzeGesamt) + " Netze)] ";
+    }
+    std::printf("      BSPRUECK Teil 2: %zu Treffer: %s\n", e.treffer.size(), alle.c_str());
+    pruefe(e.treffer.size() == 1 && alle == "[origin=40 -60 16 angle=30 spawnflags=4 (2/2 Netze)] ",
+           "BSPRUECK Teil 2: Glas im ersten, Rahmen im zweiten Durchgang - ein misc_model mit beiden Netzen (spawnflags 4, kein _remap)");
+    const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer, &e.unerkannteDreiecke);
+    for (const std::string& t : d.texte) { std::printf("      %s\n", t.c_str()); }
+    pruefe(d.verletzt == 0 && d.doppelt == 0 && d.netzDoppelt == 0, "BSPRUECK Teil 2: kein misc_model doppelt, jeder deckt die .bsp");
+
+    // Gedrehte Eckenfolge (crystal_blue auf mp/ffa4): das Viereck von kristall2.md3 steht mit denselben Ecken und Dreiecken in der
+    // .bsp, die Ecken aber in anderer Reihenfolge - die Signatur des ersten Durchgangs passt nicht. Die Spitze (Pyramide) bestimmt die
+    // Lage; teilt das Viereck ihren Shader, laesst es sich nicht verstecken: bis rc615 stand es als misc_model-Netz und als nicht
+    // erkannte Flaeche (duenner Pinsel) zweimal da.
+    const ModellNetz spitze = testNetz("models/test/kristall2", {{-6, -6, 0}, {6, -6, 0}, {6, 6, 0}, {-6, 6, 0}, {0, 0, 20}},
+                                       {{0, 2, 1}, {0, 3, 2}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
+    const ModellNetz platte = testNetz("models/test/kristall2", {{10, -4, 0}, {18, -4, 2}, {18, 4, 2}, {10, 4, 0}}, {{0, 1, 2}, {0, 2, 3}});
+    ModellDatei kristall;
+    kristall.pfad = "models/test/kristall2.md3";
+    kristall.geladen = true;
+    kristall.netze = {spitze, platte};
+    ModellLage lk;
+    lk.origin[0] = -120;
+    lk.origin[1] = 80;
+    lk.origin[2] = 40;
+    lk.winkel[1] = 60;
+    std::vector<TestFlaeche> fk;
+    fk.push_back(eingebacken(spitze, lk, "models/test/kristall2"));
+    const TestFlaeche p0 = eingebacken(platte, lk, "models/test/kristall2");
+    TestFlaeche gedreht;   // Ecke v der Flaeche = Ecke P[v] des Netzes, P = 1 2 0 3
+    gedreht.shader = p0.shader;
+    const std::uint32_t P[4] = {1, 2, 0, 3};
+    const std::uint32_t Q[4] = {2, 0, 1, 3};   // Ecke des Netzes -> Ecke der Flaeche
+    for (const std::uint32_t v : P) {
+        gedreht.p.push_back(p0.p[v]);
+        gedreht.st.push_back(p0.st[v]);
+    }
+    for (const std::uint32_t x : p0.idx) { gedreht.idx.push_back(Q[x]); }
+    fk.push_back(gedreht);
+    const std::string bspK = testBsp(fk, welt);
+    const std::vector<ModellDatei> modelleK{kristall};
+    const RueckErgebnis ek = modelleZurueckgewinnen(bspK, modelleK, RueckOptionen{});
+    const DeckungsBefund dk = deckungPruefen(bspK, modelleK, ek.treffer, &ek.unerkannteDreiecke);
+    for (const std::string& t : dk.texte) { std::printf("      %s\n", t.c_str()); }
+    std::printf("      BSPRUECK Teil 2 (gedrehte Ecken): %zu Treffer, %d/%d Netze, %zu Flaechen, %zu nicht erkannte Dreiecke\n", ek.treffer.size(),
+                ek.treffer.empty() ? 0 : ek.treffer[0].netzeGefunden, ek.treffer.empty() ? 0 : ek.treffer[0].netzeGesamt, ek.treffer.empty() ? 0U : ek.treffer[0].flaechen.size(),
+                ek.unerkannteDreiecke.size());
+    pruefe(ek.treffer.size() == 1 && ek.treffer[0].flaechen.size() == 2 && ek.treffer[0].netzeGefunden == 2 && ek.unerkannteDreiecke.empty() && dk.netzDoppelt == 0 &&
+               dk.verletzt == 0,
+           "BSPRUECK Teil 2: das Viereck mit gedrehter Eckenfolge gehoert zum misc_model, nicht als nicht erkannte Flaeche ein zweites Mal");
 }
 
 }  // namespace
@@ -691,6 +881,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         selbstPruefung();
         falscheTreffer();
+        einModellEinTreffer();
         std::printf("kartemodellrueck: %d Pruefungen, %d Fehlschlaege\n", g_pruefungen, g_fehler);
         return g_fehler == 0 ? 0 : 1;
     }
@@ -737,9 +928,11 @@ int main(int argc, char** argv) {
     for (const ModellTreffer& t : e.treffer) { maxRest = std::max(maxRest, t.maxFehler); }
     std::printf("groesster Eckenfehler eines Treffers: %.5f\n", maxRest);
     {
-        const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer);
-        std::printf("Deckung: %d Treffer geprueft, %d verletzt\n", d.geprueft, d.verletzt);
-        for (const std::string& t : d.texte) { std::printf("  VERLETZT %s\n", t.c_str()); }
+        const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer, &e.unerkannteDreiecke);
+        std::printf("Deckung: %d Treffer geprueft, %d verletzt, %d doppelt, %d nicht erkannte Dreiecke doppelt\n", d.geprueft, d.verletzt, d.doppelt, d.netzDoppelt);
+        for (const std::string& t : d.texte) {
+            std::printf(t.compare(0, 7, "DOPPELT") == 0 || t.compare(0, 11, "NETZDOPPELT") == 0 ? "  %s\n" : "  VERLETZT %s\n", t.c_str());
+        }
     }
     {
         std::map<std::string, int> jeShader;

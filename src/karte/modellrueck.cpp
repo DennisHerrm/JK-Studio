@@ -327,20 +327,37 @@ private:
 // anderen Flaechen) - und dessen Shader q3map2 setzen wuerde (nicht in nichtGesetzt). true: so ein Netz gibt es, die Stelle gehoert
 // einem anderen Modell, das bloss ein Netz mit diesem teilt (mp/ctf2: crawler_junk1, ein Haufen Droiden-Teile, aus dem Netz eines
 // Transformators; t2_rogue: die Flagge b_flag_ysal aus dem Ysalamiri, den mp/ysalimari.md3 allein hat).
-bool netzFehlt(const ModellDatei& m, const std::set<int>& gefunden, const ModellLage& l, const EckenRaster& raster, const std::set<std::string>& nichtGesetzt) {
+// BSPRUECK Teil 2: die Ecken jedes Netzes des Modells an der Lage l, so wie die Schluessel sie schreiben (gerundet, ModelGetTransform)
+std::vector<std::vector<std::array<double, 3>>> netzeAnLage(const ModellDatei& m, const ModellLage& l) {
     const ModellLage g = lageAusSchluesseln(lageSchluessel(l));
     double M[3][3];
     lageMatrix(g, M);
     std::vector<std::vector<std::array<double, 3>>> netze(m.netze.size());
-    std::vector<std::array<double, 3>> alle;
     for (std::size_t k = 0; k < m.netze.size(); ++k) {
         for (const auto& p : m.netze[k].punkte) {
             std::array<double, 3> q{};
             for (int r = 0; r < 3; ++r) { q[static_cast<std::size_t>(r)] = g.origin[r] + M[r][0] * p[0] + M[r][1] * p[1] + M[r][2] * p[2]; }
             netze[k].push_back(q);
-            alle.push_back(q);
         }
     }
+    return netze;
+}
+
+// Wie einfach eine Lage ist (wie der zweite Durchgang unter gleichwertigen waehlt): die Winkel, eine Spiegelung zaehlt 360
+double einfachheit(const ModellLage& l) {
+    double s = 0;
+    for (const double w : l.winkel) {
+        const double x = std::fmod(std::fabs(w), 360.0);
+        s += std::min(x, 360.0 - x);
+    }
+    for (const double sk : l.skala) { s += sk < 0 ? 360.0 : 0.0; }
+    return s;
+}
+
+bool netzFehlt(const ModellDatei& m, const std::set<int>& gefunden, const ModellLage& l, const EckenRaster& raster, const std::set<std::string>& nichtGesetzt) {
+    const std::vector<std::vector<std::array<double, 3>>> netze = netzeAnLage(m, l);
+    std::vector<std::array<double, 3>> alle;
+    for (const auto& n : netze) { alle.insert(alle.end(), n.begin(), n.end()); }
     const double tol = std::min(0.9, schluesselToleranz(streuungVon(alle).ausdehnung));
     for (std::size_t k = 0; k < m.netze.size(); ++k) {
         const ModellNetz& n = m.netze[k];
@@ -1169,6 +1186,144 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
                          std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
         return l > 0 ? std::fabs(dd) / l : 0.0;
     };
+    // --- BSPRUECK Teil 2: Nachlese. Eine freie Dreiecksflaeche, die genau ein Netz eines Treffers ist - dieselben Ecken an denselben
+    // Stellen, dieselben Dreiecke, nur die Ecken in anderer Reihenfolge, so dass die Signatur des ersten Durchgangs nicht passt -,
+    // gehoert zu ihm. Sonst kam sie als nicht erkannte Flaeche (duenner Pinsel) ein zweites Mal neben das sichtbare Netz des misc_model
+    // (crystal_blue auf mp/ffa4: 5 seiner 18 Vierecke, die Netze teilen ihren Shader) oder das Netz blieb mit _remap auf nodraw versteckt
+    // (crystal_pilar, crystal_wall_lamp, t1_fatal vjun/window, yavin1 cinematics/table). Untermodelle bleiben aussen vor (ihre Lage traegt
+    // den Ursprung der Brush-Entity). Sie laeuft vor dem zweiten Durchgang (der naehme so eine Flaeche sonst als verschmolzen und setzte
+    // ein unnoetiges spawnflags 4) und nach dem Zusammenlegen.
+    const auto nachlese = [&]() {
+        std::map<std::string, std::size_t> modellNr;
+        for (std::size_t m = 0; m < modelle.size(); ++m) { modellNr.emplace(modelle[m].pfad, m); }
+        std::vector<bool> inTreffer(r.flaechen.size(), false);
+        for (const ModellTreffer& t : erg.treffer) {
+            for (const int f : t.flaechen) { inTreffer[static_cast<std::size_t>(f)] = true; }
+        }
+        std::unordered_map<int, std::vector<int>> dreieckeJeFlaeche;   // Flaeche -> ihre Dreiecke in alle (zweiter Durchgang)
+        for (std::size_t i = 0; i < alle.size(); ++i) { dreieckeJeFlaeche[alle[i].f].push_back(static_cast<int>(i)); }
+        std::vector<int> frei;
+        for (std::size_t f = 0; f < r.flaechen.size(); ++f) {
+            const Raw::Flaeche& fl = r.flaechen[f];
+            if (!inTreffer[f] && fl.typ == 3 && fl.fv >= 0 && fl.fi >= 0 && fl.ni % 3 == 0 && fl.fv + fl.nv <= static_cast<int>(r.xyz.size()) &&
+                fl.fi + fl.ni <= static_cast<int>(r.idx.size())) {
+                frei.push_back(static_cast<int>(f));
+            }
+        }
+        for (ModellTreffer& t : erg.treffer) {
+            if (frei.empty()) { break; }
+            if (t.bspModell != 0 || modellNr.count(t.pfad) == 0) { continue; }
+            const ModellDatei& m = modelle[modellNr.at(t.pfad)];
+            const std::vector<std::vector<std::array<double, 3>>> netze = netzeAnLage(m, t.lage);
+            std::vector<std::array<double, 3>> alleP;
+            for (const auto& n : netze) { alleP.insert(alleP.end(), n.begin(), n.end()); }
+            const double tol = std::min(0.9, schluesselToleranz(streuungVon(alleP).ausdehnung));
+            int neu = 0;
+            for (std::size_t k = 0; k < m.netze.size(); ++k) {
+                const ModellNetz& n = m.netze[k];
+                if (n.punkte.size() < 3 || n.dreiecke.empty()) { continue; }
+                // der Shader, mit dem das Netz in der .bsp steht (_remap des Treffers). Ein _remap auf nodraw versteckte es, weil es nicht
+                // gefunden war - gilt er auch fuer andere Netze, bleibt es dabei (sonst kaemen die zum Vorschein: tree_sidehill_b, zwei
+                // Netze tree09). Ein anderer Shader in der .bsp nur fuer ein Netz, das seinen Shader allein hat und noch keinen _remap:
+                // dann bekommt es einen, wie im ersten Durchgang (rocky_ruins/switch.md3 auf t3_hevil: switch -> switch_broken).
+                const std::string eigen = klein(ohneEndung(n.shader));
+                std::string sh = eigen;
+                bool versteckt = false;
+                for (const auto& [von, zu] : t.remaps) {
+                    if (klein(von) != eigen) { continue; }
+                    if (klein(zu) == "textures/system/nodraw") {
+                        versteckt = true;
+                    } else {
+                        sh = klein(zu);
+                    }
+                }
+                const bool allein = std::count_if(m.netze.begin(), m.netze.end(), [&eigen](const ModellNetz& x) { return klein(ohneEndung(x.shader)) == eigen; }) == 1;
+                if (versteckt && !allein) { continue; }
+                // die Ecken des Netzes nach ihrer Lage (md3-Netze haben an Naehten mehrere Ecken an einer Stelle): je Ecke die erste
+                // Ecke an derselben Stelle, die Dreiecke in diesen Nummern
+                std::vector<std::uint32_t> kanon(netze[k].size());
+                for (std::size_t q = 0; q < netze[k].size(); ++q) {
+                    kanon[q] = static_cast<std::uint32_t>(q);
+                    for (std::size_t q2 = 0; q2 < q; ++q2) {
+                        const double dx = netze[k][q][0] - netze[k][q2][0];
+                        const double dy = netze[k][q][1] - netze[k][q2][1];
+                        const double dz = netze[k][q][2] - netze[k][q2][2];
+                        if (dx * dx + dy * dy + dz * dz <= 1e-6) {
+                            kanon[q] = kanon[q2];
+                            break;
+                        }
+                    }
+                }
+                std::vector<std::array<std::uint32_t, 3>> netzDreiecke;
+                for (const auto& d0 : n.dreiecke) {
+                    std::array<std::uint32_t, 3> d{};
+                    for (int c = 0; c < 3; ++c) { d[static_cast<std::size_t>(c)] = d0[static_cast<std::size_t>(c)] < kanon.size() ? kanon[d0[static_cast<std::size_t>(c)]] : 0U; }
+                    std::sort(d.begin(), d.end());
+                    netzDreiecke.push_back(d);
+                }
+                std::sort(netzDreiecke.begin(), netzDreiecke.end());
+                for (std::size_t fi = 0; fi < frei.size(); ++fi) {
+                    const int f = frei[fi];
+                    const Raw::Flaeche& fl = r.flaechen[static_cast<std::size_t>(f)];
+                    if (fl.nv != static_cast<int>(n.punkte.size()) || fl.ni != static_cast<int>(n.dreiecke.size()) * 3 || fl.shader < 0 ||
+                        fl.shader >= static_cast<int>(r.shader.size())) {
+                        continue;
+                    }
+                    const std::string flShader = klein(r.shader[static_cast<std::size_t>(fl.shader)]);
+                    if (flShader != sh && (!allein || sh != eigen)) { continue; }
+                    // jede Ecke der Flaeche an der Stelle einer Ecke des Netzes (deren Lage-Nummer)
+                    std::vector<std::uint32_t> ecke(static_cast<std::size_t>(fl.nv));
+                    bool passt = true;
+                    for (int v = 0; v < fl.nv && passt; ++v) {
+                        const auto& p = r.xyz[static_cast<std::size_t>(fl.fv + v)];
+                        int best = -1;
+                        double bd = tol * tol;
+                        for (std::size_t q = 0; q < netze[k].size(); ++q) {
+                            const double dx = netze[k][q][0] - p[0];
+                            const double dy = netze[k][q][1] - p[1];
+                            const double dz = netze[k][q][2] - p[2];
+                            if (dx * dx + dy * dy + dz * dz <= bd) {
+                                bd = dx * dx + dy * dy + dz * dz;
+                                best = static_cast<int>(q);
+                            }
+                        }
+                        passt = best >= 0;
+                        if (passt) { ecke[static_cast<std::size_t>(v)] = kanon[static_cast<std::size_t>(best)]; }
+                    }
+                    if (!passt) { continue; }
+                    std::vector<std::array<std::uint32_t, 3>> flDreiecke;
+                    for (int i = 0; i < fl.ni; i += 3) {
+                        std::array<std::uint32_t, 3> d{};
+                        for (int c = 0; c < 3; ++c) {
+                            const int x = r.idx[static_cast<std::size_t>(fl.fi + i + c)];
+                            passt = passt && x >= 0 && x < fl.nv;
+                            d[static_cast<std::size_t>(c)] = passt ? ecke[static_cast<std::size_t>(x)] : 0U;
+                        }
+                        std::sort(d.begin(), d.end());
+                        flDreiecke.push_back(d);
+                    }
+                    std::sort(flDreiecke.begin(), flDreiecke.end());
+                    if (!passt || flDreiecke != netzDreiecke) { continue; }
+                    t.flaechen.push_back(f);
+                    for (const int di : dreieckeJeFlaeche[f]) { beansprucht[static_cast<std::size_t>(di)] = true; }
+                    frei.erase(frei.begin() + static_cast<std::ptrdiff_t>(fi));
+                    // gefunden: ein _remap auf nodraw fuer seinen Shader faellt weg (ein Netz mit gefundenem Shader versteckt keiner), ein
+                    // anderer Shader der .bsp kommt als _remap dazu
+                    t.remaps.erase(std::remove_if(t.remaps.begin(), t.remaps.end(),
+                                                  [&eigen](const auto& x) { return klein(x.first) == eigen && klein(x.second) == "textures/system/nodraw"; }),
+                                   t.remaps.end());
+                    if (flShader != sh) { t.remaps.emplace_back(ohneEndung(n.shader), r.shader[static_cast<std::size_t>(fl.shader)]); }
+                    ++neu;
+                    break;
+                }
+            }
+            if (neu > 0) {
+                std::sort(t.flaechen.begin(), t.flaechen.end());
+                t.netzeGefunden = std::min(t.netzeGesamt, t.netzeGefunden + neu);
+            }
+        }
+    };
+    nachlese();
     for (std::size_t m = 0; m < modelle.size(); ++m) {
         const ModellDatei& md = modelle[m];
         if (!md.geladen || md.netze.empty()) { continue; }
@@ -1622,6 +1777,134 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
             erg.treffer.push_back(std::move(tr));
         }
     }
+    // --- BSPRUECK Teil 2 (rc615): ein Modell, ein misc_model. Zwei Treffer desselben Modells im selben BSP-Modell, deren Netze an
+    // ihren Lagen dieselben Ecken haben (dieselbe Lage oder eine Symmetrie des Modells), sind ein Modell. Fand der erste Durchgang
+    // ein Netz als Dreiecksflaeche und der zweite (forcemeta) die mit anderen verschmolzenen uebrigen, standen bisher zwei misc_model
+    // an einer Stelle (mp/ffa3 cache.md3; mp/duel4, mp/ffa1, vjun3 vjun/window.md3: das Glas als Dreiecksflaeche, der Rahmen
+    // verschmolzen) - einer mit dem _remap auf nodraw fuer den Rahmen, einer mit spawnflags 4 und allen Netzen: im neuen Bau stand das
+    // Glas doppelt. Jetzt einer: die einfachere Lage (dann die mit mehr Netzen), die Flaechen beider; gefunden sind die Netze, deren
+    // Ecken auf Ecken dieser Flaechen liegen (mindestens 90 %); spawnflags 4, wenn ein Teil verschmolzen war (q3map2 setzt dann alle
+    // Netze als Meta-Dreiecke - dieselben Dreiecke, kein Netz doppelt); _remap auf nodraw nur fuer Netze, die keiner gefunden hat
+    // (Stufe 9d), die uebrigen _remap beider bleiben.
+    {
+        std::map<std::string, std::size_t> modellNr;
+        for (std::size_t m = 0; m < modelle.size(); ++m) { modellNr.emplace(modelle[m].pfad, m); }
+        // Ursprung und targetname der Brush-Entity eines Untermodells (InsertModel rechnet origin - parent_origin)
+        const auto eltern = [&ents](int bspModell, double po[3], std::string* ziel) {
+            po[0] = po[1] = po[2] = 0;
+            if (bspModell <= 0) { return; }
+            const std::string name = "*" + std::to_string(bspModell);
+            for (const auto& e : ents) {
+                if (wertVon(e, "model") != name) { continue; }
+                const std::string ou = wertVon(e, "origin");
+                if (!ou.empty()) { (void)std::sscanf(ou.c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]); }
+                if (ziel != nullptr) { *ziel = wertVon(e, "targetname"); }
+                return;
+            }
+        };
+        // die Lage in den Koordinaten der .bsp: der erste Durchgang hat den Ursprung der Brush-Entity dazugerechnet
+        std::vector<bool> mitEltern(erg.treffer.size());
+        for (std::size_t i = 0; i < erg.treffer.size(); ++i) { mitEltern[i] = !erg.treffer[i].forceMeta; }
+        const auto bspLage = [&](std::size_t i) {
+            ModellLage l = erg.treffer[i].lage;
+            if (mitEltern[i]) {
+                double po[3];
+                eltern(erg.treffer[i].bspModell, po, nullptr);
+                for (int k = 0; k < 3; ++k) { l.origin[k] -= po[k]; }
+            }
+            return l;
+        };
+        const auto alleEckenVon = [&](std::size_t i) {
+            std::vector<std::array<double, 3>> a;
+            for (const auto& n : netzeAnLage(modelle[modellNr.at(erg.treffer[i].pfad)], bspLage(i))) { a.insert(a.end(), n.begin(), n.end()); }
+            return a;
+        };
+        const auto alsFloat = [](const std::vector<std::array<double, 3>>& a) {
+            std::vector<std::array<float, 3>> f;
+            f.reserve(a.size());
+            for (const auto& x : a) { f.push_back({static_cast<float>(x[0]), static_cast<float>(x[1]), static_cast<float>(x[2])}); }
+            return f;
+        };
+        std::vector<bool> weg(erg.treffer.size(), false);
+        for (std::size_t i = 0; i < erg.treffer.size(); ++i) {
+            if (weg[i] || modellNr.count(erg.treffer[i].pfad) == 0) { continue; }
+            for (std::size_t j = i + 1; j < erg.treffer.size(); ++j) {
+                if (weg[j] || erg.treffer[j].pfad != erg.treffer[i].pfad || erg.treffer[j].bspModell != erg.treffer[i].bspModell) { continue; }
+                const std::vector<std::array<double, 3>> ea = alleEckenVon(i);
+                const std::vector<std::array<double, 3>> eb = alleEckenVon(j);
+                if (ea.empty() || ea.size() != eb.size()) { continue; }
+                const std::vector<std::array<float, 3>> fa = alsFloat(ea);
+                const EckenRaster ra(fa);
+                const double tol = std::min(0.9, schluesselToleranz(streuungVon(ea).ausdehnung));
+                if (!std::all_of(eb.begin(), eb.end(), [&ra, tol](const std::array<double, 3>& q) { return ra.trifft(q.data(), tol); })) { continue; }
+                // zusammenlegen
+                const ModellTreffer& a = erg.treffer[i];
+                const ModellTreffer& b = erg.treffer[j];
+                const double ea0 = einfachheit(a.lage);
+                const double eb0 = einfachheit(b.lage);
+                const bool basisB = eb0 < ea0 - 1e-6 || (std::fabs(eb0 - ea0) <= 1e-6 && b.netzeGefunden > a.netzeGefunden);
+                const std::size_t bi = basisB ? j : i;
+                ModellTreffer neu = erg.treffer[bi];
+                const ModellTreffer& anderer = basisB ? a : b;
+                neu.lage = bspLage(bi);
+                neu.forceMeta = a.forceMeta || b.forceMeta;
+                neu.mehrdeutig = a.mehrdeutig || b.mehrdeutig;
+                neu.maxFehler = std::max(a.maxFehler, b.maxFehler);
+                neu.rest = std::max(a.rest, b.rest);
+                neu.flaechen.insert(neu.flaechen.end(), anderer.flaechen.begin(), anderer.flaechen.end());
+                std::sort(neu.flaechen.begin(), neu.flaechen.end());
+                neu.flaechen.erase(std::unique(neu.flaechen.begin(), neu.flaechen.end()), neu.flaechen.end());
+                // gefunden: die Netze auf den Ecken der Flaechen
+                std::vector<std::array<float, 3>> fe;
+                for (const int f : neu.flaechen) {
+                    const Raw::Flaeche& fl = r.flaechen[static_cast<std::size_t>(f)];
+                    for (int k = 0; k < fl.nv && fl.fv + k < static_cast<int>(r.xyz.size()); ++k) { fe.push_back(r.xyz[static_cast<std::size_t>(fl.fv + k)]); }
+                }
+                const EckenRaster rf(fe);
+                const ModellDatei& m = modelle[modellNr.at(neu.pfad)];
+                const std::vector<std::vector<std::array<double, 3>>> netze = netzeAnLage(m, neu.lage);
+                std::set<int> gefunden;
+                for (std::size_t k = 0; k < m.netze.size(); ++k) {
+                    if (m.netze[k].punkte.size() < 3 || m.netze[k].dreiecke.empty()) { continue; }
+                    std::size_t drauf = 0;
+                    for (const auto& q : netze[k]) { drauf += rf.trifft(q.data(), tol) ? 1U : 0U; }
+                    if (static_cast<double>(drauf) >= 0.9 * static_cast<double>(netze[k].size())) { gefunden.insert(static_cast<int>(k)); }
+                }
+                neu.netzeGefunden = static_cast<int>(gefunden.size());
+                // _remap: die beider ausser nodraw, dann nodraw fuer jedes Netz, das keiner gefunden hat (wie Stufe 9d)
+                std::vector<std::pair<std::string, std::string>> remaps;
+                for (const ModellTreffer* t : std::array<const ModellTreffer*, 2>{&erg.treffer[bi], &anderer}) {
+                    for (const auto& x : t->remaps) {
+                        if (klein(x.second) == "textures/system/nodraw") { continue; }
+                        if (std::none_of(remaps.begin(), remaps.end(), [&x](const auto& y) { return klein(y.first) == klein(x.first); })) { remaps.push_back(x); }
+                    }
+                }
+                for (std::size_t k = 0; k < m.netze.size(); ++k) {
+                    if (gefunden.count(static_cast<int>(k)) != 0) { continue; }
+                    const std::string von = ohneEndung(m.netze[k].shader);
+                    if (von.empty()) { continue; }
+                    bool geteilt = false;
+                    for (const int nk : gefunden) { geteilt = geteilt || klein(ohneEndung(m.netze[static_cast<std::size_t>(nk)].shader)) == klein(von); }
+                    const bool schon = std::any_of(remaps.begin(), remaps.end(), [&von](const auto& x) { return klein(x.first) == klein(von); });
+                    if (!geteilt && !schon) { remaps.emplace_back(von, "textures/system/nodraw"); }
+                }
+                neu.remaps = std::move(remaps);
+                // in die Welt: der Ursprung der Brush-Entity und ihr targetname (wie im ersten Durchgang)
+                double po[3];
+                eltern(neu.bspModell, po, &neu.ziel);
+                for (int k = 0; k < 3; ++k) { neu.lage.origin[k] += po[k]; }
+                erg.treffer[i] = std::move(neu);
+                mitEltern[i] = true;
+                weg[j] = true;
+            }
+        }
+        std::vector<ModellTreffer> bleiben;
+        for (std::size_t i = 0; i < erg.treffer.size(); ++i) {
+            if (!weg[i]) { bleiben.push_back(std::move(erg.treffer[i])); }
+        }
+        erg.treffer = std::move(bleiben);
+    }
+    nachlese();
     // --- Nicht erkannt: Dreiecke (ausser Patches), die weder einem Treffer gehoeren noch
     // auf einer Pinselseite mit demselben Shader liegen - eingebackene Modelle, deren Datei
     // fehlt, oder Modellflaechen, die nicht sicher passten
