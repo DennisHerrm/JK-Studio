@@ -154,7 +154,10 @@ std::string ohneEndung(const std::string& s) {
 //      dieselbe Lage oder eine Symmetrie des Modells): je echtem Modell genau einer, kein Netz doppelt (mp/ffa3 cache.md3, mp/duel4
 //      vjun/window.md3: der erste Durchgang fand ein Netz, der zweite, forcemeta, die uebrigen - zwei misc_model an einer Stelle);
 //   5. BSPRUECK Teil 2: kein nicht erkanntes Dreieck (wird ein duenner Pinsel) ist ein Dreieck eines sichtbaren Netzes eines Treffers -
-//      sonst stuende es zweimal da (crystal_blue auf mp/ffa4: 5 Vierecke mit gedrehter Eckenfolge blieben nicht erkannt).
+//      sonst stuende es zweimal da (crystal_blue auf mp/ffa4: 5 Vierecke mit gedrehter Eckenfolge blieben nicht erkannt);
+//   6. BSPRUECK Teil 3: ein Treffer in einem Untermodell (*N, Brush-Entity) traegt "target" = deren targetname - nur so backt q3map2
+//      ihn wieder in sie ein (model.cpp AddTriangleModels: target == targetname der Brush-Entity, origin minus deren origin); die
+//      Kriterien 1 bis 3 rechnen den Ursprung der Brush-Entity wie q3map2 heraus.
 // Toleranz: 0,25 Einheiten und 2e-4 je Einheit Ausdehnung der Flaechen (die Schluessel sind auf 0,01 / 0,01 Grad / 1e-4 gerundet).
 struct DeckungsBefund {
     int geprueft = 0;
@@ -258,14 +261,20 @@ DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<Mod
         const ModellDatei& m = *it->second;
         const auto kv = trefferSchluessel(t);
         ModellLage l = lageAusSchluesseln(kv);
+        std::string zielFehlt;   // Kriterium 6
         if (t.bspModell > 0) {   // InsertModel: origin minus Ursprung der Brush-Entity
+            bool da = false;
             for (const auto& e : ents) {
                 if (wert(e, "model") != "*" + std::to_string(t.bspModell)) { continue; }
+                da = true;
                 double po[3] = {0, 0, 0};
                 (void)std::sscanf(wert(e, "origin").c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]);
                 for (int k = 0; k < 3; ++k) { l.origin[k] -= po[k]; }
+                const std::string ziel = wert(e, "targetname");
+                if (ziel.empty() || wert(kv, "target") != ziel) { zielFehlt = "target \"" + wert(kv, "target") + "\" statt \"" + ziel + "\""; }
                 break;
             }
+            if (!da) { zielFehlt = "keine Entitaet mit model *" + std::to_string(t.bspModell); }
         }
         std::set<std::string> versteckt;
         for (const auto& [k, v] : kv) {
@@ -332,11 +341,12 @@ DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<Mod
             s += k + " " + v + "  ";
         }
         schluesselJe[ti] = s;
-        if (deckt && fehlend == 0 && draussen <= 1.0) { continue; }
+        if (deckt && fehlend == 0 && draussen <= 1.0 && zielFehlt.empty()) { continue; }
         ++b.verletzt;
         char z[512];
-        std::snprintf(z, sizeof(z), "(%s, %d/%d Netze): %d Ecken der ersetzten Flaechen fehlen, %d von %d sichtbaren Ecken nicht in der .bsp (groesster Abstand %.3g, tol %.3g), %.1f Einheiten ausserhalb der Geometrie der .bsp",
-                      t.forceMeta ? "Durchgang 2" : "Durchgang 1", t.netzeGefunden, t.netzeGesamt, fehlend, daneben, sichtbar, groessterAbstand, tol, std::max(0.0, draussen));
+        std::snprintf(z, sizeof(z), "(%s, %d/%d Netze%s): %d Ecken der ersetzten Flaechen fehlen, %d von %d sichtbaren Ecken nicht in der .bsp (groesster Abstand %.3g, tol %.3g), %.1f Einheiten ausserhalb der Geometrie der .bsp%s%s",
+                      t.forceMeta ? "Durchgang 2" : "Durchgang 1", t.netzeGefunden, t.netzeGesamt, t.bspModell > 0 ? (", *" + std::to_string(t.bspModell)).c_str() : "", fehlend,
+                      daneben, sichtbar, groessterAbstand, tol, std::max(0.0, draussen), zielFehlt.empty() ? "" : ", ", zielFehlt.c_str());
         b.texte.push_back(s + z);
     }
     // Kriterium 4: zwei Treffer desselben Modells, deren Ecken sich gegenseitig decken
@@ -611,9 +621,11 @@ struct TestFlaeche {
     std::vector<std::uint32_t> idx;
 };
 
-std::string testBsp(const std::vector<TestFlaeche>& flaechen, const float welt[6]) {
+// weltFlaechen: so viele Flaechen gehoeren zu Modell 0, die uebrigen zu Modell 1 (*1); mehrEntitaeten: weitere Entitaeten (Text)
+std::string testBsp(const std::vector<TestFlaeche>& flaechen, const float welt[6], std::size_t weltFlaechen = static_cast<std::size_t>(-1),
+                    const std::string& mehrEntitaeten = std::string()) {
     std::vector<std::string> L(18);
-    L[0] = std::string("{\n\"classname\" \"worldspawn\"\n}\n") + '\0';
+    L[0] = std::string("{\n\"classname\" \"worldspawn\"\n}\n") + mehrEntitaeten + '\0';
     std::vector<std::string> namen;
     const auto u32 = [](std::string& s, std::uint32_t x) { s.append(reinterpret_cast<const char*>(&x), 4); };
     const auto f32 = [](std::string& s, float x) { s.append(reinterpret_cast<const char*>(&x), 4); };
@@ -649,11 +661,19 @@ std::string testBsp(const std::vector<TestFlaeche>& flaechen, const float welt[6
         u32(s, 1);
         L[1] += s;
     }
+    const std::size_t n0 = std::min(weltFlaechen, flaechen.size());
     for (int k = 0; k < 6; ++k) { f32(L[7], welt[k]); }
     u32(L[7], 0);
-    u32(L[7], static_cast<std::uint32_t>(flaechen.size()));
+    u32(L[7], static_cast<std::uint32_t>(n0));
     u32(L[7], 0);
     u32(L[7], 0);
+    if (n0 < flaechen.size()) {   // Modell 1
+        for (int k = 0; k < 6; ++k) { f32(L[7], welt[k]); }
+        u32(L[7], static_cast<std::uint32_t>(n0));
+        u32(L[7], static_cast<std::uint32_t>(flaechen.size() - n0));
+        u32(L[7], 0);
+        u32(L[7], 0);
+    }
     std::string d = "RBSP";
     u32(d, 1);
     std::size_t ofs = 8 + 18 * 8;
@@ -867,6 +887,67 @@ void einModellEinTreffer() {
            "BSPRUECK Teil 2: das Viereck mit gedrehter Eckenfolge gehoert zum misc_model, nicht als nicht erkannte Flaeche ein zweites Mal");
 }
 
+// BSPRUECK Teil 3: misc_model in einer Brush-Entity. q3map2 backt einen misc_model mit "target" in die Brush-Entity mit diesem
+// targetname ein, mit origin minus deren origin (model.cpp AddTriangleModels); in der .bsp stehen seine Dreiecke in deren Untermodell,
+// in deren Koordinaten. Zurueck gehoert also der origin der Brush-Entity dazu und "target" - der erste Durchgang tat es, der zweite
+// (forcemeta) bis rc615 nicht: der misc_model stand um den origin der Tuer versetzt in der Welt, ohne target, und der neue Bau haette
+// ihn in die Welt statt in die Tuer gebacken.
+void untermodell() {
+    const ModellNetz kasten = quader("models/test/tuergriff", 6, 10, 14);
+    const ModellNetz platte = testNetz("models/test/tuerschild", {{-8, -4, 0}, {8, -4, 0}, {8, 4, 0}, {-8, 4, 0}, {0, 0, 6}},
+                                       {{0, 2, 1}, {0, 3, 2}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
+    ModellDatei griff;   // zweiter Durchgang: mit einem Dreieck seines Shaders zu einer Flaeche verschmolzen
+    griff.pfad = "models/test/tuergriff.md3";
+    griff.geladen = true;
+    griff.netze = {kasten};
+    ModellDatei schild;   // erster Durchgang: als Dreiecksflaeche, wie InsertModel sie setzt
+    schild.pfad = "models/test/tuerschild.md3";
+    schild.geladen = true;
+    schild.netze = {platte};
+    // die Tuer: origin 300 -40 64, targetname tuer1; die Modelle stehen in der Karte bei 310 -40 80 (angle 90) und 300 -20 100
+    const double tuer[3] = {300, -40, 64};
+    ModellLage lg;
+    lg.origin[0] = 310 - tuer[0];
+    lg.origin[1] = -40 - tuer[1];
+    lg.origin[2] = 80 - tuer[2];
+    lg.winkel[1] = 90;
+    ModellLage ls;
+    ls.origin[0] = 300 - tuer[0];
+    ls.origin[1] = -20 - tuer[1];
+    ls.origin[2] = 100 - tuer[2];
+    std::vector<TestFlaeche> fl;
+    fl.push_back({"textures/test/boden", {{-256, -256, 0}, {256, -256, 0}, {256, 256, 0}, {-256, 256, 0}}, {{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {0, 2, 1, 0, 3, 2}});
+    TestFlaeche verschmolzen = eingebacken(kasten, lg, "models/test/tuergriff");
+    for (const auto& q : std::vector<std::array<float, 3>>{{40, 40, 0}, {60, 40, 0}, {40, 60, 4}}) {
+        verschmolzen.p.push_back(q);
+        verschmolzen.st.push_back({q[0] / 64.0F, q[1] / 64.0F});
+    }
+    for (const std::uint32_t x : {8U, 9U, 10U}) { verschmolzen.idx.push_back(x); }
+    fl.push_back(verschmolzen);
+    fl.push_back(eingebacken(platte, ls, "models/test/tuerschild"));
+    const float welt[6] = {-512, -512, -256, 512, 512, 512};
+    const std::string bsp = testBsp(fl, welt, 1, "{\n\"classname\" \"func_door\"\n\"model\" \"*1\"\n\"origin\" \"300 -40 64\"\n\"targetname\" \"tuer1\"\n}\n");
+    const std::vector<ModellDatei> modelle{griff, schild};
+    const RueckErgebnis e = modelleZurueckgewinnen(bsp, modelle, RueckOptionen{});
+    std::map<std::string, std::string> schluessel;
+    std::string alle;
+    for (const ModellTreffer& t : e.treffer) {
+        std::string s;
+        for (const auto& [k, v] : trefferSchluessel(t)) {
+            if (k != "classname" && k != "model") { s += k + "=" + v + " "; }
+        }
+        schluessel[t.pfad] = s;
+        alle += t.pfad + " " + s + "*" + std::to_string(t.bspModell) + "; ";
+    }
+    std::printf("      BSPRUECK Teil 3: %zu Treffer: %s\n", e.treffer.size(), alle.c_str());
+    pruefe(schluessel["models/test/tuerschild.md3"] == "origin=300 -20 100 target=tuer1 ", "BSPRUECK Teil 3: erster Durchgang in der Tuer - origin in der Karte, target tuer1");
+    pruefe(schluessel["models/test/tuergriff.md3"] == "origin=310 -40 80 angle=90 target=tuer1 spawnflags=4 ",
+           "BSPRUECK Teil 3: zweiter Durchgang (forcemeta) in der Tuer - origin in der Karte (mit dem origin der Tuer), target tuer1");
+    const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer, &e.unerkannteDreiecke);
+    for (const std::string& t : d.texte) { std::printf("      VERLETZT %s\n", t.c_str()); }
+    pruefe(d.verletzt == 0 && d.doppelt == 0 && d.netzDoppelt == 0, "BSPRUECK Teil 3: beide decken ihre Flaechen dort, wo die Tuer sie zeigt");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -882,6 +963,7 @@ int main(int argc, char** argv) {
         selbstPruefung();
         falscheTreffer();
         einModellEinTreffer();
+        untermodell();
         std::printf("kartemodellrueck: %d Pruefungen, %d Fehlschlaege\n", g_pruefungen, g_fehler);
         return g_fehler == 0 ? 0 : 1;
     }
@@ -947,7 +1029,8 @@ int main(int argc, char** argv) {
         for (const ModellTreffer& t : e.treffer) {
             std::string s;
             for (const auto& [k, v] : trefferSchluessel(t)) { s += "\"" + k + "\" \"" + v + "\" "; }
-            std::printf("  %s (%d/%d Netze, Rest %.4f)\n", s.c_str(), t.netzeGefunden, t.netzeGesamt, t.maxFehler);
+            std::printf("  %s (%d/%d Netze, Rest %.4f)%s\n", s.c_str(), t.netzeGefunden, t.netzeGesamt, t.maxFehler,
+                        t.bspModell > 0 ? (" *" + std::to_string(t.bspModell)).c_str() : "");
         }
         return 0;
     }

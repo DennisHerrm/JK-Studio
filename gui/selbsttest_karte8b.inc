@@ -1469,6 +1469,9 @@ std::vector<Schritt> undoliste() {
 // die .bsp aus dem Arbeitsordner. Toleranz 0,25 Einheiten und 2e-4 je Einheit Ausdehnung (die Schluessel sind gerundet).
 // BSPRUECK Teil 2: doppelt = Paare von misc_model desselben Modells, deren Ecken (alle Netze) sich gegenseitig decken - dieselbe Lage
 // oder eine Symmetrie des Modells; je echtem Modell soll genau einer stehen.
+// BSPRUECK Teil 3: liegen die Ecken eines misc_model in einem Untermodell (*N, Brush-Entity), muss er "target" = deren targetname tragen
+// (so backt q3map2 ihn wieder in sie ein, model.cpp AddTriangleModels); ihr origin (aus dem Entity-Lump der .bsp) wird wie dort
+// abgezogen.
 struct RueckDeckung {
     int modelle = 0;
     int verletzt = 0;
@@ -1491,34 +1494,93 @@ RueckDeckung rueckDeckung() {
     }
     double welt[6] = {1e300, 1e300, 1e300, -1e300, -1e300, -1e300};
     std::unordered_map<std::uint64_t, std::vector<std::array<float, 3>>> zellen;
+    std::unordered_map<std::uint64_t, std::vector<int>> zellenModell;   // je Ecke ihr BSP-Modell (Teil 3)
     const auto zelle = [](double x, double y, double z) {
         const auto q = [](double v) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(v)) & 0x1FFFFF); };
         return (q(x) << 42) ^ (q(y) << 21) ^ q(z);
     };
+    std::vector<int> eckeModell(bsp.lumps[10].size() / 80, 0);
+    {
+        std::vector<int> flaecheModell(bsp.lumps[13].size() / 148, 0);
+        for (std::size_t i = 0; i + 40 <= bsp.lumps[7].size(); i += 40) {
+            int v[2] = {0, 0};
+            std::memcpy(v, bsp.lumps[7].data() + i + 24, 8);
+            for (int f = v[0]; f >= 0 && f < v[0] + v[1] && f < static_cast<int>(flaecheModell.size()); ++f) { flaecheModell[static_cast<std::size_t>(f)] = static_cast<int>(i / 40); }
+        }
+        for (std::size_t f = 0; f < flaecheModell.size(); ++f) {
+            int v[2] = {0, 0};
+            std::memcpy(v, bsp.lumps[13].data() + f * 148 + 12, 8);
+            for (int k = v[0]; k >= 0 && k < v[0] + v[1] && k < static_cast<int>(eckeModell.size()); ++k) { eckeModell[static_cast<std::size_t>(k)] = flaecheModell[f]; }
+        }
+    }
     for (std::size_t i = 0; i + 80 <= bsp.lumps[10].size(); i += 80) {
         std::array<float, 3> p{};
         std::memcpy(p.data(), bsp.lumps[10].data() + i, 12);
         zellen[zelle(p[0], p[1], p[2])].push_back(p);
+        zellenModell[zelle(p[0], p[1], p[2])].push_back(eckeModell[i / 80]);
         for (int k = 0; k < 3; ++k) {
             welt[k] = std::min(welt[k], static_cast<double>(p[static_cast<std::size_t>(k)]));
             welt[3 + k] = std::max(welt[3 + k], static_cast<double>(p[static_cast<std::size_t>(k)]));
         }
     }
-    const auto drauf = [&](const double* p, double tol) {
+    // das BSP-Modell der getroffenen Ecke in *modell (Teil 3)
+    const auto drauf = [&](const double* p, double tol, int* modell = nullptr) {
         if (!(std::fabs(p[0]) < 1e9 && std::fabs(p[1]) < 1e9 && std::fabs(p[2]) < 1e9)) { return false; }
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
                 for (int dz = -1; dz <= 1; ++dz) {
-                    const auto it = zellen.find(zelle(p[0] + dx, p[1] + dy, p[2] + dz));
+                    const std::uint64_t zz = zelle(p[0] + dx, p[1] + dy, p[2] + dz);
+                    const auto it = zellen.find(zz);
                     if (it == zellen.end()) { continue; }
-                    for (const auto& q : it->second) {
-                        if ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= tol * tol) { return true; }
+                    for (std::size_t qi = 0; qi < it->second.size(); ++qi) {
+                        const auto& q = it->second[qi];
+                        if ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= tol * tol) {
+                            if (modell != nullptr) { *modell = zellenModell[zz][qi]; }
+                            return true;
+                        }
                     }
                 }
             }
         }
         return false;
     };
+    // die Brush-Entitaeten der .bsp: *N -> targetname, origin
+    struct Untermodell {
+        std::string ziel;
+        double origin[3] = {0, 0, 0};
+    };
+    std::map<int, Untermodell> untermodelle;
+    std::map<std::string, const Untermodell*> nachZiel;
+    {
+        const std::string text = karte::bspEntitaetenText(bsp);
+        std::size_t a = 0;
+        while ((a = text.find('{', a)) != std::string::npos) {
+            const std::size_t b = text.find('}', a);
+            if (b == std::string::npos) { break; }
+            std::map<std::string, std::string> kv;
+            std::size_t q = a;
+            for (;;) {
+                const std::size_t k0 = text.find('"', q);
+                if (k0 == std::string::npos || k0 > b) { break; }
+                const std::size_t k1 = text.find('"', k0 + 1);
+                const std::size_t v0 = text.find('"', k1 + 1);
+                const std::size_t v1 = text.find('"', v0 + 1);
+                if (k1 == std::string::npos || v0 == std::string::npos || v1 == std::string::npos || v1 > b) { break; }
+                kv[text.substr(k0 + 1, k1 - k0 - 1)] = text.substr(v0 + 1, v1 - v0 - 1);
+                q = v1 + 1;
+            }
+            if (kv.count("model") != 0 && kv["model"].size() > 1 && kv["model"][0] == '*') {
+                Untermodell u;
+                u.ziel = kv["targetname"];
+                if (kv.count("origin") != 0) { (void)std::sscanf(kv["origin"].c_str(), "%lf %lf %lf", &u.origin[0], &u.origin[1], &u.origin[2]); }
+                untermodelle[std::atoi(kv["model"].c_str() + 1)] = u;
+            }
+            a = b + 1;
+        }
+        for (const auto& [n, u] : untermodelle) {
+            if (!u.ziel.empty()) { nachZiel[u.ziel] = &u; }
+        }
+    }
     const auto kleinPfad = [](std::string s) {
         for (char& c : s) { c = c == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
         return s;
@@ -1547,14 +1609,8 @@ RueckDeckung rueckDeckung() {
             fund = "nicht im Dump";
         } else {
             karte::ModellLage l = karte::lageAusSchluesseln(en->schluessel());
-            if (const std::string ziel = en->wert("target"); !ziel.empty()) {   // InsertModel: origin minus Ursprung der Brush-Entity
-                for (const auto& b : e.karte.entitaeten()) {
-                    if (b->wert("targetname") != ziel) { continue; }
-                    double po[3] = {0, 0, 0};
-                    (void)std::sscanf(b->wert("origin").c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]);
-                    for (int k = 0; k < 3; ++k) { l.origin[k] -= po[k]; }
-                    break;
-                }
+            if (const auto it = nachZiel.find(en->wert("target")); it != nachZiel.end()) {   // InsertModel: origin minus Ursprung der Brush-Entity
+                for (int k = 0; k < 3; ++k) { l.origin[k] -= it->second->origin[k]; }
             }
             std::set<std::string> versteckt;
             for (const auto& [k, v] : en->schluessel()) {
@@ -1592,15 +1648,26 @@ RueckDeckung rueckDeckung() {
             const double aus = sicht.empty() ? 0.0 : std::sqrt((shi[0] - slo[0]) * (shi[0] - slo[0]) + (shi[1] - slo[1]) * (shi[1] - slo[1]) + (shi[2] - slo[2]) * (shi[2] - slo[2]));
             const double tol = std::min(0.9, 0.25 + 2e-4 * aus);
             std::size_t daneben = 0;
-            for (const auto& q : sicht) { daneben += drauf(q.data(), tol) ? 0U : 1U; }
+            std::set<int> inModellen;
+            for (const auto& q : sicht) {
+                int bm = 0;
+                daneben += drauf(q.data(), tol, &bm) ? 0U : 1U;
+                inModellen.insert(bm);
+            }
+            std::string zielFehlt;
+            for (const int bm : inModellen) {
+                if (bm <= 0) { continue; }
+                const std::string soll = untermodelle.count(bm) != 0 ? untermodelle[bm].ziel : std::string();
+                if (soll.empty() || en->wert("target") != soll) { zielFehlt = ", liegt in *" + std::to_string(bm) + ", target \"" + en->wert("target") + "\" statt \"" + soll + "\""; }
+            }
             double draussen = 0;
             for (int k = 0; k < 3; ++k) { draussen = std::max({draussen, welt[k] - lo[k], hi[k] - welt[3 + k]}); }
             const bool forceMeta = (std::atoi(en->wert("spawnflags").c_str()) & 4) != 0;
             const bool deckt = !sicht.empty() && (forceMeta ? static_cast<double>(daneben) <= 0.1 * static_cast<double>(sicht.size()) : daneben == 0);
-            if (!deckt || draussen > 1.0) {
+            if (!deckt || draussen > 1.0 || !zielFehlt.empty()) {
                 char z[200];
                 std::snprintf(z, sizeof(z), "%zu von %zu sichtbaren Ecken nicht in der .bsp, %.0f Einheiten ausserhalb ihrer Geometrie", daneben, sicht.size(), std::max(0.0, draussen));
-                fund = z;
+                fund = z + zielFehlt;
             }
         }
         if (fund.empty()) { continue; }
@@ -1849,6 +1916,92 @@ std::vector<Schritt> bsprueck() {
                    }));
         add(foto(std::string("karteneditor_s8b_bsprueck_") + k.name));
     }
+    // BSPRUECK Teil 3: misc_model in einer Brush-Entity. Testkarte: ein Raum, eine Tuer (func_door, targetname bsprueck_tuer, origin
+    // 192 0 64) und pillar.md3 bei 120 0 0 (angle 30) mit target bsprueck_tuer und spawnflags 4 (forcemeta) - q3map2 backt ihn in die Tuer
+    // (Untermodell *1, in ihren Koordinaten), der zweite Durchgang findet ihn dort. Bis rc615 kam er ohne target und um den origin der Tuer
+    // versetzt zurueck (-72 0 -64): der neue Bau haette ihn in die Welt gebacken, an die falsche Stelle.
+    const std::string tuerKarte = karteTestPfad("s8bbr\\tuer.map");
+    add(tu("BSPRUECK Teil 3: Testkarte mit Tuer und forcemeta-pillar.md3 darin bauen (bhed_q3map2 -meta), File > Open .bsp mit Rueckgewinnung", [tuerKarte] {
+        karteDialogeZu();
+        q3map2Bereitstellen();
+        karte::Karte k;
+        k.klassen = &ke::editor().spiel->klassen;
+        auto welt = k.weltHolenOderAnlegen();
+        karte::TexturProjektion proj;
+        karte::texdefStandard(karte::TexdefArt::Quake, proj);
+        const auto quader = [&](const std::shared_ptr<karte::Entitaet>& en, const karte::Vektor3f& mitte, const karte::Vektor3f& halb) {
+            auto p = std::make_shared<karte::Pinsel>();
+            p->quaderBauen(karte::Kasten(mitte, halb), "textures/yavin/temple_stone2", proj, k.kontext);
+            en->kindEinfuegen(p);
+        };
+        quader(welt, karte::Vektor3f(0, 0, -8), karte::Vektor3f(512, 512, 8));
+        quader(welt, karte::Vektor3f(0, 0, 520), karte::Vektor3f(512, 512, 8));
+        quader(welt, karte::Vektor3f(-520, 0, 256), karte::Vektor3f(8, 528, 272));
+        quader(welt, karte::Vektor3f(520, 0, 256), karte::Vektor3f(8, 528, 272));
+        quader(welt, karte::Vektor3f(0, -520, 256), karte::Vektor3f(512, 8, 272));
+        quader(welt, karte::Vektor3f(0, 520, 256), karte::Vektor3f(512, 8, 272));
+        auto tuer = k.neueEntitaet("func_door", true);
+        tuer->setzen("targetname", "bsprueck_tuer");
+        tuer->setzen("origin", "192 0 64");
+        quader(tuer, karte::Vektor3f(192, 0, 64), karte::Vektor3f(8, 48, 64));
+        k.entitaetEinfuegen(tuer);
+        for (const auto& [kl, kv] : std::vector<std::pair<const char*, std::vector<std::pair<const char*, const char*>>>>{
+                 {"light", {{"origin", "0 0 256"}, {"light", "400"}}},
+                 {"info_player_start", {{"origin", "-128 -128 24"}}},
+                 {"misc_model", {{"origin", "120 0 0"}, {"model", "models/map_objects/bounty/pillar.md3"}, {"angle", "30"}, {"target", "bsprueck_tuer"}, {"spawnflags", "4"}}}}) {
+            auto en = k.neueEntitaet(kl, false);
+            for (const auto& [a, b] : kv) { en->setzen(a, b); }
+            k.entitaetEinfuegen(en);
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(tuerKarte).parent_path(), ec);
+        std::filesystem::remove(std::filesystem::path(tuerKarte.substr(0, tuerKarte.size() - 4) + ".bsp"), ec);
+        if (!karte::karteSpeichern(tuerKarte, k, false)) {
+            meldeFehler("BSPRUECK Teil 3: " + tuerKarte + " nicht geschrieben");
+            return;
+        }
+        std::string exe = platform::executableDirectory();
+        if (!exe.empty() && exe.back() != '/' && exe.back() != '\\') { exe += '\\'; }
+        exe += "bhed_q3map2.exe";
+        const std::string befehl = "\"" + exe + "\" -game ja -fs_basepath \"" + ke::enginePfadAnzeige() + "\" -fs_homepath \"\" -fs_game " + ke::bauSpielName() +
+                                   " -meta \"" + tuerKarte + "\"";
+        bauplattform::Prozess p;
+        std::string fehler;
+        if (!p.starten(befehl, std::string(), false, fehler)) {
+            meldeFehler("BSPRUECK Teil 3: bhed_q3map2 nicht gestartet: " + fehler);
+            return;
+        }
+        while (!p.warten(50)) {}
+        ke::Editor& e = ke::editor();
+        e.bspRueck = ke::Editor::BspRueckEinstellungen{};
+        e.bspRueck.flaechen = false;
+        e.bspRueckLetzt = ke::Editor::BspRueckLetzt{};
+        (void)ke::bspOeffnenDatei(tuerKarte.substr(0, tuerKarte.size() - 4) + ".bsp");
+    }));
+    add(stufe8::warteSek("BSPRUECK Teil 3: Rueckgewinnung der Tuer-Karte fertig", [tuerKarte] {
+        return !std::filesystem::exists(std::filesystem::path(tuerKarte.substr(0, tuerKarte.size() - 4) + ".bsp")) ||
+               (ke::bspRueckStand().stand == 0 && ke::editor().bspRueckLetzt.sekunden > 0);
+    }, 600));
+    add(pruefe("BSPRUECK Teil 3: pillar.md3 aus der Tuer (forcemeta) - origin 120 0 0 in der Karte, angle 30, target bsprueck_tuer, spawnflags 4, deckt die .bsp", [] {
+        const auto& l = ke::editor().bspRueckLetzt;
+        const RueckDeckung d = rueckDeckung();
+        std::string schl;
+        int pillar = 0;
+        bool richtig = false;
+        for (const auto& en : ke::editor().karte.entitaeten()) {
+            if (en->klassenname() != "misc_model" || en->wert("model").find("pillar.md3") == std::string::npos) { continue; }
+            ++pillar;
+            for (const auto& [a, b] : en->schluessel()) { schl += a + " " + b + "  "; }
+            double o[3] = {1e9, 1e9, 1e9};
+            (void)std::sscanf(en->wert("origin").c_str(), "%lf %lf %lf", &o[0], &o[1], &o[2]);
+            richtig = std::fabs(o[0] - 120.0) < 0.05 && std::fabs(o[1]) < 0.05 && std::fabs(o[2]) < 0.05 && std::fabs(std::atof(en->wert("angle").c_str()) - 30.0) < 0.05 &&
+                      en->wert("target") == "bsprueck_tuer" && (std::atoi(en->wert("spawnflags").c_str()) & 4) != 0;
+        }
+        diag::detail("Knopftest: BSPRUECK Teil 3 Tuer-Karte: Treffer " + std::to_string(l.treffer) + " (forcemeta " + std::to_string(l.forceMeta) + "), pillar " +
+                     std::to_string(pillar) + ": " + schl + "; Deckung: " + rueckDeckungText(d));
+        return pillar == 1 && richtig && d.verletzt == 0 && d.doppelt == 0;
+    }));
+    add(foto("karteneditor_s8b_bsprueck_tuer"));
     add(tu("BSPRUECK: Rueckgewinnung zuruecksetzen", [] { ke::editor().bspRueck = ke::Editor::BspRueckEinstellungen{}; }));
     return s;
 }

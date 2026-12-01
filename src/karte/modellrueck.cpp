@@ -1774,6 +1774,21 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
             tr.flaechen.assign(fl.begin(), fl.end());
             if (tr.flaechen.empty()) { break; }
             tr.bspModell = bspModellVon[static_cast<std::size_t>(tr.flaechen.front())];
+            // BSPRUECK Teil 3: Untermodell wie im ersten Durchgang - die Entitaet mit "model" "*N": ihr Ursprung kommt dazu (InsertModel
+            // rechnet origin - parent_origin, model.cpp AddTriangleModels), "target" = ihr targetname. Bis rc615 stand ein forcemeta-
+            // Modell einer Brush-Entity um deren origin versetzt in der Welt, ohne target - der neue Bau haette es in die Welt gebacken.
+            if (tr.bspModell > 0) {
+                const std::string name = "*" + std::to_string(tr.bspModell);
+                for (const auto& e : ents) {
+                    if (wertVon(e, "model") != name) { continue; }
+                    double po[3] = {0, 0, 0};
+                    const std::string ou = wertVon(e, "origin");
+                    if (!ou.empty()) { (void)std::sscanf(ou.c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]); }
+                    for (int k2 = 0; k2 < 3; ++k2) { tr.lage.origin[k2] += po[k2]; }
+                    tr.ziel = wertVon(e, "targetname");
+                    break;
+                }
+            }
             erg.treffer.push_back(std::move(tr));
         }
     }
@@ -1802,9 +1817,8 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
                 return;
             }
         };
-        // die Lage in den Koordinaten der .bsp: der erste Durchgang hat den Ursprung der Brush-Entity dazugerechnet
-        std::vector<bool> mitEltern(erg.treffer.size());
-        for (std::size_t i = 0; i < erg.treffer.size(); ++i) { mitEltern[i] = !erg.treffer[i].forceMeta; }
+        // die Lage in den Koordinaten der .bsp: beide Durchgaenge haben den Ursprung der Brush-Entity dazugerechnet (Teil 3)
+        std::vector<bool> mitEltern(erg.treffer.size(), true);
         const auto bspLage = [&](std::size_t i) {
             ModellLage l = erg.treffer[i].lage;
             if (mitEltern[i]) {
