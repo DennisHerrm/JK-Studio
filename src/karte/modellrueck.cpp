@@ -29,6 +29,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <set>
 #include <unordered_map>
@@ -219,6 +220,138 @@ bool affinLoesen(const std::vector<std::array<double, 3>>& m, const std::vector<
     }
     for (int r = 0; r < 3; ++r) { t[r] = vc[r] - (A[r][0] * mc[0] + A[r][1] * mc[1] + A[r][2] * mc[2]); }
     return true;
+}
+
+// BSPRUECK (rc615): wie gut Punkte eine affine Abbildung bestimmen - die Zahl verschiedener Punkte (auf 1/64 gerastert), ihr
+// mittlerer Abstand zur Ausgleichsebene (Wurzel des kleinsten Eigenwerts der Streuung je Punkt) und ihre Ausdehnung.
+struct Streuung {
+    std::size_t verschieden = 0;
+    double ebenenAbstand = 0;
+    double ausdehnung = 0;
+};
+Streuung streuungVon(const std::vector<std::array<double, 3>>& p) {
+    Streuung s;
+    std::set<std::array<std::int64_t, 3>> schon;
+    std::vector<std::array<double, 3>> q;
+    for (const auto& x : p) {
+        if (schon.insert({std::llround(x[0] * 64.0), std::llround(x[1] * 64.0), std::llround(x[2] * 64.0)}).second) { q.push_back(x); }
+    }
+    s.verschieden = q.size();
+    if (q.empty()) { return s; }
+    double c[3] = {0, 0, 0};
+    double lo[3] = {1e300, 1e300, 1e300};
+    double hi[3] = {-1e300, -1e300, -1e300};
+    for (const auto& x : q) {
+        for (int k = 0; k < 3; ++k) {
+            c[k] += x[static_cast<std::size_t>(k)];
+            lo[k] = std::min(lo[k], x[static_cast<std::size_t>(k)]);
+            hi[k] = std::max(hi[k], x[static_cast<std::size_t>(k)]);
+        }
+    }
+    for (double& x : c) { x /= static_cast<double>(q.size()); }
+    double S[3][3] = {};
+    for (const auto& x : q) {
+        for (int a = 0; a < 3; ++a) {
+            for (int b = 0; b < 3; ++b) { S[a][b] += (x[static_cast<std::size_t>(a)] - c[a]) * (x[static_cast<std::size_t>(b)] - c[b]); }
+        }
+    }
+    double w[3];
+    double E[3][3];
+    eigen3(S, w, E);
+    s.ebenenAbstand = std::sqrt(std::max(0.0, w[2]) / static_cast<double>(q.size()));
+    s.ausdehnung = std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
+    return s;
+}
+
+// BSPRUECK: der groesste Abstand, um den der misc_model, so wie er in die Karte kommt (lageSchluessel, gerundet - q3map2
+// ModelGetTransform liest genau diese Schluessel: origin + R(angles) * S(modelscale), ohne Scherung), die Modellpunkte mp neben
+// die Punkte vp der .bsp setzt.
+double schluesselFehler(const ModellLage& l, const std::vector<std::array<double, 3>>& mp, const std::vector<std::array<double, 3>>& vp) {
+    const ModellLage g = lageAusSchluesseln(lageSchluessel(l));
+    double M[3][3];
+    lageMatrix(g, M);
+    double f = 0;
+    for (std::size_t i = 0; i < mp.size() && i < vp.size(); ++i) {
+        double d2 = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double x = g.origin[k] + M[k][0] * mp[i][0] + M[k][1] * mp[i][1] + M[k][2] * mp[i][2] - vp[i][static_cast<std::size_t>(k)];
+            d2 += x * x;
+        }
+        f = std::max(f, std::sqrt(d2));
+    }
+    return f;
+}
+// Wie eng: 0,25 Einheiten und 2e-4 je Einheit Ausdehnung (die Schluessel sind auf 0,01 Einheiten, 0,01 Grad und 1e-4 gerundet)
+double schluesselToleranz(double ausdehnung) { return 0.25 + 2e-4 * ausdehnung; }
+
+// BSPRUECK: alle Ecken der .bsp in einem Raster von 1 Einheit - liegt ein Punkt (bis zu einer Toleranz unter 1) auf einer Ecke?
+class EckenRaster {
+public:
+    explicit EckenRaster(const std::vector<std::array<float, 3>>& xyz) : m_xyz(xyz) {
+        for (std::size_t i = 0; i < xyz.size(); ++i) {
+            m_zellen[zelle(static_cast<std::int64_t>(std::floor(xyz[i][0])), static_cast<std::int64_t>(std::floor(xyz[i][1])),
+                           static_cast<std::int64_t>(std::floor(xyz[i][2])))]
+                .push_back(static_cast<int>(i));
+        }
+    }
+    [[nodiscard]] bool trifft(const double p[3], double tol) const {
+        if (!(std::fabs(p[0]) < 1e9 && std::fabs(p[1]) < 1e9 && std::fabs(p[2]) < 1e9)) { return false; }
+        const std::int64_t cx = static_cast<std::int64_t>(std::floor(p[0]));
+        const std::int64_t cy = static_cast<std::int64_t>(std::floor(p[1]));
+        const std::int64_t cz = static_cast<std::int64_t>(std::floor(p[2]));
+        for (std::int64_t dx = -1; dx <= 1; ++dx) {
+            for (std::int64_t dy = -1; dy <= 1; ++dy) {
+                for (std::int64_t dz = -1; dz <= 1; ++dz) {
+                    const auto it = m_zellen.find(zelle(cx + dx, cy + dy, cz + dz));
+                    if (it == m_zellen.end()) { continue; }
+                    for (const int v : it->second) {
+                        const auto& q = m_xyz[static_cast<std::size_t>(v)];
+                        if ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= tol * tol) { return true; }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    static std::uint64_t zelle(std::int64_t x, std::int64_t y, std::int64_t z) {
+        return (static_cast<std::uint64_t>(x & 0x1FFFFF) << 42) ^ (static_cast<std::uint64_t>(y & 0x1FFFFF) << 21) ^ static_cast<std::uint64_t>(z & 0x1FFFFF);
+    }
+    const std::vector<std::array<float, 3>>& m_xyz;
+    std::unordered_map<std::uint64_t, std::vector<int>> m_zellen;
+};
+
+// BSPRUECK: ein Netz des Modells ausser den gefundenen, das an der Lage l (so wie die Schluessel sie schreiben) nicht in der .bsp
+// steht - weniger als 90 % seiner Ecken auf Ecken der .bsp, in welcher Flaeche auch immer (mit -meta verschmolzene Netze stehen in
+// anderen Flaechen) - und dessen Shader q3map2 setzen wuerde (nicht in nichtGesetzt). true: so ein Netz gibt es, die Stelle gehoert
+// einem anderen Modell, das bloss ein Netz mit diesem teilt (mp/ctf2: crawler_junk1, ein Haufen Droiden-Teile, aus dem Netz eines
+// Transformators; t2_rogue: die Flagge b_flag_ysal aus dem Ysalamiri, den mp/ysalimari.md3 allein hat).
+bool netzFehlt(const ModellDatei& m, const std::set<int>& gefunden, const ModellLage& l, const EckenRaster& raster, const std::set<std::string>& nichtGesetzt) {
+    const ModellLage g = lageAusSchluesseln(lageSchluessel(l));
+    double M[3][3];
+    lageMatrix(g, M);
+    std::vector<std::vector<std::array<double, 3>>> netze(m.netze.size());
+    std::vector<std::array<double, 3>> alle;
+    for (std::size_t k = 0; k < m.netze.size(); ++k) {
+        for (const auto& p : m.netze[k].punkte) {
+            std::array<double, 3> q{};
+            for (int r = 0; r < 3; ++r) { q[static_cast<std::size_t>(r)] = g.origin[r] + M[r][0] * p[0] + M[r][1] * p[1] + M[r][2] * p[2]; }
+            netze[k].push_back(q);
+            alle.push_back(q);
+        }
+    }
+    const double tol = std::min(0.9, schluesselToleranz(streuungVon(alle).ausdehnung));
+    for (std::size_t k = 0; k < m.netze.size(); ++k) {
+        const ModellNetz& n = m.netze[k];
+        if (gefunden.count(static_cast<int>(k)) != 0 || n.punkte.size() < 3 || n.dreiecke.empty() || nichtGesetzt.count(klein(ohneEndung(n.shader))) != 0) {
+            continue;
+        }
+        std::size_t drauf = 0;
+        for (const auto& q : netze[k]) { drauf += raster.trifft(q.data(), tol) ? 1U : 0U; }
+        if (static_cast<double>(drauf) < 0.9 * static_cast<double>(netze[k].size())) { return true; }
+    }
+    return false;
 }
 
 struct Raw {
@@ -650,6 +783,11 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
     RueckErgebnis erg;
     Raw r;
     if (!rawLesen(bspDaten, r)) { return erg; }
+    std::unique_ptr<EckenRaster> alleEcken;   // BSPRUECK: alle Ecken der .bsp, erst beim ersten Treffer
+    const auto eckenRaster = [&alleEcken, &r]() -> const EckenRaster& {
+        if (!alleEcken) { alleEcken = std::make_unique<EckenRaster>(r.xyz); }
+        return *alleEcken;
+    };
     // Vorlagen je Eckenzahl
     std::unordered_map<int, std::vector<Vorlage>> vorlagen;
     for (std::size_t m = 0; m < modelle.size(); ++m) {
@@ -800,6 +938,86 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
             gruppen.push_back(std::move(g));
         }
     }
+    // BSPRUECK (rc615, Testermeldung "huge huge random models from the library"): nur Gruppen, deren Ecken die Abbildung
+    // bestimmen. Ein Dreieck passt affin auf jedes Dreieck, ein Parallelogramm auf jedes Parallelogramm (Rest 0), und senkrecht
+    // zu einem ebenen Netz misst die Ausgleichsrechnung nichts - die Skalierung dort ist erfunden (affinLoesen: das Mittel der
+    // Skalierung in der Ebene). So setzte ein einzelnes kleines Netz das ganze Modell irgendwohin, riesig und verzerrt (mp/ffa4:
+    // 348 beam_statue aus einem Dreieck, einem ihrer 14 Netze; t2_trip: raven_cockpit aus dem Bildschirm-Viereck, einem von 24,
+    // mit modelscale_vec 8952 2140 11127 weit ausserhalb der Welt), die uebrigen Netze kamen als nodraw-Kloetze oder sichtbar
+    // zurueck. Bestimmt ist eine Gruppe mit mindestens 5 verschiedenen Ecken, deren mittlerer Abstand zur Ausgleichsebene
+    // mindestens 0,25 Einheiten ist; ein ganz flaches Modell (alle Netze in einer Ebene) auch so, wenn alle seine Netze gefunden
+    // sind und ihre Shader die der .bsp sind (kein erfundener _remap) - senkrecht zur Ebene hat es nichts, was falsch stehen
+    // koennte. Die Flaechen der uebrigen Gruppen bleiben fuer den zweiten Durchgang und als nicht erkannte Flaechen.
+    const auto bestimmt = [&](const Gruppe& g) {
+        std::vector<std::array<double, 3>> welt;
+        for (const int pi : g.paare) {
+            const Raw::Flaeche& fl = r.flaechen[static_cast<std::size_t>(paare[static_cast<std::size_t>(pi)].flaeche)];
+            for (int i = 0; i < fl.nv; ++i) {
+                const auto& x = r.xyz[static_cast<std::size_t>(fl.fv + i)];
+                welt.push_back({x[0], x[1], x[2]});
+            }
+        }
+        const Streuung s = streuungVon(welt);
+        if (s.verschieden >= 5 && s.ebenenAbstand >= 0.25) { return true; }
+        const ModellDatei& m = modelle[static_cast<std::size_t>(g.modell)];
+        std::vector<std::array<double, 3>> alle;
+        std::size_t netze = 0;
+        for (const ModellNetz& n : m.netze) {
+            if (n.punkte.size() < 3 || n.dreiecke.empty()) { continue; }
+            ++netze;
+            for (const auto& p : n.punkte) { alle.push_back({p[0], p[1], p[2]}); }
+        }
+        const Streuung flach = streuungVon(alle);
+        if (g.netze.size() != netze || flach.ebenenAbstand > 1e-3 * flach.ausdehnung + 1e-4) { return false; }
+        for (const int pi : g.paare) {
+            const Paarung& p = paare[static_cast<std::size_t>(pi)];
+            const int sh = r.flaechen[static_cast<std::size_t>(p.flaeche)].shader;
+            if (sh < 0 || sh >= static_cast<int>(r.shader.size()) ||
+                klein(r.shader[static_cast<std::size_t>(sh)]) != klein(ohneEndung(m.netze[static_cast<std::size_t>(p.netz)].shader))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // Lage aus allen Ecken der Paarungen pis (eines Modells): Modellpunkte mp, Punkte der .bsp vp, Abbildung A, t
+    const auto gruppenLage = [&](const std::vector<int>& pis, std::vector<std::array<double, 3>>& mp, std::vector<std::array<double, 3>>& vp, double A[3][3],
+                                 double t[3]) {
+        mp.clear();
+        vp.clear();
+        const ModellDatei& m = modelle[static_cast<std::size_t>(paare[static_cast<std::size_t>(pis.front())].modell)];
+        for (const int pi : pis) {
+            const Paarung& p = paare[static_cast<std::size_t>(pi)];
+            const ModellNetz& n = m.netze[static_cast<std::size_t>(p.netz)];
+            const Raw::Flaeche& fl = r.flaechen[static_cast<std::size_t>(p.flaeche)];
+            for (std::size_t i = 0; i < n.punkte.size(); ++i) {
+                mp.push_back({n.punkte[i][0], n.punkte[i][1], n.punkte[i][2]});
+                const auto& x = r.xyz[static_cast<std::size_t>(fl.fv) + i];
+                vp.push_back({x[0], x[1], x[2]});
+            }
+        }
+        const Paarung& erster = paare[static_cast<std::size_t>(pis.front())];
+        bool eben = false;
+        if (!affinLoesen(mp, vp, det3(erster.A) >= 0 ? 1 : -1, A, t, &eben)) {
+            std::memcpy(A, erster.A, sizeof(double) * 9);
+            std::memcpy(t, erster.t, sizeof(double) * 3);
+        }
+    };
+    // BSPRUECK: dazu, noch vor der Verteilung der Flaechen (sonst nahm eine Gruppe, die hier wegfaellt, einer echten die Flaeche):
+    // die Schluessel, wie sie in die Karte kommen, decken die Flaechen (eine Abbildung mit Scherung hat kein misc_model, die
+    // Rundung darf nichts verschieben), und jedes andere Netz steht an dieser Lage in der .bsp oder hat einen Shader, den q3map2
+    // nicht setzt (netzFehlt).
+    const auto taugt = [&](const Gruppe& g) {
+        if (!bestimmt(g)) { return false; }
+        std::vector<std::array<double, 3>> mp;
+        std::vector<std::array<double, 3>> vp;
+        double A[3][3];
+        double t[3];
+        gruppenLage(g.paare, mp, vp, A, t);
+        const ModellLage l = lageAusMatrix(A, t);
+        if (schluesselFehler(l, mp, vp) > schluesselToleranz(streuungVon(vp).ausdehnung)) { return false; }
+        return !netzFehlt(modelle[static_cast<std::size_t>(g.modell)], g.netze, l, eckenRaster(), o.nichtGesetzt);
+    };
+    gruppen.erase(std::remove_if(gruppen.begin(), gruppen.end(), [&taugt](const Gruppe& g) { return !taugt(g); }), gruppen.end());
     // Eine Flaeche gehoert der Gruppe mit dem groessten Anteil gefundener Netze (bei
     // gleichen Modellen mehrdeutig)
     const auto anteil = [&](const Gruppe& g) {
@@ -837,27 +1055,12 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
         }
         if (eigene.empty() || eigene.size() != g.paare.size()) { continue; }
         const ModellDatei& m = modelle[static_cast<std::size_t>(g.modell)];
-        // Lage aus allen Ecken der Gruppe
         std::vector<std::array<double, 3>> mp;
         std::vector<std::array<double, 3>> vp;
-        for (const int pi : eigene) {
-            const Paarung& p = paare[static_cast<std::size_t>(pi)];
-            const ModellNetz& n = m.netze[static_cast<std::size_t>(p.netz)];
-            const Raw::Flaeche& fl = r.flaechen[static_cast<std::size_t>(p.flaeche)];
-            for (std::size_t i = 0; i < n.punkte.size(); ++i) {
-                mp.push_back({n.punkte[i][0], n.punkte[i][1], n.punkte[i][2]});
-                const auto& x = r.xyz[static_cast<std::size_t>(fl.fv) + i];
-                vp.push_back({x[0], x[1], x[2]});
-            }
-        }
         double A[3][3];
         double t[3];
+        gruppenLage(eigene, mp, vp, A, t);
         const Paarung& erster = paare[static_cast<std::size_t>(eigene.front())];
-        bool eben = false;
-        if (!affinLoesen(mp, vp, det3(erster.A) >= 0 ? 1 : -1, A, t, &eben)) {
-            std::memcpy(A, erster.A, sizeof(A));
-            std::memcpy(t, erster.t, sizeof(t));
-        }
         ModellTreffer tr;
         tr.pfad = m.pfad;
         tr.bspModell = bspModellVon[static_cast<std::size_t>(erster.flaeche)];
@@ -1007,7 +1210,8 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
             }
         }
         const bool mitSt = !md.netze.empty() && !md.netze.front().st.empty();
-        if (mEcken.size() < 4) { continue; }
+        // BSPRUECK: vier Ecken legt jede affine Abbildung auf vier andere - geprueft wird erst ab der fuenften
+        if (mEcken.size() < 4 || streuungVon(mEcken).verschieden < 5) { continue; }
         // Bezugsviereck im Modell: zwei Dreiecke mit gemeinsamer Kante, moeglichst nicht eben
         struct Viereck {
             double a[3], b[3], c[3], d[3];
@@ -1364,6 +1568,9 @@ RueckErgebnis modelleZurueckgewinnen(const std::string& bspDaten, const std::vec
                 tr.maxFehler = std::max(tr.maxFehler, std::sqrt(d2));
             }
             tr.rest = mp.empty() ? 0.0 : summe / static_cast<double>(mp.size());
+            // BSPRUECK: wie im ersten Durchgang - die Schluessel, wie sie in die Karte kommen, muessen die Ecken decken
+            if (schluesselFehler(tr.lage, mp, vp) > schluesselToleranz(streuungVon(vp).ausdehnung)) { continue; }
+            if (netzFehlt(md, std::set<int>(netzMitPool.begin(), netzMitPool.end()), tr.lage, eckenRaster(), o.nichtGesetzt)) { continue; }
             std::set<int> fl;
             for (const int di : pool) {
                 const Dr& d = alle[static_cast<std::size_t>(di)];

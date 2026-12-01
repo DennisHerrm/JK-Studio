@@ -4,15 +4,20 @@
 // Ohne Argumente (ctest karte_modellrueck): die Lage-Rechnung - Schluessel ->
 // Matrix -> Zerlegung -> Schluessel fuer Gier, Nicken, Rollen, gleiche und
 // ungleiche, negative Skalierung (Spiegelung wie "-500 500 500"); die Auswahl der
-// Kandidaten; der Dump-Leser.
+// Kandidaten; der Dump-Leser; BSPRUECK (rc615) falsche Treffer aus kleinen Netzen
+// und aus Modellen, die nur ein Netz mit dem echten teilen (falscheTreffer, eine
+// kleine RBSP im Speicher).
 //
 // Messung (Notizen): kartemodellrueck <karte.bsp> <modelle.bhmd> [<quelle.map>]
 // zaehlt die Treffer und vergleicht sie mit den misc_model der Quelle: Lage-,
-// Dreh- und Skalierungsfehler (aus M = A * A_quelle^-1), Fehlzuordnungen.
+// Dreh- und Skalierungsfehler (aus M = A * A_quelle^-1), Fehlzuordnungen; dazu
+// fuer jeden Treffer das Pruefkriterium (deckungPruefen, "Deckung: ... verletzt").
 #include "bhed/karte/modellrueck.h"
+#include "bhed/karte/bspoeffnen.h"
 #include "bhed/karte/pinsel.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <set>
 #include <cmath>
@@ -22,6 +27,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <cctype>
 #include <cstddef>
@@ -124,6 +130,195 @@ std::string wert(const std::vector<std::pair<std::string, std::string>>& e, cons
         if (klein(a) == k) { return b; }
     }
     return {};
+}
+
+std::string ohneEndung(const std::string& s) {
+    const std::size_t p = s.rfind('.');
+    const std::size_t q = s.rfind('/');
+    if (p == std::string::npos || (q != std::string::npos && p < q)) { return s; }
+    return s.substr(0, p);
+}
+
+// BSPRUECK (rc615, Testermeldung "huge huge random models from the library"): das Pruefkriterium fuer jeden zurueckgewonnenen
+// misc_model, so wie der Editor ihn schreibt (trefferSchluessel, gerundet) und q3map2 ihn einbackt (model.cpp ModelGetTransform:
+// origin + R(angles) * S(modelscale) * p; ein Netz mit _remap auf nodraw setzt q3map2 nicht, surface.cpp "don't emit nodraw
+// surfaces"):
+//   1. erster Durchgang: jede Ecke der Flaechen der .bsp, die er ersetzt, liegt auf einer Ecke eines sichtbaren Netzes (Lage,
+//      Groesse, Ausrichtung, nichts davon fehlt);
+//   2. jede Ecke jedes sichtbaren Netzes liegt auf einer Ecke der .bsp - das Modell zeigt nichts, was die .bsp nicht hat (im
+//      zweiten Durchgang, forcemeta, wie dort mindestens 90 % der Ecken);
+//   3. das ganze Modell, auch die versteckten Netze (der Editor zeichnet sie), liegt in den Grenzen der gezeichneten Geometrie der
+//      .bsp (aller Zeichenecken - Modell 0 hat nur die Grenzen der Pinsel, eingebackene Modelle reichen darueber hinaus, auf
+//      jeditemple_garden die Tempel mit modelscale_vec -500 500 500 um 39000 Einheiten): Groesse plausibel.
+// Toleranz: 0,25 Einheiten und 2e-4 je Einheit Ausdehnung der Flaechen (die Schluessel sind auf 0,01 / 0,01 Grad / 1e-4 gerundet).
+struct DeckungsBefund {
+    int geprueft = 0;
+    int verletzt = 0;
+    std::vector<std::string> texte;
+};
+
+DeckungsBefund deckungPruefen(const std::string& bspDaten, const std::vector<ModellDatei>& modelle, const std::vector<ModellTreffer>& treffer) {
+    DeckungsBefund b;
+    BspDatei bsp;
+    if (!bspLesen(bspDaten, bsp) || bsp.ident != "RBSP" || bsp.lumps.size() < 18) {
+        b.verletzt = 1;
+        b.texte.emplace_back(".bsp nicht lesbar");
+        return b;
+    }
+    const auto& L = bsp.lumps;
+    double welt[6] = {1e30, 1e30, 1e30, -1e30, -1e30, -1e30};
+    std::vector<std::array<double, 3>> xyz;
+    for (std::size_t i = 0; i + 80 <= L[10].size(); i += 80) {
+        float p[3];
+        std::memcpy(p, L[10].data() + i, 12);
+        xyz.push_back({p[0], p[1], p[2]});
+        for (int k = 0; k < 3; ++k) {
+            welt[k] = std::min(welt[k], static_cast<double>(p[k]));
+            welt[3 + k] = std::max(welt[3 + k], static_cast<double>(p[k]));
+        }
+    }
+    std::vector<int> idx;
+    for (std::size_t i = 0; i + 4 <= L[11].size(); i += 4) {
+        int v = 0;
+        std::memcpy(&v, L[11].data() + i, 4);
+        idx.push_back(v);
+    }
+    struct Fl {
+        int fv, fi, ni;
+    };
+    std::vector<Fl> fl;
+    for (std::size_t i = 0; i + 148 <= L[13].size(); i += 148) {
+        int v[7];
+        std::memcpy(v, L[13].data() + i, 28);
+        fl.push_back({v[3], v[5], v[6]});
+    }
+    const auto ents = mapEntitaeten(bspEntitaetenText(bsp));
+    std::map<std::string, const ModellDatei*> nachPfad;
+    for (const ModellDatei& m : modelle) { nachPfad[klein(m.pfad)] = &m; }
+    // Punkte in einem Raster von 1 Einheit: naechster Punkt (die Toleranz bleibt unter 1)
+    struct Raster {
+        struct Streu {
+            std::size_t operator()(const std::array<long long, 3>& c) const {
+                return static_cast<std::size_t>((static_cast<unsigned long long>(c[0]) * 73856093ULL) ^ (static_cast<unsigned long long>(c[1]) * 19349663ULL) ^
+                                                (static_cast<unsigned long long>(c[2]) * 83492791ULL));
+            }
+        };
+        std::unordered_map<std::array<long long, 3>, std::vector<std::array<double, 3>>, Streu> zellen;
+        void dazu(const std::array<double, 3>& p) {
+            zellen[{static_cast<long long>(std::floor(p[0])), static_cast<long long>(std::floor(p[1])), static_cast<long long>(std::floor(p[2]))}].push_back(p);
+        }
+        [[nodiscard]] double abstand(const std::array<double, 3>& p) const {
+            double best = 1e30;
+            if (!(std::fabs(p[0]) < 1e12 && std::fabs(p[1]) < 1e12 && std::fabs(p[2]) < 1e12)) { return best; }
+            const long long cx = static_cast<long long>(std::floor(p[0]));
+            const long long cy = static_cast<long long>(std::floor(p[1]));
+            const long long cz = static_cast<long long>(std::floor(p[2]));
+            for (long long dx = -1; dx <= 1; ++dx) {
+                for (long long dy = -1; dy <= 1; ++dy) {
+                    for (long long dz = -1; dz <= 1; ++dz) {
+                        const auto it = zellen.find({cx + dx, cy + dy, cz + dz});
+                        if (it == zellen.end()) { continue; }
+                        for (const auto& q : it->second) {
+                            best = std::min(best, std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])));
+                        }
+                    }
+                }
+            }
+            return best;
+        }
+    };
+    Raster alleEcken;
+    for (const auto& p : xyz) { alleEcken.dazu(p); }
+    for (const ModellTreffer& t : treffer) {
+        ++b.geprueft;
+        const auto it = nachPfad.find(klein(t.pfad));
+        if (it == nachPfad.end()) {
+            ++b.verletzt;
+            b.texte.push_back(t.pfad + ": Modell nicht im Dump");
+            continue;
+        }
+        const ModellDatei& m = *it->second;
+        const auto kv = trefferSchluessel(t);
+        ModellLage l = lageAusSchluesseln(kv);
+        if (t.bspModell > 0) {   // InsertModel: origin minus Ursprung der Brush-Entity
+            for (const auto& e : ents) {
+                if (wert(e, "model") != "*" + std::to_string(t.bspModell)) { continue; }
+                double po[3] = {0, 0, 0};
+                (void)std::sscanf(wert(e, "origin").c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]);
+                for (int k = 0; k < 3; ++k) { l.origin[k] -= po[k]; }
+                break;
+            }
+        }
+        std::set<std::string> versteckt;
+        for (const auto& [k, v] : kv) {
+            if (klein(k).compare(0, 6, "_remap") != 0) { continue; }
+            const std::size_t s = v.find(';');
+            if (s != std::string::npos && klein(v.substr(s + 1)) == "textures/system/nodraw") { versteckt.insert(klein(ohneEndung(v.substr(0, s)))); }
+        }
+        double M[3][3];
+        lageMatrix(l, M);
+        std::vector<std::array<double, 3>> bspListe;
+        double lo[3] = {1e30, 1e30, 1e30};
+        double hi[3] = {-1e30, -1e30, -1e30};
+        for (const int f : t.flaechen) {
+            if (f < 0 || f >= static_cast<int>(fl.size())) { continue; }
+            const Fl& x = fl[static_cast<std::size_t>(f)];
+            for (int i = 0; i < x.ni && x.fi + i < static_cast<int>(idx.size()); ++i) {
+                const int v = x.fv + idx[static_cast<std::size_t>(x.fi + i)];
+                if (v < 0 || v >= static_cast<int>(xyz.size())) { continue; }
+                const auto& p = xyz[static_cast<std::size_t>(v)];
+                bspListe.push_back(p);
+                for (int k = 0; k < 3; ++k) {
+                    lo[k] = std::min(lo[k], p[static_cast<std::size_t>(k)]);
+                    hi[k] = std::max(hi[k], p[static_cast<std::size_t>(k)]);
+                }
+            }
+        }
+        const double ausdehnung = std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
+        const double tol = std::min(0.9, 0.25 + 2e-4 * ausdehnung);
+        Raster modellEcken;
+        int sichtbar = 0;
+        int daneben = 0;
+        double groessterAbstand = 0;
+        double mlo[3] = {1e30, 1e30, 1e30};
+        double mhi[3] = {-1e30, -1e30, -1e30};
+        for (const ModellNetz& n : m.netze) {
+            const bool sicht = versteckt.count(klein(ohneEndung(n.shader))) == 0;
+            for (const auto& p : n.punkte) {
+                std::array<double, 3> q{};
+                for (int r = 0; r < 3; ++r) { q[static_cast<std::size_t>(r)] = l.origin[r] + M[r][0] * p[0] + M[r][1] * p[1] + M[r][2] * p[2]; }
+                for (int k = 0; k < 3; ++k) {
+                    mlo[k] = std::min(mlo[k], q[static_cast<std::size_t>(k)]);
+                    mhi[k] = std::max(mhi[k], q[static_cast<std::size_t>(k)]);
+                }
+                if (!sicht) { continue; }
+                ++sichtbar;
+                modellEcken.dazu(q);
+                const double d = alleEcken.abstand(q);
+                groessterAbstand = std::max(groessterAbstand, std::min(d, 1e9));
+                daneben += d > tol ? 1 : 0;
+            }
+        }
+        int fehlend = 0;
+        if (!t.forceMeta) {
+            for (const auto& p : bspListe) { fehlend += modellEcken.abstand(p) > tol ? 1 : 0; }
+        }
+        double draussen = 0;
+        for (int k = 0; k < 3; ++k) { draussen = std::max({draussen, welt[k] - mlo[k], mhi[k] - welt[3 + k]}); }
+        const bool deckt = t.forceMeta ? (sichtbar > 0 && static_cast<double>(daneben) <= 0.1 * static_cast<double>(sichtbar)) : (sichtbar > 0 && daneben == 0);
+        if (deckt && fehlend == 0 && draussen <= 1.0) { continue; }
+        ++b.verletzt;
+        std::string s;
+        for (const auto& [k, v] : kv) {
+            if (k == "classname" || klein(k).compare(0, 6, "_remap") == 0) { continue; }
+            s += k + " " + v + "  ";
+        }
+        char z[512];
+        std::snprintf(z, sizeof(z), "(%s, %d/%d Netze): %d Ecken der ersetzten Flaechen fehlen, %d von %d sichtbaren Ecken nicht in der .bsp (groesster Abstand %.3g, tol %.3g), %.1f Einheiten ausserhalb der Geometrie der .bsp",
+                      t.forceMeta ? "Durchgang 2" : "Durchgang 1", t.netzeGefunden, t.netzeGesamt, fehlend, daneben, sichtbar, groessterAbstand, tol, std::max(0.0, draussen));
+        b.texte.push_back(s + z);
+    }
+    return b;
 }
 
 void selbstPruefung() {
@@ -303,6 +498,185 @@ void selbstPruefung() {
     }
 }
 
+// --- BSPRUECK (rc615): falsche Treffer aus kleinen Netzen und aus Modellen, die nur ein Netz mit dem echten teilen -----------
+//
+// Eine kleine RBSP im Speicher: je Flaeche eine Dreiecksflaeche (MST_TRIANGLE_SOUP) mit Shader, Ecken (xyz, st) und Dreiecken in
+// der Reihenfolge, in der InsertModel sie setzt (Ecke = origin + R(angles) * S(modelscale) * Modellpunkt), Modell 0 mit allen
+// Flaechen und den Grenzen der Welt.
+struct TestFlaeche {
+    std::string shader;
+    std::vector<std::array<float, 3>> p;
+    std::vector<std::array<float, 2>> st;
+    std::vector<std::uint32_t> idx;
+};
+
+std::string testBsp(const std::vector<TestFlaeche>& flaechen, const float welt[6]) {
+    std::vector<std::string> L(18);
+    L[0] = std::string("{\n\"classname\" \"worldspawn\"\n}\n") + '\0';
+    std::vector<std::string> namen;
+    const auto u32 = [](std::string& s, std::uint32_t x) { s.append(reinterpret_cast<const char*>(&x), 4); };
+    const auto f32 = [](std::string& s, float x) { s.append(reinterpret_cast<const char*>(&x), 4); };
+    int ersteEcke = 0;
+    int ersterIndex = 0;
+    for (const TestFlaeche& f : flaechen) {
+        int sh = static_cast<int>(std::find(namen.begin(), namen.end(), f.shader) - namen.begin());
+        if (sh == static_cast<int>(namen.size())) { namen.push_back(f.shader); }
+        for (std::size_t i = 0; i < f.p.size(); ++i) {   // drawVert_t (RBSP): xyz, st, lightmap[4][2], normal, color[4][4] = 80 Byte
+            for (const float x : f.p[i]) { f32(L[10], x); }
+            f32(L[10], i < f.st.size() ? f.st[i][0] : 0.0F);
+            f32(L[10], i < f.st.size() ? f.st[i][1] : 0.0F);
+            L[10].append(60, '\0');
+        }
+        for (const std::uint32_t x : f.idx) { u32(L[11], x); }
+        std::string s;   // dsurface_t (RBSP), 148 Byte
+        u32(s, static_cast<std::uint32_t>(sh));
+        u32(s, 0xFFFFFFFFU);   // fogNum -1
+        u32(s, 3);             // MST_TRIANGLE_SOUP
+        u32(s, static_cast<std::uint32_t>(ersteEcke));
+        u32(s, static_cast<std::uint32_t>(f.p.size()));
+        u32(s, static_cast<std::uint32_t>(ersterIndex));
+        u32(s, static_cast<std::uint32_t>(f.idx.size()));
+        s.append(148 - s.size(), '\0');
+        L[13] += s;
+        ersteEcke += static_cast<int>(f.p.size());
+        ersterIndex += static_cast<int>(f.idx.size());
+    }
+    for (const std::string& n : namen) {
+        std::string s = n;
+        s.resize(64, '\0');
+        u32(s, 0);
+        u32(s, 1);
+        L[1] += s;
+    }
+    for (int k = 0; k < 6; ++k) { f32(L[7], welt[k]); }
+    u32(L[7], 0);
+    u32(L[7], static_cast<std::uint32_t>(flaechen.size()));
+    u32(L[7], 0);
+    u32(L[7], 0);
+    std::string d = "RBSP";
+    u32(d, 1);
+    std::size_t ofs = 8 + 18 * 8;
+    for (const std::string& l : L) {
+        u32(d, static_cast<std::uint32_t>(ofs));
+        u32(d, static_cast<std::uint32_t>(l.size()));
+        ofs += (l.size() + 3) & ~static_cast<std::size_t>(3);
+    }
+    for (const std::string& l : L) {
+        d += l;
+        d.append(((l.size() + 3) & ~static_cast<std::size_t>(3)) - l.size(), '\0');
+    }
+    return d;
+}
+
+ModellNetz testNetz(const std::string& shader, std::vector<std::array<float, 3>> p, std::vector<std::array<std::uint32_t, 3>> dr) {
+    ModellNetz n;
+    n.shader = shader;
+    for (const auto& x : p) { n.st.push_back({x[0] / 64.0F, x[1] / 64.0F + x[2] / 128.0F}); }
+    n.punkte = std::move(p);
+    n.dreiecke = std::move(dr);
+    return n;
+}
+ModellNetz quader(const std::string& shader, float hx, float hy, float hz) {
+    return testNetz(shader, {{-hx, -hy, -hz}, {hx, -hy, -hz}, {hx, hy, -hz}, {-hx, hy, -hz}, {-hx, -hy, hz}, {hx, -hy, hz}, {hx, hy, hz}, {-hx, hy, hz}},
+                    {{0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4}, {1, 2, 6}, {1, 6, 5}, {2, 3, 7}, {2, 7, 6}, {3, 0, 4}, {3, 4, 7}});
+}
+// Die Flaeche, die q3map2 aus dem Netz n an der Lage l macht (shader: wie in der .bsp, etwa nach _remap)
+TestFlaeche eingebacken(const ModellNetz& n, const ModellLage& l, const std::string& shader) {
+    double M[3][3];
+    lageMatrix(l, M);
+    TestFlaeche f;
+    f.shader = shader;
+    for (std::size_t i = 0; i < n.punkte.size(); ++i) {
+        const auto& p = n.punkte[i];
+        f.p.push_back({static_cast<float>(l.origin[0] + M[0][0] * p[0] + M[0][1] * p[1] + M[0][2] * p[2]),
+                       static_cast<float>(l.origin[1] + M[1][0] * p[0] + M[1][1] * p[1] + M[1][2] * p[2]),
+                       static_cast<float>(l.origin[2] + M[2][0] * p[0] + M[2][1] * p[1] + M[2][2] * p[2])});
+        f.st.push_back(n.st[i]);
+    }
+    for (const auto& d : n.dreiecke) {
+        for (const std::uint32_t x : d) { f.idx.push_back(x); }
+    }
+    return f;
+}
+
+void falscheTreffer() {
+    const auto lage = [](double x, double y, double z, double gier, double skala) {
+        ModellLage l;
+        l.origin[0] = x;
+        l.origin[1] = y;
+        l.origin[2] = z;
+        l.winkel[1] = gier;
+        l.skala[0] = l.skala[1] = l.skala[2] = skala;
+        return l;
+    };
+    const auto modell = [](const std::string& pfad, std::vector<ModellNetz> netze) {
+        ModellDatei m;
+        m.pfad = pfad;
+        m.geladen = true;
+        m.netze = std::move(netze);
+        return m;
+    };
+    const ModellNetz pyramide = testNetz("models/test/kiste_deckel", {{-10, -10, 0}, {10, -10, 0}, {10, 10, 0}, {-10, 10, 0}, {0, 0, 14}},
+                                         {{0, 2, 1}, {0, 3, 2}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
+    const ModellNetz oktaeder = testNetz("models/test/ysal", {{6, 0, 0}, {-6, 0, 0}, {0, 4, 0}, {0, -4, 0}, {0, 0, 9}, {0, 0, -9}},
+                                         {{0, 2, 4}, {2, 1, 4}, {1, 3, 4}, {3, 0, 4}, {2, 0, 5}, {1, 2, 5}, {3, 1, 5}, {0, 3, 5}});
+    // Ein Dreieck und ein Viereck (die Netze, aus denen ein Modell bisher irgendwohin kam: beam_statue, raven_cockpit)
+    const ModellNetz kristall = testNetz("textures/test/kristall", {{0, 0, 0}, {5, 3, 1}, {2, 6, 8}}, {{0, 1, 2}});
+    const ModellNetz schirm = testNetz("models/test/cockpit_schirm", {{20, -3, 4}, {20, 3, 4}, {22, 3, 9}, {22, -3, 9}}, {{0, 1, 2}, {0, 2, 3}});
+    const ModellNetz schildNetz = testNetz("models/test/schild", {{-16, 0, -8}, {16, 0, -8}, {16, 0, 8}, {-16, 0, 8}}, {{0, 1, 2}, {0, 2, 3}});
+    std::vector<ModellDatei> modelle;
+    modelle.push_back(modell("models/test/cockpit.md3", {quader("models/test/cockpit_innen", 30, 60, 20), schirm}));
+    modelle.push_back(modell("models/test/flagge.md3", {oktaeder, quader("models/test/stange", 2, 2, 60)}));   // vor ysal.md3
+    modelle.push_back(modell("models/test/kiste.md3", {quader("models/test/kiste", 16, 24, 8), pyramide}));
+    modelle.push_back(modell("models/test/schild.md3", {schildNetz}));
+    modelle.push_back(modell("models/test/statue.md3", {quader("models/test/statue", 40, 40, 100), kristall, kristall}));
+    modelle.push_back(modell("models/test/ysal.md3", {oktaeder}));
+    // Die .bsp: kiste (echt, angle 45, modelscale 1.5), ysal (echt, angle 30 - flagge.md3 teilt nur ihr Netz), schild (echt, ganz
+    // flach, angle 90, modelscale 2), dazu ein einzelnes Dreieck (Boden) und ein Viereck (Himmel), die zu keinem Modell gehoeren
+    std::vector<TestFlaeche> fl;
+    const ModellLage kisteLage = lage(100, 200, 50, 45, 1.5);
+    fl.push_back(eingebacken(modelle[2].netze[0], kisteLage, "models/test/kiste"));
+    fl.push_back(eingebacken(pyramide, kisteLage, "models/test/kiste_deckel"));
+    fl.push_back(eingebacken(oktaeder, lage(-300, 50, 20, 30, 1), "models/test/ysal"));
+    fl.push_back(eingebacken(schildNetz, lage(0, -400, 64, 90, 2), "models/test/schild"));
+    fl.push_back({"textures/test/boden", {{500, 0, 0}, {800, 0, 0}, {500, 400, 30}}, {{0, 0}, {1, 0}, {0, 1}}, {0, 1, 2}});
+    fl.push_back({"textures/test/himmel", {{-256, -128, 900}, {256, -128, 900}, {256, 128, 900}, {-256, 128, 900}}, {{0, 0}, {8, 0}, {8, 4}, {0, 4}}, {0, 1, 2, 0, 2, 3}});
+    const float welt[6] = {-1024, -1024, -256, 1024, 1024, 1024};
+    const std::string bsp = testBsp(fl, welt);
+    const RueckErgebnis e = modelleZurueckgewinnen(bsp, modelle, RueckOptionen{});
+    std::map<std::string, std::string> schluessel;
+    std::string alle;
+    for (const ModellTreffer& t : e.treffer) {
+        std::string s;
+        for (const auto& [k, v] : trefferSchluessel(t)) {
+            if (k != "classname" && k != "model") { s += k + "=" + v + " "; }
+        }
+        schluessel[t.pfad] = s;
+        alle += t.pfad + " " + s + "(" + std::to_string(t.netzeGefunden) + "/" + std::to_string(t.netzeGesamt) + " Netze); ";
+    }
+    std::printf("      BSPRUECK: %zu Treffer: %s\n", e.treffer.size(), alle.c_str());
+    pruefe(schluessel["models/test/kiste.md3"] == "origin=100 200 50 angle=45 modelscale=1.5 ", "BSPRUECK: echter Treffer kiste.md3 genau (angle 45, modelscale 1.5)");
+    pruefe(schluessel.count("models/test/statue.md3") == 0, "BSPRUECK: statue.md3 nicht aus einem einzelnen Dreieck (eins von drei Netzen) - ein Dreieck passt affin auf jedes");
+    pruefe(schluessel.count("models/test/cockpit.md3") == 0, "BSPRUECK: cockpit.md3 nicht aus einem Viereck (die Skalierung senkrecht dazu waere erfunden)");
+    pruefe(schluessel.count("models/test/flagge.md3") == 0 && schluessel["models/test/ysal.md3"] == "origin=-300 50 20 angle=30 ",
+           "BSPRUECK: das Ysalamiri ist ysal.md3, nicht flagge.md3 (deren Stange steht nicht in der .bsp)");
+    pruefe(schluessel["models/test/schild.md3"] == "origin=0 -400 64 angle=90 modelscale=2 ", "BSPRUECK: echtes flaches Modell schild.md3 bleibt (alle Netze, Shader wie in der .bsp)");
+    pruefe(e.treffer.size() == 3, "BSPRUECK: genau die drei echten Treffer");
+    const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer);
+    for (const std::string& t : d.texte) { std::printf("      VERLETZT %s\n", t.c_str()); }
+    pruefe(d.geprueft == static_cast<int>(e.treffer.size()) && d.verletzt == 0, "BSPRUECK: jeder Treffer deckt seine Flaechen, zeigt nichts, was die .bsp nicht hat, bleibt in ihren Grenzen");
+    // Ein Netz mit einem Shader, den q3map2 nicht setzt (surfaceparm nodraw), darf fehlen: kiste mit einer Kollisionshuelle
+    std::vector<ModellDatei> mitHuelle = modelle;
+    mitHuelle[2].netze.push_back(quader("models/test/kiste_huelle", 18, 26, 10));
+    RueckOptionen o;
+    pruefe(modelleZurueckgewinnen(bsp, mitHuelle, o).treffer.size() == 2, "BSPRUECK: kiste mit einem Netz, das nicht in der .bsp steht (Shader ohne nodraw) - kein Treffer");
+    o.nichtGesetzt.insert("models/test/kiste_huelle");
+    const RueckErgebnis e2 = modelleZurueckgewinnen(bsp, mitHuelle, o);
+    bool kiste = false;
+    for (const ModellTreffer& t : e2.treffer) { kiste = kiste || t.pfad == "models/test/kiste.md3"; }
+    pruefe(kiste && e2.treffer.size() == 3, "BSPRUECK: dieselbe kiste, die Huelle mit nodraw-Shader (nichtGesetzt) - Treffer");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -316,6 +690,7 @@ int main(int argc, char** argv) {
     }
     if (argc < 3) {
         selbstPruefung();
+        falscheTreffer();
         std::printf("kartemodellrueck: %d Pruefungen, %d Fehlschlaege\n", g_pruefungen, g_fehler);
         return g_fehler == 0 ? 0 : 1;
     }
@@ -361,6 +736,11 @@ int main(int argc, char** argv) {
     double maxRest = 0;
     for (const ModellTreffer& t : e.treffer) { maxRest = std::max(maxRest, t.maxFehler); }
     std::printf("groesster Eckenfehler eines Treffers: %.5f\n", maxRest);
+    {
+        const DeckungsBefund d = deckungPruefen(bsp, modelle, e.treffer);
+        std::printf("Deckung: %d Treffer geprueft, %d verletzt\n", d.geprueft, d.verletzt);
+        for (const std::string& t : d.texte) { std::printf("  VERLETZT %s\n", t.c_str()); }
+    }
     {
         std::map<std::string, int> jeShader;
         for (const auto& d : e.unerkannteDreiecke) { ++jeShader[d.shader]; }

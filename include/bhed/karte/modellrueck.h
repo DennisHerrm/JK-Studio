@@ -15,6 +15,13 @@
 // Ausgleichsrechnung (affin, kleinste Quadrate) bestimmt und in Drehung und
 // Skalierung zerlegt; nur Treffer mit Restfehler unter der Schwelle zaehlen.
 // Netze desselben Modells mit derselben Abbildung bilden einen Treffer.
+// BSPRUECK (rc615): und nur, wenn die gefundenen Ecken die Abbildung bestimmen
+// (mindestens 5, nicht in einer Ebene - ein Dreieck passt affin auf jedes Dreieck,
+// ein flaches Viereck auf jedes Viereck; ganz flache Modelle nur vollstaendig und mit
+// den Shadern der .bsp), die Schluessel, wie sie in die Karte kommen, die Ecken decken
+// und jedes andere Netz des Modells an dieser Lage in der .bsp steht oder einen Shader
+// hat, den q3map2 nicht setzt (RueckOptionen::nichtGesetzt) - sonst kam bis rc614 ein
+// Modell riesig, verzerrt oder als ein anderes, das nur ein Netz teilt, zurueck.
 //
 // Nicht erkennbar: forcemeta-Modelle (ihre Dreiecke verschmelzen mit anderen,
 // MergeMetaTriangles), Modelle, deren Datei im Spiel fehlt. Solche Dreiecke werden
@@ -41,6 +48,7 @@
 #include <cstdint>
 #include <memory>
 #include <functional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -138,6 +146,10 @@ struct RueckOptionen {
     double schwelle = 0.1;          // groesster Eckenabstand in Einheiten
     double relSchwelle = 1e-4;      // dazu je Einheit Ausdehnung des Netzes
     std::function<bool(double anteil)> fortschritt;   // false = abbrechen
+    // BSPRUECK (rc615): Shader, deren Flaechen q3map2 nicht setzt (surfaceparm nodraw, ShaderSkript::nichtZeichnen; klein, ohne
+    // Endung). Ein Netz eines Treffers, das an dessen Lage nicht in der .bsp steht, ist nur so erklaert - sonst gehoert die Stelle
+    // einem anderen Modell, das bloss ein Netz mit diesem teilt, und der Treffer faellt weg.
+    std::set<std::string> nichtGesetzt;
 };
 struct RueckErgebnisDreieck {
     double p[3][3];

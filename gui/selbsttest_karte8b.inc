@@ -1457,13 +1457,166 @@ std::vector<Schritt> undoliste() {
     return s;
 }
 
+// --- BSPRUECK (rc615, Testermeldung zu rc614: "when i open a bsp and it u know auto convert to map it spawns huge huge random
+// models from the library") -----------------------------------------------------------------------------------------------
+//
+// Jeder misc_model, den Open .bsp zurueckgewonnen hat, so wie er in der Karte steht (seine Schluessel) und q3map2 ihn einbackt
+// (model.cpp ModelGetTransform: origin + R(angles) * S(modelscale); ein Netz mit _remap auf nodraw setzt q3map2 nicht): jede Ecke
+// jedes anderen Netzes liegt auf einer Ecke der .bsp (forcemeta, spawnflags 4: wie die Suche mindestens 90 %) - das Modell zeigt
+// nichts, was die .bsp nicht hat -, und das ganze Modell, auch die versteckten Netze (der Editor zeichnet sie), liegt in den
+// Grenzen der gezeichneten Geometrie der .bsp (aller Zeichenecken, eine Einheit Spiel; Modell 0 hat nur die Grenzen der Pinsel, ein
+// echtes Modell reicht darueber hinaus). Die Netze aus dem Dump der Rueckgewinnung (<Arbeitsordner>/<Name>_modelle.bhmd),
+// die .bsp aus dem Arbeitsordner. Toleranz 0,25 Einheiten und 2e-4 je Einheit Ausdehnung (die Schluessel sind gerundet).
+struct RueckDeckung {
+    int modelle = 0;
+    int verletzt = 0;
+    std::string befund;   // die ersten Verletzungen
+    std::map<std::string, int> jeModell;
+};
+RueckDeckung rueckDeckung() {
+    RueckDeckung d;
+    const ke::Editor& e = ke::editor();
+    const std::string kartenDatei = e.name;
+    const std::size_t punkt = kartenDatei.rfind('.');
+    const std::string stamm = punkt == std::string::npos ? kartenDatei : kartenDatei.substr(0, punkt);
+    karte::BspDatei bsp;
+    std::vector<karte::ModellDatei> dump;
+    if (!karte::bspLesen(dateiInhalt(stamm + ".bsp"), bsp) || bsp.lumps.size() < 18 || !karte::modellDumpLesen(dateiInhalt(stamm + "_modelle.bhmd"), dump)) {
+        d.verletzt = 1;
+        d.befund = stamm + ".bsp oder " + stamm + "_modelle.bhmd nicht lesbar";
+        return d;
+    }
+    double welt[6] = {1e300, 1e300, 1e300, -1e300, -1e300, -1e300};
+    std::unordered_map<std::uint64_t, std::vector<std::array<float, 3>>> zellen;
+    const auto zelle = [](double x, double y, double z) {
+        const auto q = [](double v) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(v)) & 0x1FFFFF); };
+        return (q(x) << 42) ^ (q(y) << 21) ^ q(z);
+    };
+    for (std::size_t i = 0; i + 80 <= bsp.lumps[10].size(); i += 80) {
+        std::array<float, 3> p{};
+        std::memcpy(p.data(), bsp.lumps[10].data() + i, 12);
+        zellen[zelle(p[0], p[1], p[2])].push_back(p);
+        for (int k = 0; k < 3; ++k) {
+            welt[k] = std::min(welt[k], static_cast<double>(p[static_cast<std::size_t>(k)]));
+            welt[3 + k] = std::max(welt[3 + k], static_cast<double>(p[static_cast<std::size_t>(k)]));
+        }
+    }
+    const auto drauf = [&](const double* p, double tol) {
+        if (!(std::fabs(p[0]) < 1e9 && std::fabs(p[1]) < 1e9 && std::fabs(p[2]) < 1e9)) { return false; }
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    const auto it = zellen.find(zelle(p[0] + dx, p[1] + dy, p[2] + dz));
+                    if (it == zellen.end()) { continue; }
+                    for (const auto& q : it->second) {
+                        if ((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= tol * tol) { return true; }
+                    }
+                }
+            }
+        }
+        return false;
+    };
+    const auto kleinPfad = [](std::string s) {
+        for (char& c : s) { c = c == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+        return s;
+    };
+    const auto ohneEnd = [](const std::string& s) {
+        const std::size_t p = s.rfind('.');
+        return p == std::string::npos || (s.rfind('/') != std::string::npos && p < s.rfind('/')) ? s : s.substr(0, p);
+    };
+    for (const auto& en : e.karte.entitaeten()) {
+        if (en->klassenname() != "misc_model") { continue; }
+        ++d.modelle;
+        ++d.jeModell[kleinPfad(en->wert("model"))];
+        const karte::ModellDatei* m = nullptr;
+        for (const karte::ModellDatei& x : dump) {
+            if (kleinPfad(x.pfad) == kleinPfad(en->wert("model"))) { m = &x; }
+        }
+        std::string fund;
+        if (m == nullptr) {
+            fund = "nicht im Dump";
+        } else {
+            karte::ModellLage l = karte::lageAusSchluesseln(en->schluessel());
+            if (const std::string ziel = en->wert("target"); !ziel.empty()) {   // InsertModel: origin minus Ursprung der Brush-Entity
+                for (const auto& b : e.karte.entitaeten()) {
+                    if (b->wert("targetname") != ziel) { continue; }
+                    double po[3] = {0, 0, 0};
+                    (void)std::sscanf(b->wert("origin").c_str(), "%lf %lf %lf", &po[0], &po[1], &po[2]);
+                    for (int k = 0; k < 3; ++k) { l.origin[k] -= po[k]; }
+                    break;
+                }
+            }
+            std::set<std::string> versteckt;
+            for (const auto& [k, v] : en->schluessel()) {
+                const std::size_t s = v.find(';');
+                if (kleinPfad(k).compare(0, 6, "_remap") == 0 && s != std::string::npos && kleinPfad(v.substr(s + 1)) == "textures/system/nodraw") {
+                    versteckt.insert(kleinPfad(ohneEnd(v.substr(0, s))));
+                }
+            }
+            double M[3][3];
+            karte::lageMatrix(l, M);
+            std::vector<std::array<double, 3>> sicht;
+            double lo[3] = {1e300, 1e300, 1e300};
+            double hi[3] = {-1e300, -1e300, -1e300};
+            for (const karte::ModellNetz& n : m->netze) {
+                const bool zeigen = versteckt.count(kleinPfad(ohneEnd(n.shader))) == 0;
+                for (const auto& p : n.punkte) {
+                    std::array<double, 3> q{};
+                    for (int r = 0; r < 3; ++r) { q[static_cast<std::size_t>(r)] = l.origin[r] + M[r][0] * p[0] + M[r][1] * p[1] + M[r][2] * p[2]; }
+                    for (int k = 0; k < 3; ++k) {
+                        lo[k] = std::min(lo[k], q[static_cast<std::size_t>(k)]);
+                        hi[k] = std::max(hi[k], q[static_cast<std::size_t>(k)]);
+                    }
+                    if (zeigen) { sicht.push_back(q); }
+                }
+            }
+            double slo[3] = {1e300, 1e300, 1e300};
+            double shi[3] = {-1e300, -1e300, -1e300};
+            for (const auto& q : sicht) {
+                for (int k = 0; k < 3; ++k) {
+                    slo[k] = std::min(slo[k], q[static_cast<std::size_t>(k)]);
+                    shi[k] = std::max(shi[k], q[static_cast<std::size_t>(k)]);
+                }
+            }
+            const double aus = sicht.empty() ? 0.0 : std::sqrt((shi[0] - slo[0]) * (shi[0] - slo[0]) + (shi[1] - slo[1]) * (shi[1] - slo[1]) + (shi[2] - slo[2]) * (shi[2] - slo[2]));
+            const double tol = std::min(0.9, 0.25 + 2e-4 * aus);
+            std::size_t daneben = 0;
+            for (const auto& q : sicht) { daneben += drauf(q.data(), tol) ? 0U : 1U; }
+            double draussen = 0;
+            for (int k = 0; k < 3; ++k) { draussen = std::max({draussen, welt[k] - lo[k], hi[k] - welt[3 + k]}); }
+            const bool forceMeta = (std::atoi(en->wert("spawnflags").c_str()) & 4) != 0;
+            const bool deckt = !sicht.empty() && (forceMeta ? static_cast<double>(daneben) <= 0.1 * static_cast<double>(sicht.size()) : daneben == 0);
+            if (!deckt || draussen > 1.0) {
+                char z[200];
+                std::snprintf(z, sizeof(z), "%zu von %zu sichtbaren Ecken nicht in der .bsp, %.0f Einheiten ausserhalb ihrer Geometrie", daneben, sicht.size(), std::max(0.0, draussen));
+                fund = z;
+            }
+        }
+        if (fund.empty()) { continue; }
+        ++d.verletzt;
+        if (d.verletzt <= 5) {
+            d.befund += " [" + en->wert("model") + " origin " + en->wert("origin") + (en->hat("modelscale") ? " modelscale " + en->wert("modelscale") : "") +
+                        (en->hat("modelscale_vec") ? " modelscale_vec " + en->wert("modelscale_vec") : "") + ": " + fund + "]";
+        }
+    }
+    return d;
+}
+std::string rueckDeckungText(const RueckDeckung& d) {
+    return std::to_string(d.modelle) + " misc_model, " + std::to_string(d.verletzt) + " verletzt" + d.befund;
+}
+
 // --- Punkt 8: misc_model aus allen Modellordnern (Modell-Index) ------------------------
 //
 // Wirkung: t2_trip (Originalkarte, die Modelle liegen nicht in den Ordnern der
 // BSP-Shader - bisher 0 Kandidaten): Open .bsp ohne Index baut den Index ueber
 // alle Modelle des Spiels, die Ordnerregel liefert 0 Kandidaten, der Index die
-// passenden; misc_model kommen zurueck (vorher keine). Zweites Oeffnen: der Index
-// kommt aus dem Einstellungsordner (nichts neu), dasselbe Ergebnis, schneller.
+// passenden. BSPRUECK (rc615): bis rc614 hiess es "misc_model kommen zurueck (vorher
+// keine)" mit mindestens 13 Treffern - es waren falsche (mit den Modellen von Jedi
+// Academy einer: raven_cockpit.md3 aus seinem Bildschirm-Viereck, modelscale_vec 8952
+// 2140 11127, weit ausserhalb der Welt). Jetzt: jeder zurueckgewonnene misc_model deckt
+// die .bsp (rueckDeckung); dass der Index echte Modelle bringt, zeigt der Teil bsprueck
+// (mp/ffa4: crystal_blue liegt nicht in den Ordnern der Shader). Zweites Oeffnen: der
+// Index kommt aus dem Einstellungsordner (nichts neu), dasselbe Ergebnis, schneller.
 std::string miKarte() { return karteTestPfad("s8bmi\\t2_trip.bsp"); }
 
 std::vector<Schritt> modellindex() {
@@ -1502,15 +1655,18 @@ std::vector<Schritt> modellindex() {
     add(stufe8::warteSek("Rueckgewinnung mit Index-Aufbau fertig", [] {
         return !std::filesystem::exists(std::filesystem::path(miKarte())) || (ke::bspRueckStand().stand == 0 && ke::editor().bspRueckLetzt.sekunden > 0);
     }, 900));
-    add(pruefe("misc_model aus allen Modellordnern: t2_trip ohne Index - Index ueber alle Modelle gebaut und gespeichert, Ordnerregel 0 Kandidaten, mit Index Treffer", [erster] {
+    add(pruefe("misc_model aus allen Modellordnern: t2_trip ohne Index - Index ueber alle Modelle gebaut und gespeichert, Ordnerregel 0 Kandidaten, mit Index "
+               "Kandidaten, jeder misc_model deckt die .bsp (BSPRUECK)", [erster] {
         const ke::Editor& e = ke::editor();
         const auto& l = e.bspRueckLetzt;
         *erster = l;
+        const RueckDeckung d = rueckDeckung();
         diag::detail("Knopftest: Stufe 8b/8 erster Lauf: Index " + std::to_string(l.indexModelle) + " (neu " + std::to_string(l.indexNeu) + "), Kandidaten Ordner " +
                      std::to_string(l.kandidatenOrdner) + ", mit Index " + std::to_string(l.kandidaten) + ", Treffer " + std::to_string(l.treffer) + " (forcemeta " +
-                     std::to_string(l.forceMeta) + "), Fehler " + std::to_string(l.maxFehler) + ", " + std::to_string(l.sekunden) + " s");
-        return l.indexModelle > 500 && l.indexNeu == l.indexModelle && l.kandidatenOrdner == 0 && l.kandidaten > 0 && l.treffer >= 13 && l.maxFehler < 0.01 &&
-               std::filesystem::exists(std::filesystem::path(ke::modellIndexPfad())) && konsoleText().find(stufe8::vorlageAnfang(Str::KeRkIndex)) != std::string::npos;
+                     std::to_string(l.forceMeta) + "), Fehler " + std::to_string(l.maxFehler) + ", " + std::to_string(l.sekunden) + " s; Deckung: " + rueckDeckungText(d));
+        return l.indexModelle > 500 && l.indexNeu == l.indexModelle && l.kandidatenOrdner == 0 && l.kandidaten > 0 && l.maxFehler < 0.01 &&
+               d.modelle == static_cast<int>(l.treffer) && d.verletzt == 0 && std::filesystem::exists(std::filesystem::path(ke::modellIndexPfad())) &&
+               konsoleText().find(stufe8::vorlageAnfang(Str::KeRkIndex)) != std::string::npos;
     }));
     add(foto("karteneditor_s8b_modellindex"));
     add(tu("File > Open .bsp noch einmal (Index aus dem Einstellungsordner)", [] {
@@ -1583,6 +1739,68 @@ std::vector<Schritt> modellindex() {
     return s;
 }
 
+// BSPRUECK (rc615): Originalkarten von Jedi Academy, auf denen Open .bsp bis rc614 Modelle irgendwohin setzte - riesig, verzerrt,
+// oft ausserhalb der Welt (mp/ffa4: 439 misc_model, davon 348 beam_statue aus einem Dreieck, einem ihrer 14 Netze, 398 deckten die
+// .bsp nicht; mp/duel9: 32 von 34; hoth2: 13 von 18, darunter raven_cockpit mit modelscale_vec 2048 446 2444). Jeder misc_model muss
+// jetzt die .bsp decken (rueckDeckung); die echten bleiben und kommen dazu, wo ein falscher ihnen die Flaeche nahm (mp/ffa4 67,
+// darunter crystal_blue.md3, das nur der Modell-Index bringt; duel9 2; hoth2 5). Im Lauf allein (BHED_STUFE8B_NUR=bsprueck)
+// baut die erste Karte den Index neu, die anderen nehmen ihn aus dem Einstellungsordner.
+std::vector<Schritt> bsprueck() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    add(stufe2::grundzustand("BSPRUECK: Grundzustand"));
+    struct Probe {
+        const char* archiv;
+        const char* name;
+        int mindestens;
+        const char* nurIndex;   // ein Modell, das nur der Modell-Index bringt (nicht in den Ordnern der Shader)
+    };
+    for (const Probe k : {Probe{"maps/mp/ffa4.bsp", "ffa4", 60, "models/map_objects/mp/crystal_blue.md3"}, Probe{"maps/mp/duel9.bsp", "duel9", 2, nullptr},
+                          Probe{"maps/hoth2.bsp", "hoth2", 5, nullptr}}) {
+        const std::string pfad = karteTestPfad((std::string("s8bbr\\") + k.name + ".bsp").c_str());
+        add(tu(std::string("BSPRUECK: ") + k.archiv + " bereitstellen, File > Open .bsp mit Rueckgewinnung", [k, pfad] {
+            karteDialogeZu();
+            q3map2Bereitstellen();
+            std::filesystem::create_directories(std::filesystem::path(pfad).parent_path());
+            std::string bsp;
+            if (!readFromArchives(k.archiv, bsp) || bsp.size() < 8U) {
+                meldeFehler(std::string("BSPRUECK: ") + k.archiv + " nicht in den Spielarchiven");
+                return;
+            }
+            {
+                std::ofstream aus(std::filesystem::path(pfad), std::ios::binary | std::ios::trunc);
+                aus.write(bsp.data(), static_cast<std::streamsize>(bsp.size()));
+                if (!aus) {
+                    meldeFehler("BSPRUECK: " + pfad + " nicht geschrieben");
+                    return;
+                }
+            }
+            ke::Editor& e = ke::editor();
+            e.bspRueck = ke::Editor::BspRueckEinstellungen{};
+            e.bspRueck.flaechen = false;
+            e.bspRueckLetzt = ke::Editor::BspRueckLetzt{};
+            (void)ke::bspOeffnenDatei(pfad);
+        }));
+        add(stufe8::warteSek(std::string("BSPRUECK: ") + k.name + " Rueckgewinnung fertig", [pfad] {
+            return !std::filesystem::exists(std::filesystem::path(pfad)) || (ke::bspRueckStand().stand == 0 && ke::editor().bspRueckLetzt.sekunden > 0);
+        }, 900));
+        add(pruefe(std::string("BSPRUECK: ") + k.name + " - jeder zurueckgewonnene misc_model deckt die .bsp (nichts riesig, verzerrt oder ausserhalb ihrer Geometrie), die echten bleiben",
+                   [k] {
+                       const auto& l = ke::editor().bspRueckLetzt;
+                       const RueckDeckung d = rueckDeckung();
+                       const int nurIndex = k.nurIndex != nullptr && d.jeModell.count(k.nurIndex) != 0 ? d.jeModell.at(k.nurIndex) : 0;
+                       diag::detail(std::string("Knopftest: BSPRUECK ") + k.name + ": Treffer " + std::to_string(l.treffer) + " (forcemeta " + std::to_string(l.forceMeta) +
+                                    "), Kandidaten Ordner " + std::to_string(l.kandidatenOrdner) + ", mit Index " + std::to_string(l.kandidaten) + ", Index " +
+                                    std::to_string(l.indexModelle) + " (neu " + std::to_string(l.indexNeu) + "), " + std::to_string(l.sekunden) + " s; Deckung: " +
+                                    rueckDeckungText(d) + (k.nurIndex != nullptr ? "; " + std::string(k.nurIndex) + " " + std::to_string(nurIndex) : std::string()));
+                       return d.modelle == static_cast<int>(l.treffer) && d.verletzt == 0 && d.modelle >= k.mindestens && (k.nurIndex == nullptr || nurIndex > 0);
+                   }));
+        add(foto(std::string("karteneditor_s8b_bsprueck_") + k.name));
+    }
+    add(tu("BSPRUECK: Rueckgewinnung zuruecksetzen", [] { ke::editor().bspRueck = ke::Editor::BspRueckEinstellungen{}; }));
+    return s;
+}
+
 std::vector<Schritt> schritte() {
     std::vector<Schritt> s;
     const char* nur = std::getenv("BHED_STUFE8B_NUR");
@@ -1598,6 +1816,7 @@ std::vector<Schritt> schritte() {
     if (teil("spiegel")) { dazu(spiegel()); }
     if (teil("undoliste")) { dazu(undoliste()); }
     if (teil("modellindex")) { dazu(modellindex()); }
+    if (teil("bsprueck")) { dazu(bsprueck()); }
     return s;
 }
 

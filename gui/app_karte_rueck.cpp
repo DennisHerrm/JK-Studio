@@ -27,11 +27,14 @@
 #include "bhed/karte/ebenen.h"
 #include "bhed/karte/lichtschaetzung.h"
 #include "bhed/karte/modellrueck.h"
+#include "bhed/karte/optimierer.h"
 #include "bhed/karte/pinsel.h"
 #include "bhed/regelwerk.h"
 #include "bhed/sicherschreiben.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -40,6 +43,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -168,6 +172,14 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
     for (const char* endung : {"md3", "ase", "obj", "lwo", "3ds", "ms3d"}) {
         for (const std::string& p : ed.karteSpiel->fs.dateien("models/", endung, 16)) { pfade.push_back("models/" + p); }
     }
+    // BSPRUECK (rc615): die Shader, deren Flaechen q3map2 nicht setzt (surfaceparm nodraw, aus den Skripten, die bhed_q3map2 liest) -
+    // nur ein Netz mit so einem Shader darf an der Stelle eines Treffers in der .bsp fehlen (RueckOptionen::nichtGesetzt)
+    std::set<std::string> nichtGesetzt;
+    for (const auto& [name, eintrag] : ed.karteSpiel->q3map2.eintraege) {
+        std::string t = eintrag.text;
+        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (t.find("nodraw") != std::string::npos && karte::shaderSkriptLesen(eintrag.text, name).nichtZeichnen) { nichtGesetzt.insert(name); }
+    }
     // Stufe 8b Punkt 8: die Schluessel aller Modelle (Hauptfaden: das Dateisystem des
     // Editors), der Index aus dem Einstellungsordner, was darin fehlt oder veraltet ist
     std::vector<std::pair<std::string, std::string>> schluessel;   // Pfad -> Schluessel
@@ -237,7 +249,7 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
     g_r.indexSekunden = 0;
     g_r.kandidaten = 0;
     g_r.kandidatenOrdner = 0;
-    g_r.faden = std::thread([befehl, aus, bspDaten, indexBefehl, indexAus, indexPfad, liste, pfade, index, fehlend]() mutable {
+    g_r.faden = std::thread([befehl, aus, bspDaten, indexBefehl, indexAus, indexPfad, liste, pfade, index, fehlend, nichtGesetzt]() mutable {
         // Punkt 4: Lichter schaetzen (vor den Modellen - braucht keine Spieldateien)
         if (g_r.mitLichtern) {
             karte::LichtSchaetzOptionen lo;
@@ -351,6 +363,7 @@ void bspRueckStarten(const std::string& bspDaten, const std::string& ordner, con
             g_r.anteil = g_r.mitLichtern ? 0.3 + 0.7 * x : x;
             return !g_r.abbrechen.load();
         };
+        o.nichtGesetzt = std::move(nichtGesetzt);
         karte::RueckErgebnis erg = karte::modelleZurueckgewinnen(bspDaten, modelle, o);
         if (erg.abgebrochen) {
             g_r.stand = 5;
