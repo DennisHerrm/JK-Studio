@@ -152,6 +152,12 @@ Bildwiederholrate des Bildschirms (wie bei einer Kamerafahrt).
 
 ke_karte ist Umgebung: dasselbe Programm ohne Teil 2 (`exe_rot2`, karte1) hat mit diesen Einstellungen dieselben 55 FEHLER-Zeilen
 (Vergleich Zeile fuer Zeile gleich: RD DXT, KR stuhl, DXR, Nebel 9d/3 ...); die 45 unter Direct3D 11 stehen alle darunter.
+Gegenprobe mit dem rc614-Paket (Kopie in `Y:\werkzeuge\wetter615\exe_rc614`, BHED_UPDATE_API=127.0.0.1, dieselben Einstellungen,
+Direct3D 12): 351 OK, 53 FEHLER - 52 Zeilen gleich, die Zeile "DXR: gerechnet" nur mit anderer Zahl der abgebrochenen Baue (3 statt 1).
+Zwei Zeilen fehlen dort: "RD DXT: REST2 P2" und "RD DXT: MR9 P4". Das ist ein Wettlauf im Test, nicht Teil 1/2: nach dem Wechsel
+Jedi Outcast -> OpenJK wartet der Test nur auf kameraBilderFertig; kommen die Spielbilder nach einem Bild, sind sie richtig, nach zwei
+Bildern das Ersatzbild (51/119/255) und ohne Klammern. Gruppe rd allein: rc614-Paket 3 von 3 gruen, `exe_rot` (Programmcode wie rc614)
+rot, `exe_zw` gruen, `exe_gruen` rot, Endstand `exe_gruen2` 2 von 2 gruen.
 Bitgleich: ke_tester1811 mit `exe_rot2` und `exe_gruen2` (Direct3D 12) - 161 von 167 Fotos Byte fuer Byte gleich; anders sind die fuenf
 Fensterfotos `t1811_nutzer_*` (Oberflaeche mit Zeitanzeige) und `t1811_pendel_pendel_echt` (55 Bildpunkte am Pendel: es schwingt in
 diesem Teil mit laufender Uhr, die Aufnahme haengt am Zeitpunkt). ctest `-R "^(lint_|hilfe_orte)"` 7/7, Lints 0 von 33 rot.
