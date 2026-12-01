@@ -8,11 +8,15 @@
 // ohne Kompression, GL_CLAMP).
 namespace {
 
+// WETTER615: im letzten gezeichneten Bild stand die Kollision des Wetters noch aus (echtWetterTeilchen) - die Kamera zeichnet weiter
+// (ZeichenAnlass 2048 wie mit Teilchen); ohne Wetter im Bild false
+bool g_wetterWartet = false;
+
 void echtWetterZeichnen(const karte::Kamera& k, int breite, int hoehe, std::size_t geoStand, const kartegpu::Zustand3& basis) {
     Editor& ed = e();
     std::vector<gpu::KlingenQuad> quads;
     std::vector<std::pair<std::size_t, std::string>> abschnitte;
-    const int n = echtWetterTeilchen(k, breite, hoehe, geoStand, quads, abschnitte);
+    const int n = echtWetterTeilchen(k, breite, hoehe, geoStand, quads, abschnitte, g_wetterWartet);
     ed.echtLicht.wetterTeilchen = static_cast<std::size_t>(std::max(0, n));
     if (quads.empty()) { return; }
     static const int kFolge[6] = {0, 1, 2, 0, 2, 3};

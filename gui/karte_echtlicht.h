@@ -247,9 +247,14 @@ struct SpielDarstellung {
 };
 // TESTER1811 Punkt 2: das Wetter der offenen Karte fuer die Echtzeit-Ansicht (app_karte_spielbild.cpp) - die Teilchen dieses Bilds
 // aus den Entities der Karte (fx_snow, fx_rain, fx_wind, fx_spacedust, unter Movie Duels fx_lava und Weather/<karte>.cfg), ohne
-// Bauen; `abschnitte`: je Teilchenwolke das erste Quad und ihr Bild. Zurueck: die Zahl der Teilchen.
+// Bauen; `abschnitte`: je Teilchenwolke das erste Quad und ihr Bild. Zurueck: die Zahl der Teilchen. WETTER615: `wartet` - die
+// Kollision (wo es draussen ist) steht nach einer Aenderung der Geometrie noch aus (400 ms Ruhe); so lange zeichnet die Kamera weiter,
+// auch ohne Teilchen.
 int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_t geoStand, std::vector<bhed::gpu::KlingenQuad>& aus,
-                       std::vector<std::pair<std::size_t, std::string>>& abschnitte);
+                       std::vector<std::pair<std::size_t, std::string>>& abschnitte, bool& wartet);
+// WETTER615: die Karte, deren Weather/<name>.cfg unter Movie Duels gilt (IT_LoadWeatherParms) - die offene Karte (ihr Pfad), leer fuer
+// eine unbenannte. Fuer die Echtzeit-Ansicht und das Spielbild des Schnell-Backens.
+[[nodiscard]] std::string wetterKarte();
 // FIX2 P11 (Code-Pruefung seit rc610): je Shader einmal gerechnet und behalten - neu nach Flush & Reload Shaders
 // (Editor::neuGeladen), einem anderen Spielkontext und dem Leeren der Shader-Skripte (weltAktualisieren). Die Referenz
 // gilt bis zum naechsten dieser Ereignisse (nicht ueber Bilder hinweg merken).

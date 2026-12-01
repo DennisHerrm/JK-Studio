@@ -877,7 +877,8 @@ void spielbildZeitFest(double sekunden) { g_zeitFest = sekunden; }
 // Wie das Spielbild (wetterTeilchenFuer, app_wetter.cpp), aber aus den Entities der offenen Karte statt einer gebauten .bsp: aendert
 // der Nutzer eine Wetter-Entity, folgt das Bild. Wo es schneit (ContentsOutside), sagt die Kollision der Karte des Editors
 // (karte::kollisionAusKarte, derselbe Bau wie "Im Editor spielen"); sie wird erst gebaut, wenn die Karte Wetter hat, und nach einer
-// Aenderung der Geometrie erst, wenn diese 400 ms ruht (bis dahin gilt die vorige).
+// Aenderung der Geometrie erst, wenn diese 400 ms ruht (bis dahin gilt die vorige). WETTER615: eine neu geladene Karte (Open, New map,
+// Open .bsp, zuletzt geoeffnete Karten - alle ueber Editor::ladeZaehler) baut ihre sofort; die der vorigen Karte gilt fuer sie nicht.
 namespace {
 
 struct EchtWetter {
@@ -889,6 +890,7 @@ struct EchtWetter {
     std::shared_ptr<KollisionsKarte> kollision;
     std::size_t kollisionStand = static_cast<std::size_t>(-1);
     std::uint64_t kollisionNummer = 0;
+    std::size_t kollisionLadung = static_cast<std::size_t>(-1);   // WETTER615: Editor::ladeZaehler der Karte, aus der sie gebaut ist
     std::chrono::steady_clock::time_point geaendert;
     std::chrono::steady_clock::time_point start;
     bool laeuft = false;
@@ -914,10 +916,19 @@ std::vector<std::string> echtWetterParms(const std::string& shader) {
 
 void echtWetterZeitFest(double ms) { g_echtWetterZeitFest = ms; }
 
+std::string wetterKarte() {
+    // WETTER615: die OFFENE Karte (Map_Name; unbenannt: keine). Bis rc614 stand hier Editor::letzteKarte - "LastMap", die beim
+    // letzten Beenden offene Karte: unter Movie Duels galt die Weather-Datei jener Karte, und ein Kartenwechsel aenderte nichts.
+    const Editor& ed = editor();
+    return ed.name == "unnamed.map" ? std::string() : ed.name;
+}
+
 int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_t geoStand, std::vector<gpu::KlingenQuad>& aus,
-                       std::vector<std::pair<std::size_t, std::string>>& abschnitte) {
+                       std::vector<std::pair<std::size_t, std::string>>& abschnitte, bool& wartet) {
     Editor& ed = editor();
     EchtWetter& w = g_echtWetter;
+    wartet = false;
+    const std::string karteName = wetterKarte();
     const auto jetzt = std::chrono::steady_clock::now();
     if (!w.laeuft) {
         w.laeuft = true;
@@ -940,11 +951,11 @@ int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_
     bool mdDatei = false;
     if (regelwerkMovieDuels() && !regelwerkJediOutcast()) {
         const auto stand = static_cast<std::uint64_t>(g_app->texCacheStand);
-        if (!w.mdGefragt || w.mdKarte != ed.letzteKarte || w.mdStand != stand) {
+        if (!w.mdGefragt || w.mdKarte != karteName || w.mdStand != stand) {
             w.mdGefragt = true;
-            w.mdKarte = ed.letzteKarte;
+            w.mdKarte = karteName;
             w.mdStand = stand;
-            std::string name = ed.letzteKarte;
+            std::string name = karteName;
             const std::size_t st = name.find_last_of("/\\");
             if (st != std::string::npos) { name.erase(0, st + 1); }
             const std::size_t pt = name.find_last_of('.');
@@ -959,6 +970,11 @@ int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_
     if (!klassen && !mdDatei) {
         w.geoStand = static_cast<std::size_t>(-1);
         w.klassen = false;
+        if (w.kollision && w.kollisionLadung != ed.ladeZaehler) {   // WETTER615: Kollision und Entities einer anderen Karte freigeben
+            w.kollision.reset();
+            w.kollisionStand = static_cast<std::size_t>(-1);
+            std::vector<MapEntity>().swap(w.entities);
+        }
         return 0;
     }
     if (w.geoStand != geoStand || w.signatur != sig || w.klassen != klassen) {
@@ -969,20 +985,24 @@ int echtWetterTeilchen(const karte::Kamera& k, int breite, int hoehe, std::size_
         w.entities = karte::mapEntitaeten(ed.karte);
         ++w.nummer;
     }
-    // Die Kollision fuer ContentsOutside (nur mit Wetter in der Karte, siehe oben)
-    if (w.kollisionStand != geoStand &&
-        (!w.kollision || g_echtWetterZeitFest >= 0.0 || std::chrono::duration<double>(jetzt - w.geaendert).count() > 0.4)) {
+    // Die Kollision fuer ContentsOutside (nur mit Wetter in der Karte, siehe oben); die einer anderen Karte zaehlt nicht als vorige
+    if (w.kollisionStand != geoStand && (!w.kollision || w.kollisionLadung != ed.ladeZaehler || g_echtWetterZeitFest >= 0.0 ||
+                                         std::chrono::duration<double>(jetzt - w.geaendert).count() > 0.4)) {
         auto neu = std::make_shared<KollisionsKarte>();
         (void)karte::kollisionAusKarte(ed.karte, echtWetterParms, !regelwerkJediOutcast(), *neu);
         w.kollision = std::move(neu);
         w.kollisionStand = geoStand;
+        w.kollisionLadung = ed.ladeZaehler;
         ++w.kollisionNummer;
     }
+    // WETTER615: bis die Kollision zur Geometrie passt, zeichnet die Kamera weiter - auch wenn die vorige keine Teilchen liess (bis
+    // rc614 blieb das Bild dann ohne Wetter stehen, bis zur naechsten Eingabe)
+    wartet = w.kollisionStand != geoStand;
     WetterQuelle wq;
     wq.entities = &w.entities;
     wq.echtzeit = true;
     wq.geoNummer = w.kollisionNummer;
-    wq.karte = ed.letzteKarte;
+    wq.karte = karteName;
     wq.stand = w.nummer;
     wq.kollision = w.kollision;
     wq.ms = g_echtWetterZeitFest >= 0.0 ? g_echtWetterZeitFest : std::chrono::duration<double, std::milli>(jetzt - w.start).count();

@@ -4416,7 +4416,8 @@ void* spielbildFuerKamera(const karte::Kamera& k, int breite, int hoehe, bool ec
     // danach darueber, legt die Kamera die Tabelle von r_gammaShaders am Ende ueber das ganze Bild (RB_GammaCorrectRender laeuft
     // im Spiel einmal je Bild) - hier dann nicht
     const bool tabelleSpaeter = echtFolgt && !ed().echtLicht.gebackenZeigen;
-    return spielbildZeichnen(q->daten, q->nummer, q == &g_vorlage ? g_vorlagePfad : ed().letzteKarte, k, breite, hoehe, tabelleSpaeter);
+    // WETTER615: das Schnell-Backen ist die offene Karte - ihr Name gilt fuer Weather/<name>.cfg (bis rc614 "LastMap")
+    return spielbildZeichnen(q->daten, q->nummer, q == &g_vorlage ? g_vorlagePfad : wetterKarte(), k, breite, hoehe, tabelleSpaeter);
 }
 
 void spielbildTiefe(const float* matrix) {

@@ -868,6 +868,9 @@ Szene3 g_geo;
 Szene3 g_szene;
 // TEMPO: der Stand des Ladens (Editor::ladeZaehler), mit dem die Geometrie zuletzt auf die Grafikkarte ging
 std::size_t g_geoLadung = static_cast<std::size_t>(-1);
+// WETTER615: das letzte gezeichnete Bild sollte das Echtzeit-Licht zeigen, wartete aber auf die eben hochgeladene Geometrie einer neu
+// geladenen Karte - das naechste Bild kommt ohne Eingabe (ZeichenAnlass 4096)
+bool g_echtNachholen = false;
 // TEMPO Teil 3: der Plan des letzten vollen Neubaus der Geometrie (karte::kameraSzeneTeil) und was ausser den Primitiven an ihm haengt
 karte::KameraPlan g_geoPlan;
 std::uint64_t g_geoGlobal = 0;
@@ -1631,8 +1634,13 @@ bool kameraBrauchtBilder() {
     const Editor& ed = e();
     // TEMPO6: auch, solange der Asset-Browser Vorschauen im Arbeitsfaden liest (wie die Bilder: fertige kommen je Bild herein)
     // TEMPO8: und solange ein Verzeichnis des Texturbrowsers auf seine Bildmasse wartet
+    // WETTER615: und solange die Kamera Wetter zeigt (ZeichenAnlass 2048 im letzten Bild) - die Teilchen sind aus der Zeit gerechnet;
+    // ruhte die Hauptschleife (nach einer Sekunde ohne Eingabe vier Bilder je Sekunde), sprang das Wetter nur noch alle 250 ms weiter.
+    // Nur, wenn die Kamera im letzten Programmbild an der Reihe war (ein nicht gezeigtes Kamerafenster haelt nichts wach); ohne
+    // Wetter ruht das Programm wie bisher.
+    const bool wetter = (ed.kamFenster.anlass.laeuft & 2048U) != 0U && ed.kamFenster.programmBild + 1 >= ImGui::GetFrameCount();
     return ed.kamera.bewegung != 0U || ed.kamFenster.frei || !lager().fertig() || assetVorschauLaeuft() || modellBrowserLaedt() ||
-           texturenLaden();
+           texturenLaden() || wetter;
 }
 
 bool kameraBilderFertig() {
@@ -1991,7 +1999,9 @@ void kameraZeichnen() {
                             ((echtLichtAktiv() && ed.echtLicht.wuerfelAusstehend > 0) ? 256U : 0U) |   // rc610 LICHT1: Schattenwuerfel ausstehend
                             ((echtLichtAktiv() && ed.echtLicht.grasZeit) ? 512U : 0U) |   // rc610 R2a: Halme mit ssWindIdle oder Effekt-Halme
                             (ed.echtLicht.bewegteTeile > 0 ? 1024U : 0U) |                // TESTER1811: etwas bewegt sich
-                            ((echtLichtAktiv() && ed.echtLicht.wetter && ed.echtLicht.wetterTeilchen > 0) ? 2048U : 0U);   // TESTER1811: Wetter
+                            // TESTER1811: Wetter im Bild; WETTER615: auch, solange seine Kollision nach einer Aenderung aussteht
+                            ((echtLichtAktiv() && ed.echtLicht.wetter && (ed.echtLicht.wetterTeilchen > 0 || g_wetterWartet)) ? 2048U : 0U) |
+                            (g_echtNachholen ? 4096U : 0U);   // WETTER615: das Echtzeit-Licht wartete auf die Geometrie einer neuen Karte
     std::vector<float> lage(&vp[0], &vp[0] + 16);
     for (const float x : {static_cast<float>(f.breite), static_cast<float>(f.hoehe), static_cast<float>(c.msaa), hinten[0], hinten[1], hinten[2],
                           ed.farben.auswahl3d[0], ed.farben.auswahl3d[1], ed.farben.auswahl3d[2]}) {
@@ -2059,6 +2069,10 @@ void kameraZeichnen() {
                 std::vector<kartegpu::LinienPunkt>().swap(q->linienDaten);
             }
         }
+        // WETTER615: das erste Bild einer neu geladenen Karte zeichnet ohne Echtzeit-Licht (echtMitNeuerGeometrie: ihre Geometrie geht
+        // eben erst hoch) - das naechste zeigt es samt Wetter, auch ohne Eingabe. Bis rc614 blieb das Bild ohne Echtzeit-Licht und
+        // Wetter stehen, wenn keine Bilder mehr luden (dieselben Texturen wie die vorige Karte). Genau ein Bild mehr.
+        g_echtNachholen = !echtJetzt && !spielGebacken && echtLichtAktiv() && g_geo.gpuAktuell && g_geo.dreiecke.gueltig();
         const bool fuellen = c.modus != karte::KameraModus::Draht;
         const bool texturen = c.modus == karte::KameraModus::Textur || c.modus == karte::KameraModus::TexturDraht;
         kartegpu::Zustand3 basis;
@@ -2814,6 +2828,7 @@ void kameraZeichnen() {
         } else {
             ed.echtLicht.wetterMs = 0;
             ed.echtLicht.wetterTeilchen = 0;
+            g_wetterWartet = false;
         }
         // rc610 R3: das Gluehen wie RB_DrawSurfs (tr_backend.cpp:1335-1389): die Stufen mit glow noch einmal in einen schwarzen
         // Puffer mit der Tiefe der Szene (g_bRenderGlowingObjects: RB_IterateStagesGeneric laesst Stufen ohne glow weg, jede mit

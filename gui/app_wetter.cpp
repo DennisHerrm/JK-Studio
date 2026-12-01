@@ -272,15 +272,19 @@ void wetterBauen() {
     // GEOMETRIE - er bleibt beim Bearbeiten und geht erst mit einer neu
     // gelesenen Karte (Code-Pruefung rc592: vorher wirkte eine geaenderte
     // Flagge gar nicht, und eine neu kompilierte Karte behielt ihn).
+    // TESTER1811: ohne .bsp (Echtzeit-Ansicht) haengt er an der Kollision der Karte des Editors. WETTER615: eine neue Kollision leert
+    // ihn auch, wenn die Entities dieselben blieben - sie kommt 400 ms nach einer Aenderung der Geometrie, also nach dem neuen
+    // Schluessel; bis rc614 stand die Pruefung hinter dem gleichen Schluessel, und die Zellen behielten den Stand der vorigen
+    // Geometrie bzw. der zuvor offenen Karte (Flocken in neuem Stein, keine nach dem Loeschen, nach einem Kartenwechsel das
+    // Draussen der alten Karte).
+    if (g_quelle->echtzeit && g_satzEchtGeo != g_quelle->geoNummer) {
+        g_satzEchtGeo = g_quelle->geoNummer;
+        g_satz->draussen.clear();
+    }
     const std::string schl = g_quelle->karte + "|" + std::to_string(g_quelle->entities->size()) + "|" +
                              std::to_string(g_quelle->stand) + (regelwerkJediOutcast() ? "|jk2" : regelwerkMovieDuels() ? "|md" : "");
     if (schl == g_satz->wetter.schluessel) { return; }
-    if (g_quelle->echtzeit) {   // TESTER1811: ohne .bsp - der Draussen-Speicher haengt an der Kollision der Karte des Editors
-        if (g_satzEchtGeo != g_quelle->geoNummer) {
-            g_satzEchtGeo = g_quelle->geoNummer;
-            g_satz->draussen.clear();
-        }
-    } else if (g_satz->geoStand != g_quelle->geo->surfaces.data() || g_satz->geoFlaechen != g_quelle->geo->surfaces.size()) {
+    if (!g_quelle->echtzeit && (g_satz->geoStand != g_quelle->geo->surfaces.data() || g_satz->geoFlaechen != g_quelle->geo->surfaces.size())) {
         g_satz->geoStand = g_quelle->geo->surfaces.data();
         g_satz->geoFlaechen = g_quelle->geo->surfaces.size();
         g_satz->draussen.clear();
