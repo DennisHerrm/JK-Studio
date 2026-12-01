@@ -152,17 +152,62 @@ mp/ffa4 jetzt mindestens 50 statt 60 misc_model (54 nach dem Zusammenlegen; in d
 
 - 6 nicht erkannte Dreiecke liegen noch auf sichtbaren Netzen (mp/ffa3 pipe_corner 2, yavin1 ship_item04 3, jeditemple_garden
   TempleTower 1): einzelne Dreiecke verschmolzener Flächen, die der zweite Durchgang nicht beansprucht (vor Teil 2 dieselben).
-- Der zweite Durchgang rechnet in Untermodellen den Ursprung der Brush-Entity nicht zur Lage und setzt kein `target` (seit 8a);
-  nur das Zusammenlegen tut es. Nicht untersucht.
+- Der zweite Durchgang rechnete in Untermodellen den Ursprung der Brush-Entity nicht zur Lage und setzte kein `target`: in Teil 3
+  behoben.
+
+## Teil 3: misc_model in Brush-Entities (shank: "Mit beheben")
+
+Auftrag: der offene Punkt aus Teil 2 - der zweite Durchgang (forcemeta) rechnete in Untermodellen (*N, Brush-Entities) den origin
+der Entität nicht mit und setzte kein `target` (seit 8a, rc605).
+
+### Nachgestellt
+
+- q3map2 backt einen misc_model mit `target` in die Brush-Entity mit diesem `targetname` ein, mit origin minus deren origin
+  (model.cpp AddTriangleModels: `targetName` der Brush-Entity, `origin = e.vectorForKey("origin") - origin`); in der .bsp stehen
+  seine Dreiecke im Untermodell der Entität, in deren Koordinaten. Der erste Durchgang rechnet den origin dazu und setzt `target`,
+  der zweite tat es nicht: der misc_model stand um den origin der Entität versetzt in der Welt, ohne `target` - der Editor zeigte
+  ihn an der falschen Stelle, und ein neuer Bau hätte ihn in die Welt gebacken.
+- Auf den 57 Karten von Jedi Academy kein Fall (dort liegt kein Treffer des zweiten Durchgangs in einem Untermodell; jeditemple_garden
+  hat zwei Treffer in Untermodellen, beide aus dem ersten Durchgang und richtig). Darum:
+  - Unit-Test `untermodell` (ctest karte_modellrueck): eine kleine RBSP mit Modell 0 und *1 (func_door, origin 300 -40 64,
+    targetname tuer1), darin tuergriff.md3 mit einem fremden Dreieck verschmolzen (zweiter Durchgang) und tuerschild.md3 als
+    Dreiecksfläche (erster Durchgang).
+  - Selbsttest stufe8b/bsprueck, neuer Schritt: eine Testkarte (Raum, func_door mit targetname bsprueck_tuer und origin 192 0 64,
+    pillar.md3 bei 120 0 0, angle 30, target bsprueck_tuer, spawnflags 4) mit bhed_q3map2 -meta gebaut und mit File > Open .bsp
+    geöffnet - der echte Weg durch q3map2.
+- Prüfkriterium 6: ein Treffer in einem Untermodell trägt `target` = targetname der Brush-Entity; die Kriterien 1 bis 3 rechnen
+  deren origin heraus wie q3map2 (Test `deckungPruefen`; im Selbsttest `rueckDeckung` mit dem BSP-Modell jeder getroffenen Ecke
+  und origin/targetname aus dem Entity-Lump der .bsp).
+
+### Behebung
+
+`src/karte/modellrueck.cpp`, zweiter Durchgang: liegt der Treffer in einem Untermodell, kommt wie im ersten Durchgang der origin der
+Entität mit `"model" "*N"` dazu und `target` = ihr targetname. Das Zusammenlegen (Teil 2) rechnet die Lage beider Durchgänge damit
+gleich zurück.
+
+### Rot/Grün
+
+Rot mit dem Kern von karte1 d051a5368 (Teil 2) und den neuen Tests, Grün mit Teil 3.
+
+| Test | Rot | Grün |
+|---|---|---|
+| ctest `karte_modellrueck` (neu `untermodell`) | 34 Prüfungen, 2 Fehlschläge: tuergriff.md3 (zweiter Durchgang) mit `origin 10 0 16`, ohne target - VERLETZT: 8 von 8 sichtbaren Ecken nicht in der .bsp, 62 Einheiten außerhalb, target "" statt "tuer1"; tuerschild.md3 (erster Durchgang) richtig | 34 / 0: `origin 310 -40 80 angle 90 target tuer1 spawnflags 4` |
+| Selbsttest stufe8b/bsprueck (neu: Tuer-Karte, mit bhed_q3map2 -meta gebaut) | 20 OK, 1 FEHLER: pillar.md3 mit `origin -72 0 -64`, ohne target, "liegt in *1, target \"\" statt \"bsprueck_tuer\"" | 21 OK, 0 FEHLER: `origin 120 0 0 angle 30 target bsprueck_tuer spawnflags 4`, deckt die .bsp |
+| Selbsttest stufe8b/modellindex | - | 18 OK, 0 FEHLER |
+| Selbsttest stufe8/modelle (pillar.md3) | - | 19 OK, 0 FEHLER |
+| Messung 57 Karten von Jedi Academy und jeditemple_garden | 738 misc_model, 0 verletzt, 0 doppelt; garden 265 | gleich, jeder misc_model unverändert (kein Fall in den Karten) |
+
+Weitere Prüfungen: ctest `handbuch_sprachen` grün, alle 33 `tools/lint_*.py` 0. Handbuch: kein Text falsch geworden, kein Bild
+betroffen (das Foto `karteneditor_s8b_bsprueck_tuer` ist kein Handbuchbild).
 
 ## Changelog (6 Sprachen)
 
-- en: Map editor, Open .bsp: recovering misc_model no longer spawns huge, distorted or wrong models - a model now counts only if the meshes found fix its position, size and rotation and every other mesh of it is in the .bsp (a single triangle or a flat quad fits anywhere; a model that only shares one mesh with the real one is not set); the real models come back, also where a wrong one used to take their place; and each model comes back once - when part of it stood as its own triangle surface and the rest merged into others, or with its corners in another order, it came as two misc_model in one place, or one of its meshes came a second time as an extra brush (reported for rc614).
-- de: Karten-Editor, Open .bsp: die Rückgewinnung der misc_model setzt keine riesigen, verzerrten oder falschen Modelle mehr - ein Modell zählt nur, wenn die gefundenen Netze Lage, Größe und Drehung festlegen und jedes andere Netz von ihm in der .bsp steht (ein einzelnes Dreieck oder ein flaches Viereck passt überall; ein Modell, das mit dem echten nur ein Netz teilt, kommt nicht); die echten Modelle kommen zurück, auch dort, wo bisher ein falsches ihren Platz nahm; und jedes Modell kommt einmal - stand ein Teil als eigene Dreiecksfläche und der Rest mit anderen verschmolzen, oder mit anders geordneten Ecken, kamen zwei misc_model an eine Stelle oder ein Netz ein zweites Mal als zusätzlicher Brush (gemeldet zu rc614).
-- zh: 地图编辑器,Open .bsp:恢复 misc_model 时不再生成巨大、变形或错误的模型——只有当找到的网格能确定位置、大小和旋转,并且模型的其他每个网格都在 .bsp 中时,才算作该模型(单个三角形或平面四边形到处都能对上;只与真实模型共用一个网格的模型不会被放置);真实的模型会回来,包括以前被错误模型占据位置的地方;并且每个模型只回来一次——如果模型的一部分是单独的三角形表面而其余部分与其他表面合并,或者顶点顺序不同,以前会在同一位置出现两个 misc_model,或者某个网格作为额外的画刷再出现一次(针对 rc614 的报告)。
-- ja: マップエディター、Open .bsp:misc_model の復元で、巨大な・ゆがんだ・間違ったモデルが置かれなくなりました。見つかったメッシュが位置・大きさ・回転を決め、モデルのほかのメッシュもすべて .bsp にある場合だけモデルとして数えます(三角形 1 つや平らな四角形はどこにでも合います。本物とメッシュを 1 つ共有するだけのモデルは置きません)。本物のモデルは、これまで間違ったモデルに場所を取られていた所でも戻ります。また、各モデルは 1 回だけ戻ります。一部が独立した三角形面で残りがほかの面と統合されていたり、頂点の順序が違ったりすると、同じ場所に misc_model が 2 つ置かれたり、メッシュが追加のブラシとしてもう一度現れたりしていました(rc614 への報告)。
-- es: Editor de mapas, Open .bsp: al recuperar misc_model ya no aparecen modelos enormes, deformados o equivocados: un modelo solo cuenta si las mallas encontradas fijan su posición, tamaño y rotación y todas sus demás mallas están en el .bsp (un solo triángulo o un cuadrilátero plano encaja en cualquier sitio; no se coloca un modelo que solo comparte una malla con el verdadero); los modelos verdaderos vuelven, también donde antes uno equivocado ocupaba su lugar; y cada modelo vuelve una sola vez: si una parte estaba como superficie de triángulos propia y el resto fusionado con otras, o con los vértices en otro orden, aparecían dos misc_model en el mismo sitio o una malla una segunda vez como brush adicional (informado sobre rc614).
-- cs: Editor map, Open .bsp: obnova misc_model už nevytváří obří, zkreslené ani chybné modely - model se počítá jen tehdy, když nalezené sítě určí jeho polohu, velikost i natočení a každá další jeho síť je v .bsp (jediný trojúhelník nebo plochý čtyřúhelník pasuje kamkoli; model, který se skutečným sdílí jen jednu síť, se nepostaví); skutečné modely se vracejí, i tam, kde dosud jejich místo zabral chybný; a každý model se vrací jen jednou - když část stála jako samostatná trojúhelníková plocha a zbytek byl sloučen s jinými, nebo s vrcholy v jiném pořadí, objevily se na jednom místě dva misc_model nebo se síť objevila podruhé jako další brush (hlášeno k rc614).
+- en: Map editor, Open .bsp: recovering misc_model no longer spawns huge, distorted or wrong models - a model now counts only if the meshes found fix its position, size and rotation and every other mesh of it is in the .bsp (a single triangle or a flat quad fits anywhere; a model that only shares one mesh with the real one is not set); the real models come back, also where a wrong one used to take their place; and each model comes back once - when part of it stood as its own triangle surface and the rest merged into others, or with its corners in another order, it came as two misc_model in one place, or one of its meshes came a second time as an extra brush; a model in a brush entity that the compiler merged into other surfaces comes back where the entity shows it, with target on the entity - before it stood in the world at the wrong place (reported for rc614).
+- de: Karten-Editor, Open .bsp: die Rückgewinnung der misc_model setzt keine riesigen, verzerrten oder falschen Modelle mehr - ein Modell zählt nur, wenn die gefundenen Netze Lage, Größe und Drehung festlegen und jedes andere Netz von ihm in der .bsp steht (ein einzelnes Dreieck oder ein flaches Viereck passt überall; ein Modell, das mit dem echten nur ein Netz teilt, kommt nicht); die echten Modelle kommen zurück, auch dort, wo bisher ein falsches ihren Platz nahm; und jedes Modell kommt einmal - stand ein Teil als eigene Dreiecksfläche und der Rest mit anderen verschmolzen, oder mit anders geordneten Ecken, kamen zwei misc_model an eine Stelle oder ein Netz ein zweites Mal als zusätzlicher Brush; ein Modell in einer Brush-Entity, das der Compiler mit anderen Flächen verschmolzen hat, kommt dort zurück, wo die Entity es zeigt, mit target auf die Entity - bisher stand es an falscher Stelle in der Welt (gemeldet zu rc614).
+- zh: 地图编辑器,Open .bsp:恢复 misc_model 时不再生成巨大、变形或错误的模型——只有当找到的网格能确定位置、大小和旋转,并且模型的其他每个网格都在 .bsp 中时,才算作该模型(单个三角形或平面四边形到处都能对上;只与真实模型共用一个网格的模型不会被放置);真实的模型会回来,包括以前被错误模型占据位置的地方;并且每个模型只回来一次——如果模型的一部分是单独的三角形表面而其余部分与其他表面合并,或者顶点顺序不同,以前会在同一位置出现两个 misc_model,或者某个网格作为额外的画刷再出现一次;位于画刷实体中、被编译器与其他表面合并的模型会回到该实体显示它的位置,并带有指向该实体的 target——以前它位于世界中的错误位置(针对 rc614 的报告)。
+- ja: マップエディター、Open .bsp:misc_model の復元で、巨大な・ゆがんだ・間違ったモデルが置かれなくなりました。見つかったメッシュが位置・大きさ・回転を決め、モデルのほかのメッシュもすべて .bsp にある場合だけモデルとして数えます(三角形 1 つや平らな四角形はどこにでも合います。本物とメッシュを 1 つ共有するだけのモデルは置きません)。本物のモデルは、これまで間違ったモデルに場所を取られていた所でも戻ります。また、各モデルは 1 回だけ戻ります。一部が独立した三角形面で残りがほかの面と統合されていたり、頂点の順序が違ったりすると、同じ場所に misc_model が 2 つ置かれたり、メッシュが追加のブラシとしてもう一度現れたりしていました。ブラシエンティティの中でコンパイラーがほかの面と統合したモデルも、エンティティが示す位置に、そのエンティティへの target 付きで戻ります。これまではワールドの間違った位置にありました(rc614 への報告)。
+- es: Editor de mapas, Open .bsp: al recuperar misc_model ya no aparecen modelos enormes, deformados o equivocados: un modelo solo cuenta si las mallas encontradas fijan su posición, tamaño y rotación y todas sus demás mallas están en el .bsp (un solo triángulo o un cuadrilátero plano encaja en cualquier sitio; no se coloca un modelo que solo comparte una malla con el verdadero); los modelos verdaderos vuelven, también donde antes uno equivocado ocupaba su lugar; y cada modelo vuelve una sola vez: si una parte estaba como superficie de triángulos propia y el resto fusionado con otras, o con los vértices en otro orden, aparecían dos misc_model en el mismo sitio o una malla una segunda vez como brush adicional; un modelo dentro de una entidad de brushes que el compilador fusionó con otras superficies vuelve donde la entidad lo muestra, con target hacia la entidad; antes quedaba en un lugar equivocado del mundo (informado sobre rc614).
+- cs: Editor map, Open .bsp: obnova misc_model už nevytváří obří, zkreslené ani chybné modely - model se počítá jen tehdy, když nalezené sítě určí jeho polohu, velikost i natočení a každá další jeho síť je v .bsp (jediný trojúhelník nebo plochý čtyřúhelník pasuje kamkoli; model, který se skutečným sdílí jen jednu síť, se nepostaví); skutečné modely se vracejí, i tam, kde dosud jejich místo zabral chybný; a každý model se vrací jen jednou - když část stála jako samostatná trojúhelníková plocha a zbytek byl sloučen s jinými, nebo s vrcholy v jiném pořadí, objevily se na jednom místě dva misc_model nebo se síť objevila podruhé jako další brush; model v brush entitě, který překladač sloučil s jinými plochami, se vrací tam, kde ho entita ukazuje, s target na entitu - dříve stál ve světě na špatném místě (hlášeno k rc614).
 
 ## Offen (Teil 1)
 
