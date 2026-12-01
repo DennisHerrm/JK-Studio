@@ -52,6 +52,7 @@ constexpr const char* kTeil = "textures/t1811/teil";                // Lightmap 
 constexpr const char* kFlare = "textures/t1811/flare";              // autosprite, q3map_surfacelight 400, q3map_lightRGB 1 0.5 0.25
 constexpr const char* kFlare2 = "textures/t1811/flare2";            // autosprite2, q3map_surfacelight 400, Farbe aus dem Bild (si.color)
 constexpr const char* kFlareAus = "textures/t1811/flare_aus";       // wie flare, ohne q3map_surfacelight (Kontrolle)
+constexpr const char* kGrasWind = "textures/t1811/gras_wind";       // WETTER615 Teil 2: Halme im Wind (surfaceSprites, ssWindIdle)
 
 void quelleSchreiben() {
     std::vector<Pk3Datei> pk3;
@@ -90,6 +91,11 @@ void quelleSchreiben() {
     sh += std::string(kFlare) + flare("textures/t1811/flare", "autosprite", "\tq3map_surfacelight 400\n\tq3map_lightRGB 1 0.5 0.25\n");
     sh += std::string(kFlare2) + flare("textures/t1811/flare2", "autosprite2", "\tq3map_surfacelight 400\n");
     sh += std::string(kFlareAus) + flare("textures/t1811/flare", "autosprite", "");
+    // WETTER615 Teil 2: Halme im Wind (surfaceSprites mit ssWind/ssWindIdle wie textures/yavin/s_rock1_vines) - sie haengen an der Zeit
+    sh += std::string(kGrasWind) +
+          "\n{\n\tqer_editorimage textures/t1811/gruen\n\tq3map_nolightmap\n\t{\n\t\tmap textures/t1811/gruen\n\t}\n\t{\n\t\tmap textures/t1811/weiss\n"
+          "\t\tsurfaceSprites vertical 8 24 24 2000\n\t\tssFademax 3000\n\t\tssWind 1\n\t\tssWindIdle 1\n\t\talphaFunc GE128\n\t\tdepthWrite\n"
+          "\t\trgbGen vertex\n\t}\n}\n";
     pk3.push_back({"shaders/t1811.shader", sh});
     // unter Jedi Academy lesen Editor (ShaderList_addFromArchive) und bhed_q3map2 nur die Dateien der shaderlist.txt - jedes Archiv
     // traegt seine eigene bei
@@ -1693,6 +1699,187 @@ std::vector<Schritt> wetterMovieDuels() {
     return s;
 }
 
+// --- WETTER615 Teil 2: auch Effekte, Halme im Wind und bewegte Entities laufen ohne Eingabe weiter -------------------------------------
+// Wie das Wetter (Teil wetterfolgt, Lesart 1): ohne Maus und Tastatur ruht die Hauptschleife nach einer Sekunde (vier Bilder je Sekunde,
+// darfRuhen). Was die Echtzeit-Ansicht aus der Zeit rechnet - fx_runner (ZeichenAnlass 32), Halme mit ssWind/ssWindIdle (512),
+// func_rotating, func_bobbing, func_pendulum, func_train (1024) - muss sie wachhalten, solange die zuletzt gezeigte Kamera es zeigt;
+// Effekte nur, wenn wirklich welche im Bild laufen. Ohne solche Inhalte (Schalter aus, Karte ohne) ruht das Programm wie bisher, und
+// die Kamera zeichnet nicht neu. Je Inhalt eine Karte: der Hof ohne Punktlicht, das Teil vor der Kamera.
+namespace ll {
+std::string pfad(const char* name) { return karteTestPfad((std::string("t1811_l") + name + ".map").c_str()); }
+const karte::Vektor3f kMitte(-700, 0, 64);   // vor der Kamera kAuge
+// Ein Brush-Teil mit Ursprungs-Pinsel (ursprung: Mitte des Ursprungs-Pinsels)
+std::shared_ptr<karte::Entitaet> teil(karte::Karte& k, const karte::TexturProjektion& proj, const char* klasse, const karte::Vektor3f& mitte,
+                                      const karte::Vektor3f& halb, const karte::Vektor3f& ursprung) {
+    auto e = k.neueEntitaet(klasse, true);
+    auto p = std::make_shared<karte::Pinsel>();
+    p->quaderBauen(karte::Kasten(mitte, halb), kTeil, proj, k.kontext);
+    e->kindEinfuegen(p);
+    auto o = std::make_shared<karte::Pinsel>();
+    o->quaderBauen(karte::Kasten(ursprung, karte::Vektor3f(8, 8, 8)), "textures/system/origin", proj, k.kontext);
+    e->kindEinfuegen(o);
+    k.entitaetEinfuegen(e);
+    return e;
+}
+std::shared_ptr<karte::Entitaet> punkt(karte::Karte& k, const char* klasse, const char* ort) {
+    auto e = k.neueEntitaet(klasse, false);
+    e->setzen("origin", ort);
+    k.entitaetEinfuegen(e);
+    return e;
+}
+void kartenSchreiben() {
+    Hof h;
+    h.umgebung = "80";
+    h.beckenLicht = false;
+    Hof e = h;   // fx_runner (env/fire, laeuft immer wieder: weder START_OFF noch ONESHOT)
+    e.zusatz = [](karte::Karte& k, const karte::TexturProjektion&) { punkt(k, "fx_runner", "-700 0 16")->setzen("fxFile", "env/fire"); };
+    hofSchreiben(e, pfad("e"));
+    Hof g = h;   // Halme im Wind auf einem Rasenstueck vor der Kamera
+    g.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto p = std::make_shared<karte::Pinsel>();
+        p->quaderBauen(karte::Kasten(karte::Vektor3f(-600, 0, 4), karte::Vektor3f(192, 192, 4)), kGrasWind, proj, k.kontext);
+        k.weltHolenOderAnlegen()->kindEinfuegen(p);
+    };
+    hofSchreiben(g, pfad("g"));
+    Hof r = h;   // func_rotating START_ON, speed 100
+    r.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto t = teil(k, proj, "func_rotating", kMitte, karte::Vektor3f(16, 64, 32), kMitte + karte::Vektor3f(0, -64, 0));
+        t->setzen("spawnflags", "1");
+        t->setzen("speed", "100");
+    };
+    hofSchreiben(r, pfad("r"));
+    Hof b = h;   // func_bobbing, height 64, speed 4
+    b.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto t = teil(k, proj, "func_bobbing", kMitte, karte::Vektor3f(16, 64, 16), kMitte);
+        t->setzen("height", "64");
+        t->setzen("speed", "4");
+    };
+    hofSchreiben(b, pfad("b"));
+    Hof p = h;   // func_pendulum, speed 40, am Ursprungs-Pinsel ueber dem Klotz
+    p.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto t = teil(k, proj, "func_pendulum", kMitte + karte::Vektor3f(0, 0, 32), karte::Vektor3f(16, 16, 64), kMitte + karte::Vektor3f(0, 0, 96));
+        t->setzen("speed", "40");
+    };
+    hofSchreiben(p, pfad("p"));
+    Hof t = h;   // func_train ohne targetname zwischen zwei path_corner, speed 100
+    t.zusatz = [](karte::Karte& k, const karte::TexturProjektion& proj) {
+        auto z = teil(k, proj, "func_train", kMitte, karte::Vektor3f(16, 16, 16), kMitte);
+        z->setzen("target", "t1811_p1");
+        z->setzen("speed", "100");
+        auto p1 = punkt(k, "path_corner", "-700 -150 64");
+        p1->setzen("targetname", "t1811_p1");
+        p1->setzen("target", "t1811_p2");
+        auto p2 = punkt(k, "path_corner", "-700 150 64");
+        p2->setzen("targetname", "t1811_p2");
+        p2->setzen("target", "t1811_p1");
+    };
+    hofSchreiben(t, pfad("t"));
+    hofSchreiben(h, pfad("c"));   // ohne solche Inhalte
+}
+// Oeffnen mit laufenden Uhren (Effekte, Halme, Bewegung, Wetter), alle Schalter an, die Kamera auf das Teil
+Schritt oeffnen(const std::string& was, const std::string& p, const karte::Vektor3f& ziel) {
+    return tu("T1811 Leerlauf: " + was + " oeffnen (Uhren laufen, Schalter an)", [p, ziel] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(p);
+        wf::kameraSetzen();
+        e.kamera.winkel = blick(kAuge, ziel);
+        e.echtLicht.backen = false;
+        e.echtLicht.spielbild = false;
+        e.echtLicht.effekte = true;
+        e.echtLicht.bewegung = true;
+        e.echtLicht.wetter = true;
+        g_app->zeigeGras = true;
+        ke::echtWetterZeitFest(-1.0);
+        ke::echtEffekteZeitFest(-1.0);
+        ke::bewegungZeitFest(-1.0);
+        ke::spielbildZeitFest(-1.0);
+        ke::neuZeichnen();
+    });
+}
+}  // namespace ll
+
+std::vector<Schritt> leerlaufInhalte() {
+    std::vector<Schritt> s;
+    auto add = [&s](Schritt x) { s.push_back(std::move(x)); };
+    auto add2 = [&s](std::vector<Schritt> v) {
+        for (Schritt& x : v) { s.push_back(std::move(x)); }
+    };
+    add(tu("T1811 Leerlauf: Karten schreiben (fx_runner, Halme im Wind, func_rotating, func_bobbing, func_pendulum, func_train, ohne)",
+           [] { ll::kartenSchreiben(); }));
+    // Ein Inhalt: oeffnen, warten bis er laeuft (da), Leerlauf messen; dann den Schalter aus (aus) und noch einmal messen
+    const auto inhalt = [&add, &add2](const std::string& name, const char* datei, const karte::Vektor3f& ziel, std::function<bool()> da,
+                                      std::function<void()> aus) {
+        add(ll::oeffnen(name, ll::pfad(datei), ziel));
+        add(wf::lichtFertig("Leerlauf " + name));
+        add(warteBis("T1811 Leerlauf: " + name + " laeuft in der Echtzeit-Ansicht", da, 600));
+        add(bilder("Leerlauf " + name, 10));
+        auto mit = std::make_shared<wf::Leerlauf>();
+        add2(wf::leerlauf(name, mit));
+        add(pruefe("T1811 Leerlauf: " + name + " - ohne Maus und Tastatur laeuft es weiter (die Schleife ruht nicht, die Kamera zeichnet jedes Bild)", [mit] {
+            return mit->sperreKamera > 0 && mit->bilderJeSekunde > 8.0 && mit->kameraJeSekunde > 8.0;
+        }));
+        if (aus) {
+            add(tu("T1811 Leerlauf: " + name + " - Schalter aus", [aus] {
+                aus();
+                ke::neuZeichnen();
+            }));
+            add(bilder("Leerlauf " + name + " aus", 10));
+            auto ohne = std::make_shared<wf::Leerlauf>();
+            add2(wf::leerlauf(name + ", Schalter aus", ohne));
+            add(pruefe("T1811 Leerlauf: " + name + " - Schalter aus: das Programm ruht wie bisher (hoechstens 8 Bilder je Sekunde)",
+                       [ohne] { return ohne->sperreKamera == 0 && ohne->bilderJeSekunde <= 8.0; }));
+        }
+    };
+    const ke::Editor& ed = ke::editor();
+    inhalt("Effekt (fx_runner env/fire)", "e", karte::Vektor3f(-700, 0, 48), [&ed] { return ed.echtLicht.effektInstanzen > 0U; },
+           [] { ke::editor().echtLicht.effekte = false; });
+    inhalt("Halme im Wind (ssWindIdle)", "g", karte::Vektor3f(-600, 0, 8), [&ed] { return ed.echtLicht.grasZeit && ed.echtLicht.grasVierecke > 0U; },
+           [] { g_app->zeigeGras = false; });
+    inhalt("func_rotating", "r", ll::kMitte, [&ed] { return ed.echtLicht.bewegteTeile > 0U; }, [] { ke::editor().echtLicht.bewegung = false; });
+    inhalt("func_bobbing", "b", ll::kMitte, [&ed] { return ed.echtLicht.bewegteTeile > 0U; }, {});
+    inhalt("func_pendulum", "p", ll::kMitte, [&ed] { return ed.echtLicht.bewegteTeile > 0U; }, {});
+    inhalt("func_train", "t", ll::kMitte, [&ed] { return ed.echtLicht.bewegteTeile > 0U; }, [] { ke::editor().echtLicht.bewegung = false; });
+    // Ohne solche Inhalte, alle Schalter an: das Programm ruht, und die Kamera zeichnet nicht neu (bis rc614 zeichnete sie mit
+    // eingeschalteten Effekten in jedem Bild der Schleife, auch ohne fx_runner)
+    add(ll::oeffnen("ohne Inhalte", ll::pfad("c"), ll::kMitte));
+    add(wf::lichtFertig("Leerlauf ohne Inhalte"));
+    add(bilder("Leerlauf ohne Inhalte", 10));
+    auto ohne = std::make_shared<wf::Leerlauf>();
+    add2(wf::leerlauf("ohne Inhalte, alle Schalter an", ohne));
+    add(pruefe("T1811 Leerlauf: ohne Effekte, Halme, Bewegung und Wetter ruht das Programm wie bisher (hoechstens 8 Bilder je Sekunde)",
+               [ohne] { return ohne->sperreKamera == 0 && ohne->bilderJeSekunde <= 8.0; }));
+    add(pruefe("T1811 Leerlauf: ohne solche Inhalte zeichnet die Kamera nicht neu (auch mit eingeschalteten Effekten)",
+               [ohne] { return ohne->kameraJeSekunde == 0.0; }));
+    // Effekt ausserhalb des Bilds: nichts im Bild haengt an der Zeit
+    add(tu("T1811 Leerlauf: Karte mit fx_runner, Kamera blickt weg", [] {
+        karteDialogeZu();
+        ke::Editor& e = ke::editor();
+        e.karte.undo.alsGespeichertMarkieren();
+        (void)ke::karteOeffnen(ll::pfad("e"));
+        wf::kameraSetzen();
+        e.kamera.winkel = blick(kAuge, kAuge + karte::Vektor3f(-1000, 0, 0));
+        e.echtLicht.effekte = true;
+        ke::neuZeichnen();
+    }));
+    add(wf::lichtFertig("Leerlauf Effekt hinter der Kamera"));
+    add(bilder("Leerlauf Effekt hinter der Kamera", 10));
+    auto weg = std::make_shared<wf::Leerlauf>();
+    add2(wf::leerlauf("Effekt hinter der Kamera", weg));
+    add(pruefe("T1811 Leerlauf: ein fx_runner hinter der Kamera haelt nichts wach (die Kamera zeichnet nicht neu)", [weg] {
+        return ke::editor().echtLicht.effektLaeufer > 0U && weg->sperreKamera == 0 && weg->bilderJeSekunde <= 8.0 && weg->kameraJeSekunde == 0.0;
+    }));
+    add(tu("T1811 Leerlauf: zurueck (Schalter, Uhren)", [] {
+        ke::Editor& e = ke::editor();
+        e.echtLicht.effekte = true;
+        e.echtLicht.bewegung = true;
+        g_app->zeigeGras = true;
+        ke::spielbildZeitFest(0.0);
+    }));
+    return s;
+}
+
 // --- func_pendulum in der Mission-Vorschau ----------------------------------------------------------------------------------------
 // Die Vorschau stellt die Brush-Modelle mit demselben Kern (bhed::MoverSim, brushModelleImSpiel); func_pendulum kam mit diesem
 // Auftrag in den Kern. SP_func_pendulum (g_mover.cpp:2477-2511): length = |mins[2]| (mindestens 8), freq = 1 / (2 pi) *
@@ -2075,6 +2262,7 @@ std::vector<Schritt> schritte() {
     if (teilGewaehlt("pendel")) { dazu(pendel()); }
     if (teilGewaehlt("wetter")) { dazu(wetter()); }
     if (teilGewaehlt("wetterfolgt")) { dazu(wetterFolgt()); }   // WETTER615
+    if (teilGewaehlt("leerlauf")) { dazu(leerlaufInhalte()); }   // WETTER615 Teil 2: Effekte, Halme, Bewegung ohne Eingabe
     if (teilGewaehlt("autosprite")) { dazu(autosprite()); }   // AUTOSPRITE (28.11.)
     if (teilGewaehlt("wettermd")) {   // WETTER615: Regeln von Movie Duels mit den Daten von Jedi Academy und der Weather-Datei des Tests
         dazu(regelwerk(kRegelwerkMovieDuels, regelVorher, true));
